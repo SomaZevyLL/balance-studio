@@ -1,5 +1,5 @@
 // Balance Studio V14-09 Charges (7075 Admin only; never loaded on 7076).
-// Classic script, pure DOM API only, uses BS14.getSection / BS14.saveSection via apiRequest(), never resets studioSignal.
+// Classic script, pure DOM API only, uses BSUI + BS14.getSection / BS14.saveSection via apiRequest().
 const V14_CHARGES_I18N = {
   ru: {
     btn: 'Заряды',
@@ -8,11 +8,10 @@ const V14_CHARGES_I18N = {
     second: 'Выносливость',
     more: 'Ярость и энергия',
     on: 'Включить',
-    preset: 'Набор',
-    presetDefault: 'Исходный',
+    preset: 'Пресеты раздела',
+    presetDefault: 'Исходный (база 100%)',
     presetLonger: 'Дольше',
-    preview: 'Примерить',
-    allValues: 'Все значения',
+    allValues: 'Сводная таблица всех параметров',
     search: 'Поиск',
     changedOnly: 'Только изменённые',
     category: 'Категория',
@@ -25,43 +24,47 @@ const V14_CHARGES_I18N = {
     next: 'Далее',
     retry: 'Повторить',
     noResults: 'Ничего не найдено',
-    baseNote: '100% = исходное',
-    inheritPh: '100%',
+    baseNote: 'База: стандартная игра (100%)',
+    leagueScope: 'Слой лиги',
     statusOff: 'Выключено',
     statusOn: 'Активно',
     statusIdle: 'Включено без правок',
-    combatNote: 'Свойства за заряд меняются группами целиком без потери связанных строк; отрицательные штрафы физического снижения сохраняют знак.',
-    stdCapTitle: 'Обычный предел зарядов',
+    combatNote: 'Свойства за заряд масштабируются группами целиком; нулевой минимум зарядов сохраняется, а отрицательные штрафы физического снижения сохраняют знак.',
+    stdCapTitle: 'Обычный предел зарядов (минимум 0 сохраняется)',
     stdCapExtraLbl: 'Прибавка к максимуму (+0…3)',
-    stdCapLimitLbl: 'Не больше (1…20)',
-    stdCapExtraPh: '0',
+    stdCapLimitLbl: 'Потолок (1…20)',
     stdCapLimitPh: 'Без потолка',
-    stdCapHint: 'Прибавка действует только при положительном максимуме; потолок ограничивает итог сверху.',
+    stdCapHint: 'Прибавка действует только при положительном базовом максимуме (0 → 0); потолок ограничивает итог сверху.',
     scalesGroupTitle: 'Сила свойств за заряд (8 групп)',
+    scalesDesc: 'Показывает эффект за 1 заряд и суммарно для полного набора стандартных зарядов.',
     scalesRowsBadge: n => (n === 1 ? '1 строка' : `${n} строки`),
     rageGroupTitle: 'Ярость · потеря и максимум',
     rageDelayHint: 'При неположительной скорости восстановления задержки ранний выход таймера сохраняется.',
+    enduranceCompare: (capN, p1, pFull, e1, eFull) => `1 заряд: физ. ${p1}% / стихии ${e1}% · полный набор (${capN}): физ. ${pFull}% / стихии ${eFull}%`,
     conflictHaltedNote: 'Обнаружен конфликт отката слоя зарядов. Проверьте состояние сервера перед повтором.',
+    liveColDur: 'Длительность и пределы',
+    liveColEnd: 'Выносливость (1 заряд vs набор)',
+    liveColRage: 'Ярость',
+    liveColScales: 'Свойства за заряд',
+    prevDurLine: (pct, ms) => `10 000 мс → ${ms} мс (${pct}%)`,
+    prevCapLine: (zeroRes, threeRes) => `Предел: 0 → ${zeroRes} · 3 → ${threeRes}`,
+    prevRedLine: (pPct, pNeg, pPos, ePct, ePos) => `Физ. (${pPct}%) −20% → ${pNeg}%, +12% → ${pPos}% · стихии (${ePct}%) 12% → ${ePos}%`,
+    prevRageLine: (dSec, lRate, mVal) => `Задержка ${dSec} с · потеря ${lRate}/с · макс. ${mVal}`,
+    prevScalesLine: (count, sample) => count === 0
+      ? 'Исходная сила (100%)'
+      : `Изменено групп: ${count} (${sample})`,
     thName: 'Название',
     thCategory: 'Категория',
     thValue: 'Значение',
     thAction: 'Сброс',
     resultsRegion: 'Все параметры зарядов и ярости',
-    resetFieldAria: lbl => `Вернуть исходное значение: ${lbl}`,
-    loading: 'Загрузка параметров зарядов…',
+    resetFieldAria: lbl => `Вернуть базовое значение: ${lbl}`,
     errLoad: 'Не удалось загрузить параметры зарядов.',
     errSave: 'Не удалось сохранить параметры зарядов.',
     errConflict: 'Настройки изменились в другой вкладке или конфликтуют с внешним слоем. Обновите раздел и повторите.',
-    errInt: (min, max) => `Введите целое число от ${min} до ${max} или оставьте пустым.`,
+    errInt: (min, max) => `Введите целое число от ${min} до ${max}.`,
     toastSaved: 'Настройки зарядов сохранены.',
-    previewTitle: 'Пример расчёта до и после',
-    prevDurLine: (pct, ms) => `Время действия (${pct}%): 10 000 мс → ${ms} мс (0 → 0)`,
-    prevCapLine: (zeroRes, threeRes) => `Обычный предел: 0 → ${zeroRes} · 3 → ${threeRes}`,
-    prevRedLine: (pPct, pNeg, pPos, ePct, ePos) => `Выносливость: физ. (${pPct}%) −20% → ${pNeg}%, +12% → ${pPos}% · стихии (${ePct}%) 12% → ${ePos}%`,
-    prevRageLine: (dPct, dSec, lPct, lRate, mPct, mVal) => `Ярость: задержка (${dPct}%) 2 с → ${dSec} с · потеря (${lPct}%) 10/с → ${lRate}/с · максимум (${mPct}%) 30 → ${mVal}`,
-    prevScalesLine: (count, sample) => count === 0
-      ? 'Свойства за заряд: исходная сила (100%)'
-      : `Свойства за заряд: изменено групп ${count} (${sample})`,
+    toastPresetApplied: name => `Пресет «${name}» применён к черновику.`,
     r_duration: 'Время действия',
     r_stdCap: 'Обычный предел',
     r_physRed: 'Снижение физического урона',
@@ -85,11 +88,10 @@ const V14_CHARGES_I18N = {
     second: 'Endurance',
     more: 'Frenzy and power',
     on: 'Enable',
-    preset: 'Preset',
-    presetDefault: 'Default',
+    preset: 'Section presets',
+    presetDefault: 'Default (base 100%)',
     presetLonger: 'Longer',
-    preview: 'Preview',
-    allValues: 'All values',
+    allValues: 'All parameters summary table',
     search: 'Search',
     changedOnly: 'Changed only',
     category: 'Category',
@@ -102,43 +104,47 @@ const V14_CHARGES_I18N = {
     next: 'Next',
     retry: 'Retry',
     noResults: 'No results',
-    baseNote: '100% = original',
-    inheritPh: '100%',
+    baseNote: 'Base: standard game (100%)',
+    leagueScope: 'League layer',
     statusOff: 'Disabled',
     statusOn: 'Active',
     statusIdle: 'Enabled with no edits',
-    combatNote: 'Per-charge modifier groups scale all linked rows together; negative physical reduction penalties preserve their sign.',
-    stdCapTitle: 'Standard charge cap',
+    combatNote: 'Per-charge modifier groups scale all linked rows together; zero minimum stays zero, and negative physical reduction penalties preserve their sign.',
+    stdCapTitle: 'Standard charge cap (0 minimum preserved)',
     stdCapExtraLbl: 'Bonus maximum (+0…3)',
-    stdCapLimitLbl: 'At most (1…20)',
-    stdCapExtraPh: '0',
+    stdCapLimitLbl: 'Ceiling (1…20)',
     stdCapLimitPh: 'No cap',
-    stdCapHint: 'Bonus applies only when base maximum is positive; the ceiling caps the resulting total.',
+    stdCapHint: 'Bonus applies only when base maximum is positive (0 → 0); the ceiling caps the final total.',
     scalesGroupTitle: 'Per-charge effect strength (8 groups)',
+    scalesDesc: 'Scales effect per single charge and combined across a full standard charge set.',
     scalesRowsBadge: n => (n === 1 ? '1 row' : `${n} rows`),
     rageGroupTitle: 'Rage · loss and maximum',
     rageDelayHint: 'Non-positive delay recovery rate keeps its early-exit stalled timer behavior.',
+    enduranceCompare: (capN, p1, pFull, e1, eFull) => `1 charge: phys ${p1}% / ele ${e1}% · full set (${capN}): phys ${pFull}% / ele ${eFull}%`,
     conflictHaltedNote: 'A charge layer rollback conflict was detected. Inspect server state before retrying.',
+    liveColDur: 'Duration & caps',
+    liveColEnd: 'Endurance (1 charge vs full set)',
+    liveColRage: 'Rage',
+    liveColScales: 'Per-charge effects',
+    prevDurLine: (pct, ms) => `10 000 ms → ${ms} ms (${pct}%)`,
+    prevCapLine: (zeroRes, threeRes) => `Cap: 0 → ${zeroRes} · 3 → ${threeRes}`,
+    prevRedLine: (pPct, pNeg, pPos, ePct, ePos) => `Phys (${pPct}%) −20% → ${pNeg}%, +12% → ${pPos}% · ele (${ePct}%) 12% → ${ePos}%`,
+    prevRageLine: (dSec, lRate, mVal) => `Delay ${dSec} s · loss ${lRate}/s · max ${mVal}`,
+    prevScalesLine: (count, sample) => count === 0
+      ? 'Original strength (100%)'
+      : `${count} group(s) changed (${sample})`,
     thName: 'Name',
     thCategory: 'Category',
     thValue: 'Value',
     thAction: 'Reset',
     resultsRegion: 'All charge and Rage parameters',
-    resetFieldAria: lbl => `Reset to default: ${lbl}`,
-    loading: 'Loading charge settings…',
+    resetFieldAria: lbl => `Reset to base value: ${lbl}`,
     errLoad: 'Could not load charge settings.',
     errSave: 'Could not save charge settings.',
     errConflict: 'Settings changed elsewhere or conflict with an external layer. Refresh and retry.',
-    errInt: (min, max) => `Enter a whole number from ${min} to ${max}, or leave blank.`,
+    errInt: (min, max) => `Enter a whole number from ${min} to ${max}.`,
     toastSaved: 'Charge settings saved.',
-    previewTitle: 'Before and after preview',
-    prevDurLine: (pct, ms) => `Duration (${pct}%): 10 000 ms → ${ms} ms (0 → 0)`,
-    prevCapLine: (zeroRes, threeRes) => `Standard cap: 0 → ${zeroRes} · 3 → ${threeRes}`,
-    prevRedLine: (pPct, pNeg, pPos, ePct, ePos) => `Endurance: physical (${pPct}%) −20% → ${pNeg}%, +12% → ${pPos}% · elemental (${ePct}%) 12% → ${ePos}%`,
-    prevRageLine: (dPct, dSec, lPct, lRate, mPct, mVal) => `Rage: delay (${dPct}%) 2 s → ${dSec} s · loss (${lPct}%) 10/s → ${lRate}/s · maximum (${mPct}%) 30 → ${mVal}`,
-    prevScalesLine: (count, sample) => count === 0
-      ? 'Per-charge effects: original strength (100%)'
-      : `Per-charge effects: ${count} group(s) changed (${sample})`,
+    toastPresetApplied: name => `Preset "${name}" applied to draft.`,
     r_duration: 'Duration',
     r_stdCap: 'Standard cap',
     r_physRed: 'Physical reduction',
@@ -197,7 +203,6 @@ const v14Charges = (() => {
   let activeSignal = undefined;
   let rootEl = null;
   let selectedPreset = 'default';
-  let previewOpen = false;
   let searchQuery = '';
   let categoryFilter = 'all';
   let changedOnly = false;
@@ -221,7 +226,12 @@ const v14Charges = (() => {
   let savedFlat = makeDefaultFlat();
   let draftFlat = makeDefaultFlat();
   let fieldErrors = {};
-  const ctrlMap = new Map();
+
+  let ui = null;
+  const paramRows = new Map();
+  let plusLParts = [];
+  let plusLBox = null;
+  const groupCards = {};
 
   function curLang() {
     if (typeof lang === 'string' && (lang === 'ru' || lang === 'en')) return lang;
@@ -344,94 +354,83 @@ const v14Charges = (() => {
     if (typeof studioNav !== 'undefined' && typeof studioNav.refresh === 'function') {
       studioNav.refresh(VIEW_KEY);
     }
-  }
-
-  function setControlsLocked(locked, keys) {
-    const onEl = byId('v1409On');
-    const preEl = byId('v1409Preset');
-    if (!keys) {
-      if (onEl) onEl.disabled = locked;
-      if (preEl) preEl.disabled = locked;
-      for (const c of ctrlMap.values()) {
-        if (c.num) c.num.disabled = locked;
-        if (c.rng) c.rng.disabled = locked;
-        if (c.resetBtn) c.resetBtn.disabled = locked;
-      }
-      return;
-    }
-    const keySet = new Set(keys);
-    if (keySet.has('enabled') && onEl) onEl.disabled = locked;
-    for (const [k, c] of ctrlMap.entries()) {
-      if (!keySet.has(k)) continue;
-      if (c.num) c.num.disabled = locked;
-      if (c.rng) c.rng.disabled = locked;
-      if (c.resetBtn) c.resetBtn.disabled = locked;
+    if (ui) {
+      const check = validateFlat(draftFlat, false);
+      ui.hdr.setDirtyState({ dirty: isDirty(), valid: check.ok, saving });
     }
   }
 
-  function syncInputsFromDraft() {
-    const onEl = byId('v1409On');
-    if (onEl) onEl.checked = Boolean(draftFlat.enabled);
+  function setControlsLocked(locked) {
+    if (ui) ui.hdr.setLocked(locked);
+    syncInputsFromDraft(locked);
+  }
 
-    for (const [k, c] of ctrlMap.entries()) {
-      const valStr = draftFlat[k] ?? '';
-      if (c.num && c.num.value !== valStr) c.num.value = valStr;
-      if (c.rng) {
-        const trimmed = valStr.trim();
-        if (trimmed === '') {
-          c.rng.value = String(c.defaultSlider);
-        } else {
-          const n = Number(trimmed);
-          if (Number.isFinite(n) && n >= Number(c.rng.min) && n <= Number(c.rng.max)) c.rng.value = String(n);
-        }
-      }
-      if (c.resetBtn) c.resetBtn.hidden = valStr.trim() === '';
-      const errText = fieldErrors[k] || '';
-      if (c.errEl) { c.errEl.textContent = errText; c.errEl.hidden = !errText; }
-      if (c.num) {
-        if (errText) {
-          c.num.setAttribute('aria-invalid', 'true');
-          c.num.setAttribute('aria-describedby', c.errId);
-        } else {
-          c.num.removeAttribute('aria-invalid');
-          c.num.removeAttribute('aria-describedby');
-        }
-      }
+  function syncInputsFromDraft(forceLocked) {
+    const locked = forceLocked !== undefined ? forceLocked : saving;
+    if (ui && ui.hdr.onInput) ui.hdr.onInput.checked = Boolean(draftFlat.enabled);
+
+    for (const [k, rowUi] of paramRows.entries()) {
+      rowUi.sync(draftFlat[k] ?? '', fieldErrors[k] || '', locked);
     }
 
+    let plMod = false;
+    for (const part of plusLParts) {
+      const val = draftFlat[part.flatKey] ?? '';
+      const err = fieldErrors[part.flatKey] || '';
+      const isMod = val.trim() !== '';
+      if (isMod) plMod = true;
+      const disp = isMod ? val : (part.hasBase ? String(part.def) : '');
+      if (part.num.value !== disp) part.num.value = disp;
+      part.num.disabled = locked;
+      part.resetBtn.disabled = locked || !isMod;
+      part.resetBtn.classList.toggle('is-active', isMod && !locked);
+      part.errEl.textContent = err;
+      part.errEl.hidden = !err;
+      if (err) {
+        part.num.setAttribute('aria-invalid', 'true');
+        part.num.setAttribute('aria-describedby', part.errId);
+      } else {
+        part.num.removeAttribute('aria-invalid');
+        part.num.removeAttribute('aria-describedby');
+      }
+    }
+    if (plusLBox) plusLBox.classList.toggle('is-modified', plMod);
+
+    updateGroupCounts();
     updateStatus();
     updatePreview();
     renderAllTable();
   }
 
+  function updateGroupCounts() {
+    const durEdits = (draftFlat['v:charge_duration_ms']?.trim() ? 1 : 0)
+      + ((draftFlat['pl:charge_maximum_standard:extra']?.trim() || draftFlat['pl:charge_maximum_standard:limit']?.trim()) ? 1 : 0);
+    groupCards.duration?.setEditCount(durEdits);
+    groupCards.endurance?.setEditCount(
+      (draftFlat['v:charge_physical_reduction_capped']?.trim() ? 1 : 0)
+      + (draftFlat['v:charge_elemental_reduction_capped']?.trim() ? 1 : 0)
+    );
+    groupCards.rage?.setEditCount(ROWS.filter(r => r.group === 'rage' && Boolean(draftFlat['v:' + r.id]?.trim())).length);
+    groupCards.scales?.setEditCount(SCALE_GROUPS.filter(g => Boolean(draftFlat['sc:' + g.stat]?.trim())).length);
+  }
+
   function updateStatus() {
     const t = ct();
-    const v = validateFlat(draftFlat, false).payload;
+    const check = validateFlat(draftFlat, false);
+    const v = check.payload;
     const hasEdits = Object.keys(v.values).length > 0 || Object.keys(v.scales).length > 0;
     const isAct = Boolean(draftFlat.enabled) && hasEdits;
 
-    const statusBadge = byId('v1409Status');
-    if (statusBadge) {
-      statusBadge.textContent = !draftFlat.enabled ? t.statusOff : (isAct ? t.statusOn : t.statusIdle);
-      statusBadge.className = 'badge' + (isAct ? ' ok' : '');
+    if (ui) {
+      ui.hdr.setStatus(!draftFlat.enabled ? t.statusOff : (isAct ? t.statusOn : t.statusIdle), isAct ? 'ok' : '');
+      ui.hdr.setDirtyState({ dirty: isDirty(), valid: check.ok, saving });
+      ui.conflictNotice.set(t.conflictHaltedNote, lastMeta?.conflictHalted === true, 'warn');
+      ui.loadErr.set(t.errLoad, loadFailed, 'danger');
     }
-
-    const conflictBox = byId('v1409ConflictNote');
-    if (conflictBox) {
-      conflictBox.textContent = t.conflictHaltedNote;
-      conflictBox.hidden = !(lastMeta && lastMeta.conflictHalted === true);
-    }
-
-    const errBox = byId('v1409LoadErr');
-    if (errBox) errBox.hidden = !loadFailed;
   }
 
   function updatePreview() {
-    const box = byId('v1409PreviewBox');
-    if (!box) return;
-    box.hidden = !previewOpen;
-    if (!previewOpen) return;
-
+    if (!ui) return;
     const t = ct();
     const p = validateFlat(draftFlat, false).payload;
     const r2 = x => Math.round(x * 100) / 100;
@@ -444,12 +443,18 @@ const v14Charges = (() => {
       const added = base <= 0 ? base : base + (pl.extra || 0);
       return pl.limit !== null && pl.limit !== undefined ? Math.min(pl.limit, added) : added;
     };
+    const fullSet = Math.max(1, evalCap(3));
 
     const pPct = p.values.charge_physical_reduction_capped ?? 100;
     const pNeg = Math.min(90, r2(-20 * pPct / 100));
     const pPos = Math.min(90, r2(12 * pPct / 100));
     const ePct = p.values.charge_elemental_reduction_capped ?? 100;
     const ePos = Math.max(0, Math.min(90, r2(12 * ePct / 100)));
+
+    const p1 = Math.min(90, r2(4 * pPct / 100));
+    const pFull = Math.min(90, r2(4 * fullSet * pPct / 100));
+    const e1 = Math.max(0, Math.min(90, r2(4 * ePct / 100)));
+    const eFull = Math.max(0, Math.min(90, r2(4 * fullSet * ePct / 100)));
 
     const dPct = p.values.rage_loss_delay_seconds ?? 100;
     const dSec = r2(2 * dPct / 100);
@@ -465,12 +470,23 @@ const v14Charges = (() => {
       .map(g => `${t[g.i18n]} ${p.scales[g.stat]}%`)
       .join(', ');
 
-    const setLine = (id, text) => { const el = byId(id); if (el) el.textContent = text; };
-    setLine('v1409PrevDur', t.prevDurLine(durPct, durMs));
-    setLine('v1409PrevCap', t.prevCapLine(evalCap(0), evalCap(3)));
-    setLine('v1409PrevRed', t.prevRedLine(pPct, pNeg, pPos, ePct, ePos));
-    setLine('v1409PrevRage', t.prevRageLine(dPct, dSec, lPct, lRate, mPct, mVal));
-    setLine('v1409PrevScales', t.prevScalesLine(scKeys.length, sampleNames));
+    ui.live.setMetric('dur', t.prevDurLine(durPct, durMs), {
+      tone: durPct !== 100 || pl.extra > 0 || pl.limit !== null ? 'boosted' : '',
+      sub: t.prevCapLine(evalCap(0), evalCap(3)),
+    });
+    ui.live.setMetric('end', t.enduranceCompare(fullSet, p1, pFull, e1, eFull), {
+      tone: pPct !== 100 || ePct !== 100 || fullSet !== 3 ? 'boosted' : '',
+      sub: t.prevRedLine(pPct, pNeg, pPos, ePct, ePos),
+    });
+    ui.live.setMetric('rage', t.prevRageLine(dSec, lRate, mVal), {
+      tone: dPct !== 100 || lPct !== 100 || mPct !== 100 ? 'boosted' : '',
+    });
+    ui.live.setMetric('scales', t.prevScalesLine(scKeys.length, sampleNames), {
+      tone: scKeys.length > 0 ? 'boosted' : '',
+    });
+
+    const endComp = byId('v1409EndCompare');
+    if (endComp) endComp.textContent = t.enduranceCompare(fullSet, p1, pFull, e1, eFull);
   }
 
   function categoryLabel(group) {
@@ -484,10 +500,7 @@ const v14Charges = (() => {
 
   function renderAllTable() {
     const tbody = byId('v1409Rows');
-    const pagerOut = byId('v1409PageOut');
-    const prevBtn = byId('v1409PrevBtn');
-    const nextBtn = byId('v1409NextBtn');
-    if (!tbody) return;
+    if (!tbody || !ui) return;
 
     const t = ct();
     const q = searchQuery.trim().toLowerCase();
@@ -584,383 +597,235 @@ const v14Charges = (() => {
         const tdVal = document.createElement('td');
         tdVal.textContent = e.valText;
         const tdAct = document.createElement('td');
-        const span = document.createElement('span');
         const rst = document.createElement('button');
         rst.type = 'button';
-        rst.className = 'btn-sm';
+        rst.className = 'bsu-reset-btn' + (e.changed ? ' is-active' : '');
         rst.textContent = '↺';
-        rst.hidden = !e.changed;
-        rst.disabled = saving;
+        rst.disabled = saving || !e.changed;
         rst.setAttribute('aria-label', t.resetFieldAria(e.label));
         rst.onclick = e.reset;
-        span.append(rst);
-        tdAct.append(span);
+        tdAct.append(rst);
         tr.append(tdName, tdCat, tdVal, tdAct);
         tbody.append(tr);
       }
     }
 
-    if (pagerOut) pagerOut.textContent = `${tablePage} / ${totalPages}`;
-    if (prevBtn) prevBtn.disabled = tablePage <= 1;
-    if (nextBtn) nextBtn.disabled = tablePage >= totalPages;
+    ui.pager.update(tablePage, totalPages, saving);
   }
 
-  function makePercentControl(flatKey, inputId, min, max, i18nKey, extraBadgeRows = 0) {
-    const rangeId = inputId + '_rng';
-    const errId = inputId + '_err';
-
-    const wrap = document.createElement('label');
-    wrap.setAttribute('for', inputId);
-
-    const head = document.createElement('div');
-    head.className = 'v14-tools';
-    head.style.justifyContent = 'space-between';
-    const nameEl = document.createElement('span');
-    nameEl.id = inputId + '_lbl';
-    const metaRight = document.createElement('small');
-    metaRight.className = 'muted';
-    metaRight.id = inputId + '_meta';
-    metaRight.textContent = `${min}–${max}%`;
-    head.append(nameEl, metaRight);
-
-    const controls = document.createElement('div');
-    controls.className = 'v14-tools';
-
-    const rng = document.createElement('input');
-    rng.id = rangeId;
-    rng.type = 'range';
-    rng.min = String(min);
-    rng.max = String(max);
-    rng.step = '1';
-    rng.value = '100';
-
-    const num = document.createElement('input');
-    num.id = inputId;
-    num.type = 'number';
-    num.min = String(min);
-    num.max = String(max);
-    num.step = '1';
-    num.placeholder = '100%';
-
-    const resetSpan = document.createElement('span');
-    const resetBtn = document.createElement('button');
-    resetBtn.type = 'button';
-    resetBtn.className = 'btn-sm';
-    resetBtn.textContent = '↺';
-    resetBtn.hidden = true;
-    resetSpan.append(resetBtn);
-
-    const errEl = document.createElement('small');
-    errEl.id = errId;
-    errEl.className = 'muted';
-    errEl.setAttribute('role', 'alert');
-    errEl.hidden = true;
-
-    const onEdit = valStr => {
-      const trimmed = String(valStr ?? '').trim();
-      draftFlat[flatKey] = trimmed === '100' ? '' : String(valStr ?? '');
-      const v = validateFlat(draftFlat, false);
-      fieldErrors[flatKey] = v.errors[flatKey] || '';
-      if (v.errors[flatKey]) {
-        errEl.textContent = v.errors[flatKey];
-        errEl.hidden = false;
-        num.setAttribute('aria-invalid', 'true');
-        num.setAttribute('aria-describedby', errId);
-      } else {
-        errEl.textContent = '';
-        errEl.hidden = true;
-        num.removeAttribute('aria-invalid');
-        num.removeAttribute('aria-describedby');
-      }
-      resetBtn.hidden = draftFlat[flatKey].trim() === '';
-      const n = Number(trimmed);
-      if (trimmed === '') rng.value = '100';
-      else if (Number.isInteger(n) && n >= min && n <= max) rng.value = String(n);
-      updateStatus();
-      updatePreview();
-      renderAllTable();
-      syncNav();
-    };
-
-    rng.oninput = () => { num.value = rng.value === '100' ? '' : rng.value; onEdit(num.value); };
-    num.oninput = () => onEdit(num.value);
-    resetBtn.onclick = () => { num.value = ''; rng.value = '100'; onEdit(''); };
-
-    ctrlMap.set(flatKey, { num, rng, resetBtn, errEl, errId, lblEl: nameEl, metaEl: metaRight, i18nKey, min, max, extraBadgeRows, defaultSlider: 100, kind: 'pct' });
-    controls.append(rng, num, resetSpan);
-    wrap.append(head, controls, errEl);
-    return wrap;
+  function makePercentRow(flatKey, inputId, min, max, formulaId) {
+    const rowUi = BSUI.createParamRow({
+      formulaId,
+      fieldKey: flatKey,
+      inputId,
+      rangeId: inputId + '_rng',
+      errId: inputId + '_err',
+      labelId: inputId + '_lbl',
+      metaId: inputId + '_meta',
+      min,
+      max,
+      step: '1',
+      baseValue: 100,
+      unit: '%',
+      rangeText: `${min}–${max}%`,
+      onChange: val => {
+        draftFlat[flatKey] = val;
+        const v = validateFlat(draftFlat, false);
+        fieldErrors[flatKey] = v.errors[flatKey] || '';
+        syncInputsFromDraft();
+        syncNav();
+      },
+    });
+    paramRows.set(flatKey, rowUi);
+    return rowUi.el;
   }
 
-  function makePlusLBlock(spec) {
-    const card = document.createElement('div');
-    card.className = 'v14-card';
-    card.style.marginBottom = '12px';
+  function makePlusLSubBlock(spec) {
+    const box = BSUI.el('div', 'bsu-subblock');
+    box.setAttribute('data-formula-id', spec.id);
+    plusLBox = box;
 
-    const title = document.createElement('strong');
+    const head = BSUI.el('div', 'bsu-subblock-head');
+    const title = BSUI.el('strong', 'bsu-subblock-title');
     title.id = 'v1409StdCapTitle';
-    const hint = document.createElement('p');
+    const basePill = BSUI.el('span', 'bsu-base-pill');
+    basePill.id = 'v1409StdCapBase';
+    head.append(title, basePill);
+
+    const hint = BSUI.el('small', 'bsu-param-hint');
     hint.id = 'v1409StdCapHint';
-    hint.className = 'muted';
-    hint.style.margin = '4px 0 8px';
 
-    const row = document.createElement('div');
-    row.className = 'v14-row';
-
+    const grid = BSUI.el('div', 'bsu-subblock-grid cols-2');
     const parts = [
-      { key: 'extra', id: 'v1409_pl_extra', min: 0, max: 3, neutral: '0', lblKey: 'stdCapExtraLbl', phKey: 'stdCapExtraPh' },
-      { key: 'limit', id: 'v1409_pl_limit', min: 1, max: 20, neutral: '', lblKey: 'stdCapLimitLbl', phKey: 'stdCapLimitPh' },
+      { key: 'extra', id: 'v1409_pl_extra', min: 0, max: 3, def: 0, hasBase: true, lblKey: 'stdCapExtraLbl' },
+      { key: 'limit', id: 'v1409_pl_limit', min: 1, max: 20, def: null, hasBase: false, phKey: 'stdCapLimitPh', lblKey: 'stdCapLimitLbl' },
     ];
 
+    plusLParts = [];
     for (const part of parts) {
       const flatKey = 'pl:' + spec.id + ':' + part.key;
       const errId = part.id + '_err';
 
+      const field = BSUI.el('div', 'bsu-mini-field');
       const lbl = document.createElement('label');
+      lbl.className = 'bsu-mini-lbl';
+      lbl.id = part.id + '_lbl';
       lbl.setAttribute('for', part.id);
-      const spanLbl = document.createElement('span');
-      spanLbl.id = part.id + '_lbl';
 
-      const tools = document.createElement('div');
-      tools.className = 'v14-tools';
-
+      const ctrl = BSUI.el('div', 'bsu-mini-ctrl');
       const num = document.createElement('input');
-      num.id = part.id;
       num.type = 'number';
+      num.id = part.id;
       num.min = String(part.min);
       num.max = String(part.max);
       num.step = '1';
+      num.inputMode = 'numeric';
+      if (part.hasBase) num.value = String(part.def);
 
-      const resetSpan = document.createElement('span');
-      const resetBtn = document.createElement('button');
+      const resetBtn = BSUI.el('button', 'bsu-reset-btn', '↺');
       resetBtn.type = 'button';
-      resetBtn.className = 'btn-sm';
-      resetBtn.textContent = '↺';
-      resetBtn.hidden = true;
-      resetSpan.append(resetBtn);
+      resetBtn.disabled = true;
 
-      const errEl = document.createElement('small');
+      const errEl = BSUI.el('small', 'bsu-param-err');
       errEl.id = errId;
-      errEl.className = 'muted';
       errEl.setAttribute('role', 'alert');
       errEl.hidden = true;
 
-      const onEdit = valStr => {
-        const trimmed = String(valStr ?? '').trim();
-        draftFlat[flatKey] = (part.neutral !== '' && trimmed === part.neutral) ? '' : String(valStr ?? '');
+      num.oninput = () => {
+        const raw = String(num.value ?? '');
+        const trimmed = raw.trim();
+        const isDef = part.hasBase && trimmed !== '' && Number(trimmed) === part.def;
+        draftFlat[flatKey] = trimmed === '' || isDef ? '' : raw;
         const v = validateFlat(draftFlat, false);
         fieldErrors[flatKey] = v.errors[flatKey] || '';
-        if (v.errors[flatKey]) {
-          errEl.textContent = v.errors[flatKey];
-          errEl.hidden = false;
-          num.setAttribute('aria-invalid', 'true');
-          num.setAttribute('aria-describedby', errId);
-        } else {
-          errEl.textContent = '';
-          errEl.hidden = true;
-          num.removeAttribute('aria-invalid');
-          num.removeAttribute('aria-describedby');
-        }
-        resetBtn.hidden = draftFlat[flatKey].trim() === '';
-        updateStatus();
-        updatePreview();
-        renderAllTable();
+        syncInputsFromDraft();
+        syncNav();
+      };
+      num.onblur = () => {
+        if (part.hasBase && String(num.value ?? '').trim() === '') num.value = String(part.def);
+      };
+      resetBtn.onclick = () => {
+        draftFlat[flatKey] = '';
+        delete fieldErrors[flatKey];
+        syncInputsFromDraft();
         syncNav();
       };
 
-      num.oninput = () => onEdit(num.value);
-      resetBtn.onclick = () => { num.value = ''; onEdit(''); };
-
-      ctrlMap.set(flatKey, { num, rng: null, resetBtn, errEl, errId, lblEl: spanLbl, lblKey: part.lblKey, phKey: part.phKey, kind: 'pl' });
-      tools.append(num, resetSpan);
-      lbl.append(spanLbl, tools, errEl);
-      row.append(lbl);
+      ctrl.append(num, resetBtn);
+      field.append(lbl, ctrl, errEl);
+      grid.append(field);
+      plusLParts.push({ ...part, flatKey, errId, lblEl: lbl, num, resetBtn, errEl });
     }
 
-    card.append(title, hint, row);
-    return card;
+    box.append(head, hint, grid);
+    return box;
   }
 
   function buildDom(root) {
     if (mounted) return;
     mounted = true;
     rootEl = root;
-    ctrlMap.clear();
+    root.classList.add('bsu-sheet-host');
+    paramRows.clear();
 
-    let titleEl = byId('v1409Title');
-    if (!titleEl) {
-      titleEl = document.createElement('h2');
-      titleEl.id = 'v1409Title';
-      titleEl.setAttribute('tabindex', '-1');
-    }
-    titleEl.style.margin = '0';
+    const sheet = BSUI.el('div', 'bsu-sheet');
 
-    const hdrBar = document.createElement('div');
-    hdrBar.className = 'v14-tools';
-    hdrBar.style.justifyContent = 'space-between';
-    hdrBar.style.marginBottom = '10px';
-    const titleGroup = document.createElement('div');
-    titleGroup.className = 'v14-tools';
-    const baseBadge = document.createElement('span');
-    baseBadge.id = 'v1409BaseBadge';
-    baseBadge.className = 'badge';
-    const statusBadge = document.createElement('span');
-    statusBadge.id = 'v1409Status';
-    statusBadge.className = 'badge';
-    titleGroup.append(titleEl, baseBadge, statusBadge);
-    hdrBar.append(titleGroup);
+    const hdr = BSUI.createEditorHeader({
+      prefix: 'v1409',
+      titleId: 'v1409Title',
+      statusId: 'v1409Status',
+      descId: 'v1409CombatNote',
+      onId: 'v1409On',
+      onLabelId: 'v1409OnLbl',
+      presetId: 'v1409Preset',
+      presetLabelId: 'v1409PresetLbl',
+      presets: [
+        { value: 'default', optId: 'v1409PreDef' },
+        { value: 'longer', optId: 'v1409PreLonger' },
+      ],
+      badges: [{ id: 'v1409ScopeBadge', className: 'bsu-scope-badge' }],
+      onToggle: checked => {
+        draftFlat.enabled = checked;
+        updateStatus();
+        updatePreview();
+        syncNav();
+      },
+      onApplyPreset: val => applyPreset(val, true),
+      onSave: () => save(),
+      onDiscard: () => discard(),
+    });
 
-    const topTools = document.createElement('div');
-    topTools.className = 'v14-tools';
-    topTools.style.marginBottom = '10px';
+    const conflictNotice = BSUI.createNotice({ id: 'v1409ConflictNote', role: 'alert', tone: 'warn', hidden: true });
+    const loadErr = BSUI.createNotice({
+      id: 'v1409LoadErr',
+      textId: 'v1409LoadErrText',
+      retryId: 'v1409Retry',
+      role: 'alert',
+      tone: 'danger',
+      hidden: true,
+      onAction: () => load({ keepDraft: isDirty() }),
+    });
 
-    const onLbl = document.createElement('label');
-    onLbl.className = 'v14-tools';
-    const onInput = document.createElement('input');
-    onInput.id = 'v1409On';
-    onInput.type = 'checkbox';
-    onInput.className = 'bs-toggle';
-    const onSpan = document.createElement('span');
-    onSpan.id = 'v1409OnLbl';
-    onLbl.append(onInput, onSpan);
+    const live = BSUI.createLiveSummary({
+      id: 'v1409PreviewBox',
+      titleId: 'v1409PreviewTitle',
+      baseId: 'v1409BaseBadge',
+      items: [
+        { key: 'dur', valueId: 'v1409PrevDur', subId: 'v1409PrevCap' },
+        { key: 'end', valueId: 'v1409PrevEndSet', subId: 'v1409PrevRed' },
+        { key: 'rage', valueId: 'v1409PrevRage' },
+        { key: 'scales', valueId: 'v1409PrevScales' },
+      ],
+    });
 
-    const presetWrap = document.createElement('label');
-    presetWrap.className = 'v14-tools';
-    const presetLbl = document.createElement('span');
-    presetLbl.id = 'v1409PresetLbl';
-    const presetSel = document.createElement('select');
-    presetSel.id = 'v1409Preset';
-    for (const [val, oid] of [['default', 'v1409PreDef'], ['longer', 'v1409PreLonger']]) {
-      const opt = document.createElement('option');
-      opt.value = val;
-      opt.id = oid;
-      presetSel.append(opt);
-    }
-    presetWrap.append(presetLbl, presetSel);
+    const grid = BSUI.createGroupGrid();
 
-    const previewBtn = document.createElement('button');
-    previewBtn.id = 'v1409PreviewBtn';
-    previewBtn.type = 'button';
-    previewBtn.className = 'btn-sm';
-    topTools.append(onLbl, presetWrap, previewBtn);
+    const cDur = BSUI.createGroupCard({ id: 'v1409CardDur', titleId: 'v1409Main' });
+    cDur.body.append(makePercentRow('v:' + ROWS[0].id, 'v1409_f_' + ROWS[0].i18n, ROWS[0].min, ROWS[0].max, ROWS[0].id), makePlusLSubBlock(ROWS[1]));
 
-    const combatNote = document.createElement('p');
-    combatNote.id = 'v1409CombatNote';
-    combatNote.className = 'muted';
-    combatNote.style.margin = '0 0 10px';
-
-    const conflictBox = document.createElement('div');
-    conflictBox.id = 'v1409ConflictNote';
-    conflictBox.className = 'warn-banner';
-    conflictBox.setAttribute('role', 'alert');
-    conflictBox.hidden = true;
-    conflictBox.style.marginBottom = '10px';
-
-    const errBox = document.createElement('div');
-    errBox.id = 'v1409LoadErr';
-    errBox.className = 'warn-banner';
-    errBox.setAttribute('role', 'alert');
-    errBox.hidden = true;
-    errBox.style.marginBottom = '10px';
-    const errRow = document.createElement('div');
-    errRow.className = 'v14-tools';
-    errRow.style.justifyContent = 'space-between';
-    const errTxt = document.createElement('span');
-    errTxt.id = 'v1409LoadErrText';
-    const retryBtn = document.createElement('button');
-    retryBtn.id = 'v1409Retry';
-    retryBtn.type = 'button';
-    retryBtn.className = 'btn-sm';
-    errRow.append(errTxt, retryBtn);
-    errBox.append(errRow);
-
-    const previewBox = document.createElement('div');
-    previewBox.id = 'v1409PreviewBox';
-    previewBox.className = 'v14-card';
-    previewBox.hidden = true;
-    previewBox.style.marginBottom = '10px';
-    const prevTitle = document.createElement('strong');
-    prevTitle.id = 'v1409PreviewTitle';
-    previewBox.append(prevTitle);
-    for (const pid of ['v1409PrevDur', 'v1409PrevCap', 'v1409PrevRed', 'v1409PrevRage', 'v1409PrevScales']) {
-      const line = document.createElement('div');
-      line.id = pid;
-      previewBox.append(line);
-    }
-
-    // Duration (#v1409Main) + Standard Cap (separate block)
-    const mainHead = document.createElement('h3');
-    mainHead.id = 'v1409Main';
-    const durGrid = document.createElement('div');
-    durGrid.className = 'v14-row';
-    durGrid.style.marginBottom = '12px';
-    durGrid.append(makePercentControl('v:charge_duration_ms', 'v1409_f_r_duration', 25, 400, 'r_duration'));
-
-    const capBlock = makePlusLBlock(ROWS[1]);
-
-    // Endurance (#v1409Second)
-    const secondHead = document.createElement('h3');
-    secondHead.id = 'v1409Second';
-    const endGrid = document.createElement('div');
-    endGrid.className = 'v14-row';
-    endGrid.style.marginBottom = '12px';
-    endGrid.append(
-      makePercentControl('v:charge_physical_reduction_capped', 'v1409_f_r_physRed', 50, 150, 'r_physRed'),
-      makePercentControl('v:charge_elemental_reduction_capped', 'v1409_f_r_eleRed', 50, 150, 'r_eleRed')
+    const cEnd = BSUI.createGroupCard({ id: 'v1409CardEnd', titleId: 'v1409Second' });
+    const endComp = BSUI.el('div', 'bsu-inspector-out');
+    endComp.id = 'v1409EndCompare';
+    cEnd.body.append(
+      makePercentRow('v:' + ROWS[2].id, 'v1409_f_' + ROWS[2].i18n, ROWS[2].min, ROWS[2].max, ROWS[2].id),
+      makePercentRow('v:' + ROWS[3].id, 'v1409_f_' + ROWS[3].i18n, ROWS[3].min, ROWS[3].max, ROWS[3].id),
+      endComp
     );
 
-    // Details 1: Frenzy and power (#v1409More) — 8 per-charge groups (12 rows)
-    const fpDet = document.createElement('details');
-    fpDet.id = 'v1409ScalesDet';
-    fpDet.style.marginBottom = '8px';
-    const fpSum = document.createElement('summary');
-    fpSum.id = 'v1409More';
-    fpSum.style.cursor = 'pointer';
-    const fpSub = document.createElement('h4');
-    fpSub.id = 'v1409ScalesSub';
-    fpSub.style.margin = '10px 0 6px';
-    const fpGrid = document.createElement('div');
-    fpGrid.className = 'v14-row';
+    const cRage = BSUI.createGroupCard({ id: 'v1409CardRage', titleId: 'v1409RageTitle', descId: 'v1409RageDelayHint' });
+    cRage.body.append(
+      makePercentRow('v:' + ROWS[4].id, 'v1409_f_' + ROWS[4].i18n, ROWS[4].min, ROWS[4].max, ROWS[4].id),
+      makePercentRow('v:' + ROWS[5].id, 'v1409_f_' + ROWS[5].i18n, ROWS[5].min, ROWS[5].max, ROWS[5].id),
+      makePercentRow('v:' + ROWS[6].id, 'v1409_f_' + ROWS[6].i18n, ROWS[6].min, ROWS[6].max, ROWS[6].id)
+    );
+
+    const cScales = BSUI.createGroupCard({
+      id: 'v1409CardScales',
+      titleId: 'v1409More',
+      descId: 'v1409ScalesDesc',
+      fullWidth: true,
+      bodyClass: 'bsu-inner-grid-2',
+    });
     for (const g of SCALE_GROUPS) {
-      fpGrid.append(makePercentControl('sc:' + g.stat, 'v1409_sc_' + g.i18n, 50, 150, g.i18n, g.rows));
+      cScales.body.append(makePercentRow('sc:' + g.stat, 'v1409_sc_' + g.i18n, 50, 150, null));
     }
-    fpDet.append(fpSum, fpSub, fpGrid);
 
-    // Details 2: Rage (separate group)
-    const rageDet = document.createElement('details');
-    rageDet.id = 'v1409RageDet';
-    rageDet.style.marginBottom = '8px';
-    const rageSum = document.createElement('summary');
-    rageSum.id = 'v1409RageSum';
-    rageSum.style.cursor = 'pointer';
-    const rageHint = document.createElement('p');
-    rageHint.id = 'v1409RageHint';
-    rageHint.className = 'muted';
-    rageHint.style.margin = '8px 0';
-    const rageGrid = document.createElement('div');
-    rageGrid.className = 'v14-row';
-    rageGrid.append(
-      makePercentControl('v:rage_loss_delay_seconds', 'v1409_f_r_rageDelay', 10, 300, 'r_rageDelay'),
-      makePercentControl('v:rage_loss_per_second', 'v1409_f_r_rageLoss', 50, 150, 'r_rageLoss'),
-      makePercentControl('v:rage_maximum', 'v1409_f_r_rageMax', 50, 150, 'r_rageMax')
-    );
-    rageDet.append(rageSum, rageHint, rageGrid);
+    groupCards.duration = cDur;
+    groupCards.endurance = cEnd;
+    groupCards.rage = cRage;
+    groupCards.scales = cScales;
 
-    // Details 3: All values table
+    grid.append(cDur.el, cEnd.el, cRage.el, cScales.el);
+
+    const tblCard = BSUI.el('div', 'bsu-table-card');
     const allDet = document.createElement('details');
     allDet.id = 'v1409AllDet';
+    allDet.className = 'bsu-table-details';
     const allSum = document.createElement('summary');
     allSum.id = 'v1409AllSum';
-    allSum.style.cursor = 'pointer';
 
-    const tblTools = document.createElement('div');
-    tblTools.className = 'v14-tools';
-    tblTools.style.margin = '8px 0';
-
-    const catWrap = document.createElement('label');
-    catWrap.className = 'v14-tools';
-    const catLbl = document.createElement('span');
-    catLbl.id = 'v1409CatLbl';
+    const filterBar = BSUI.el('div', 'bsu-filter-bar');
+    filterBar.style.margin = '10px 0';
     const catSel = document.createElement('select');
     catSel.id = 'v1409CatSel';
     for (const [val, oid] of [
@@ -975,35 +840,28 @@ const v14Charges = (() => {
       opt.id = oid;
       catSel.append(opt);
     }
-    catWrap.append(catLbl, catSel);
 
-    const searchWrap = document.createElement('label');
-    searchWrap.className = 'v14-tools';
-    const searchLbl = document.createElement('span');
-    searchLbl.id = 'v1409SearchLbl';
     const searchInput = document.createElement('input');
     searchInput.id = 'v1409Query';
     searchInput.type = 'search';
     searchInput.maxLength = 80;
-    searchWrap.append(searchLbl, searchInput);
 
-    const chgWrap = document.createElement('label');
-    chgWrap.className = 'v14-tools';
+    const chgWrap = BSUI.el('label', 'v14-tools');
     const chgChk = document.createElement('input');
     chgChk.id = 'v1409ChangedOnly';
     chgChk.type = 'checkbox';
-    const chgLbl = document.createElement('span');
+    const chgLbl = BSUI.el('span');
     chgLbl.id = 'v1409ChangedOnlyLbl';
     chgWrap.append(chgChk, chgLbl);
 
-    tblTools.append(catWrap, searchWrap, chgWrap);
+    filterBar.append(catSel, searchInput, chgWrap);
 
-    const region = document.createElement('div');
+    const region = BSUI.el('div', 'bsu-table-region');
     region.id = 'v1409Region';
     region.setAttribute('role', 'region');
     region.setAttribute('tabindex', '0');
 
-    const table = document.createElement('table');
+    const table = BSUI.el('table', 'bsu-table');
     const thead = document.createElement('thead');
     const headRow = document.createElement('tr');
     for (const thId of ['v1409ThName', 'v1409ThCat', 'v1409ThVal', 'v1409ThAct']) {
@@ -1018,144 +876,132 @@ const v14Charges = (() => {
     table.append(thead, tbody);
     region.append(table);
 
-    const pager = document.createElement('div');
-    pager.className = 'v14-tools';
-    pager.style.marginTop = '8px';
-    const prevBtn = document.createElement('button');
-    prevBtn.id = 'v1409PrevBtn';
-    prevBtn.type = 'button';
-    prevBtn.className = 'btn-sm';
-    prevBtn.disabled = true;
-    const pageOut = document.createElement('output');
-    pageOut.id = 'v1409PageOut';
-    pageOut.setAttribute('aria-live', 'polite');
-    pageOut.textContent = '1 / 1';
-    const nextBtn = document.createElement('button');
-    nextBtn.id = 'v1409NextBtn';
-    nextBtn.type = 'button';
-    nextBtn.className = 'btn-sm';
-    nextBtn.disabled = true;
-    pager.append(prevBtn, pageOut, nextBtn);
-
-    allDet.append(allSum, tblTools, region, pager);
-
-    root.replaceChildren(
-      hdrBar, topTools, combatNote, conflictBox, errBox, previewBox,
-      mainHead, durGrid, capBlock,
-      secondHead, endGrid,
-      fpDet, rageDet, allDet
-    );
-
-    onInput.onchange = () => {
-      draftFlat.enabled = Boolean(onInput.checked);
-      updateStatus();
-      updatePreview();
-      syncNav();
-    };
-    presetSel.onchange = () => applyPreset(presetSel.value);
-    previewBtn.onclick = () => { previewOpen = !previewOpen; updatePreview(); };
-    retryBtn.onclick = () => load({ keepDraft: isDirty() });
+    const pager = BSUI.createPager({
+      id: 'v1409Pager',
+      prevId: 'v1409PrevBtn',
+      infoId: 'v1409PageOut',
+      nextId: 'v1409NextBtn',
+      onPrev: () => { if (tablePage > 1) { tablePage--; renderAllTable(); } },
+      onNext: () => { tablePage++; renderAllTable(); },
+    });
 
     catSel.onchange = () => { categoryFilter = catSel.value || 'all'; tablePage = 1; renderAllTable(); };
     searchInput.oninput = () => { searchQuery = searchInput.value || ''; tablePage = 1; renderAllTable(); };
     chgChk.onchange = () => { changedOnly = Boolean(chgChk.checked); tablePage = 1; renderAllTable(); };
-    prevBtn.onclick = () => { if (tablePage > 1) { tablePage--; renderAllTable(); } };
-    nextBtn.onclick = () => { tablePage++; renderAllTable(); };
 
+    allDet.append(allSum, filterBar, region, pager.el);
+    tblCard.append(allDet);
+
+    sheet.append(hdr.el, conflictNotice.el, loadErr.el, live.el, grid, tblCard);
+    root.replaceChildren(sheet);
+
+    ui = { hdr, conflictNotice, loadErr, live, pager, searchInput, catSel };
     applyLocalization();
     syncInputsFromDraft();
   }
 
-  function applyPreset(presetId) {
-    selectedPreset = presetId;
+  function applyPreset(presetId, notify = false) {
+    selectedPreset = presetId || 'default';
     const keepEnabled = Boolean(draftFlat.enabled);
     draftFlat = makeDefaultFlat();
     draftFlat.enabled = keepEnabled;
-    if (presetId === 'longer') {
+    if (selectedPreset === 'longer') {
       draftFlat['v:charge_duration_ms'] = '110';
-    } else if (presetId !== 'default') {
-      const found = (lastMeta?.presets || []).find(p => p.id === presetId);
+    } else if (selectedPreset !== 'default') {
+      const found = (lastMeta?.presets || []).find(p => p.id === selectedPreset);
       if (found && found.values && typeof found.values === 'object') {
         draftFlat = configToFlat({ enabled: keepEnabled, values: found.values, scales: {} });
       }
     }
+    if (ui && ui.hdr.presetSel) ui.hdr.presetSel.value = selectedPreset;
     fieldErrors = {};
     syncInputsFromDraft();
     syncNav();
+    if (notify) {
+      const t = ct();
+      emitToast(t.toastPresetApplied(selectedPreset === 'longer' ? t.presetLonger : t.presetDefault), 'info');
+    }
   }
 
   function applyLocalization() {
     const t = ct();
     const setTxt = (id, text) => { const el = byId(id); if (el) el.textContent = text; };
+
     setTxt('v1409Btn', t.btn);
-    setTxt('v1409Title', t.title);
-    setTxt('v1409BaseBadge', t.baseNote);
-    setTxt('v1409OnLbl', t.on);
-    setTxt('v1409PresetLbl', t.preset);
-    setTxt('v1409PreDef', t.presetDefault);
-    setTxt('v1409PreLonger', t.presetLonger);
-    setTxt('v1409PreviewBtn', t.preview);
-    setTxt('v1409CombatNote', t.combatNote);
-    setTxt('v1409LoadErrText', t.errLoad);
-    setTxt('v1409Retry', t.retry);
-    setTxt('v1409PreviewTitle', t.previewTitle);
-    setTxt('v1409Main', t.main);
+    if (ui) {
+      ui.hdr.localize({
+        title: t.title,
+        desc: t.combatNote,
+        enable: t.on,
+        presetsTitle: t.preset,
+        presetLabels: { default: t.presetDefault, longer: t.presetLonger },
+      });
+      if (ui.hdr.scopeBadges[0]) ui.hdr.scopeBadges[0].textContent = t.leagueScope;
+      ui.loadErr.actionBtn.textContent = t.retry;
+      ui.live.localize({
+        baseNote: t.baseNote,
+        labels: {
+          dur: t.liveColDur,
+          end: t.liveColEnd,
+          rage: t.liveColRage,
+          scales: t.liveColScales,
+        },
+      });
+      ui.pager.localize({ prev: t.prev, next: t.next });
+      ui.searchInput.placeholder = t.search;
+      ui.searchInput.setAttribute('aria-label', t.search);
+      ui.catSel.setAttribute('aria-label', t.category);
+    }
+
+    groupCards.duration?.setHeader(t.main, '');
+    groupCards.endurance?.setHeader(t.second, '');
+    groupCards.rage?.setHeader(t.rageGroupTitle, t.rageDelayHint);
+    groupCards.scales?.setHeader(t.more, t.scalesDesc);
+
     setTxt('v1409StdCapTitle', t.stdCapTitle);
+    setTxt('v1409StdCapBase', `${BSUI.dict().basePrefix} +0 / ${t.stdCapLimitPh}`);
     setTxt('v1409StdCapHint', t.stdCapHint);
-    setTxt('v1409Second', t.second);
-    setTxt('v1409More', t.more);
-    setTxt('v1409ScalesSub', t.scalesGroupTitle);
-    setTxt('v1409RageSum', t.rageGroupTitle);
-    setTxt('v1409RageHint', t.rageDelayHint);
+    for (const part of plusLParts) {
+      const lbl = t[part.lblKey];
+      part.lblEl.textContent = lbl;
+      part.num.setAttribute('aria-label', lbl);
+      if (part.phKey) part.num.placeholder = t[part.phKey];
+      part.resetBtn.setAttribute('aria-label', t.resetFieldAria(lbl));
+    }
+
+    for (const r of ROWS) {
+      if (r.mode === 'PlusL') continue;
+      const rowUi = paramRows.get('v:' + r.id);
+      if (rowUi) rowUi.localize({ label: t[r.i18n], rangeText: `${r.min}–${r.max}%` });
+    }
+    for (const g of SCALE_GROUPS) {
+      const rowUi = paramRows.get('sc:' + g.stat);
+      if (rowUi) {
+        rowUi.localize({
+          label: t[g.i18n],
+          baseText: `${BSUI.dict().basePrefix} 100% · ${t.scalesRowsBadge(g.rows)}`,
+          rangeText: '50–150%',
+        });
+      }
+    }
+
     setTxt('v1409AllSum', t.allValues);
-    setTxt('v1409CatLbl', t.category);
     setTxt('v1409CatAll', t.catAll);
     setTxt('v1409CatDur', t.catDuration);
     setTxt('v1409CatEnd', t.catEndurance);
     setTxt('v1409CatScales', t.catScales);
     setTxt('v1409CatRage', t.catRage);
-    setTxt('v1409SearchLbl', t.search);
     setTxt('v1409ChangedOnlyLbl', t.changedOnly);
     setTxt('v1409ThName', t.thName);
     setTxt('v1409ThCat', t.thCategory);
     setTxt('v1409ThVal', t.thValue);
     setTxt('v1409ThAct', t.thAction);
-    setTxt('v1409PrevBtn', t.prev);
-    setTxt('v1409NextBtn', t.next);
 
-    for (const [, c] of ctrlMap.entries()) {
-      if (c.kind === 'pl') {
-        const lbl = t[c.lblKey];
-        if (c.lblEl) c.lblEl.textContent = lbl;
-        if (c.num) { c.num.setAttribute('aria-label', lbl); c.num.placeholder = t[c.phKey]; }
-        if (c.resetBtn) c.resetBtn.setAttribute('aria-label', t.resetFieldAria(lbl));
-      } else {
-        const lbl = t[c.i18nKey];
-        if (c.lblEl) c.lblEl.textContent = lbl;
-        if (c.metaEl) {
-          c.metaEl.textContent = c.extraBadgeRows > 0
-            ? `${c.min}–${c.max}% · ${t.scalesRowsBadge(c.extraBadgeRows)}`
-            : `${c.min}–${c.max}%`;
-        }
-        if (c.num) { c.num.setAttribute('aria-label', lbl); c.num.placeholder = t.inheritPh; }
-        if (c.rng) c.rng.setAttribute('aria-label', lbl);
-        if (c.resetBtn) c.resetBtn.setAttribute('aria-label', t.resetFieldAria(lbl));
-      }
-    }
-
-    const onEl = byId('v1409On');
-    if (onEl) onEl.setAttribute('aria-label', t.on);
     const reg = byId('v1409Region');
     if (reg) reg.setAttribute('aria-label', t.resultsRegion);
 
-    const v = validateFlat(draftFlat, true);
-    for (const [k, c] of ctrlMap.entries()) {
-      const msg = v.errors[k] || '';
-      if (c.errEl) { c.errEl.textContent = msg; c.errEl.hidden = !msg; }
-    }
-    updateStatus();
-    updatePreview();
-    renderAllTable();
+    validateFlat(draftFlat, true);
+    syncInputsFromDraft();
   }
 
   async function load(opts = {}) {
@@ -1195,6 +1041,7 @@ const v14Charges = (() => {
     } else if (!keepDraft && typeof studioNav !== 'undefined' && typeof studioNav.patchBaseline === 'function') {
       studioNav.patchBaseline(VIEW_KEY, { ...savedFlat });
     }
+    syncNav();
     return true;
   }
 
@@ -1226,7 +1073,7 @@ const v14Charges = (() => {
       loaded = true;
       loadFailed = false;
       fieldErrors = {};
-      syncInputsFromDraft();
+      syncInputsFromDraft(false);
 
       if (typeof studioNav !== 'undefined') {
         if (typeof studioNav.patchBaseline === 'function') studioNav.patchBaseline(VIEW_KEY, accepted);
@@ -1237,6 +1084,7 @@ const v14Charges = (() => {
     } finally {
       saving = false;
       setControlsLocked(false);
+      syncNav();
     }
   }
 
@@ -1244,9 +1092,7 @@ const v14Charges = (() => {
     if (!Array.isArray(keys) || keys.length === 0) return save(opts);
     if (saving || typeof BS14 === 'undefined' || typeof BS14.saveSection !== 'function') return false;
     const partialFlat = { ...savedFlat };
-    for (const k of keys) {
-      if (k in draftFlat) partialFlat[k] = draftFlat[k];
-    }
+    for (const k of keys) { if (k in draftFlat) partialFlat[k] = draftFlat[k]; }
     const v = validateFlat(partialFlat, true);
     if (!v.ok) {
       syncInputsFromDraft();
@@ -1254,7 +1100,7 @@ const v14Charges = (() => {
       return false;
     }
     saving = true;
-    setControlsLocked(true, keys);
+    setControlsLocked(true);
     try {
       const res = await BS14.saveSection(SLUG, v.payload, { skipRevision: !!opts.skipRevision });
       if (!res || !res.ok || !res.data || res.data.ok !== true) {
@@ -1271,7 +1117,7 @@ const v14Charges = (() => {
           patch[k] = acceptedFull[k];
         }
       }
-      syncInputsFromDraft();
+      syncInputsFromDraft(false);
       if (typeof studioNav !== 'undefined') {
         if (typeof studioNav.patchBaseline === 'function') studioNav.patchBaseline(VIEW_KEY, patch);
         if (typeof studioNav.syncUnsavedBar === 'function') studioNav.syncUnsavedBar();
@@ -1279,7 +1125,8 @@ const v14Charges = (() => {
       return true;
     } finally {
       saving = false;
-      setControlsLocked(false, keys);
+      setControlsLocked(false);
+      syncNav();
     }
   }
 
@@ -1287,8 +1134,7 @@ const v14Charges = (() => {
     draftFlat = { ...savedFlat };
     fieldErrors = {};
     selectedPreset = 'default';
-    const preSel = byId('v1409Preset');
-    if (preSel) preSel.value = 'default';
+    if (ui && ui.hdr.presetSel) ui.hdr.presetSel.value = 'default';
     syncInputsFromDraft();
     syncNav();
   }
@@ -1301,6 +1147,7 @@ const v14Charges = (() => {
     buildDom(root);
     applyLocalization();
     load({ signal: activeSignal, keepDraft: isDirty() });
+    BSUI.consumeFocusField(root);
   }
 
   function localize(_root, _curLang) {
@@ -1311,6 +1158,7 @@ const v14Charges = (() => {
   function leave(_root) {
     active = false;
     activeSignal = undefined;
+    ui?.hdr?.closePresets?.();
     loadReq.cancel();
   }
 

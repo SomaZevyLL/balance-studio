@@ -78,6 +78,12 @@ public readonly record struct QuantityEffectiveSnapshot(
     string? Text,
     bool Consistent);
 
+public sealed record FormulaCatalogCounts(
+    int All,
+    int Editable,
+    int Calc,
+    int Diagnostic);
+
 public sealed record FormulaCatalogRowDto(
     int Index,
     string Group,
@@ -89,7 +95,18 @@ public sealed record FormulaCatalogRowDto(
     int Version,
     bool Conflict,
     string? SheetRoute,
-    string? SheetLabel);
+    string? SheetLabel,
+    string Id = "",
+    string Role = "diagnostic",
+    string Tier = "hidden",
+    string Domain = "",
+    string Note = "",
+    string Expression = "",
+    string Takes = "",
+    string Unit = "",
+    string Origin = "",
+    string? CanonicalRoute = null,
+    string? FieldAnchor = null);
 
 public sealed record FormulaCatalogPage(
     bool Available,
@@ -97,7 +114,14 @@ public sealed record FormulaCatalogPage(
     int Total,
     int TotalCatalog,
     int QuantitiesVersion,
-    IReadOnlyList<FormulaCatalogRowDto> Rows);
+    IReadOnlyList<FormulaCatalogRowDto> Rows,
+    FormulaCatalogCounts? Counts = null);
+
+public sealed record FormulaCatalogDetailResult(
+    bool Available,
+    bool Found,
+    int QuantitiesVersion,
+    FormulaCatalogRowDto? Row);
 
 public sealed record FormulaApplyResult(
     bool Ok,
@@ -1025,8 +1049,244 @@ public sealed class FormulaLabEngine : IDisposable
         string DefaultLabelEn,
         string Unit,
         string Takes,
+        string Origin,
+        string Note,
+        string Expression,
         IReadOnlyList<string> ParsedTakes,
         string SearchCorpus);
+
+    readonly record struct CuratedFormulaMeta(string Role, string Tier, string LabelRu, string LabelEn, string? CanonicalRoute = null, string? FieldAnchor = null);
+
+    // Read-only classification of non-editable fx_quantities (33 Calc, 8 Pilot, 24 Reserve; rest = 386 Hidden).
+    // Package 6 is intentionally deferred: Pilot & Reserve stay strictly read-only in Diagnostics.
+    static readonly IReadOnlyDictionary<string, CuratedFormulaMeta> CuratedCatalogMeta =
+        new Dictionary<string, CuratedFormulaMeta>(StringComparer.Ordinal)
+        {
+            // 33 Calculator / Reference formulas (Role = "calc", Tier = "calc")
+            ["accuracy_rating_final"] = new("calc", "calc", "Итоговая меткость", "Final accuracy rating"),
+            ["attack_speed_combined_pct"] = new("calc", "calc", "Суммарная скорость атаки", "Combined attack speed"),
+            ["betrayal_rank_after_release"] = new("calc", "calc", "Освобождение члена Синдиката", "Betrayal rank after release", "#leagues/betrayal/calculations", null),
+            ["character_spell_dodge_chance"] = new("calc", "calc", "Уворот от чар", "Spell dodge chance"),
+            ["chill_shock_effect"] = new("calc", "calc", "Охлаждение и шок от удара по монстру", "Chill and shock effect on monster hit"),
+            ["crit_effective_chance"] = new("calc", "calc", "Фактический шанс крита", "Effective critical strike chance"),
+            ["drop_effective_player_iiq"] = new("calc", "calc", "Эффективное количество предметов", "Effective player item quantity"),
+            ["drop_effective_player_iir"] = new("calc", "calc", "Эффективная редкость предметов", "Effective player item rarity"),
+            ["effective_block_chance"] = new("calc", "calc", "Фактический блок", "Effective block chance"),
+            ["effective_gem_level"] = new("calc", "calc", "Итоговый уровень гема", "Effective gem level"),
+            ["effective_resistance"] = new("calc", "calc", "Итоговое сопротивление", "Effective resistance"),
+            ["effective_suppression_chance"] = new("calc", "calc", "Фактическое подавление", "Effective spell suppression"),
+            ["evasion_chance_clamped"] = new("calc", "calc", "Уклонение в панели персонажа", "Character sheet evasion chance", "#combat/guard", "v1406EvasionInspector"),
+            ["experience_effective_monster_level"] = new("calc", "calc", "Эффективный уровень монстра", "Effective monster level for experience"),
+            ["experience_level_penalty"] = new("calc", "calc", "Штраф опыта за разницу уровней", "Experience level penalty"),
+            ["hit_chance"] = new("calc", "calc", "Шанс попадания", "Hit chance"),
+            ["item_attribute_requirement_scaled"] = new("calc", "calc", "Требования предмета к характеристикам", "Scaled item attribute requirement"),
+            ["item_mod_level_requirement"] = new("calc", "calc", "Требование уровня свойства", "Item modifier level requirement"),
+            ["low_life_threshold_pct"] = new("calc", "calc", "Порог малого запаса здоровья", "Low life threshold"),
+            ["map_area_effective_iiq"] = new("calc", "calc", "Количество предметов на карте", "Effective map item quantity"),
+            ["map_area_effective_iir"] = new("calc", "calc", "Редкость предметов на карте", "Effective map item rarity"),
+            ["map_kill_experience_scaled"] = new("calc", "calc", "Опыт за убийство на карте", "Scaled map kill experience"),
+            ["maximum_life"] = new("calc", "calc", "Максимум здоровья", "Maximum life"),
+            ["maximum_mana"] = new("calc", "calc", "Максимум маны", "Maximum mana"),
+            ["maximum_ward"] = new("calc", "calc", "Максимум оберега", "Maximum ward"),
+            ["monster_armour_pdr_pct"] = new("calc", "calc", "Физическая защита монстра от брони", "Monster physical reduction from armour"),
+            ["progression_monster_experience"] = new("calc", "calc", "Итоговый опыт за монстра", "Final monster kill experience"),
+            ["progression_party_xp_share"] = new("calc", "calc", "Доля опыта члена группы", "Party member experience share", "#combat/party", "v1422CardXp"),
+            ["progression_passive_points"] = new("calc", "calc", "Очки пассивных навыков", "Passive skill points"),
+            ["settlers_shipment_risk_pct"] = new("calc", "calc", "Риск морской доставки", "Settlers shipment risk"),
+            ["skill_multistrike_count"] = new("calc", "calc", "Число ударов Double Strike", "Double Strike hit count"),
+            ["stun_chance"] = new("calc", "calc", "Шанс оглушения", "Stun chance"),
+            ["wave18_delve_rail_finale_waves"] = new("calc", "calc", "Расписание финальных волн Спуска", "Delve finale wave schedule", "#leagues/delve/calculations", null),
+
+            // 8 Pilot candidates (deferred — strictly read-only in Diagnostics)
+            ["bleed_moving_multiplier"] = new("diagnostic", "pilot", "Множитель кровотечения при движении", "Moving bleed damage multiplier"),
+            ["drop_gold_base_for_level"] = new("diagnostic", "pilot", "Базовое золото по уровню зоны", "Base gold drop by area level"),
+            ["harvest_crop_bargain_amount"] = new("diagnostic", "pilot", "Размер сделки урожая Жатвы", "Harvest crop bargain amount"),
+            ["harvest_seed_colour_weight"] = new("diagnostic", "pilot", "Вес цвета семян Жатвы", "Harvest seed colour weight"),
+            ["monster_experience_from_rarity"] = new("diagnostic", "pilot", "Бонус опыта от редкости монстра", "Monster experience bonus from rarity"),
+            ["settlers_shipping_travel_sec"] = new("diagnostic", "pilot", "Время морской доставки Поселенцев", "Settlers shipping travel time"),
+            ["sulphite_infusion_boss_grant"] = new("diagnostic", "pilot", "Выдача сульфита с босса карты", "Sulphite grant from map boss"),
+            ["wave13_scarab_drop_weight"] = new("diagnostic", "pilot", "Вес выпадения скарабеев", "Scarab drop weight"),
+
+            // 24 Reserve candidates (deferred — strictly read-only in Diagnostics)
+            ["atlas_map_mod_effect_pct"] = new("diagnostic", "reserve", "Эффект свойств карт от Атласа", "Atlas map modifier effect"),
+            ["atlas_notable_pack_size_pct"] = new("diagnostic", "reserve", "Размер пачек от значимых узлов Атласа", "Atlas notable pack size"),
+            ["blind_less_pct"] = new("diagnostic", "reserve", "Штраф точности и уклонения от Ослепления", "Blind accuracy and evasion penalty"),
+            ["blood_phylactery_max"] = new("diagnostic", "reserve", "Максимум филактерии крови", "Blood phylactery maximum"),
+            ["corpse_mastery_life_recovery"] = new("diagnostic", "reserve", "Восстановление здоровья от мастерства трупов", "Corpse mastery life recovery"),
+            ["crit_unarmed_multiplier"] = new("diagnostic", "reserve", "Множитель крита без оружия", "Unarmed critical multiplier"),
+            ["culling_strike_life_threshold"] = new("diagnostic", "reserve", "Порог добивания по здоровью", "Culling strike life threshold"),
+            ["cwdt_trigger_threshold"] = new("diagnostic", "reserve", "Порог срабатывания CWDT", "Cast when Damage Taken threshold"),
+            ["drop_gold_rarity_scale"] = new("diagnostic", "reserve", "Влияние редкости на выпадение золота", "Gold drop rarity scaling"),
+            ["drop_penalty_multiplier"] = new("diagnostic", "reserve", "Штраф добычи за разницу уровней", "Level difference drop penalty"),
+            ["flask_ground_consecrated_radius"] = new("diagnostic", "reserve", "Радиус освящённой земли флакона", "Flask consecrated ground radius"),
+            ["flask_kill_charges"] = new("diagnostic", "reserve", "Заряды флаконов за убийство", "Flask charges gained on kill"),
+            ["harvest_plot_pair_count"] = new("diagnostic", "reserve", "Число пар грядок Жатвы", "Harvest plot pair count"),
+            ["knockback_distance_cells"] = new("diagnostic", "reserve", "Дальность отбрасывания в клетках", "Knockback distance in cells"),
+            ["map_drop_chance_iiq_scale"] = new("diagnostic", "reserve", "Масштаб шанса карт от количества предметов", "Map drop chance scaling from IIQ"),
+            ["map_scarab_quantity_factor"] = new("diagnostic", "reserve", "Множитель количества от скарабеев", "Map scarab quantity factor"),
+            ["monster_rupture_duration"] = new("diagnostic", "reserve", "Длительность разрыва на монстрах", "Monster rupture duration"),
+            ["monster_stun_duration_seconds"] = new("diagnostic", "reserve", "Длительность оглушения монстров", "Monster stun duration"),
+            ["rampage_damage_pct"] = new("diagnostic", "reserve", "Бонус урона от Буйства", "Rampage damage bonus"),
+            ["rampage_movement_pct"] = new("diagnostic", "reserve", "Бонус скорости от Буйства", "Rampage movement bonus"),
+            ["taunt_duration_seconds"] = new("diagnostic", "reserve", "Длительность провокации", "Taunt duration"),
+            ["trap_trigger_radius"] = new("diagnostic", "reserve", "Радиус срабатывания ловушек", "Trap trigger radius"),
+            ["wave13_ultimatum_round_radius"] = new("diagnostic", "reserve", "Радиус арены раунда Ультиматума", "Ultimatum round arena radius"),
+            ["wave13_ultimatum_ruin_damage"] = new("diagnostic", "reserve", "Урон разрушения в Ультиматуме", "Ultimatum ruin damage"),
+        };
+
+    // Exact DOM input/control anchors for all 136 editable formulas so "Open field" jumps and pulses directly.
+    static readonly IReadOnlyDictionary<string, string> EditableFieldAnchors =
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            // V14-06 Guard (#combat/guard)
+            ["armour_damage_reduction"] = "v1406_f_r_armour",
+            ["maximum_resistance"] = "v1406_r_maxRes_shift",
+            ["maximum_block_chance"] = "v1406_r_maxBlock_shift",
+            ["maximum_spell_block_chance"] = "v1406_r_maxSpellBlock_shift",
+            ["character_suppression_chance_capped"] = "v1406_f_r_suppChance",
+            ["character_suppression_effect"] = "v1406_f_r_suppEffect",
+            ["critical_damage"] = "v1406_f_r_critDmg",
+            ["crit_damage_factor"] = "v1406_f_r_critFactor",
+            ["critical_strike_chance"] = "v1406_f_r_critChance",
+            ["fortification_duration_seconds"] = "v1406_f_r_fortDur",
+            ["fortification_maximum"] = "v1406_f_r_fortMax",
+            ["fortification_hit_damage_factor"] = "v1406_f_r_fortHit",
+            ["elusive_avoid_pct"] = "v1406_f_r_elusiveAvoid",
+            ["elusive_movement_pct"] = "v1406_f_r_elusiveMove",
+            ["player_stun_duration_seconds"] = "v1406_f_r_stunDur",
+            ["player_block_recovery_seconds"] = "v1406_f_r_blockRec",
+            ["monster_life_regen_per_second"] = "v1406_f_r_monRegen",
+            // V14-07 Ailments (#combat/ailments)
+            ["ignite_base_duration_seconds"] = "v1407_f_r_ignite",
+            ["bleed_base_duration_seconds"] = "v1407_f_r_bleed",
+            ["poison_base_seconds"] = "v1407_f_r_poison",
+            ["chill_duration_seconds"] = "v1407_f_r_chill",
+            ["freeze_duration_seconds"] = "v1407_f_r_freeze",
+            ["shock_duration_seconds"] = "v1407_f_r_shock",
+            ["alternate_ailment_duration_seconds"] = "v1407_f_r_altDur",
+            ["alternate_ailment_effect"] = "v1407_f_r_altEff",
+            ["curse_magnitude_factor"] = "v1407_f_r_curseEff",
+            ["wave15_curse_limit"] = "v1407_f_r_curseCap",
+            ["impale_duration_scaled"] = "v1407_f_r_impaleDur",
+            ["impale_hits_total"] = "v1407_f_r_impaleHits",
+            ["impale_stored_damage"] = "v1407_f_r_impaleDmg",
+            ["withered_stack_chaos_taken_pct"] = "v1407_f_r_withered",
+            ["corrupted_blood_on_hit_dps"] = "v1407_f_r_cbDps",
+            ["player_ailment_action_factor"] = "v1407_f_r_chillSlow",
+            ["ailment_chill_cap"] = "v1407_f_r_chillCap",
+            ["ailment_shock_cap"] = "v1407_f_r_shockCap",
+            ["monster_action_speed_factor"] = "v1407_f_r_monSlow",
+            // V14-08 Recovery (#combat/recovery)
+            ["ward_restoration_delay_seconds"] = "v1408_f_r_wardDelay",
+            ["energy_shield_recharge_delay_seconds"] = "v1408_f_r_esDelay",
+            ["energy_shield_recharge_per_minute"] = "v1408_f_r_esRecharge",
+            ["leech_max_per_instance"] = "v1408_f_r_leechInst",
+            ["leech_max_per_second"] = "v1408_f_r_leechSec",
+            ["recoup_rate_per_second"] = "v1408_f_r_recoupRate",
+            ["mana_recoup_total"] = "v1408_f_r_manaRecoup",
+            ["petrified_blood_deferred_loss"] = "v1408_f_r_pbDeferred",
+            // V14-09 Charges (#combat/charges)
+            ["charge_duration_ms"] = "v1409_f_r_duration",
+            ["charge_maximum_standard"] = "v1409_pl_extra",
+            ["charge_physical_reduction_capped"] = "v1409_f_r_physRed",
+            ["charge_elemental_reduction_capped"] = "v1409_f_r_eleRed",
+            ["rage_loss_delay_seconds"] = "v1409_f_r_rageDelay",
+            ["rage_loss_per_second"] = "v1409_f_r_rageLoss",
+            ["rage_maximum"] = "v1409_f_r_rageMax",
+            // V14-10 Flasks (#combat/flasks)
+            ["flask_max_charges"] = "v1410_f_r_maxCharges",
+            ["flask_charges_per_use"] = "v1410_f_r_chargesPerUse",
+            ["flask_charge_gain_multiplier"] = "v1410_f_r_chargeGain",
+            ["flask_effect_multiplier"] = "v1410_f_r_flaskEffect",
+            ["flask_recovery_amount"] = "v1410_f_r_recoveryAmt",
+            ["utility_flask_duration_seconds"] = "v1410_f_r_utilityDur",
+            ["tincture_burn_per_second"] = "v1410_f_r_tincBurn",
+            ["tincture_cooldown_seconds"] = "v1410_f_r_tincCd",
+            ["tincture_effect_multiplier"] = "v1410_f_r_tincEffect",
+            ["tincture_debuff_interval"] = "v1410_f_r_tincInterval",
+            // V14-11 Skills (#combat/skills)
+            ["vaal_soul_cost_required"] = "v1411_f_r_vaalCost",
+            ["vaal_soul_capacity"] = "v1411_f_r_vaalCap",
+            ["wave13_vaal_souls_per_sec"] = "v1411_f_r_vaalRate",
+            ["mana_cost_final_multiplied"] = "v1411_f_r_manaCost",
+            ["reservation_required_total"] = "v1411_f_r_reserved",
+            ["golem_limit"] = "v1411_f_r_golems",
+            ["totem_shared_limit"] = "v1411_f_r_totems",
+            ["cooldown_recovery_rate"] = "v1411_f_r_cooldown",
+            ["skill_area_radius_percent"] = "v1411_f_r_radius",
+            ["projectile_speed_scaled"] = "v1411_f_r_projSpeed",
+            ["skill_chain_count_final"] = "v1411_f_r_chains",
+            ["righteous_fire_burn_dps"] = "v1411_f_r_rf",
+            ["death_aura_scaled_dps"] = "v1411_f_r_deathAura",
+            // V14-22 Party (#combat/party)
+            ["party_monster_life_+%"] = "v1422_f_r_monsterLife",
+            ["party_item_quantity_factor"] = "v1422_f_r_itemQty",
+            // V14-20 Sockets (#crafting/sockets)
+            ["socket_non_white_chance"] = "v1420_color",
+            // Faustus (#economy/faustus)
+            ["currency_exchange_gold_fee"] = "faustusGoldFee",
+            // V14-39 Mercenaries (#leagues/mercenary/trarthus)
+            ["mercenary_wager_gold_cost"] = "v1439WagerVal",
+            ["mercenary_wager_refund_gold"] = "v1439RefundVal",
+            // V14-17 Sanctum (#leagues/sanctum/formulas)
+            ["wave18_sanctum_flat_loss"] = "v1417_f_r_flatLoss",
+            ["wave18_sanctum_hit_resolve_loss"] = "v1417_f_r_hitLoss",
+            ["wave18_sanctum_trap_loss"] = "v1417_f_r_trapLoss",
+            ["wave18_sanctum_restore_amount"] = "v1417_f_r_restore",
+            ["wave18_sanctum_rooms_visible"] = "v1417_f_r_rooms",
+            ["wave18_sanctum_scaled_merchant"] = "v1417_f_r_merchant",
+            ["wave18_sanctum_aegis_absorb"] = "v1417_f_r_aegisAbsorb",
+            ["wave16_sanctum_inspiration_absorb"] = "v1417_f_r_inspAbsorb",
+            ["wave18_sanctum_armour_mit_pct"] = "v1417_f_r_armourMit",
+            ["wave18_sanctum_es_aegis"] = "v1417_f_r_esAegis",
+            ["wave18_sanctum_evasion_avoid_pct"] = "v1417_f_r_evasion",
+            ["sanctum_defy_death_resolve"] = "v1417_f_r_defyDeath",
+            ["wave18_sanctum_scaled_aureus"] = "v1417_f_r_aureus",
+            // V14-18 Encounters (#leagues/<league>/calculations)
+            ["heist_reveal_marker_cost"] = "v1418_f_r_heistReveal",
+            ["heist_modifier_scaled_value"] = "v1418_f_r_heistMod",
+            ["wave18_heist_alert_clamp_live"] = "v1418_f_r_heistAlert",
+            ["wave18_heist_lockdown_tick_live"] = "v1418_f_r_heistLock",
+            ["ritual_altar_radius_cells"] = "v1418_f_r_ritualRadius",
+            ["wave18_ritual_defer_cost_live"] = "v1418_f_r_ritualDeferCost",
+            ["wave18_ritual_defer_discount"] = "v1418_f_r_ritualDeferDisc",
+            ["wave18_ritual_max_rerolls"] = "v1418_f_r_ritualRerolls",
+            ["wave18_ritual_reroll_cost_live"] = "v1418_f_r_ritualRerollCost",
+            ["wave18_ritual_tribute_of"] = "v1418_f_r_ritualTribute",
+            ["wave18_expedition_blast_radius_live"] = "v1418_f_r_expBlast",
+            ["wave18_expedition_fuse_scale"] = "v1418_f_r_expFuse",
+            ["wave18_expedition_place_range_live"] = "v1418_f_r_expRange",
+            ["wave18_blight_tower_cost_live"] = "v1418_f_r_blightCost",
+            ["wave18_blight_tower_more_mult"] = "v1418_f_r_blightDmg",
+            ["blight_empower_aura_bonus"] = "v1418_f_r_blightAura",
+            ["wave18_harvest_lifeforce_roll"] = "v1418_f_r_harvLife",
+            ["harvest_blossom_drop_chance"] = "v1418_f_r_harvBlossom",
+            ["harvest_grove_xp_scaled"] = "v1418_f_r_harvXp",
+            ["harvest_tier_seed_chance"] = "v1418_f_r_harvTier",
+            ["wave18_delve_pack_mult_live"] = "v1418_f_r_delvePack",
+            ["delve_darkness_dps"] = "v1418_f_r_delveDark",
+            ["delve_flare_duration_sec"] = "v1418_f_r_delveFlare",
+            ["delve_light_radius"] = "v1418_f_r_delveLight",
+            ["delve_dynamite_damage_pct"] = "v1418_f_r_delveDyn",
+            ["delve_reward_depth_quantity_pct"] = "v1418DepthScale",
+            ["wave18_abyss_spawn_chance_live"] = "v1418_f_r_abyssChance",
+            ["abyss_encounter_base_count"] = "v1418_f_r_abyssCount",
+            ["wave18_delirium_splinter_gain_live"] = "v1418_f_r_delirSplint",
+            ["delirium_fog_depth_pct"] = "v1418_f_r_delirFog",
+            ["delirium_monster_depth_pct"] = "v1418_f_r_delirMon",
+            ["wave18_ultimatum_altar_life_live"] = "v1418_f_r_ultLife",
+            ["wave18_ultimatum_conquer_radius"] = "v1418_f_r_ultRadius",
+            ["wave18_ultimatum_survival_live"] = "v1418_f_r_ultSurv",
+            ["ultimatum_exterminate_monster_count"] = "v1418_f_r_ultExt",
+            ["beyond_boss_spawn_chance_pct"] = "v1418_f_r_beyBoss",
+            ["beyond_merge_radius"] = "v1418_f_r_beyMerge",
+            ["beyond_portal_chance_pct"] = "v1418_f_r_beyPortal",
+            ["torment_spirit_taper_less_pct"] = "v1418_f_r_tormTaper",
+            ["torment_spirit_touch_damage_taken_pct"] = "v1418_f_r_tormTouch",
+            ["wave18_incursion_kill_sec_live"] = "v1418_f_r_incKill",
+            ["legion_domain_timer_sec"] = "v1418_f_r_legDomain",
+            ["settlers_shipment_dust_multiplier"] = "v1418_f_r_setDust",
+        };
 
     sealed record CatalogMetaCache(
         int Revision,
@@ -1646,23 +1906,30 @@ public sealed class FormulaLabEngine : IDisposable
         bool editableOnly,
         bool ru,
         LeagueRuntime? league = null,
-        Action? betweenVersionReadsHook = null)
+        Action? betweenVersionReadsHook = null,
+        string role = "all")
     {
         lock (_gate)
         {
             if (IsDisposed)
-                return new(false, 1, 0, 0, Quantities.Version, []);
+                return new(false, 1, 0, 0, Quantities.Version, [], new FormulaCatalogCounts(0, 0, 0, 0));
 
             var meta = EnsureMetaCacheLocked();
             if (meta is null)
-                return new(false, 1, 0, 0, Quantities.Version, []);
+                return new(false, 1, 0, 0, Quantities.Version, [], new FormulaCatalogCounts(0, 0, 0, 0));
 
             var eff = EnsureEffectiveCacheLocked(meta, league, betweenVersionReadsHook);
             string normalizedGroup = string.IsNullOrWhiteSpace(group) ? "all" : group.Trim().ToLowerInvariant();
+            string normalizedRole = string.IsNullOrWhiteSpace(role) ? "all" : role.Trim().ToLowerInvariant();
             string cleanQuery = (query ?? "").Trim();
             string[] queryTokens = cleanQuery.Length == 0
                 ? []
                 : cleanQuery.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+            int countAll = 0;
+            int countEditable = 0;
+            int countCalc = 0;
+            int countDiagnostic = 0;
 
             var matched = new List<CatalogMetaRow>(meta.Rows.Length);
             foreach (var row in meta.Rows)
@@ -1670,11 +1937,20 @@ public sealed class FormulaLabEngine : IDisposable
                 if (normalizedGroup != "all" && !string.Equals(row.Group, normalizedGroup, StringComparison.Ordinal))
                     continue;
 
-                bool editable = IsRowEditableLocked(row.Id, out string? sheetRoute, out string? sheetTitleRu, out string? sheetTitleEn, out string? customRu, out string? customEn);
-                if (editableOnly && !editable)
-                    continue;
+                bool editable = IsRowEditableLocked(row.Id, out _, out string? sheetTitleRu, out string? sheetTitleEn, out string? customRu, out string? customEn);
+                var (rowRole, _) = ResolveRoleAndTier(row.Id, editable);
 
                 if (queryTokens.Length > 0 && !MatchesQuery(row, customRu, customEn, sheetTitleRu, sheetTitleEn, queryTokens))
+                    continue;
+
+                countAll++;
+                if (rowRole == "editable") countEditable++;
+                else if (rowRole == "calc") countCalc++;
+                else countDiagnostic++;
+
+                if (editableOnly && !editable)
+                    continue;
+                if (normalizedRole != "all" && !string.Equals(rowRole, normalizedRole, StringComparison.Ordinal))
                     continue;
 
                 matched.Add(row);
@@ -1688,31 +1964,7 @@ public sealed class FormulaLabEngine : IDisposable
             var pageRows = new List<FormulaCatalogRowDto>(Math.Min(PageSize, Math.Max(0, total - skip)));
             for (int i = skip; i < total && pageRows.Count < PageSize; i++)
             {
-                var row = matched[i];
-                bool editable = IsRowEditableLocked(row.Id, out string? sheetRoute, out string? sheetTitleRu, out string? sheetTitleEn, out string? customRu, out string? customEn);
-                var state = eff.States.TryGetValue(row.Id, out var st)
-                    ? st
-                    : (Active: false, Text: "", Source: "code", Conflict: false);
-
-                string label = ru
-                    ? (customRu ?? row.DefaultLabelRu)
-                    : SanitizeEnLabel(customEn ?? row.DefaultLabelEn, row.Index, row.DomainEn);
-                string? sheetLabel = editable
-                    ? (ru ? sheetTitleRu : (sheetTitleEn is not null && !V14JsonStrict.HasCyrillic(sheetTitleEn) ? sheetTitleEn : sheetRoute))
-                    : null;
-
-                pageRows.Add(new FormulaCatalogRowDto(
-                    Index: row.Index,
-                    Group: row.Group,
-                    Label: label,
-                    Editable: editable,
-                    Source: state.Source,
-                    Active: state.Active,
-                    Text: state.Text,
-                    Version: eff.QuantitiesVersion,
-                    Conflict: state.Conflict,
-                    SheetRoute: editable ? sheetRoute : null,
-                    SheetLabel: sheetLabel));
+                pageRows.Add(BuildCatalogRowDtoLocked(matched[i], eff, ru));
             }
 
             return new FormulaCatalogPage(
@@ -1721,8 +1973,120 @@ public sealed class FormulaLabEngine : IDisposable
                 Total: total,
                 TotalCatalog: meta.Rows.Length,
                 QuantitiesVersion: eff.QuantitiesVersion,
-                Rows: pageRows);
+                Rows: pageRows,
+                Counts: new FormulaCatalogCounts(countAll, countEditable, countCalc, countDiagnostic));
         }
+    }
+
+    public FormulaCatalogDetailResult GetCatalogDetail(
+        string id,
+        bool ru,
+        LeagueRuntime? league = null,
+        Action? betweenVersionReadsHook = null)
+    {
+        if (string.IsNullOrWhiteSpace(id))
+            return new(true, false, Quantities.Version, null);
+
+        lock (_gate)
+        {
+            if (IsDisposed)
+                return new(false, false, Quantities.Version, null);
+
+            var meta = EnsureMetaCacheLocked();
+            if (meta is null)
+                return new(false, false, Quantities.Version, null);
+
+            if (!meta.ById.TryGetValue(id.Trim(), out var row))
+                return new(true, false, Quantities.Version, null);
+
+            var eff = EnsureEffectiveCacheLocked(meta, league, betweenVersionReadsHook);
+            return new(true, true, eff.QuantitiesVersion, BuildCatalogRowDtoLocked(row, eff, ru));
+        }
+    }
+
+    FormulaCatalogRowDto BuildCatalogRowDtoLocked(CatalogMetaRow row, EffectiveStateCache eff, bool ru)
+    {
+        bool editable = IsRowEditableLocked(row.Id, out string? sheetRoute, out string? sheetTitleRu, out string? sheetTitleEn, out string? customRu, out string? customEn);
+        var (rowRole, rowTier) = ResolveRoleAndTier(row.Id, editable);
+        bool hasCurated = CuratedCatalogMeta.TryGetValue(row.Id, out var curated);
+
+        var state = eff.States.TryGetValue(row.Id, out var st)
+            ? st
+            : (Active: false, Text: "", Source: "code", Conflict: false);
+
+        string rawRu = customRu ?? (hasCurated ? curated.LabelRu : row.DefaultLabelRu);
+        string rawEn = customEn ?? (hasCurated ? curated.LabelEn : row.DefaultLabelEn);
+        string label = ru ? rawRu : SanitizeEnLabel(rawEn, row.Index, row.DomainEn);
+        string domain = ru ? row.DomainRu : row.DomainEn;
+        string? sheetLabel = editable
+            ? (ru ? sheetTitleRu : (sheetTitleEn is not null && !V14JsonStrict.HasCyrillic(sheetTitleEn) ? sheetTitleEn : sheetRoute))
+            : null;
+
+        string? canonicalRoute = editable
+            ? ToCanonicalRoute(sheetRoute)
+            : (hasCurated ? curated.CanonicalRoute : null);
+        string? fieldAnchor = editable
+            ? (EditableFieldAnchors.TryGetValue(row.Id, out string? anc) ? anc : null)
+            : (hasCurated ? curated.FieldAnchor : null);
+
+        string safeNote = (!ru && V14JsonStrict.HasCyrillic(row.Note)) ? "" : row.Note;
+        string safeExpr = (!ru && V14JsonStrict.HasCyrillic(row.Expression)) ? "" : row.Expression;
+        string safeTakes = (!ru && V14JsonStrict.HasCyrillic(row.Takes)) ? "" : row.Takes;
+        string safeUnit = (!ru && V14JsonStrict.HasCyrillic(row.Unit)) ? "" : row.Unit;
+        string safeOrigin = (!ru && V14JsonStrict.HasCyrillic(row.Origin)) ? "" : row.Origin;
+
+        return new FormulaCatalogRowDto(
+            Index: row.Index,
+            Group: row.Group,
+            Label: label,
+            Editable: editable,
+            Source: state.Source,
+            Active: state.Active,
+            Text: state.Text,
+            Version: eff.QuantitiesVersion,
+            Conflict: state.Conflict,
+            SheetRoute: editable ? sheetRoute : null,
+            SheetLabel: sheetLabel,
+            Id: row.Id,
+            Role: rowRole,
+            Tier: rowTier,
+            Domain: domain,
+            Note: safeNote,
+            Expression: safeExpr,
+            Takes: safeTakes,
+            Unit: safeUnit,
+            Origin: safeOrigin,
+            CanonicalRoute: canonicalRoute,
+            FieldAnchor: fieldAnchor);
+    }
+
+    static (string Role, string Tier) ResolveRoleAndTier(string id, bool editable)
+    {
+        if (editable)
+            return ("editable", "editable");
+        if (CuratedCatalogMeta.TryGetValue(id, out var curated))
+            return (curated.Role, curated.Tier);
+        return ("diagnostic", "hidden");
+    }
+
+    static string? ToCanonicalRoute(string? sheetRoute)
+    {
+        if (string.IsNullOrWhiteSpace(sheetRoute)) return null;
+        return sheetRoute switch
+        {
+            "difficulty/guard" => "#combat/guard",
+            "difficulty/ailments" => "#combat/ailments",
+            "difficulty/recovery" => "#combat/recovery",
+            "difficulty/charges" => "#combat/charges",
+            "difficulty/flasks" => "#combat/flasks",
+            "gems/skills" => "#combat/skills",
+            "difficulty/party" => "#combat/party",
+            "difficulty/formulas" => "#combat/formulas",
+            "crafting/sockets" => "#crafting/sockets",
+            "gamba/faustus" => "#economy/faustus",
+            _ when sheetRoute.StartsWith("leagues/", StringComparison.Ordinal) => "#" + sheetRoute,
+            _ => "#" + sheetRoute,
+        };
     }
 
     static string SanitizeEnLabel(string label, int index, string domainEn) =>
@@ -1826,13 +2190,18 @@ public sealed class FormulaLabEngine : IDisposable
             string unit = raw.TryGetValue("unit", out object? uObj) && uObj is string us ? us : "";
             string takes = raw.TryGetValue("takes", out object? tObj) && tObj is string ts ? ts : "";
             string origin = raw.TryGetValue("origin", out object? oObj) && oObj is string os ? os : "";
+            string note = raw.TryGetValue("note", out object? nObj) && nObj is string ns ? ns : "";
+            string expression = raw.TryGetValue("expression", out object? eObj) && eObj is string es ? es : "";
             var parsedTakes = FormulaTemplateEngine.ParseTakes(takes);
 
             var (group, domainRu, domainEn, synonyms) = ClassifyFormula(id, origin);
             string defaultRu = $"Расчёт №{index} · {domainRu}";
             string defaultEn = $"Calculation #{index} · {domainEn}";
             string spacedId = id.Replace('_', ' ');
-            string corpus = $"{index} #{index} {id} {spacedId} {defaultRu} {defaultEn} {domainRu} {domainEn} {synonyms} {origin}";
+            string curatedText = CuratedCatalogMeta.TryGetValue(id, out var curated)
+                ? $"{curated.LabelRu} {curated.LabelEn} {curated.Tier}"
+                : "";
+            string corpus = $"{index} #{index} {id} {spacedId} {curatedText} {defaultRu} {defaultEn} {domainRu} {domainEn} {synonyms} {origin} {note}";
 
             var entry = new CatalogMetaRow(
                 Index: index,
@@ -1844,6 +2213,9 @@ public sealed class FormulaLabEngine : IDisposable
                 DefaultLabelEn: defaultEn,
                 Unit: unit,
                 Takes: takes,
+                Origin: origin,
+                Note: note,
+                Expression: expression,
                 ParsedTakes: parsedTakes,
                 SearchCorpus: corpus);
 

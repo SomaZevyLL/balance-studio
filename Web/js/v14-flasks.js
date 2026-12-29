@@ -1,55 +1,60 @@
 // Balance Studio V14-10 Flasks and tinctures (7075 Admin only; never loaded on 7076).
-// Classic script, pure DOM API only, uses BS14.getSection / BS14.saveSection via apiRequest(), never resets studioSignal.
+// Classic script, pure DOM API only, uses BSUI + BS14.getSection / BS14.saveSection via apiRequest().
 const V14_FLASKS_I18N = {
   ru: {
     btn: 'Флаконы и настойки',
     title: 'Флаконы и настойки',
-    main: 'Расход',
-    second: 'Восстановление',
+    main: 'Расход и заряды',
+    second: 'Восстановление и длительность',
     more: 'Настойки',
     on: 'Включить',
-    preset: 'Набор',
-    presetDefault: 'Исходный',
-    presetReserve: 'Запас',
-    preview: 'Примерить',
-    allValues: 'Все значения',
+    preset: 'Пресеты раздела',
+    presetDefault: 'Исходный (база 100%)',
+    presetReserve: 'Запас (вместимость 110%)',
+    allValues: 'Сводная таблица всех параметров',
     search: 'Поиск',
     changedOnly: 'Только изменённые',
     category: 'Категория',
     catAll: 'Все категории',
-    catCost: 'Расход',
-    catRecovery: 'Восстановление',
+    catCost: 'Расход и заряды',
+    catRecovery: 'Восстановление и длительность',
     catTinctures: 'Настойки',
     prev: 'Назад',
     next: 'Далее',
     retry: 'Повторить',
     noResults: 'Ничего не найдено',
-    baseNote: '100% = исходное',
-    inheritPh: '100%',
+    baseNote: 'База: стандартная игра (100%)',
+    leagueScope: 'Слой лиги',
     statusOff: 'Выключено',
     statusOn: 'Активно',
     statusIdle: 'Включено без правок',
     combatNote: 'Расход округляется не ниже 1 для платных флаконов; нулевой источник не создаёт заряды, а расход не может превышать вместимость.',
+    costDesc: 'Вместимость, стоимость применения и скорость получения зарядов флаконов.',
+    recoveryDesc: 'Сила эффектов, объём восстановления и длительность вспомогательных флаконов.',
+    tincturesDesc: 'Сгорание маны, перезарядка, сила и интервал истощения для настоек.',
+    liveColUses: 'Типовые флаконы (применения и остаток)',
+    liveColSmall: 'Малый расход и набор',
+    liveColEffect: 'Сила и длительность',
+    liveColTinc: 'Настойки',
+    liveUsesVal: (u1, rem1, c1, m1, u2, rem2, c2, m2) => `60/80 → ${c1}/${m1} (${u1} прим., ост. ${rem1}) · 15/45 → ${c2}/${m2} (${u2} прим., ост. ${rem2})`,
+    liveUsesBad: msg => `Ошибка пары: ${msg}`,
+    liveSmallVal: (costPct, oneVal, fiveVal, gainPct) => `Расход ${costPct}%: 0 → 0, 1 → ${oneVal}, 5 → ${fiveVal} · набор ${gainPct}%`,
+    liveEffVal: (effPct, recPct, durPct, durSec) => `Сила ${effPct}% · восст. ${recPct}% · 4 с → ${durSec} с (${durPct}%)`,
+    liveTincVal: (burnPct, cdSec, effPct, intSec) => `Сгорание ${burnPct}% · перезарядка ${cdSec} с · сила ${effPct}% · интервал ${intSec} с`,
     thName: 'Название',
     thCategory: 'Категория',
     thValue: 'Значение',
     thAction: 'Сброс',
     resultsRegion: 'Все параметры флаконов и настоек',
-    resetFieldAria: lbl => `Вернуть исходное значение: ${lbl}`,
-    loading: 'Загрузка параметров флаконов…',
+    resetFieldAria: lbl => `Вернуть базовое значение: ${lbl}`,
     errLoad: 'Не удалось загрузить параметры флаконов и настоек.',
     errSave: 'Не удалось сохранить параметры флаконов и настоек.',
     errConflict: 'Настройки изменились в другой вкладке или конфликтуют с внешним слоем. Обновите раздел и повторите.',
-    errInt: (min, max) => `Введите целое число от ${min} до ${max} или оставьте пустым.`,
+    errInt: (min, max) => `Введите целое число от ${min} до ${max}.`,
     errPairOverflow: (cost, max, baseCost, baseMax) => `Расход (${cost}) превышает вместимость (${max}) для флакона ${baseCost}/${baseMax}. Уменьшите расход или увеличьте вместимость.`,
     errPairIncomplete: 'Без полного каталога флаконов нельзя повышать расход или снижать вместимость.',
     toastSaved: 'Настройки флаконов и настоек сохранены.',
-    previewTitle: 'Пример расчёта до и после',
-    prevPairOk: (cost, max) => `Проверка пар расход ≤ вместимость (образец 60/80): ${cost} / ${max} · допустимо`,
-    prevPairBad: msg => `Ошибка проверки пар: ${msg}`,
-    prevSmallLine: (costPct, oneVal, fiveVal) => `Малый расход (${costPct}%): 0 → 0 · 1 → ${oneVal} · 5 → ${fiveVal}`,
-    prevEffectLine: (effPct, recPct, durPct, durSec) => `Действие: сила ${effPct}% · восстановление ${recPct}% · длительность (${durPct}%) 4 с → ${durSec} с`,
-    prevTincLine: (burnPct, cdPct, cdSec, effPct, intPct, intSec) => `Настойки: сгорание ${burnPct}% · перезарядка (${cdPct}%) 6 с → ${cdSec} с · сила ${effPct}% · интервал (${intPct}%) 1 с → ${intSec} с`,
+    toastPresetApplied: name => `Пресет «${name}» применён к черновику.`,
     r_maxCharges: 'Вместимость',
     r_chargesPerUse: 'Зарядов за применение',
     r_chargeGain: 'Получение зарядов',
@@ -64,52 +69,57 @@ const V14_FLASKS_I18N = {
   en: {
     btn: 'Flasks and tinctures',
     title: 'Flasks and tinctures',
-    main: 'Cost',
-    second: 'Recovery',
+    main: 'Cost and charges',
+    second: 'Recovery and duration',
     more: 'Tinctures',
     on: 'Enable',
-    preset: 'Preset',
-    presetDefault: 'Default',
-    presetReserve: 'Reserve',
-    preview: 'Preview',
-    allValues: 'All values',
+    preset: 'Section presets',
+    presetDefault: 'Default (base 100%)',
+    presetReserve: 'Reserve (capacity 110%)',
+    allValues: 'All parameters summary table',
     search: 'Search',
     changedOnly: 'Changed only',
     category: 'Category',
     catAll: 'All categories',
-    catCost: 'Cost',
-    catRecovery: 'Recovery',
+    catCost: 'Cost and charges',
+    catRecovery: 'Recovery and duration',
     catTinctures: 'Tinctures',
     prev: 'Previous',
     next: 'Next',
     retry: 'Retry',
     noResults: 'No results',
-    baseNote: '100% = original',
-    inheritPh: '100%',
+    baseNote: 'Base: standard game (100%)',
+    leagueScope: 'League layer',
     statusOff: 'Disabled',
     statusOn: 'Active',
     statusIdle: 'Enabled with no edits',
     combatNote: 'Charge cost rounds to at least 1 for paid uses; zero sources never grant charges, and scaled cost cannot exceed scaled capacity.',
+    costDesc: 'Maximum charges, per-use charge cost, and charge gain scaling for flasks.',
+    recoveryDesc: 'Flask effect power, life/mana recovery amount, and utility flask duration.',
+    tincturesDesc: 'Mana burn rate, cooldown, effect scaling, and debuff interval for tinctures.',
+    liveColUses: 'Typical flasks (uses & remainder)',
+    liveColSmall: 'Small cost & gain',
+    liveColEffect: 'Effect & duration',
+    liveColTinc: 'Tinctures',
+    liveUsesVal: (u1, rem1, c1, m1, u2, rem2, c2, m2) => `60/80 → ${c1}/${m1} (${u1} use, rem ${rem1}) · 15/45 → ${c2}/${m2} (${u2} uses, rem ${rem2})`,
+    liveUsesBad: msg => `Pair check failed: ${msg}`,
+    liveSmallVal: (costPct, oneVal, fiveVal, gainPct) => `Cost ${costPct}%: 0 → 0, 1 → ${oneVal}, 5 → ${fiveVal} · gain ${gainPct}%`,
+    liveEffVal: (effPct, recPct, durPct, durSec) => `Effect ${effPct}% · recovery ${recPct}% · 4 s → ${durSec} s (${durPct}%)`,
+    liveTincVal: (burnPct, cdSec, effPct, intSec) => `Burn ${burnPct}% · cooldown ${cdSec} s · effect ${effPct}% · interval ${intSec} s`,
     thName: 'Name',
     thCategory: 'Category',
     thValue: 'Value',
     thAction: 'Reset',
     resultsRegion: 'All flask and tincture parameters',
-    resetFieldAria: lbl => `Reset to default: ${lbl}`,
-    loading: 'Loading flask settings…',
+    resetFieldAria: lbl => `Reset to base value: ${lbl}`,
     errLoad: 'Could not load flask and tincture settings.',
     errSave: 'Could not save flask and tincture settings.',
     errConflict: 'Settings changed elsewhere or conflict with an external layer. Refresh and retry.',
-    errInt: (min, max) => `Enter a whole number from ${min} to ${max}, or leave blank.`,
+    errInt: (min, max) => `Enter a whole number from ${min} to ${max}.`,
     errPairOverflow: (cost, max, baseCost, baseMax) => `Scaled cost (${cost}) exceeds scaled capacity (${max}) for flask pair ${baseCost}/${baseMax}. Lower cost or raise capacity.`,
     errPairIncomplete: 'Without full flask catalog coverage, increasing cost or lowering capacity is blocked.',
     toastSaved: 'Flask and tincture settings saved.',
-    previewTitle: 'Before and after preview',
-    prevPairOk: (cost, max) => `Cost <= capacity pair check (60/80 sample): ${cost} / ${max} · valid`,
-    prevPairBad: msg => `Pair check failed: ${msg}`,
-    prevSmallLine: (costPct, oneVal, fiveVal) => `Small charges (${costPct}%): 0 → 0 · 1 → ${oneVal} · 5 → ${fiveVal}`,
-    prevEffectLine: (effPct, recPct, durPct, durSec) => `Effect: flask ${effPct}% · recovery ${recPct}% · utility duration (${durPct}%) 4 s → ${durSec} s`,
-    prevTincLine: (burnPct, cdPct, cdSec, effPct, intPct, intSec) => `Tinctures: burn ${burnPct}% · cooldown (${cdPct}%) 6 s → ${cdSec} s · effect ${effPct}% · interval (${intPct}%) 1 s → ${intSec} s`,
+    toastPresetApplied: name => `Preset "${name}" applied to draft.`,
     r_maxCharges: 'Capacity',
     r_chargesPerUse: 'Charges per use',
     r_chargeGain: 'Charge gain',
@@ -155,12 +165,18 @@ const v14Flasks = (() => {
   let activeSignal = undefined;
   let rootEl = null;
   let selectedPreset = 'default';
-  let previewOpen = false;
   let searchQuery = '';
   let categoryFilter = 'all';
   let changedOnly = false;
   let tablePage = 1;
   let lastMeta = null;
+
+  let hdr = null;
+  let liveSummary = null;
+  let pairWarn = null;
+  let loadErrNotice = null;
+  let pagerUi = null;
+  const groupCards = new Map();
 
   function makeDefaultFlat() {
     const f = { enabled: false };
@@ -308,63 +324,53 @@ const v14Flasks = (() => {
     if (typeof studioNav !== 'undefined' && typeof studioNav.refresh === 'function') {
       studioNav.refresh(VIEW_KEY);
     }
+    updateHeaderDirty();
+  }
+
+  function updateHeaderDirty() {
+    if (!hdr) return;
+    const res = validateFlat(draftFlat, false);
+    hdr.setDirtyState({ dirty: isDirty(), valid: res.ok, saving });
   }
 
   function setControlsLocked(locked, keys) {
-    const onEl = byId('v1410On');
-    const preEl = byId('v1410Preset');
     if (!keys) {
-      if (onEl) onEl.disabled = locked;
-      if (preEl) preEl.disabled = locked;
+      if (hdr) hdr.setLocked(locked);
       for (const c of ctrlMap.values()) {
-        if (c.num) c.num.disabled = locked;
-        if (c.rng) c.rng.disabled = locked;
-        if (c.resetBtn) c.resetBtn.disabled = locked;
+        c.ui.sync(draftFlat[c.flatKey] ?? '', fieldErrors[c.flatKey] || '', locked);
       }
+      if (!locked) updateHeaderDirty();
       return;
     }
     const keySet = new Set(keys);
-    if (keySet.has('enabled') && onEl) onEl.disabled = locked;
+    if (keySet.has('enabled') && hdr?.onInput) hdr.onInput.disabled = locked;
     for (const [k, c] of ctrlMap.entries()) {
       if (!keySet.has(k)) continue;
-      if (c.num) c.num.disabled = locked;
-      if (c.rng) c.rng.disabled = locked;
-      if (c.resetBtn) c.resetBtn.disabled = locked;
+      c.ui.sync(draftFlat[k] ?? '', fieldErrors[k] || '', locked);
+    }
+    if (!locked) updateHeaderDirty();
+  }
+
+  function updateGroupCounters() {
+    const counts = { cost: 0, recovery: 0, tinctures: 0 };
+    for (const r of ROWS) {
+      if ((draftFlat['v:' + r.id] || '').trim() !== '') counts[r.group]++;
+    }
+    for (const [g, card] of groupCards.entries()) {
+      card.setEditCount(counts[g] || 0);
     }
   }
 
   function syncInputsFromDraft() {
-    const onEl = byId('v1410On');
-    if (onEl) onEl.checked = Boolean(draftFlat.enabled);
-
+    if (hdr?.onInput) hdr.onInput.checked = Boolean(draftFlat.enabled);
     for (const [k, c] of ctrlMap.entries()) {
-      const valStr = draftFlat[k] ?? '';
-      if (c.num && c.num.value !== valStr) c.num.value = valStr;
-      if (c.rng) {
-        const trimmed = valStr.trim();
-        if (trimmed === '') {
-          c.rng.value = '100';
-        } else {
-          const n = Number(trimmed);
-          if (Number.isFinite(n) && n >= Number(c.rng.min) && n <= Number(c.rng.max)) c.rng.value = String(n);
-        }
-      }
-      if (c.resetBtn) c.resetBtn.hidden = valStr.trim() === '';
-      const errText = fieldErrors[k] || '';
-      if (c.errEl) { c.errEl.textContent = errText; c.errEl.hidden = !errText; }
-      if (c.num) {
-        if (errText) {
-          c.num.setAttribute('aria-invalid', 'true');
-          c.num.setAttribute('aria-describedby', c.errId);
-        } else {
-          c.num.removeAttribute('aria-invalid');
-          c.num.removeAttribute('aria-describedby');
-        }
-      }
+      c.ui.sync(draftFlat[k] ?? '', fieldErrors[k] || '', saving);
     }
     updateStatus();
     updatePreview();
     renderAllTable();
+    updateGroupCounters();
+    updateHeaderDirty();
   }
 
   function updateStatus() {
@@ -374,28 +380,15 @@ const v14Flasks = (() => {
     const hasEdits = Object.keys(res.payload.values).length > 0;
     const isAct = Boolean(draftFlat.enabled) && hasEdits;
 
-    const statusBadge = byId('v1410Status');
-    if (statusBadge) {
-      statusBadge.textContent = !draftFlat.enabled ? t.statusOff : (isAct ? t.statusOn : t.statusIdle);
-      statusBadge.className = 'badge' + (isAct ? ' ok' : '');
+    if (hdr) {
+      hdr.setStatus(!draftFlat.enabled ? t.statusOff : (isAct ? t.statusOn : t.statusIdle), isAct ? 'ok' : '');
     }
-
-    const pairWarn = byId('v1410PairWarn');
-    if (pairWarn) {
-      pairWarn.textContent = pairErrorMsg;
-      pairWarn.hidden = !pairErrorMsg;
-    }
-
-    const errBox = byId('v1410LoadErr');
-    if (errBox) errBox.hidden = !loadFailed;
+    if (pairWarn) pairWarn.set(pairErrorMsg, Boolean(pairErrorMsg), 'danger');
+    if (loadErrNotice) loadErrNotice.set(t.errLoad, loadFailed, 'danger');
   }
 
   function updatePreview() {
-    const box = byId('v1410PreviewBox');
-    if (!box) return;
-    box.hidden = !previewOpen;
-    if (!previewOpen) return;
-
+    if (!liveSummary) return;
     const t = ft();
     const res = validateFlat(draftFlat, false);
     const v = res.payload.values;
@@ -403,6 +396,7 @@ const v14Flasks = (() => {
 
     const maxPct = v.flask_max_charges ?? 100;
     const costPct = v.flask_charges_per_use ?? 100;
+    const gainPct = v.flask_charge_gain_multiplier ?? 100;
     const effPct = v.flask_effect_multiplier ?? 100;
     const recPct = v.flask_recovery_amount ?? 100;
     const durPct = v.utility_flask_duration_seconds ?? 100;
@@ -411,15 +405,39 @@ const v14Flasks = (() => {
     const tEffPct = v.tincture_effect_multiplier ?? 100;
     const intPct = v.tincture_debuff_interval ?? 100;
 
-    const pairLine = res.pairError
-      ? t.prevPairBad(res.pairError)
-      : t.prevPairOk(scaleIntMin1(60, costPct), scaleIntMin1(80, maxPct));
+    const c1 = scaleIntMin1(60, costPct);
+    const m1 = scaleIntMin1(80, maxPct);
+    const u1 = c1 > 0 ? Math.floor(m1 / c1) : 0;
+    const rem1 = c1 > 0 ? m1 - u1 * c1 : m1;
 
-    const setLine = (id, text) => { const el = byId(id); if (el) el.textContent = text; };
-    setLine('v1410PrevPair', pairLine);
-    setLine('v1410PrevSmall', t.prevSmallLine(costPct, scaleIntMin1(1, costPct), scaleIntMin1(5, costPct)));
-    setLine('v1410PrevEff', t.prevEffectLine(effPct, recPct, durPct, r2(4 * durPct / 100)));
-    setLine('v1410PrevTinc', t.prevTincLine(burnPct, cdPct, r2(6 * cdPct / 100), tEffPct, intPct, r2(1 * intPct / 100)));
+    const c2 = scaleIntMin1(15, costPct);
+    const m2 = scaleIntMin1(45, maxPct);
+    const u2 = c2 > 0 ? Math.floor(m2 / c2) : 0;
+    const rem2 = c2 > 0 ? m2 - u2 * c2 : m2;
+
+    if (res.pairError) {
+      liveSummary.setMetric('uses', t.liveUsesBad(res.pairError), { tone: 'danger' });
+    } else {
+      liveSummary.setMetric('uses', t.liveUsesVal(u1, rem1, c1, m1, u2, rem2, c2, m2), {
+        tone: (costPct !== 100 || maxPct !== 100) ? 'accent' : '',
+      });
+    }
+
+    liveSummary.setMetric(
+      'small',
+      t.liveSmallVal(costPct, scaleIntMin1(1, costPct), scaleIntMin1(5, costPct), gainPct),
+      { tone: (costPct !== 100 || gainPct !== 100) ? 'accent' : '' }
+    );
+    liveSummary.setMetric(
+      'eff',
+      t.liveEffVal(effPct, recPct, durPct, r2(4 * durPct / 100)),
+      { tone: (effPct !== 100 || recPct !== 100 || durPct !== 100) ? 'accent' : '' }
+    );
+    liveSummary.setMetric(
+      'tinc',
+      t.liveTincVal(burnPct, r2(6 * cdPct / 100), tEffPct, r2(1 * intPct / 100)),
+      { tone: (burnPct !== 100 || cdPct !== 100 || tEffPct !== 100 || intPct !== 100) ? 'accent' : '' }
+    );
   }
 
   function categoryLabel(group) {
@@ -432,9 +450,6 @@ const v14Flasks = (() => {
 
   function renderAllTable() {
     const tbody = byId('v1410Rows');
-    const pagerOut = byId('v1410PageOut');
-    const prevBtn = byId('v1410PrevBtn');
-    const nextBtn = byId('v1410NextBtn');
     if (!tbody) return;
 
     const t = ft();
@@ -444,8 +459,7 @@ const v14Flasks = (() => {
       const raw = draftFlat['v:' + r.id]?.trim() || '';
       if (changedOnly && !raw) return false;
       if (!q) return true;
-      const catText = `${V14_FLASKS_I18N.ru.catTinctures} ${V14_FLASKS_I18N.en.catTinctures}`;
-      const extra = r.group === 'tinctures' ? ' ' + catText : '';
+      const extra = r.group === 'tinctures' ? ` ${V14_FLASKS_I18N.ru.catTinctures} ${V14_FLASKS_I18N.en.catTinctures}` : '';
       return `${V14_FLASKS_I18N.ru[r.i18n]} ${V14_FLASKS_I18N.en[r.i18n]}${extra}`.toLowerCase().includes(q);
     });
 
@@ -473,15 +487,14 @@ const v14Flasks = (() => {
         const tdCat = document.createElement('td');
         tdCat.textContent = categoryLabel(r.group);
         const tdVal = document.createElement('td');
+        tdVal.className = raw !== '' ? 'mono' : 'muted';
         tdVal.textContent = raw === '' ? '100%' : raw + '%';
         const tdAct = document.createElement('td');
-        const span = document.createElement('span');
         const rst = document.createElement('button');
         rst.type = 'button';
-        rst.className = 'btn-sm';
+        rst.className = 'bsu-reset-btn' + (raw !== '' ? ' is-active' : '');
         rst.textContent = '↺';
-        rst.hidden = raw === '';
-        rst.disabled = saving;
+        rst.disabled = saving || raw === '';
         rst.setAttribute('aria-label', t.resetFieldAria(t[r.i18n]));
         rst.onclick = () => {
           draftFlat[key] = '';
@@ -490,105 +503,41 @@ const v14Flasks = (() => {
           syncInputsFromDraft();
           syncNav();
         };
-        span.append(rst);
-        tdAct.append(span);
+        tdAct.append(rst);
         tr.append(tdName, tdCat, tdVal, tdAct);
         tbody.append(tr);
       }
     }
 
-    if (pagerOut) pagerOut.textContent = `${tablePage} / ${totalPages}`;
-    if (prevBtn) prevBtn.disabled = tablePage <= 1;
-    if (nextBtn) nextBtn.disabled = tablePage >= totalPages;
+    if (pagerUi) pagerUi.update(tablePage, totalPages, loading);
   }
 
   function makeFieldControl(spec) {
     const flatKey = 'v:' + spec.id;
     const inputId = 'v1410_f_' + spec.i18n;
-    const rangeId = inputId + '_rng';
-    const errId = inputId + '_err';
-
-    const wrap = document.createElement('label');
-    wrap.setAttribute('for', inputId);
-
-    const head = document.createElement('div');
-    head.className = 'v14-tools';
-    head.style.justifyContent = 'space-between';
-    const nameEl = document.createElement('span');
-    nameEl.id = inputId + '_lbl';
-    const rangeMeta = document.createElement('small');
-    rangeMeta.className = 'muted';
-    rangeMeta.textContent = `${spec.min}–${spec.max}%`;
-    head.append(nameEl, rangeMeta);
-
-    const controls = document.createElement('div');
-    controls.className = 'v14-tools';
-
-    const rng = document.createElement('input');
-    rng.id = rangeId;
-    rng.type = 'range';
-    rng.min = String(spec.min);
-    rng.max = String(spec.max);
-    rng.step = '1';
-    rng.value = '100';
-
-    const num = document.createElement('input');
-    num.id = inputId;
-    num.type = 'number';
-    num.min = String(spec.min);
-    num.max = String(spec.max);
-    num.step = '1';
-    num.placeholder = '100%';
-
-    const resetSpan = document.createElement('span');
-    const resetBtn = document.createElement('button');
-    resetBtn.type = 'button';
-    resetBtn.className = 'btn-sm';
-    resetBtn.textContent = '↺';
-    resetBtn.hidden = true;
-    resetSpan.append(resetBtn);
-
-    const errEl = document.createElement('small');
-    errEl.id = errId;
-    errEl.className = 'muted';
-    errEl.setAttribute('role', 'alert');
-    errEl.hidden = true;
-
-    const onEdit = valStr => {
-      const trimmed = String(valStr ?? '').trim();
-      draftFlat[flatKey] = trimmed === '100' ? '' : String(valStr ?? '');
-      const v = validateFlat(draftFlat, true);
-      for (const [k, c] of ctrlMap.entries()) {
-        const msg = v.errors[k] || '';
-        if (c.errEl) { c.errEl.textContent = msg; c.errEl.hidden = !msg; }
-        if (c.num) {
-          if (msg) {
-            c.num.setAttribute('aria-invalid', 'true');
-            c.num.setAttribute('aria-describedby', c.errId);
-          } else {
-            c.num.removeAttribute('aria-invalid');
-            c.num.removeAttribute('aria-describedby');
-          }
-        }
-      }
-      resetBtn.hidden = draftFlat[flatKey].trim() === '';
-      const n = Number(trimmed);
-      if (trimmed === '') rng.value = '100';
-      else if (Number.isInteger(n) && n >= spec.min && n <= spec.max) rng.value = String(n);
-      updateStatus();
-      updatePreview();
-      renderAllTable();
-      syncNav();
-    };
-
-    rng.oninput = () => { num.value = rng.value === '100' ? '' : rng.value; onEdit(num.value); };
-    num.oninput = () => onEdit(num.value);
-    resetBtn.onclick = () => { num.value = ''; rng.value = '100'; onEdit(''); };
-
-    ctrlMap.set(flatKey, { num, rng, resetBtn, errEl, errId, lblEl: nameEl, spec });
-    controls.append(rng, num, resetSpan);
-    wrap.append(head, controls, errEl);
-    return wrap;
+    const ui = BSUI.createParamRow({
+      formulaId: spec.id,
+      fieldKey: flatKey,
+      inputId,
+      rangeId: inputId + '_rng',
+      labelId: inputId + '_lbl',
+      errId: inputId + '_err',
+      min: spec.min,
+      max: spec.max,
+      step: 1,
+      baseValue: 100,
+      defaultSlider: 100,
+      unit: '%',
+      rangeText: `${spec.min}–${spec.max}%`,
+      onChange: raw => {
+        draftFlat[flatKey] = String(raw ?? '');
+        validateFlat(draftFlat, true);
+        syncInputsFromDraft();
+        syncNav();
+      },
+    });
+    ctrlMap.set(flatKey, { ui, spec, flatKey });
+    return ui.el;
   }
 
   function buildDom(root) {
@@ -596,151 +545,93 @@ const v14Flasks = (() => {
     mounted = true;
     rootEl = root;
     ctrlMap.clear();
+    groupCards.clear();
+    root.classList.add('bsu-sheet');
 
-    let titleEl = byId('v1410Title');
-    if (!titleEl) {
-      titleEl = document.createElement('h2');
-      titleEl.id = 'v1410Title';
-      titleEl.setAttribute('tabindex', '-1');
-    }
-    titleEl.style.margin = '0';
+    hdr = BSUI.createEditorHeader({
+      prefix: 'v1410',
+      titleId: 'v1410Title',
+      statusId: 'v1410Status',
+      descId: 'v1410CombatNote',
+      onId: 'v1410On',
+      onLabelId: 'v1410OnLbl',
+      presetId: 'v1410Preset',
+      presetLabelId: 'v1410PresetLbl',
+      presetBtnId: 'v1410PresetBtn',
+      presetApplyId: 'v1410PresetApply',
+      badges: [{ id: 'v1410ScopeBadge', className: 'bsu-scope-badge' }],
+      presets: [
+        { value: 'default', optId: 'v1410PreDef' },
+        { value: 'reserve', optId: 'v1410PreReserve' },
+      ],
+      onToggle: checked => {
+        draftFlat.enabled = checked;
+        updateStatus();
+        updatePreview();
+        syncNav();
+      },
+      onApplyPreset: val => applyPreset(val, true),
+      onSave: () => save(),
+      onDiscard: () => discard(),
+    });
 
-    const hdrBar = document.createElement('div');
-    hdrBar.className = 'v14-tools';
-    hdrBar.style.justifyContent = 'space-between';
-    hdrBar.style.marginBottom = '10px';
-    const titleGroup = document.createElement('div');
-    titleGroup.className = 'v14-tools';
-    const baseBadge = document.createElement('span');
-    baseBadge.id = 'v1410BaseBadge';
-    baseBadge.className = 'badge';
-    const statusBadge = document.createElement('span');
-    statusBadge.id = 'v1410Status';
-    statusBadge.className = 'badge';
-    titleGroup.append(titleEl, baseBadge, statusBadge);
-    hdrBar.append(titleGroup);
+    pairWarn = BSUI.createNotice({ id: 'v1410PairWarn', role: 'alert', tone: 'danger', hidden: true });
+    loadErrNotice = BSUI.createNotice({
+      id: 'v1410LoadErr',
+      textId: 'v1410LoadErrText',
+      retryId: 'v1410Retry',
+      role: 'alert',
+      tone: 'danger',
+      hidden: true,
+      onAction: () => load({ keepDraft: isDirty() }),
+    });
 
-    const topTools = document.createElement('div');
-    topTools.className = 'v14-tools';
-    topTools.style.marginBottom = '10px';
+    liveSummary = BSUI.createLiveSummary({
+      id: 'v1410PreviewBox',
+      titleId: 'v1410PreviewTitle',
+      baseId: 'v1410BaseBadge',
+      cols: 4,
+      items: [
+        { key: 'uses', valueId: 'v1410PrevPair' },
+        { key: 'small', valueId: 'v1410PrevSmall' },
+        { key: 'eff', valueId: 'v1410PrevEff' },
+        { key: 'tinc', valueId: 'v1410PrevTinc' },
+      ],
+    });
 
-    const onLbl = document.createElement('label');
-    onLbl.className = 'v14-tools';
-    const onInput = document.createElement('input');
-    onInput.id = 'v1410On';
-    onInput.type = 'checkbox';
-    onInput.className = 'bs-toggle';
-    const onSpan = document.createElement('span');
-    onSpan.id = 'v1410OnLbl';
-    onLbl.append(onInput, onSpan);
+    const grid = BSUI.createGroupGrid();
 
-    const presetWrap = document.createElement('label');
-    presetWrap.className = 'v14-tools';
-    const presetLbl = document.createElement('span');
-    presetLbl.id = 'v1410PresetLbl';
-    const presetSel = document.createElement('select');
-    presetSel.id = 'v1410Preset';
-    for (const [val, oid] of [['default', 'v1410PreDef'], ['reserve', 'v1410PreReserve']]) {
-      const opt = document.createElement('option');
-      opt.value = val;
-      opt.id = oid;
-      presetSel.append(opt);
-    }
-    presetWrap.append(presetLbl, presetSel);
+    const costCard = BSUI.createGroupCard({ id: 'v1410CardCost', titleId: 'v1410Main' });
+    for (const r of ROWS.filter(x => x.group === 'cost')) costCard.body.append(makeFieldControl(r));
+    groupCards.set('cost', costCard);
 
-    const previewBtn = document.createElement('button');
-    previewBtn.id = 'v1410PreviewBtn';
-    previewBtn.type = 'button';
-    previewBtn.className = 'btn-sm';
-    topTools.append(onLbl, presetWrap, previewBtn);
+    const recCard = BSUI.createGroupCard({ id: 'v1410CardRec', titleId: 'v1410Second' });
+    for (const r of ROWS.filter(x => x.group === 'recovery')) recCard.body.append(makeFieldControl(r));
+    groupCards.set('recovery', recCard);
 
-    const combatNote = document.createElement('p');
-    combatNote.id = 'v1410CombatNote';
-    combatNote.className = 'muted';
-    combatNote.style.margin = '0 0 10px';
+    const tincCard = BSUI.createGroupCard({
+      id: 'v1410CardTinc',
+      titleId: 'v1410More',
+      fullWidth: true,
+      bodyClass: 'bsu-card-grid',
+    });
+    for (const r of ROWS.filter(x => x.group === 'tinctures')) tincCard.body.append(makeFieldControl(r));
+    groupCards.set('tinctures', tincCard);
 
-    const pairWarn = document.createElement('div');
-    pairWarn.id = 'v1410PairWarn';
-    pairWarn.className = 'warn-banner';
-    pairWarn.setAttribute('role', 'alert');
-    pairWarn.hidden = true;
-    pairWarn.style.marginBottom = '10px';
+    grid.append(costCard.el, recCard.el, tincCard.el);
 
-    const errBox = document.createElement('div');
-    errBox.id = 'v1410LoadErr';
-    errBox.className = 'warn-banner';
-    errBox.setAttribute('role', 'alert');
-    errBox.hidden = true;
-    errBox.style.marginBottom = '10px';
-    const errRow = document.createElement('div');
-    errRow.className = 'v14-tools';
-    errRow.style.justifyContent = 'space-between';
-    const errTxt = document.createElement('span');
-    errTxt.id = 'v1410LoadErrText';
-    const retryBtn = document.createElement('button');
-    retryBtn.id = 'v1410Retry';
-    retryBtn.type = 'button';
-    retryBtn.className = 'btn-sm';
-    errRow.append(errTxt, retryBtn);
-    errBox.append(errRow);
-
-    const previewBox = document.createElement('div');
-    previewBox.id = 'v1410PreviewBox';
-    previewBox.className = 'v14-card';
-    previewBox.hidden = true;
-    previewBox.style.marginBottom = '10px';
-    const prevTitle = document.createElement('strong');
-    prevTitle.id = 'v1410PreviewTitle';
-    previewBox.append(prevTitle);
-    for (const pid of ['v1410PrevPair', 'v1410PrevSmall', 'v1410PrevEff', 'v1410PrevTinc']) {
-      const line = document.createElement('div');
-      line.id = pid;
-      previewBox.append(line);
-    }
-
-    // Cost (#v1410Main)
-    const mainHead = document.createElement('h3');
-    mainHead.id = 'v1410Main';
-    const costGrid = document.createElement('div');
-    costGrid.className = 'v14-row';
-    costGrid.style.marginBottom = '12px';
-    costGrid.append(makeFieldControl(ROWS[0]), makeFieldControl(ROWS[1]), makeFieldControl(ROWS[2]));
-
-    // Recovery (#v1410Second)
-    const secondHead = document.createElement('h3');
-    secondHead.id = 'v1410Second';
-    const recGrid = document.createElement('div');
-    recGrid.className = 'v14-row';
-    recGrid.style.marginBottom = '12px';
-    recGrid.append(makeFieldControl(ROWS[3]), makeFieldControl(ROWS[4]), makeFieldControl(ROWS[5]));
-
-    // Details 1: Tinctures (#v1410More)
-    const tincDet = document.createElement('details');
-    tincDet.id = 'v1410TincturesDet';
-    tincDet.style.marginBottom = '8px';
-    const tincSum = document.createElement('summary');
-    tincSum.id = 'v1410More';
-    tincSum.style.cursor = 'pointer';
-    const tincGrid = document.createElement('div');
-    tincGrid.className = 'v14-row';
-    tincGrid.style.marginTop = '8px';
-    tincGrid.append(makeFieldControl(ROWS[6]), makeFieldControl(ROWS[7]), makeFieldControl(ROWS[8]), makeFieldControl(ROWS[9]));
-    tincDet.append(tincSum, tincGrid);
-
-    // Details 2: All values table
+    // Collapsible All Values table
+    const tableCard = BSUI.el('div', 'bsu-table-card');
     const allDet = document.createElement('details');
     allDet.id = 'v1410AllDet';
+    allDet.className = 'bsu-table-details';
     const allSum = document.createElement('summary');
     allSum.id = 'v1410AllSum';
-    allSum.style.cursor = 'pointer';
 
-    const tblTools = document.createElement('div');
-    tblTools.className = 'v14-tools';
-    tblTools.style.margin = '8px 0';
+    const tblTools = BSUI.el('div', 'bsu-filter-bar');
 
-    const catWrap = document.createElement('label');
-    catWrap.className = 'v14-tools';
-    const catLbl = document.createElement('span');
+    const catWrap = BSUI.el('label', 'v14-tools');
+    const catLbl = BSUI.el('span');
     catLbl.id = 'v1410CatLbl';
     const catSel = document.createElement('select');
     catSel.id = 'v1410CatSel';
@@ -752,33 +643,27 @@ const v14Flasks = (() => {
     }
     catWrap.append(catLbl, catSel);
 
-    const searchWrap = document.createElement('label');
-    searchWrap.className = 'v14-tools';
-    const searchLbl = document.createElement('span');
-    searchLbl.id = 'v1410SearchLbl';
     const searchInput = document.createElement('input');
     searchInput.id = 'v1410Query';
     searchInput.type = 'search';
     searchInput.maxLength = 80;
-    searchWrap.append(searchLbl, searchInput);
 
-    const chgWrap = document.createElement('label');
-    chgWrap.className = 'v14-tools';
+    const chgWrap = BSUI.el('label', 'v14-tools');
     const chgChk = document.createElement('input');
     chgChk.id = 'v1410ChangedOnly';
     chgChk.type = 'checkbox';
-    const chgLbl = document.createElement('span');
+    const chgLbl = BSUI.el('span');
     chgLbl.id = 'v1410ChangedOnlyLbl';
     chgWrap.append(chgChk, chgLbl);
 
-    tblTools.append(catWrap, searchWrap, chgWrap);
+    tblTools.append(catWrap, searchInput, chgWrap);
 
-    const region = document.createElement('div');
+    const region = BSUI.el('div', 'bsu-table-region');
     region.id = 'v1410Region';
     region.setAttribute('role', 'region');
     region.setAttribute('tabindex', '0');
 
-    const table = document.createElement('table');
+    const table = BSUI.el('table', 'bsu-table');
     const thead = document.createElement('thead');
     const headRow = document.createElement('tr');
     for (const thId of ['v1410ThName', 'v1410ThCat', 'v1410ThVal', 'v1410ThAct']) {
@@ -793,135 +678,120 @@ const v14Flasks = (() => {
     table.append(thead, tbody);
     region.append(table);
 
-    const pager = document.createElement('div');
-    pager.className = 'v14-tools';
-    pager.style.marginTop = '8px';
-    const prevBtn = document.createElement('button');
-    prevBtn.id = 'v1410PrevBtn';
-    prevBtn.type = 'button';
-    prevBtn.className = 'btn-sm';
-    prevBtn.disabled = true;
-    const pageOut = document.createElement('output');
-    pageOut.id = 'v1410PageOut';
-    pageOut.setAttribute('aria-live', 'polite');
-    pageOut.textContent = '1 / 1';
-    const nextBtn = document.createElement('button');
-    nextBtn.id = 'v1410NextBtn';
-    nextBtn.type = 'button';
-    nextBtn.className = 'btn-sm';
-    nextBtn.disabled = true;
-    pager.append(prevBtn, pageOut, nextBtn);
+    pagerUi = BSUI.createPager({
+      id: 'v1410Pager',
+      prevId: 'v1410PrevBtn',
+      infoId: 'v1410PageOut',
+      nextId: 'v1410NextBtn',
+      onPrev: () => { if (tablePage > 1) { tablePage--; renderAllTable(); } },
+      onNext: () => { tablePage++; renderAllTable(); },
+    });
 
-    allDet.append(allSum, tblTools, region, pager);
+    allDet.append(allSum, tblTools, region, pagerUi.el);
+    tableCard.append(allDet);
 
-    root.replaceChildren(
-      hdrBar, topTools, combatNote, pairWarn, errBox, previewBox,
-      mainHead, costGrid,
-      secondHead, recGrid,
-      tincDet, allDet
-    );
-
-    onInput.onchange = () => {
-      draftFlat.enabled = Boolean(onInput.checked);
-      updateStatus();
-      updatePreview();
-      syncNav();
-    };
-    presetSel.onchange = () => applyPreset(presetSel.value);
-    previewBtn.onclick = () => { previewOpen = !previewOpen; updatePreview(); };
-    retryBtn.onclick = () => load({ keepDraft: isDirty() });
+    root.replaceChildren(hdr.el, pairWarn.el, loadErrNotice.el, liveSummary.el, grid, tableCard);
 
     catSel.onchange = () => { categoryFilter = catSel.value || 'all'; tablePage = 1; renderAllTable(); };
-    searchInput.oninput = () => {
-      searchQuery = searchInput.value || '';
-      tablePage = 1;
-      const qLow = searchQuery.trim().toLowerCase();
-      if (qLow && (qLow.includes('настой') || qLow.includes('тинктур') || qLow.includes('tinctur') || qLow.includes('сгоран') || qLow.includes('истощен') || qLow.includes('burn'))) {
-        tincDet.open = true;
-      }
-      renderAllTable();
-    };
+    searchInput.oninput = () => { searchQuery = searchInput.value || ''; tablePage = 1; renderAllTable(); };
     chgChk.onchange = () => { changedOnly = Boolean(chgChk.checked); tablePage = 1; renderAllTable(); };
-    prevBtn.onclick = () => { if (tablePage > 1) { tablePage--; renderAllTable(); } };
-    nextBtn.onclick = () => { tablePage++; renderAllTable(); };
 
     applyLocalization();
     syncInputsFromDraft();
   }
 
-  function applyPreset(presetId) {
-    selectedPreset = presetId;
+  function applyPreset(presetId, notifyUser = false) {
+    selectedPreset = presetId || 'default';
     const keepEnabled = Boolean(draftFlat.enabled);
     draftFlat = makeDefaultFlat();
     draftFlat.enabled = keepEnabled;
-    if (presetId === 'reserve') {
+    if (selectedPreset === 'reserve') {
       draftFlat['v:flask_max_charges'] = '110';
-    } else if (presetId !== 'default') {
-      const found = (lastMeta?.presets || []).find(p => p.id === presetId);
+    } else if (selectedPreset !== 'default') {
+      const found = (lastMeta?.presets || []).find(p => p.id === selectedPreset);
       if (found && found.values && typeof found.values === 'object') {
         draftFlat = configToFlat({ enabled: keepEnabled, values: found.values });
       }
     }
+    if (hdr?.presetSel) hdr.presetSel.value = selectedPreset;
     fieldErrors = {};
     pairErrorMsg = '';
+    validateFlat(draftFlat, true);
     syncInputsFromDraft();
     syncNav();
+    if (notifyUser) {
+      const t = ft();
+      emitToast(t.toastPresetApplied(selectedPreset === 'reserve' ? t.presetReserve : t.presetDefault), 'ok');
+    }
   }
 
   function applyLocalization() {
     const t = ft();
     const setTxt = (id, text) => { const el = byId(id); if (el) el.textContent = text; };
+
     setTxt('v1410Btn', t.btn);
-    setTxt('v1410Title', t.title);
-    setTxt('v1410BaseBadge', t.baseNote);
-    setTxt('v1410OnLbl', t.on);
-    setTxt('v1410PresetLbl', t.preset);
-    setTxt('v1410PreDef', t.presetDefault);
-    setTxt('v1410PreReserve', t.presetReserve);
-    setTxt('v1410PreviewBtn', t.preview);
-    setTxt('v1410CombatNote', t.combatNote);
+    if (hdr) {
+      hdr.localize({
+        title: t.title,
+        desc: t.combatNote,
+        enable: t.on,
+        presetsTitle: t.preset,
+        presetLabels: { default: t.presetDefault, reserve: t.presetReserve },
+      });
+      if (hdr.scopeBadges[0]) hdr.scopeBadges[0].textContent = t.leagueScope;
+    }
+
+    if (liveSummary) {
+      liveSummary.localize({
+        baseNote: t.baseNote,
+        labels: {
+          uses: t.liveColUses,
+          small: t.liveColSmall,
+          eff: t.liveColEffect,
+          tinc: t.liveColTinc,
+        },
+      });
+    }
+
+    groupCards.get('cost')?.setHeader(t.main, t.costDesc);
+    groupCards.get('recovery')?.setHeader(t.second, t.recoveryDesc);
+    groupCards.get('tinctures')?.setHeader(t.more, t.tincturesDesc);
+
+    if (loadErrNotice?.actionBtn) loadErrNotice.actionBtn.textContent = t.retry;
     setTxt('v1410LoadErrText', t.errLoad);
-    setTxt('v1410Retry', t.retry);
-    setTxt('v1410PreviewTitle', t.previewTitle);
-    setTxt('v1410Main', t.main);
-    setTxt('v1410Second', t.second);
-    setTxt('v1410More', t.more);
+
     setTxt('v1410AllSum', t.allValues);
     setTxt('v1410CatLbl', t.category);
     setTxt('v1410CatAll', t.catAll);
     setTxt('v1410CatCost', t.catCost);
     setTxt('v1410CatRec', t.catRecovery);
     setTxt('v1410CatTinc', t.catTinctures);
-    setTxt('v1410SearchLbl', t.search);
     setTxt('v1410ChangedOnlyLbl', t.changedOnly);
     setTxt('v1410ThName', t.thName);
     setTxt('v1410ThCat', t.thCategory);
     setTxt('v1410ThVal', t.thValue);
     setTxt('v1410ThAct', t.thAction);
-    setTxt('v1410PrevBtn', t.prev);
-    setTxt('v1410NextBtn', t.next);
+    if (pagerUi) pagerUi.localize({ prev: t.prev, next: t.next });
 
-    for (const [, c] of ctrlMap.entries()) {
-      const lbl = t[c.spec.i18n];
-      if (c.lblEl) c.lblEl.textContent = lbl;
-      if (c.num) { c.num.setAttribute('aria-label', lbl); c.num.placeholder = t.inheritPh; }
-      if (c.rng) c.rng.setAttribute('aria-label', lbl);
-      if (c.resetBtn) c.resetBtn.setAttribute('aria-label', t.resetFieldAria(lbl));
+    const qIn = byId('v1410Query');
+    if (qIn) {
+      qIn.placeholder = t.search;
+      qIn.setAttribute('aria-label', t.search);
     }
-
-    const onEl = byId('v1410On');
-    if (onEl) onEl.setAttribute('aria-label', t.on);
     const reg = byId('v1410Region');
     if (reg) reg.setAttribute('aria-label', t.resultsRegion);
 
-    const v = validateFlat(draftFlat, true);
-    for (const [k, c] of ctrlMap.entries()) {
-      const msg = v.errors[k] || '';
-      if (c.errEl) { c.errEl.textContent = msg; c.errEl.hidden = !msg; }
+    for (const [, c] of ctrlMap.entries()) {
+      const lbl = t[c.spec.i18n];
+      c.ui.localize({
+        label: lbl,
+        resetAria: t.resetFieldAria(lbl),
+        rangeText: `${c.spec.min}–${c.spec.max}%`,
+      });
     }
-    updateStatus();
-    updatePreview();
-    renderAllTable();
+
+    validateFlat(draftFlat, true);
+    syncInputsFromDraft();
   }
 
   async function load(opts = {}) {
@@ -954,6 +824,7 @@ const v14Flasks = (() => {
     } else {
       updateStatus();
       updatePreview();
+      updateHeaderDirty();
     }
 
     ensureStudioNavRegistered();
@@ -962,6 +833,8 @@ const v14Flasks = (() => {
     } else if (!keepDraft && typeof studioNav !== 'undefined' && typeof studioNav.patchBaseline === 'function') {
       studioNav.patchBaseline(VIEW_KEY, { ...savedFlat });
     }
+    updateHeaderDirty();
+    if (rootEl && typeof BSUI !== 'undefined') BSUI.consumeFocusField(rootEl);
     return true;
   }
 
@@ -1056,8 +929,7 @@ const v14Flasks = (() => {
     fieldErrors = {};
     pairErrorMsg = '';
     selectedPreset = 'default';
-    const preSel = byId('v1410Preset');
-    if (preSel) preSel.value = 'default';
+    if (hdr?.presetSel) hdr.presetSel.value = 'default';
     syncInputsFromDraft();
     syncNav();
   }
@@ -1070,6 +942,7 @@ const v14Flasks = (() => {
     buildDom(root);
     applyLocalization();
     load({ signal: activeSignal, keepDraft: isDirty() });
+    if (typeof BSUI !== 'undefined') BSUI.consumeFocusField(root);
   }
 
   function localize(_root, _curLang) {
@@ -1080,6 +953,7 @@ const v14Flasks = (() => {
   function leave(_root) {
     active = false;
     activeSignal = undefined;
+    hdr?.closePresets();
     loadReq.cancel();
   }
 

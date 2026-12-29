@@ -20992,10 +20992,25 @@ internal static class StudioChecks
                 var lastById = lab.QueryCatalog("withered_stack_chaos_taken_pct", 1, "all", false, ru: false);
                 var faustusEditable = lab.QueryCatalog("", 1, "all", editableOnly: true, ru: true);
                 var emptyRes = lab.QueryCatalog("no_such_formula_token_999", 1, "all", false, ru: true);
+                var calcPage = lab.QueryCatalog("", 1, "all", false, ru: true, role: "calc");
+                var calc88DetailRu = lab.GetCatalogDetail("chill_shock_effect", ru: true);
+                var calc88DetailEn = lab.GetCatalogDetail("chill_shock_effect", ru: false);
+                var missingDetail = lab.GetCatalogDetail("no_such_formula_id_999", ru: true);
                 Check(lastById.Total == 1 && lastById.Rows[0].Index == 587 && !lastById.Rows[0].Active && lastById.Rows[0].Source == "code" && lastById.Rows[0].Text == ""
+                    && lastById.Rows[0].Id == "withered_stack_chaos_taken_pct"
+                    && !string.IsNullOrWhiteSpace(lastById.Rows[0].Expression)
                     && faustusEditable.Total == 1 && faustusEditable.Rows[0].Editable && faustusEditable.Rows[0].SheetRoute == "gamba/faustus"
+                    && faustusEditable.Rows[0].CanonicalRoute == "#economy/faustus"
+                    && faustusEditable.Rows[0].FieldAnchor == "faustusGoldFee"
+                    && page1Ru.Counts is not null && page1Ru.Counts.All == 587 && page1Ru.Counts.Calc == 33
+                    && calcPage.Total == 33 && calcPage.Rows.All(r => r.Role == "calc" && r.Tier == "calc")
+                    && calc88DetailRu.Found && calc88DetailRu.Row is not null && calc88DetailRu.Row.Index == 88
+                    && calc88DetailRu.Row.Role == "calc" && !string.IsNullOrWhiteSpace(calc88DetailRu.Row.Expression)
+                    && !string.IsNullOrWhiteSpace(calc88DetailRu.Row.Takes) && !string.IsNullOrWhiteSpace(calc88DetailRu.Row.Note)
+                    && calc88DetailEn.Found && calc88DetailEn.Row is not null && !HasCyrillic(calc88DetailEn.Row.Label) && !HasCyrillic(calc88DetailEn.Row.Note)
+                    && !missingDetail.Found
                     && emptyRes.Total == 0 && emptyRes.Rows.Count == 0,
-                    "V14-05 hidden key search finds #587, editable=1 exposes Faustus (#gamba/faustus), unknown query returns empty");
+                    "V14-05 hidden key search finds #587, editable=1 exposes Faustus (#economy/faustus + anchor), role=calc returns 33, detail #88 has full metadata, unknown query returns empty");
             }
 
             // 2) Syntax vs Compile (ghost + 1 passes ValidateSyntax, fails Compile), fixed names, swapped dt/remaining,
@@ -21365,25 +21380,46 @@ internal static class StudioChecks
                     string adminBase = $"http://127.0.0.1:{adminPort}";
                     string guestBase = $"http://127.0.0.1:{guestPort}";
 
-                    // Admin GET page 1 + page 49 (11 rows) + EN search (0 Cyrillic) + invalid query (400) + POST (405, 0 revisions)
+                    // Admin GET page 1 + page 49 (11 rows) + EN search (0 Cyrillic) + role=calc + detail ?id= + invalid query (400/404) + POST (405, 0 revisions)
                     using (var p1 = await http.GetAsync(adminBase + "/api/v14/formulas?page=1&group=all&editable=0&lang=ru"))
                     using (var p49 = await http.GetAsync(adminBase + "/api/v14/formulas?page=49&lang=en"))
                     using (var qLast = await http.GetAsync(adminBase + "/api/v14/formulas?q=withered_stack_chaos_taken_pct&lang=en"))
+                    using (var qCalc = await http.GetAsync(adminBase + "/api/v14/formulas?role=calc&lang=en"))
+                    using (var qDet = await http.GetAsync(adminBase + "/api/v14/formulas?id=chill_shock_effect&lang=en"))
+                    using (var qMiss = await http.GetAsync(adminBase + "/api/v14/formulas?id=no_such_formula_999"))
                     using (var badGrp = await http.GetAsync(adminBase + "/api/v14/formulas?group=invalid_grp"))
+                    using (var badRole = await http.GetAsync(adminBase + "/api/v14/formulas?role=invalid_role"))
                     using (var jsAdmin = await http.GetAsync(adminBase + "/js/v14-formulas.js"))
+                    using (var jsUiComp = await http.GetAsync(adminBase + "/js/ui-components.js"))
                     {
                         var j1 = JsonSerializer.Deserialize<JsonElement>(await p1.Content.ReadAsStringAsync());
                         string p49Raw = await p49.Content.ReadAsStringAsync();
                         var j49 = JsonSerializer.Deserialize<JsonElement>(p49Raw);
                         string qLastRaw = await qLast.Content.ReadAsStringAsync();
                         var jLast = JsonSerializer.Deserialize<JsonElement>(qLastRaw);
+                        string qCalcRaw = await qCalc.Content.ReadAsStringAsync();
+                        var jCalc = JsonSerializer.Deserialize<JsonElement>(qCalcRaw);
+                        string qDetRaw = await qDet.Content.ReadAsStringAsync();
+                        var jDet = JsonSerializer.Deserialize<JsonElement>(qDetRaw);
                         Check((int)p1.StatusCode == 200 && j1.GetProperty("ok").GetBoolean()
                             && j1.GetProperty("total").GetInt32() == 587 && j1.GetProperty("rows").GetArrayLength() == 12
+                            && j1.GetProperty("pageSize").GetInt32() == 12
+                            && j1.GetProperty("counts").GetProperty("calc").GetInt32() == 33
                             && (int)p49.StatusCode == 200 && j49.GetProperty("rows").GetArrayLength() == 11 && !HasCyrillic(p49Raw)
-                            && (int)qLast.StatusCode == 200 && jLast.GetProperty("total").GetInt32() == 1 && jLast.GetProperty("rows")[0].GetProperty("index").GetInt32() == 587 && !HasCyrillic(qLastRaw)
+                            && (int)qLast.StatusCode == 200 && jLast.GetProperty("total").GetInt32() == 1 && jLast.GetProperty("rows")[0].GetProperty("index").GetInt32() == 587
+                            && jLast.GetProperty("rows")[0].GetProperty("id").GetString() == "withered_stack_chaos_taken_pct"
+                            && !string.IsNullOrWhiteSpace(jLast.GetProperty("rows")[0].GetProperty("expression").GetString())
+                            && !HasCyrillic(qLastRaw)
+                            && (int)qCalc.StatusCode == 200 && jCalc.GetProperty("total").GetInt32() == 33 && !HasCyrillic(qCalcRaw)
+                            && (int)qDet.StatusCode == 200 && jDet.GetProperty("row").GetProperty("id").GetString() == "chill_shock_effect"
+                            && !string.IsNullOrWhiteSpace(jDet.GetProperty("row").GetProperty("expression").GetString())
+                            && !HasCyrillic(qDetRaw)
+                            && (int)qMiss.StatusCode == 404
                             && (int)badGrp.StatusCode == 400
-                            && (int)jsAdmin.StatusCode == 200,
-                            $"V14-05 admin GET /api/v14/formulas & /js/v14-formulas.js pass ({modeTag})");
+                            && (int)badRole.StatusCode == 400
+                            && (int)jsAdmin.StatusCode == 200
+                            && (int)jsUiComp.StatusCode == 200,
+                            $"V14-05 admin GET /api/v14/formulas (list, role=calc, detail ?id=, 400/404) & JS assets pass ({modeTag})");
                     }
 
                     int revsBefore = srv.Revisions.ListSummaries().Count;
@@ -21404,22 +21440,30 @@ internal static class StudioChecks
                     }
                     hAccess.ResetToDefaults(keepPassword: false);
 
-                    // Guest :7076 strict 403 on GET/POST /api/v14/formulas & /js/v14-formulas.js, clean /api/portal/v14/rules
+                    // Guest :7076 strict 403 on GET/POST /api/v14/formulas (all params), /js/v14-formulas.js & /js/ui-components.js, clean /api/portal/v14/rules
                     using (var gGet = await http.GetAsync(guestBase + "/api/v14/formulas"))
+                    using (var gGetDiag = await http.GetAsync(guestBase + "/api/v14/formulas?role=diagnostic"))
+                    using (var gGetId = await http.GetAsync(guestBase + "/api/v14/formulas?id=chill_shock_effect"))
                     using (var gPost = await http.PostAsync(guestBase + "/api/v14/formulas",
                         new StringContent("""{"version":1,"config":{}}""", System.Text.Encoding.UTF8, "application/json")))
                     using (var gJs = await http.GetAsync(guestBase + "/js/v14-formulas.js"))
+                    using (var gUiJs = await http.GetAsync(guestBase + "/js/ui-components.js"))
                     using (var gRules = await http.GetAsync(guestBase + "/api/portal/v14/rules?lang=en"))
                     {
                         string rulesRaw = await gRules.Content.ReadAsStringAsync();
                         Check((int)gGet.StatusCode == 403
+                            && (int)gGetDiag.StatusCode == 403
+                            && (int)gGetId.StatusCode == 403
                             && (int)gPost.StatusCode == 403
                             && (int)gJs.StatusCode == 403
+                            && (int)gUiJs.StatusCode == 403
                             && (int)gRules.StatusCode == 200
                             && !HasCyrillic(rulesRaw)
                             && !rulesRaw.Contains("fx_quantities", StringComparison.OrdinalIgnoreCase)
-                            && !rulesRaw.Contains("armour_damage_reduction", StringComparison.OrdinalIgnoreCase),
-                            $"V14-05 guest :7076 strictly blocks /api/v14/formulas & /js/v14-formulas.js with 403 ({modeTag})");
+                            && !rulesRaw.Contains("armour_damage_reduction", StringComparison.OrdinalIgnoreCase)
+                            && !rulesRaw.Contains("fieldAnchor", StringComparison.OrdinalIgnoreCase)
+                            && !rulesRaw.Contains("chill_shock_effect", StringComparison.OrdinalIgnoreCase),
+                            $"V14-05 guest :7076 strictly blocks /api/v14/formulas (all queries), /js/v14-formulas.js & /js/ui-components.js with 403 and leaks zero metadata ({modeTag})");
                     }
                 }
             }

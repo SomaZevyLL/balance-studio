@@ -1,27 +1,28 @@
 // Balance Studio V14-22 Party play (7075 Admin only; never loaded on 7076).
-// Classic script, pure DOM API only, uses BS14.getSection / BS14.saveSection via apiRequest(), never resets studioSignal.
+// Classic script, pure DOM API only, uses BSUI + BS14.getSection / BS14.saveSection via apiRequest().
 const V14_PARTY_I18N = {
   ru: {
     btn: 'Групповая игра',
     title: 'Групповая игра',
     main: 'Здоровье врагов',
     second: 'Количество добычи',
-    more: 'Доля опыта',
+    more: 'Доля опыта в группе',
     on: 'Включить',
-    preset: 'Набор',
-    presetDefault: 'Исходный',
-    presetDuo: 'Вдвоём',
-    preview: 'Примерить',
-    allValues: 'Все значения',
+    preset: 'Пресеты раздела',
+    presetDefault: 'Исходный (база 100%)',
+    presetDuo: 'Вдвоём (здоровье врагов 90%)',
+    allValues: 'Сводная таблица всех параметров',
     search: 'Поиск',
     changedOnly: 'Только изменённые',
     prev: 'Назад',
     next: 'Далее',
     retry: 'Повторить',
     noResults: 'Ничего не найдено',
-    baseNote: '100% = исходное',
-    readOnly: 'Только чтение',
-    inheritPh: '100%',
+    baseNote: 'База: стандартная игра (100%)',
+    leagueScope: 'Слой лиги',
+    scalingGroup: 'Масштабирование в группе',
+    scalingDesc: 'Влияет только при 2+ участниках рядом. Одиночная игра, редкость и уникальные предметы не затрагиваются.',
+    xpCalcBadge: 'Калькулятор состава',
     statusOff: 'Выключено',
     statusOn: 'Активно',
     statusIdle: 'Включено без правок',
@@ -30,61 +31,65 @@ const V14_PARTY_I18N = {
     qtyHint: 'Масштаб бонуса количества добычи сверх 1.0× для брони, украшений и камней (50…150%). В одиночной игре всегда ×1.00.',
     xpNote: 'Расчёт доли опыта выполняется по родной формуле веса уровней без повторного применения глобального множителя опыта.',
     xpLvlALbl: 'Уровень игрока',
-    xpLvlBLbl: 'Уровень напарника',
+    xpLvlBLbl: 'Уровень напарников',
     xpCalcLine: (size, shareA, shareB) => size <= 1
       ? 'Одиночное прохождение (1 участник): доля опыта 100%.'
-      : `Группа из ${size}: доля игрока ${shareA}% · доля напарника ${shareB}% (без повторного глобального множителя).`,
-    previewTitle: 'Пример расчёта по размеру группы',
-    prevSizeLbl: 'Участников в группе',
-    prevModeLbl: 'Режим лиги',
-    prevModeStd: 'Обычный (+23% добычи/игрок)',
-    prevModeHm: 'Усложнённый (+53% добычи/игрок)',
-    prevSoloLife: '1 участник (одиночка): прибавка здоровья +0% (исходные настройки)',
+      : `Группа из ${size}: игрок получает ${shareA}% · каждый напарник (${size - 1}) получает ${shareB}%.`,
+    prevSizeLbl: 'Участники',
+    prevModeLbl: 'Режим',
+    prevModeStd: 'Обычный (+23%/игрок)',
+    prevModeHm: 'Усложнённый (+53%/игрок)',
+    liveColLife: 'Здоровье монстров',
+    liveColQty: 'Количество добычи',
+    liveColRef: 'Контроль ×1.50 и опыт',
+    prevSoloLife: '1 участник (соло): прибавка +0% (без изменений)',
     prevPartyLife: (n, pct, norm, mag, rare, uniq) =>
       `${n} участн. (${pct}%): обычн. +${norm}% · маг. +${mag}% · редк. +${rare}% · уник. +${uniq}%`,
-    prevSoloQty: '1 участник (одиночка): множитель добычи ×1.00 (без изменений)',
+    prevSoloQty: '1 участник (соло): ×1.00 (без изменений)',
     prevPartyQty: (n, pct, before, after) =>
-      `${n} участн. (${pct}%): количество добычи ×${before} → ×${after} (редкость и уники без изменений)`,
-    prevRefQty: (pct, refAfter) =>
-      `Контроль шаблона: коэффициент ×1.50 при ${pct}% → ×${refAfter}`,
+      `${n} участн. (${pct}%): ×${before} → ×${after} (редкость без изменений)`,
+    prevRefQty: (pct, refAfter, shareA) =>
+      `×1.50 при ${pct}% → ×${refAfter} · доля опыта игрока ${shareA}%`,
     thName: 'Название',
-    thMode: 'Режим',
+    thMode: 'Тип',
     thValue: 'Значение',
     thAction: 'Сброс',
     modeEditable: 'Настраиваемый',
+    modeCalculator: 'Калькулятор',
     resultsRegion: 'Все параметры групповой игры',
-    resetFieldAria: lbl => `Вернуть исходное значение: ${lbl}`,
-    loading: 'Загрузка параметров групповой игры…',
+    resetFieldAria: lbl => `Вернуть базовое значение: ${lbl}`,
     errLoad: 'Не удалось загрузить параметры групповой игры.',
     errSave: 'Не удалось сохранить параметры групповой игры.',
     errConflict: 'Настройки изменились в другой вкладке или конфликтуют с внешним слоем. Обновите раздел и повторите.',
-    errInt: (min, max) => `Введите целое число от ${min} до ${max} или оставьте пустым.`,
+    errInt: (min, max) => `Введите целое число от ${min} до ${max}.`,
     toastSaved: 'Настройки групповой игры сохранены.',
+    toastPresetApplied: name => `Пресет «${name}» применён к черновику.`,
     r_monsterLife: 'Здоровье врагов',
     r_itemQty: 'Количество добычи',
-    r_xpShare: 'Доля опыта',
+    r_xpShare: 'Доля опыта в группе',
   },
   en: {
     btn: 'Party play',
     title: 'Party play',
     main: 'Monster life',
     second: 'Item quantity',
-    more: 'Experience share',
+    more: 'Party experience share',
     on: 'Enable',
-    preset: 'Preset',
-    presetDefault: 'Default',
-    presetDuo: 'Duo',
-    preview: 'Preview',
-    allValues: 'All values',
+    preset: 'Section presets',
+    presetDefault: 'Default (base 100%)',
+    presetDuo: 'Duo (monster life 90%)',
+    allValues: 'All parameters summary table',
     search: 'Search',
     changedOnly: 'Changed only',
     prev: 'Previous',
     next: 'Next',
     retry: 'Retry',
     noResults: 'No results',
-    baseNote: '100% = original',
-    readOnly: 'Read only',
-    inheritPh: '100%',
+    baseNote: 'Base: standard game (100%)',
+    leagueScope: 'League layer',
+    scalingGroup: 'Party scaling',
+    scalingDesc: 'Applies only with 2+ nearby party members. Solo play, rarity, and unique drop bonuses remain unchanged.',
+    xpCalcBadge: 'Roster calculator',
     statusOff: 'Disabled',
     statusOn: 'Active',
     statusIdle: 'Enabled with no edits',
@@ -93,39 +98,42 @@ const V14_PARTY_I18N = {
     qtyHint: 'Scales the party item quantity bonus above 1.0× for armour, jewellery, and gems (50…150%). Solo play always stays at ×1.00.',
     xpNote: 'Experience share is calculated with the native level-weight formula without reapplying the global experience multiplier.',
     xpLvlALbl: 'Player level',
-    xpLvlBLbl: 'Ally level',
+    xpLvlBLbl: 'Allies level',
     xpCalcLine: (size, shareA, shareB) => size <= 1
       ? 'Solo play (1 player): 100% experience share.'
-      : `Party of ${size}: player share ${shareA}% · ally share ${shareB}% (without reapplying global multiplier).`,
-    previewTitle: 'Preview by party size',
-    prevSizeLbl: 'Party members',
-    prevModeLbl: 'League mode',
-    prevModeStd: 'Standard (+23% quantity/player)',
-    prevModeHm: 'Hard Mode (+53% quantity/player)',
-    prevSoloLife: '1 player (solo): +0% monster life bonus (original settings)',
+      : `Party of ${size}: player gets ${shareA}% · each ally (${size - 1}) gets ${shareB}%.`,
+    prevSizeLbl: 'Party size',
+    prevModeLbl: 'Mode',
+    prevModeStd: 'Standard (+23%/player)',
+    prevModeHm: 'Hard Mode (+53%/player)',
+    liveColLife: 'Monster life bonus',
+    liveColQty: 'Item quantity',
+    liveColRef: '×1.50 sample & XP share',
+    prevSoloLife: '1 player (solo): +0% bonus (unchanged)',
     prevPartyLife: (n, pct, norm, mag, rare, uniq) =>
       `${n} players (${pct}%): normal +${norm}% · magic +${mag}% · rare +${rare}% · unique +${uniq}%`,
-    prevSoloQty: '1 player (solo): item quantity ×1.00 (unchanged)',
+    prevSoloQty: '1 player (solo): ×1.00 (unchanged)',
     prevPartyQty: (n, pct, before, after) =>
-      `${n} players (${pct}%): item quantity ×${before} → ×${after} (rarity and uniques unchanged)`,
-    prevRefQty: (pct, refAfter) =>
-      `Template reference: factor ×1.50 at ${pct}% → ×${refAfter}`,
+      `${n} players (${pct}%): ×${before} → ×${after} (rarity unchanged)`,
+    prevRefQty: (pct, refAfter, shareA) =>
+      `×1.50 at ${pct}% → ×${refAfter} · player XP share ${shareA}%`,
     thName: 'Name',
-    thMode: 'Mode',
+    thMode: 'Type',
     thValue: 'Value',
     thAction: 'Reset',
     modeEditable: 'Editable',
+    modeCalculator: 'Calculator',
     resultsRegion: 'All party play parameters',
-    resetFieldAria: lbl => `Reset to default: ${lbl}`,
-    loading: 'Loading party play settings…',
+    resetFieldAria: lbl => `Reset to base value: ${lbl}`,
     errLoad: 'Could not load party play settings.',
     errSave: 'Could not save party play settings.',
     errConflict: 'Settings changed elsewhere or conflict with an external layer. Refresh and retry.',
-    errInt: (min, max) => `Enter a whole number from ${min} to ${max}, or leave blank.`,
+    errInt: (min, max) => `Enter a whole number from ${min} to ${max}.`,
     toastSaved: 'Party play settings saved.',
+    toastPresetApplied: name => `Preset "${name}" applied to draft.`,
     r_monsterLife: 'Monster life',
     r_itemQty: 'Item quantity',
-    r_xpShare: 'Experience share',
+    r_xpShare: 'Party experience share',
   }
 };
 
@@ -135,8 +143,8 @@ const v14Party = (() => {
   const PAGE_SIZE = 12;
 
   const ROWS = [
-    { id: 'party_monster_life_+%'.slice(0), i18n: 'r_monsterLife', mode: 'I', min: 50, max: 150, base: 100 },
-    { id: 'party_item_quantity_factor', i18n: 'r_itemQty', mode: 'B', min: 50, max: 150, base: 100 },
+    { id: 'party_monster_life_+%'.slice(0), i18n: 'r_monsterLife', labelId: 'v1422Main', hintKey: 'lifeHint', mode: 'I', min: 50, max: 150, base: 100 },
+    { id: 'party_item_quantity_factor', i18n: 'r_itemQty', labelId: 'v1422Second', hintKey: 'qtyHint', mode: 'B', min: 50, max: 150, base: 100 },
     { id: 'progression_party_xp_share', i18n: 'r_xpShare', mode: 'R', min: 0, max: 0, base: null },
   ];
   const EDITABLE_ROWS = ROWS.filter(r => r.mode !== 'R');
@@ -155,7 +163,6 @@ const v14Party = (() => {
   let activeSignal = undefined;
   let rootEl = null;
   let selectedPreset = 'default';
-  let previewOpen = false;
   let previewSize = 2;
   let previewMode = 'standard';
   let xpLevelA = 80;
@@ -164,6 +171,14 @@ const v14Party = (() => {
   let changedOnly = false;
   let tablePage = 1;
   let lastMeta = null;
+
+  let hdr = null;
+  let liveSummary = null;
+  let loadErrNotice = null;
+  let scalingCard = null;
+  let xpCard = null;
+  let pagerUi = null;
+  const sizeButtons = [];
 
   function makeDefaultFlat() {
     const f = { enabled: false };
@@ -262,18 +277,21 @@ const v14Party = (() => {
     if (typeof studioNav !== 'undefined' && typeof studioNav.refresh === 'function') {
       studioNav.refresh(VIEW_KEY);
     }
+    updateHeaderDirty();
+  }
+
+  function updateHeaderDirty() {
+    if (!hdr) return;
+    const res = validateFlat(draftFlat, false);
+    hdr.setDirtyState({ dirty: isDirty(), valid: res.ok, saving });
   }
 
   function setControlsLocked(locked) {
-    const onEl = byId('v1422On');
-    const preEl = byId('v1422Preset');
-    if (onEl) onEl.disabled = locked;
-    if (preEl) preEl.disabled = locked;
-    for (const c of ctrlMap.values()) {
-      if (c.num) c.num.disabled = locked;
-      if (c.rng) c.rng.disabled = locked;
-      if (c.resetBtn) c.resetBtn.disabled = locked;
+    if (hdr) hdr.setLocked(locked);
+    for (const [k, c] of ctrlMap.entries()) {
+      c.ui.sync(draftFlat[k] ?? '', fieldErrors[k] || '', locked);
     }
+    if (!locked) updateHeaderDirty();
   }
 
   function computeNativeXpShare(size, lvlA, lvlB) {
@@ -292,42 +310,33 @@ const v14Party = (() => {
     };
   }
 
-  function syncInputsFromDraft() {
-    const onEl = byId('v1422On');
-    if (onEl) onEl.checked = Boolean(draftFlat.enabled);
-
-    for (const [k, c] of ctrlMap.entries()) {
-      const valStr = draftFlat[k] ?? '';
-      if (c.num && c.num.value !== valStr) c.num.value = valStr;
-      if (c.rng) {
-        const trimmed = valStr.trim();
-        if (trimmed === '') {
-          c.rng.value = '100';
-        } else {
-          const n = Number(trimmed);
-          if (Number.isFinite(n) && n >= Number(c.rng.min) && n <= Number(c.rng.max)) {
-            c.rng.value = String(n);
-          }
-        }
-      }
-      if (c.resetBtn) c.resetBtn.hidden = valStr.trim() === '';
-      const errText = fieldErrors[k] || '';
-      if (c.errEl) { c.errEl.textContent = errText; c.errEl.hidden = !errText; }
-      if (c.num) {
-        if (errText) {
-          c.num.setAttribute('aria-invalid', 'true');
-          c.num.setAttribute('aria-describedby', c.errId);
-        } else {
-          c.num.removeAttribute('aria-invalid');
-          c.num.removeAttribute('aria-describedby');
-        }
-      }
+  function setPartySize(n) {
+    previewSize = Math.max(1, Math.min(6, Math.round(Number(n) || 1)));
+    for (const btn of sizeButtons) {
+      const activeBtn = Number(btn.dataset.partySize) === previewSize;
+      btn.classList.toggle('active', activeBtn);
+      btn.setAttribute('aria-pressed', activeBtn ? 'true' : 'false');
     }
+    updateXpCalculator();
+    updatePreview();
+    renderAllTable();
+  }
+
+  function syncInputsFromDraft() {
+    if (hdr?.onInput) hdr.onInput.checked = Boolean(draftFlat.enabled);
+    let editCount = 0;
+    for (const [k, c] of ctrlMap.entries()) {
+      const val = draftFlat[k] ?? '';
+      if (val.trim() !== '') editCount++;
+      c.ui.sync(val, fieldErrors[k] || '', saving);
+    }
+    if (scalingCard) scalingCard.setEditCount(editCount);
 
     updateStatus();
     updateXpCalculator();
     updatePreview();
     renderAllTable();
+    updateHeaderDirty();
   }
 
   function updateStatus() {
@@ -336,14 +345,10 @@ const v14Party = (() => {
     const hasEdits = Object.keys(v.values).length > 0;
     const isAct = Boolean(draftFlat.enabled) && hasEdits;
 
-    const statusBadge = byId('v1422Status');
-    if (statusBadge) {
-      statusBadge.textContent = !draftFlat.enabled ? t.statusOff : (isAct ? t.statusOn : t.statusIdle);
-      statusBadge.className = 'badge' + (isAct ? ' ok' : '');
+    if (hdr) {
+      hdr.setStatus(!draftFlat.enabled ? t.statusOff : (isAct ? t.statusOn : t.statusIdle), isAct ? 'ok' : '');
     }
-
-    const errBox = byId('v1422LoadErr');
-    if (errBox) errBox.hidden = !loadFailed;
+    if (loadErrNotice) loadErrNotice.set(t.errLoad, loadFailed, 'danger');
   }
 
   function updateXpCalculator() {
@@ -355,11 +360,7 @@ const v14Party = (() => {
   }
 
   function updatePreview() {
-    const box = byId('v1422PreviewBox');
-    if (!box) return;
-    box.hidden = !previewOpen;
-    if (!previewOpen) return;
-
+    if (!liveSummary) return;
     const t = pt();
     const v = validateFlat(draftFlat, false).payload;
     const lifePct = v.values['party_monster_life_+%'] ?? 100;
@@ -370,42 +371,42 @@ const v14Party = (() => {
       normalLife: 50, magicLife: 60, rareLife: 80, uniqueLife: 100, qtyNormalPct: 23, qtyHardModePct: 53,
     };
 
-    const setLine = (id, text) => { const el = byId(id); if (el) el.textContent = text; };
     if (extra <= 0) {
-      setLine('v1422PrevLife', t.prevSoloLife);
-      setLine('v1422PrevQty', t.prevSoloQty);
+      liveSummary.setMetric('life', t.prevSoloLife);
+      liveSummary.setMetric('qty', t.prevSoloQty);
     } else {
       const scaleLife = base => Math.max(0, Math.round(extra * base * lifePct / 100));
-      setLine('v1422PrevLife', t.prevPartyLife(
-        n, lifePct,
-        scaleLife(pc.normalLife),
-        scaleLife(pc.magicLife),
-        scaleLife(pc.rareLife),
-        scaleLife(pc.uniqueLife)
-      ));
+      liveSummary.setMetric(
+        'life',
+        t.prevPartyLife(n, lifePct, scaleLife(pc.normalLife), scaleLife(pc.magicLife), scaleLife(pc.rareLife), scaleLife(pc.uniqueLife)),
+        { tone: lifePct !== 100 ? 'accent' : '' }
+      );
 
       const perPlayer = previewMode === 'hardmode' ? (pc.qtyHardModePct / 100) : (pc.qtyNormalPct / 100);
       const baseQty = 1 + extra * perPlayer;
       const afterQty = 1 + (baseQty - 1) * qtyPct / 100;
-      setLine('v1422PrevQty', t.prevPartyQty(n, qtyPct, baseQty.toFixed(2), afterQty.toFixed(2)));
+      liveSummary.setMetric(
+        'qty',
+        t.prevPartyQty(n, qtyPct, baseQty.toFixed(2), afterQty.toFixed(2)),
+        { tone: qtyPct !== 100 ? 'accent' : '' }
+      );
     }
 
     const refAfter = (1 + (1.5 - 1) * qtyPct / 100).toFixed(2);
-    setLine('v1422PrevRef', t.prevRefQty(qtyPct, refAfter));
-
     const xp = computeNativeXpShare(n, xpLevelA, xpLevelB);
-    setLine('v1422PrevXp', t.xpCalcLine(n, xp.shareA, xp.shareB));
+    liveSummary.setMetric('ref', t.prevRefQty(qtyPct, refAfter, xp.shareA), {
+      tone: qtyPct !== 100 ? 'accent' : '',
+    });
   }
 
   function renderAllTable() {
     const tbody = byId('v1422Rows');
-    const pagerOut = byId('v1422PageOut');
-    const prevBtn = byId('v1422PrevBtn');
-    const nextBtn = byId('v1422NextBtn');
     if (!tbody) return;
 
     const t = pt();
     const q = searchQuery.trim().toLowerCase();
+    const xp = computeNativeXpShare(previewSize, xpLevelA, xpLevelB);
+
     const entries = ROWS.map(r => {
       const isRo = r.mode === 'R';
       const k = 'v:' + r.id;
@@ -416,8 +417,8 @@ const v14Party = (() => {
         flatKey: k,
         isRo,
         label: t[r.i18n],
-        modeText: isRo ? t.readOnly : t.modeEditable,
-        valText: isRo ? t.readOnly : (changed ? `${raw}%` : '100%'),
+        modeText: isRo ? t.modeCalculator : t.modeEditable,
+        valText: isRo ? `${xp.shareA}% / ${xp.shareB}%` : (changed ? `${raw}%` : '100%'),
         changed,
         searchText: `${t[r.i18n]} ${V14_PARTY_I18N.ru[r.i18n]} ${V14_PARTY_I18N.en[r.i18n]}`.toLowerCase(),
       };
@@ -454,11 +455,12 @@ const v14Party = (() => {
         tdVal.className = item.changed ? 'mono' : 'muted';
         tdVal.textContent = item.valText;
         const tdAct = document.createElement('td');
-        if (item.changed) {
+        if (!item.isRo) {
           const btn = document.createElement('button');
           btn.type = 'button';
-          btn.className = 'btn-sm';
+          btn.className = 'bsu-reset-btn' + (item.changed ? ' is-active' : '');
           btn.textContent = '↺';
+          btn.disabled = saving || !item.changed;
           btn.setAttribute('aria-label', t.resetFieldAria(item.label));
           btn.onclick = () => {
             draftFlat[item.flatKey] = '';
@@ -467,10 +469,8 @@ const v14Party = (() => {
             syncNav();
           };
           tdAct.append(btn);
-        } else if (item.isRo) {
-          const sp = document.createElement('span');
-          sp.className = 'muted';
-          sp.textContent = t.readOnly;
+        } else {
+          const sp = BSUI.el('span', 'muted', '—');
           tdAct.append(sp);
         }
         tr.append(tdName, tdMode, tdVal, tdAct);
@@ -479,12 +479,10 @@ const v14Party = (() => {
     }
 
     tbody.replaceChildren(...rowEls);
-    if (pagerOut) pagerOut.textContent = `${tablePage} / ${totalPages}`;
-    if (prevBtn) prevBtn.disabled = tablePage <= 1;
-    if (nextBtn) nextBtn.disabled = tablePage >= totalPages;
+    if (pagerUi) pagerUi.update(tablePage, totalPages, loading);
   }
 
-  function applyPreset(presetId) {
+  function applyPreset(presetId, notifyUser = false) {
     selectedPreset = presetId || 'default';
     const next = makeDefaultFlat();
     next.enabled = Boolean(draftFlat.enabled);
@@ -493,93 +491,42 @@ const v14Party = (() => {
     }
     draftFlat = next;
     fieldErrors = {};
-    const sel = byId('v1422Preset');
-    if (sel) sel.value = selectedPreset;
+    if (hdr?.presetSel) hdr.presetSel.value = selectedPreset;
     syncInputsFromDraft();
     syncNav();
+    if (notifyUser) {
+      const t = pt();
+      emitToast(t.toastPresetApplied(selectedPreset === 'duo' ? t.presetDuo : t.presetDefault), 'ok');
+    }
   }
 
-  function buildSliderRow(row, labelId, hintId) {
+  function buildSliderRow(row) {
     const flatKey = 'v:' + row.id;
     const numId = 'v1422_f_' + row.i18n;
-    const rngId = numId + '_rng';
-    const errId = numId + '_err';
-
-    const card = document.createElement('div');
-    card.className = 'v14-card';
-    card.style.marginBottom = '10px';
-
-    const tools = document.createElement('div');
-    tools.className = 'v14-tools';
-
-    const lbl = document.createElement('label');
-    lbl.id = labelId;
-    lbl.setAttribute('for', numId);
-    lbl.style.minWidth = '11rem';
-    lbl.style.fontWeight = '600';
-
-    const rng = document.createElement('input');
-    rng.id = rngId;
-    rng.type = 'range';
-    rng.min = String(row.min);
-    rng.max = String(row.max);
-    rng.step = '1';
-    rng.value = '100';
-
-    const num = document.createElement('input');
-    num.id = numId;
-    num.type = 'number';
-    num.min = String(row.min);
-    num.max = String(row.max);
-    num.step = '1';
-    num.inputMode = 'numeric';
-
-    const resetWrap = document.createElement('span');
-    const resetBtn = document.createElement('button');
-    resetBtn.type = 'button';
-    resetBtn.className = 'btn-sm';
-    resetBtn.textContent = '↺';
-    resetBtn.hidden = true;
-    resetWrap.append(resetBtn);
-
-    tools.append(lbl, rng, num, resetWrap);
-
-    const hint = document.createElement('div');
-    hint.id = hintId;
-    hint.className = 'muted';
-    hint.style.marginTop = '4px';
-
-    const errEl = document.createElement('span');
-    errEl.id = errId;
-    errEl.className = 'muted';
-    errEl.setAttribute('role', 'alert');
-    errEl.hidden = true;
-
-    rng.oninput = () => {
-      const v = Number(rng.value);
-      draftFlat[flatKey] = v === 100 ? '' : String(v);
-      delete fieldErrors[flatKey];
-      syncInputsFromDraft();
-      syncNav();
-    };
-    num.oninput = () => {
-      draftFlat[flatKey] = String(num.value ?? '');
-      const parsed = parseOptionalInt(draftFlat[flatKey], row.min, row.max);
-      if (parsed.ok) delete fieldErrors[flatKey];
-      else fieldErrors[flatKey] = pt().errInt(row.min, row.max);
-      syncInputsFromDraft();
-      syncNav();
-    };
-    resetBtn.onclick = () => {
-      draftFlat[flatKey] = '';
-      delete fieldErrors[flatKey];
-      syncInputsFromDraft();
-      syncNav();
-    };
-
-    ctrlMap.set(flatKey, { num, rng, resetBtn, errEl, errId, lblEl: lbl, row });
-    card.append(tools, hint, errEl);
-    return card;
+    const ui = BSUI.createParamRow({
+      formulaId: row.id,
+      fieldKey: flatKey,
+      inputId: numId,
+      rangeId: numId + '_rng',
+      labelId: row.labelId,
+      hintId: 'v1422_' + row.hintKey,
+      errId: numId + '_err',
+      min: row.min,
+      max: row.max,
+      step: 1,
+      baseValue: 100,
+      defaultSlider: 100,
+      unit: '%',
+      rangeText: `${row.min}–${row.max}%`,
+      onChange: raw => {
+        draftFlat[flatKey] = String(raw ?? '');
+        validateFlat(draftFlat, true);
+        syncInputsFromDraft();
+        syncNav();
+      },
+    });
+    ctrlMap.set(flatKey, { ui, row, flatKey });
+    return ui.el;
   }
 
   function buildDom(root) {
@@ -587,122 +534,67 @@ const v14Party = (() => {
     mounted = true;
     rootEl = root;
     ctrlMap.clear();
+    sizeButtons.length = 0;
+    root.classList.add('bsu-sheet');
 
-    let titleEl = byId('v1422Title');
-    if (!titleEl) {
-      titleEl = document.createElement('h2');
-      titleEl.id = 'v1422Title';
-      titleEl.setAttribute('tabindex', '-1');
-    }
-    titleEl.style.margin = '0';
+    hdr = BSUI.createEditorHeader({
+      prefix: 'v1422',
+      titleId: 'v1422Title',
+      statusId: 'v1422Status',
+      descId: 'v1422ScopeNote',
+      onId: 'v1422On',
+      onLabelId: 'v1422OnLbl',
+      presetId: 'v1422Preset',
+      presetLabelId: 'v1422PresetLbl',
+      presetBtnId: 'v1422PresetBtn',
+      presetApplyId: 'v1422PresetApply',
+      badges: [{ id: 'v1422ScopeBadge', className: 'bsu-scope-badge' }],
+      presets: [
+        { value: 'default', optId: 'v1422OptDefault' },
+        { value: 'duo', optId: 'v1422OptDuo' },
+      ],
+      onToggle: checked => {
+        draftFlat.enabled = checked;
+        updateStatus();
+        syncNav();
+      },
+      onApplyPreset: val => applyPreset(val, true),
+      onSave: () => save(),
+      onDiscard: () => discard(),
+    });
 
-    const hdrBar = document.createElement('div');
-    hdrBar.className = 'v14-tools';
-    hdrBar.style.justifyContent = 'space-between';
-    hdrBar.style.marginBottom = '10px';
+    loadErrNotice = BSUI.createNotice({
+      id: 'v1422LoadErr',
+      textId: 'v1422LoadErrText',
+      retryId: 'v1422Retry',
+      role: 'alert',
+      tone: 'danger',
+      hidden: true,
+      onAction: () => load({ keepDraft: isDirty() }),
+    });
 
-    const leftHdr = document.createElement('div');
-    leftHdr.className = 'v14-tools';
-    const statusBadge = document.createElement('span');
-    statusBadge.id = 'v1422Status';
-    statusBadge.className = 'badge';
-    const baseBadge = document.createElement('span');
-    baseBadge.id = 'v1422BaseBadge';
-    baseBadge.className = 'badge';
-    leftHdr.append(titleEl, statusBadge, baseBadge);
-
-    const rightHdr = document.createElement('div');
-    rightHdr.className = 'v14-tools';
-
-    const onLabel = document.createElement('label');
-    onLabel.className = 'v14-tools';
-    const onChk = document.createElement('input');
-    onChk.id = 'v1422On';
-    onChk.type = 'checkbox';
-    onChk.className = 'bs-toggle';
-    const onTxt = document.createElement('span');
-    onTxt.id = 'v1422OnLbl';
-    onLabel.append(onChk, onTxt);
-
-    const preLabel = document.createElement('label');
-    preLabel.className = 'v14-tools';
-    const preTxt = document.createElement('span');
-    preTxt.id = 'v1422PresetLbl';
-    const preSel = document.createElement('select');
-    preSel.id = 'v1422Preset';
-    const optDef = document.createElement('option');
-    optDef.value = 'default';
-    optDef.id = 'v1422OptDefault';
-    const optDuo = document.createElement('option');
-    optDuo.value = 'duo';
-    optDuo.id = 'v1422OptDuo';
-    preSel.append(optDef, optDuo);
-    preLabel.append(preTxt, preSel);
-
-    const prevBtn = document.createElement('button');
-    prevBtn.type = 'button';
-    prevBtn.className = 'btn-sm';
-    prevBtn.id = 'v1422PreviewBtn';
-
-    rightHdr.append(onLabel, preLabel, prevBtn);
-    hdrBar.append(leftHdr, rightHdr);
-
-    const scopeNote = document.createElement('p');
-    scopeNote.id = 'v1422ScopeNote';
-    scopeNote.className = 'muted';
-    scopeNote.style.margin = '0 0 10px 0';
-
-    const errBox = document.createElement('div');
-    errBox.id = 'v1422LoadErr';
-    errBox.className = 'warn-banner';
-    errBox.setAttribute('role', 'alert');
-    errBox.style.marginBottom = '10px';
-    errBox.hidden = true;
-    const errRow = document.createElement('div');
-    errRow.className = 'v14-tools';
-    errRow.style.justifyContent = 'space-between';
-    const errTxt = document.createElement('span');
-    errTxt.id = 'v1422LoadErrText';
-    const retryBtn = document.createElement('button');
-    retryBtn.id = 'v1422Retry';
-    retryBtn.type = 'button';
-    retryBtn.className = 'btn-sm';
-    errRow.append(errTxt, retryBtn);
-    errBox.append(errRow);
-
-    // Interactive Preview Box (party size 1..6 + standard/hardmode)
-    const previewBox = document.createElement('div');
-    previewBox.id = 'v1422PreviewBox';
-    previewBox.className = 'v14-card';
-    previewBox.style.marginBottom = '12px';
-    previewBox.hidden = true;
-
-    const prevTitle = document.createElement('strong');
-    prevTitle.id = 'v1422PrevTitle';
-    prevTitle.style.display = 'block';
-    prevTitle.style.marginBottom = '8px';
-
-    const prevCtrls = document.createElement('div');
-    prevCtrls.className = 'v14-row';
-    prevCtrls.style.marginBottom = '8px';
-
-    const sizeLbl = document.createElement('label');
-    const sizeTxt = document.createElement('span');
-    sizeTxt.id = 'v1422PrevSizeLbl';
-    const sizeSel = document.createElement('select');
-    sizeSel.id = 'v1422PrevSize';
+    // Live party size segmented switcher (1..6) + league mode selector
+    const sizeCtrlWrap = BSUI.el('div', 'bsu-live-ctrl');
+    const sizeLbl = BSUI.el('span');
+    sizeLbl.id = 'v1422PrevSizeLbl';
+    const segGroup = BSUI.el('div', 'bsu-seg-group');
+    segGroup.id = 'v1422PrevSizeGroup';
+    segGroup.setAttribute('role', 'group');
     for (let n = 1; n <= 6; n++) {
-      const opt = document.createElement('option');
-      opt.value = String(n);
-      opt.textContent = String(n);
-      if (n === previewSize) opt.selected = true;
-      sizeSel.append(opt);
+      const btn = BSUI.el('button', 'bsu-seg-btn' + (n === previewSize ? ' active' : ''), String(n));
+      btn.type = 'button';
+      btn.id = 'v1422SizeBtn' + n;
+      btn.dataset.partySize = String(n);
+      btn.setAttribute('aria-pressed', n === previewSize ? 'true' : 'false');
+      btn.onclick = () => setPartySize(n);
+      sizeButtons.push(btn);
+      segGroup.append(btn);
     }
-    sizeLbl.append(sizeTxt, sizeSel);
+    sizeCtrlWrap.append(sizeLbl, segGroup);
 
-    const modeLbl = document.createElement('label');
-    const modeTxt = document.createElement('span');
-    modeTxt.id = 'v1422PrevModeLbl';
+    const modeCtrlWrap = BSUI.el('label', 'bsu-live-ctrl');
+    const modeLbl = BSUI.el('span');
+    modeLbl.id = 'v1422PrevModeLbl';
     const modeSel = document.createElement('select');
     modeSel.id = 'v1422PrevMode';
     const optStd = document.createElement('option');
@@ -712,57 +604,40 @@ const v14Party = (() => {
     optHm.value = 'hardmode';
     optHm.id = 'v1422OptHm';
     modeSel.append(optStd, optHm);
-    modeLbl.append(modeTxt, modeSel);
+    modeCtrlWrap.append(modeLbl, modeSel);
 
-    prevCtrls.append(sizeLbl, modeLbl);
+    liveSummary = BSUI.createLiveSummary({
+      id: 'v1422PreviewBox',
+      titleId: 'v1422PrevTitle',
+      baseId: 'v1422BaseBadge',
+      cols: 3,
+      controls: [sizeCtrlWrap, modeCtrlWrap],
+      items: [
+        { key: 'life', valueId: 'v1422PrevLife' },
+        { key: 'qty', valueId: 'v1422PrevQty' },
+        { key: 'ref', valueId: 'v1422PrevRef' },
+      ],
+    });
 
-    const prevLife = document.createElement('div');
-    prevLife.id = 'v1422PrevLife';
-    prevLife.className = 'mono';
-    const prevQty = document.createElement('div');
-    prevQty.id = 'v1422PrevQty';
-    prevQty.className = 'mono';
-    const prevRef = document.createElement('div');
-    prevRef.id = 'v1422PrevRef';
-    prevRef.className = 'muted';
-    const prevXp = document.createElement('div');
-    prevXp.id = 'v1422PrevXp';
-    prevXp.className = 'muted';
+    const grid = BSUI.createGroupGrid();
 
-    previewBox.append(prevTitle, prevCtrls, prevLife, prevQty, prevRef, prevXp);
+    // Card 1: Party scaling sliders
+    scalingCard = BSUI.createGroupCard({ id: 'v1422CardScaling', titleId: 'v1422ScalingTitle' });
+    scalingCard.body.append(buildSliderRow(ROWS[0]), buildSliderRow(ROWS[1]));
 
-    // 2 editable sliders
-    const lifeCard = buildSliderRow(ROWS[0], 'v1422Main', 'v1422LifeHint');
-    const qtyCard = buildSliderRow(ROWS[1], 'v1422Second', 'v1422QtyHint');
+    // Card 2: Built-in Experience Share Calculator (formula 431) — visible inline, zero triple "Read only"
+    xpCard = BSUI.createGroupCard({
+      id: 'v1422CardXp',
+      titleId: 'v1422More',
+      scopeBadgeId: 'v1422XpBadge',
+    });
+    xpCard.el.setAttribute('data-formula-id', 'progression_party_xp_share');
 
-    // Read-only Experience Share details (closed by default)
-    const xpDet = document.createElement('details');
-    xpDet.id = 'v1422XpDet';
-    xpDet.style.marginBottom = '10px';
-    const xpSum = document.createElement('summary');
-    xpSum.id = 'v1422More';
-    xpSum.style.cursor = 'pointer';
+    const xpBox = BSUI.el('div', 'bsu-inspector');
+    const xpInputs = BSUI.el('div', 'bsu-inspector-inputs');
 
-    const xpInner = document.createElement('div');
-    xpInner.style.marginTop = '8px';
-
-    const xpHead = document.createElement('div');
-    xpHead.className = 'v14-tools';
-    xpHead.style.marginBottom = '6px';
-    const xpRoBadge = document.createElement('span');
-    xpRoBadge.id = 'v1422XpRoBadge';
-    xpRoBadge.className = 'badge';
-    const xpNote = document.createElement('span');
-    xpNote.id = 'v1422XpNote';
-    xpNote.className = 'muted';
-    xpHead.append(xpRoBadge, xpNote);
-
-    const xpRow = document.createElement('div');
-    xpRow.className = 'v14-row';
-    xpRow.style.marginBottom = '6px';
-
-    const lvlALbl = document.createElement('label');
-    const lvlATxt = document.createElement('span');
+    const lvlALbl = BSUI.el('label', 'bsu-inspector-field');
+    const lvlATxt = BSUI.el('span');
     lvlATxt.id = 'v1422XpLvlALbl';
     const lvlAIn = document.createElement('input');
     lvlAIn.id = 'v1422XpLvlA';
@@ -773,8 +648,8 @@ const v14Party = (() => {
     lvlAIn.value = String(xpLevelA);
     lvlALbl.append(lvlATxt, lvlAIn);
 
-    const lvlBLbl = document.createElement('label');
-    const lvlBTxt = document.createElement('span');
+    const lvlBLbl = BSUI.el('label', 'bsu-inspector-field');
+    const lvlBTxt = BSUI.el('span');
     lvlBTxt.id = 'v1422XpLvlBLbl';
     const lvlBIn = document.createElement('input');
     lvlBIn.id = 'v1422XpLvlB';
@@ -785,53 +660,47 @@ const v14Party = (() => {
     lvlBIn.value = String(xpLevelB);
     lvlBLbl.append(lvlBTxt, lvlBIn);
 
-    xpRow.append(lvlALbl, lvlBLbl);
+    xpInputs.append(lvlALbl, lvlBLbl);
 
-    const xpOut = document.createElement('div');
+    const xpOut = BSUI.el('div', 'bsu-inspector-out');
     xpOut.id = 'v1422XpCalcOut';
-    xpOut.className = 'mono';
 
-    xpInner.append(xpHead, xpRow, xpOut);
-    xpDet.append(xpSum, xpInner);
+    xpBox.append(xpInputs, xpOut);
+    xpCard.body.append(xpBox);
+
+    grid.append(scalingCard.el, xpCard.el);
 
     // Collapsible All Values table
+    const tableCard = BSUI.el('div', 'bsu-table-card');
     const allDet = document.createElement('details');
     allDet.id = 'v1422AllDet';
+    allDet.className = 'bsu-table-details';
     const allSum = document.createElement('summary');
     allSum.id = 'v1422AllSummary';
-    allSum.style.cursor = 'pointer';
 
-    const filterRow = document.createElement('div');
-    filterRow.className = 'v14-row';
-    filterRow.style.margin = '8px 0';
-
-    const qWrap = document.createElement('label');
-    const qLbl = document.createElement('span');
-    qLbl.id = 'v1422QueryLbl';
+    const filterRow = BSUI.el('div', 'bsu-filter-bar');
     const qIn = document.createElement('input');
     qIn.id = 'v1422Query';
     qIn.type = 'search';
     qIn.maxLength = 80;
     qIn.setAttribute('autocomplete', 'off');
-    qWrap.append(qLbl, qIn);
 
-    const chWrap = document.createElement('label');
-    chWrap.className = 'v14-tools';
+    const chWrap = BSUI.el('label', 'v14-tools');
     const chIn = document.createElement('input');
     chIn.id = 'v1422ChangedOnly';
     chIn.type = 'checkbox';
-    const chTxt = document.createElement('span');
+    const chTxt = BSUI.el('span');
     chTxt.id = 'v1422ChangedOnlyLbl';
     chWrap.append(chIn, chTxt);
 
-    filterRow.append(qWrap, chWrap);
+    filterRow.append(qIn, chWrap);
 
-    const region = document.createElement('div');
+    const region = BSUI.el('div', 'bsu-table-region');
     region.id = 'v1422Region';
     region.setAttribute('role', 'region');
     region.setAttribute('tabindex', '0');
 
-    const table = document.createElement('table');
+    const table = BSUI.el('table', 'bsu-table');
     const thead = document.createElement('thead');
     const headTr = document.createElement('tr');
     for (const thId of ['v1422ThName', 'v1422ThMode', 'v1422ThVal', 'v1422ThAct']) {
@@ -846,52 +715,20 @@ const v14Party = (() => {
     table.append(thead, tbody);
     region.append(table);
 
-    const pager = document.createElement('div');
-    pager.className = 'v14-tools';
-    pager.style.marginTop = '8px';
-    const pPrev = document.createElement('button');
-    pPrev.id = 'v1422PrevBtn';
-    pPrev.type = 'button';
-    pPrev.className = 'btn-sm';
-    const pOut = document.createElement('output');
-    pOut.id = 'v1422PageOut';
-    pOut.setAttribute('aria-live', 'polite');
-    pOut.textContent = '1 / 1';
-    const pNext = document.createElement('button');
-    pNext.id = 'v1422NextBtn';
-    pNext.type = 'button';
-    pNext.className = 'btn-sm';
-    pager.append(pPrev, pOut, pNext);
+    pagerUi = BSUI.createPager({
+      id: 'v1422Pager',
+      prevId: 'v1422PrevBtn',
+      infoId: 'v1422PageOut',
+      nextId: 'v1422NextBtn',
+      onPrev: () => { if (tablePage > 1) { tablePage--; renderAllTable(); } },
+      onNext: () => { tablePage++; renderAllTable(); },
+    });
 
-    allDet.append(allSum, filterRow, region, pager);
+    allDet.append(allSum, filterRow, region, pagerUi.el);
+    tableCard.append(allDet);
 
-    root.replaceChildren(
-      hdrBar,
-      scopeNote,
-      errBox,
-      previewBox,
-      lifeCard,
-      qtyCard,
-      xpDet,
-      allDet
-    );
+    root.replaceChildren(hdr.el, loadErrNotice.el, liveSummary.el, grid, tableCard);
 
-    // Wire events once (never resetting studioSignal in local handlers).
-    onChk.onchange = () => {
-      draftFlat.enabled = Boolean(onChk.checked);
-      updateStatus();
-      syncNav();
-    };
-    preSel.onchange = () => applyPreset(preSel.value);
-    prevBtn.onclick = () => {
-      previewOpen = !previewOpen;
-      updatePreview();
-    };
-    sizeSel.onchange = () => {
-      previewSize = Math.max(1, Math.min(6, Number(sizeSel.value) || 1));
-      updateXpCalculator();
-      updatePreview();
-    };
     modeSel.onchange = () => {
       previewMode = modeSel.value === 'hardmode' ? 'hardmode' : 'standard';
       updatePreview();
@@ -900,99 +737,91 @@ const v14Party = (() => {
       xpLevelA = Math.max(1, Math.min(100, Number(lvlAIn.value) || 1));
       updateXpCalculator();
       updatePreview();
+      renderAllTable();
     };
     lvlBIn.oninput = () => {
       xpLevelB = Math.max(1, Math.min(100, Number(lvlBIn.value) || 1));
       updateXpCalculator();
       updatePreview();
-    };
-    qIn.oninput = () => {
-      searchQuery = String(qIn.value || '').slice(0, 80);
-      tablePage = 1;
       renderAllTable();
     };
-    chIn.onchange = () => {
-      changedOnly = Boolean(chIn.checked);
-      tablePage = 1;
-      renderAllTable();
-    };
-    pPrev.onclick = () => {
-      if (tablePage > 1) {
-        tablePage--;
-        renderAllTable();
-      }
-    };
-    pNext.onclick = () => {
-      tablePage++;
-      renderAllTable();
-    };
-    retryBtn.onclick = () => load({ keepDraft: isDirty() });
+    qIn.oninput = () => { searchQuery = String(qIn.value || '').slice(0, 80); tablePage = 1; renderAllTable(); };
+    chIn.onchange = () => { changedOnly = Boolean(chIn.checked); tablePage = 1; renderAllTable(); };
+
+    applyLocalization();
+    syncInputsFromDraft();
   }
 
   function applyLocalization() {
     const t = pt();
     const set = (id, text) => { const el = byId(id); if (el) el.textContent = text; };
 
-    set('v1422Title', t.title);
-    set('v1422BaseBadge', t.baseNote);
-    set('v1422OnLbl', t.on);
-    set('v1422PresetLbl', t.preset);
-    set('v1422OptDefault', t.presetDefault);
-    set('v1422OptDuo', t.presetDuo);
-    set('v1422PreviewBtn', t.preview);
-    set('v1422ScopeNote', t.scopeNote);
-    set('v1422LoadErrText', t.errLoad);
-    set('v1422Retry', t.retry);
-    set('v1422PrevTitle', t.previewTitle);
+    set('v1422Btn', t.btn);
+    if (hdr) {
+      hdr.localize({
+        title: t.title,
+        desc: t.scopeNote,
+        enable: t.on,
+        presetsTitle: t.preset,
+        presetLabels: { default: t.presetDefault, duo: t.presetDuo },
+      });
+      if (hdr.scopeBadges[0]) hdr.scopeBadges[0].textContent = t.leagueScope;
+    }
+
+    if (liveSummary) {
+      liveSummary.localize({
+        baseNote: t.baseNote,
+        labels: {
+          life: t.liveColLife,
+          qty: t.liveColQty,
+          ref: t.liveColRef,
+        },
+      });
+    }
+
     set('v1422PrevSizeLbl', t.prevSizeLbl);
     set('v1422PrevModeLbl', t.prevModeLbl);
     set('v1422OptStd', t.prevModeStd);
     set('v1422OptHm', t.prevModeHm);
-    set('v1422Main', t.main);
-    set('v1422LifeHint', t.lifeHint);
-    set('v1422Second', t.second);
-    set('v1422QtyHint', t.qtyHint);
-    set('v1422More', t.more);
-    set('v1422XpRoBadge', t.readOnly);
-    set('v1422XpNote', t.xpNote);
+
+    if (scalingCard) scalingCard.setHeader(t.scalingGroup, t.scalingDesc);
+    if (xpCard) xpCard.setHeader(t.more, t.xpNote, t.xpCalcBadge);
     set('v1422XpLvlALbl', t.xpLvlALbl);
     set('v1422XpLvlBLbl', t.xpLvlBLbl);
+
+    if (loadErrNotice?.actionBtn) loadErrNotice.actionBtn.textContent = t.retry;
+    set('v1422LoadErrText', t.errLoad);
+
     set('v1422AllSummary', t.allValues);
-    set('v1422QueryLbl', t.search);
     set('v1422ChangedOnlyLbl', t.changedOnly);
     set('v1422ThName', t.thName);
     set('v1422ThMode', t.thMode);
     set('v1422ThVal', t.thValue);
     set('v1422ThAct', t.thAction);
-    set('v1422PrevBtn', t.prev);
-    set('v1422NextBtn', t.next);
+    if (pagerUi) pagerUi.localize({ prev: t.prev, next: t.next });
+
+    const qIn = byId('v1422Query');
+    if (qIn) {
+      qIn.placeholder = t.search;
+      qIn.setAttribute('aria-label', t.search);
+    }
+    const reg = byId('v1422Region');
+    if (reg) reg.setAttribute('aria-label', t.resultsRegion);
 
     for (const r of EDITABLE_ROWS) {
       const c = ctrlMap.get('v:' + r.id);
       if (!c) continue;
       const lbl = t[r.i18n];
-      if (c.num) {
-        c.num.placeholder = t.inheritPh;
-        c.num.setAttribute('aria-label', lbl);
-      }
-      if (c.rng) c.rng.setAttribute('aria-label', lbl);
-      if (c.resetBtn) c.resetBtn.setAttribute('aria-label', t.resetFieldAria(lbl));
+      c.ui.localize({
+        label: lbl,
+        hint: t[r.hintKey],
+        resetAria: t.resetFieldAria(lbl),
+        rangeText: `${r.min}–${r.max}%`,
+      });
     }
 
-    const onEl = byId('v1422On');
-    if (onEl) onEl.setAttribute('aria-label', t.on);
-    const reg = byId('v1422Region');
-    if (reg) reg.setAttribute('aria-label', t.resultsRegion);
-
-    const v = validateFlat(draftFlat, true);
-    for (const [k, c] of ctrlMap.entries()) {
-      const msg = v.errors[k] || '';
-      if (c.errEl) { c.errEl.textContent = msg; c.errEl.hidden = !msg; }
-    }
-    updateStatus();
-    updateXpCalculator();
-    updatePreview();
-    renderAllTable();
+    validateFlat(draftFlat, true);
+    syncInputsFromDraft();
   }
 
   async function load(opts = {}) {
@@ -1026,6 +855,7 @@ const v14Party = (() => {
       updateXpCalculator();
       updatePreview();
       renderAllTable();
+      updateHeaderDirty();
     }
 
     ensureStudioNavRegistered();
@@ -1034,6 +864,8 @@ const v14Party = (() => {
     } else if (!keepDraft && typeof studioNav !== 'undefined' && typeof studioNav.patchBaseline === 'function') {
       studioNav.patchBaseline(VIEW_KEY, { ...savedFlat });
     }
+    updateHeaderDirty();
+    if (rootEl && typeof BSUI !== 'undefined') BSUI.consumeFocusField(rootEl);
     return true;
   }
 
@@ -1084,8 +916,7 @@ const v14Party = (() => {
     draftFlat = { ...savedFlat };
     fieldErrors = {};
     selectedPreset = 'default';
-    const preSel = byId('v1422Preset');
-    if (preSel) preSel.value = 'default';
+    if (hdr?.presetSel) hdr.presetSel.value = 'default';
     syncInputsFromDraft();
     syncNav();
   }
@@ -1098,6 +929,7 @@ const v14Party = (() => {
     buildDom(root);
     applyLocalization();
     load({ signal: activeSignal, keepDraft: isDirty() });
+    if (typeof BSUI !== 'undefined') BSUI.consumeFocusField(root);
   }
 
   function localize(_root, _curLang) {
@@ -1108,6 +940,7 @@ const v14Party = (() => {
   function leave(_root) {
     active = false;
     activeSignal = undefined;
+    hdr?.closePresets();
     loadReq.cancel();
   }
 
@@ -1138,6 +971,7 @@ const v14Party = (() => {
     save,
     discard,
     applyPreset,
+    setPartySize,
     readDraft: readFlatDraft,
     isDirty,
     getState: () => ({

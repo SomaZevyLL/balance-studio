@@ -1,5 +1,5 @@
 // Balance Studio V14-07 Nine ailments and curses (7075 Admin only; never loaded on 7076).
-// Classic script, pure DOM API only, uses BS14.getSection / BS14.saveSection via apiRequest(), never resets studioSignal.
+// Classic script, pure DOM API only, uses BSUI + BS14.getSection / BS14.saveSection via apiRequest().
 const V14_AILMENTS_I18N = {
   ru: {
     btn: 'Девять состояний и проклятия',
@@ -8,11 +8,10 @@ const V14_AILMENTS_I18N = {
     second: 'Стихии',
     more: 'Альтернативные состояния',
     on: 'Включить',
-    preset: 'Набор',
-    presetDefault: 'Исходный',
-    presetShort: 'Короткие состояния',
-    preview: 'Примерить',
-    allValues: 'Все значения',
+    preset: 'Пресеты раздела',
+    presetDefault: 'Исходный (база 100%)',
+    presetShort: 'Короткие состояния (90% DoT)',
+    allValues: 'Сводная таблица всех параметров',
     search: 'Поиск',
     changedOnly: 'Только изменённые',
     category: 'Категория',
@@ -27,50 +26,56 @@ const V14_AILMENTS_I18N = {
     next: 'Далее',
     retry: 'Повторить',
     noResults: 'Ничего не найдено',
-    baseNote: '100% = исходное',
+    baseNote: 'База: стандартная игра (100%)',
+    scopeDesc: 'Настраивает длительность и силу девяти состояний, проклятия, прокол, иссушение и порог состояний монстров.',
     atMost: 'Не больше',
     atMostPh: 'Без потолка',
-    inheritPh: '100%',
     serverWide: 'Весь сервер',
+    leagueScope: 'Слой лиги',
     statusOff: 'Выключено',
     statusOn: 'Активно',
     statusIdle: 'Включено без правок',
-    dotDurationWarn: 'Увеличение длительности поджога, кровотечения или отравления повышает суммарный урон эффекта. Шанс наложения при этом не меняется.',
+    dotDurationWarn: 'Увеличение длительности поджога, кровотечения или отравления повышает суммарный урон эффекта за время действия. Шанс наложения и DPS не меняются.',
+    dotDurationBoostAlert: 'Внимание: длительность урона со временем увеличена — суммарный урон за полное время действия выше базового!',
     altSharedBanner: 'Одна общая пара регуляторов действует сразу на три альтернативных состояния: Опаление, Хрупкость и Ошеломление.',
     altScorch: 'Опаление',
     altBrittle: 'Хрупкость',
     altSap: 'Ошеломление',
     cursesGroup: 'Проклятия',
-    cursesNote: 'Предел проклятий применяется отдельно от лимита меток. При нулевом пределе бонус не выдаётся.',
+    cursesNote: 'Предел проклятий применяется отдельно от лимита меток. При нулевом базовом пределе бонус не выдаётся.',
     debuffsGroup: 'Прокол · Иссушение · Осквернённая кровь',
     debuffsNote: 'Для прокола регулируются длительность, число попаданий при создании и запас урона; убывание зарядов не перемножается повторно.',
     thresholdGroup: 'Порог монстров · пределы · замедление',
     monsterThresholdLbl: 'Порог состояний монстров',
-    monsterThresholdHint: 'Общесерверный коэффициент порога состояний монстров (1 по умолчанию, от 0 до 100 с шагом 0.01). Значение 0 возвращает расчёт к базовому здоровью.',
-    capsNote: 'Пределы охлаждения и шока масштабируются с учётом особых источников, но не превышают 100%. Замедление можно только ослаблять (50–100%), при этом сохраняются заморозка, обратное охлаждение, пол боссов и верхний предел 90%.',
+    monsterThresholdHint: 'Общесерверный коэффициент порога состояний монстров (база 1, от 0 до 100, шаг 0.01). Значение 0 возвращает расчёт к базовому здоровью.',
+    capsNote: 'Пределы охлаждения и шока сохраняют особые источники до 100%. Замедление можно только ослаблять (50–100%), сохраняя заморозку, пол боссов и потолок 90%.',
+    liveColDot: 'Поджог 1 000 DPS · итог за длительность',
+    liveColAlt: 'Опаление / Хрупкость / Ошеломление',
+    liveColCurse: 'Проклятия и предел',
+    liveColSlow: 'Замедление и порог монстров',
+    prevDotTotal: (igSec, igTot, blTot, poTot) => `Поджог ${igSec} с → ${igTot} ур. · кровь ${blTot} · яд ${poTot}`,
+    prevDotLine: (ig, bl, po) => `Длительность: поджог 4 с → ${ig} с · кровотечение 5 с → ${bl} с · отравление 2 с → ${po} с`,
+    prevAltLine: (dur, sc, br, sp) => `${dur} с · Опаление ${sc}% · Хрупкость ${br}% · Ошеломление ${sp}%`,
+    prevCurseLine: (eff, capTxt) => `Сила ${eff}% · предел: ${capTxt}`,
+    prevCurseNoCap: 'без потолка',
+    prevCurseCapSample: cap => `не больше ${cap} (из 4 → ${Math.min(4, cap)})`,
+    prevSlowLine: (chRes, slRes) => `Охлажд. 20% → ${chRes} · монстр 30% → ${slRes}`,
+    prevThresholdLine: (val, isZero) => isZero
+      ? 'Порог монстров: 0 (базовое здоровье)'
+      : `Порог монстров: ×${val}`,
     thName: 'Название',
     thCategory: 'Категория',
     thValue: 'Значение',
     thAction: 'Сброс',
     resultsRegion: 'Все параметры состояний и проклятий',
-    resetFieldAria: lbl => `Вернуть исходное значение: ${lbl}`,
-    loading: 'Загрузка параметров состояний и проклятий…',
+    resetFieldAria: lbl => `Вернуть базовое значение: ${lbl}`,
     errLoad: 'Не удалось загрузить параметры состояний и проклятий.',
     errSave: 'Не удалось сохранить параметры состояний и проклятий.',
     errConflict: 'Настройки изменились в другой вкладке или конфликтуют с внешним слоем. Обновите раздел и повторите.',
-    errInt: (min, max) => `Введите целое число от ${min} до ${max} или оставьте пустым.`,
-    errThreshold: 'Введите число от 0 до 100 с шагом 0.01 или оставьте пустым.',
+    errInt: (min, max) => `Введите целое число от ${min} до ${max}.`,
+    errThreshold: 'Введите число от 0 до 100 с шагом 0.01.',
     toastSaved: 'Настройки состояний и проклятий сохранены.',
-    previewTitle: 'Пример расчёта до и после',
-    prevDotLine: (ig, bl, po) => `Длительность: поджог 4 с → ${ig} с · кровотечение 5 с → ${bl} с · отравление 2 с → ${po} с`,
-    prevAltLine: (dur, sc, br, sp) => `Общий эффект (${dur} с): Опаление ${sc}% · Хрупкость ${br}% · Ошеломление ${sp}%`,
-    prevCurseLine: (eff, capTxt) => `Проклятия: сила ${eff}% · предел: ${capTxt}`,
-    prevCurseNoCap: 'без потолка',
-    prevCurseCapSample: cap => `не больше ${cap} (из 4 → ${Math.min(4, cap)})`,
-    prevSlowLine: (chRes, slRes) => `Замедление: охлаждение 20% → скорость ${chRes} · замедление монстра 30% → скорость ${slRes}`,
-    prevThresholdLine: (val, sw, isZero) => isZero
-      ? `Порог состояний монстров (${sw}): 0 (возврат к базовому здоровью)`
-      : `Порог состояний монстров (${sw}): ×${val}`,
+    toastPresetApplied: name => `Пресет «${name}» применён к черновику.`,
     r_ignite: 'Поджог',
     r_bleed: 'Кровотечение',
     r_poison: 'Отравление',
@@ -98,11 +103,10 @@ const V14_AILMENTS_I18N = {
     second: 'Elements',
     more: 'Alternate ailments',
     on: 'Enable',
-    preset: 'Preset',
-    presetDefault: 'Default',
-    presetShort: 'Short ailments',
-    preview: 'Preview',
-    allValues: 'All values',
+    preset: 'Section presets',
+    presetDefault: 'Default (base 100%)',
+    presetShort: 'Short ailments (90% DoT)',
+    allValues: 'All parameters summary table',
     search: 'Search',
     changedOnly: 'Changed only',
     category: 'Category',
@@ -117,15 +121,17 @@ const V14_AILMENTS_I18N = {
     next: 'Next',
     retry: 'Retry',
     noResults: 'No results',
-    baseNote: '100% = original',
+    baseNote: 'Base: standard game (100%)',
+    scopeDesc: 'Tunes duration and magnitude of all nine ailments, curses, impale, withered, and server-wide monster ailment threshold.',
     atMost: 'At most',
     atMostPh: 'No cap',
-    inheritPh: '100%',
     serverWide: 'Server-wide',
+    leagueScope: 'League layer',
     statusOff: 'Disabled',
     statusOn: 'Active',
     statusIdle: 'Enabled with no edits',
-    dotDurationWarn: 'Increasing ignite, bleeding, or poison duration increases total damage dealt over the full duration. Infliction chance stays unchanged.',
+    dotDurationWarn: 'Increasing ignite, bleeding, or poison duration raises total damage dealt over the full duration. DPS and infliction chance stay unchanged.',
+    dotDurationBoostAlert: 'Warning: DoT duration is increased — total damage over full duration exceeds vanilla!',
     altSharedBanner: 'One shared pair of controls governs all three alternate ailments together: Scorch, Brittle, and Sap.',
     altScorch: 'Scorch',
     altBrittle: 'Brittle',
@@ -136,31 +142,35 @@ const V14_AILMENTS_I18N = {
     debuffsNote: 'Impale tunes duration, initial hit count, and stored damage; remaining hit decay is never multiplied again.',
     thresholdGroup: 'Monster threshold · caps · slowdown',
     monsterThresholdLbl: 'Monster ailment threshold',
-    monsterThresholdHint: 'Server-wide monster ailment threshold scaling (1 default, 0 to 100 in 0.01 steps). Setting 0 reverts to base life.',
-    capsNote: 'Chill and shock caps preserve special sources up to 100%. Slowdown can only be softened (50–100%), keeping freeze, reversed chill, boss action floors, and the 90% cap intact.',
+    monsterThresholdHint: 'Server-wide monster ailment threshold scaling (base 1, 0 to 100, step 0.01). Setting 0 reverts to base life.',
+    capsNote: 'Chill and shock caps preserve special sources up to 100%. Slowdown can only be softened (50–100%), keeping freeze, boss floors, and the 90% cap intact.',
+    liveColDot: 'Ignite 1,000 DPS · total over duration',
+    liveColAlt: 'Scorch / Brittle / Sap',
+    liveColCurse: 'Curses & cap',
+    liveColSlow: 'Slowdown & monster threshold',
+    prevDotTotal: (igSec, igTot, blTot, poTot) => `Ignite ${igSec} s → ${igTot} dmg · bleed ${blTot} · poison ${poTot}`,
+    prevDotLine: (ig, bl, po) => `Durations: Ignite 4 s → ${ig} s · Bleeding 5 s → ${bl} s · Poison 2 s → ${po} s`,
+    prevAltLine: (dur, sc, br, sp) => `${dur} s · Scorch ${sc}% · Brittle ${br}% · Sap ${sp}%`,
+    prevCurseLine: (eff, capTxt) => `Effect ${eff}% · cap: ${capTxt}`,
+    prevCurseNoCap: 'no cap',
+    prevCurseCapSample: cap => `at most ${cap} (4 → ${Math.min(4, cap)})`,
+    prevSlowLine: (chRes, slRes) => `20% chill → ${chRes} · 30% monster → ${slRes}`,
+    prevThresholdLine: (val, isZero) => isZero
+      ? 'Monster threshold: 0 (base life)'
+      : `Monster threshold: ×${val}`,
     thName: 'Name',
     thCategory: 'Category',
     thValue: 'Value',
     thAction: 'Reset',
     resultsRegion: 'All ailment and curse parameters',
-    resetFieldAria: lbl => `Reset to default: ${lbl}`,
-    loading: 'Loading ailment and curse settings…',
+    resetFieldAria: lbl => `Reset to base value: ${lbl}`,
     errLoad: 'Could not load ailment and curse settings.',
     errSave: 'Could not save ailment and curse settings.',
     errConflict: 'Settings changed elsewhere or conflict with an external layer. Refresh and retry.',
-    errInt: (min, max) => `Enter a whole number from ${min} to ${max}, or leave blank.`,
-    errThreshold: 'Enter a number from 0 to 100 in 0.01 steps, or leave blank.',
+    errInt: (min, max) => `Enter a whole number from ${min} to ${max}.`,
+    errThreshold: 'Enter a number from 0 to 100 in 0.01 steps.',
     toastSaved: 'Ailment and curse settings saved.',
-    previewTitle: 'Before and after preview',
-    prevDotLine: (ig, bl, po) => `Durations: Ignite 4 s → ${ig} s · Bleeding 5 s → ${bl} s · Poison 2 s → ${po} s`,
-    prevAltLine: (dur, sc, br, sp) => `Shared alternate effect (${dur} s): Scorch ${sc}% · Brittle ${br}% · Sap ${sp}%`,
-    prevCurseLine: (eff, capTxt) => `Curses: effect ${eff}% · cap: ${capTxt}`,
-    prevCurseNoCap: 'no cap',
-    prevCurseCapSample: cap => `at most ${cap} (4 → ${Math.min(4, cap)})`,
-    prevSlowLine: (chRes, slRes) => `Slowdown: 20% chill → speed ${chRes} · 30% monster slow → speed ${slRes}`,
-    prevThresholdLine: (val, sw, isZero) => isZero
-      ? `Monster ailment threshold (${sw}): 0 (reverts to base life)`
-      : `Monster ailment threshold (${sw}): ×${val}`,
+    toastPresetApplied: name => `Preset "${name}" applied to draft.`,
     r_ignite: 'Ignite',
     r_bleed: 'Bleeding',
     r_poison: 'Poison',
@@ -225,7 +235,6 @@ const v14Ailments = (() => {
   let activeSignal = undefined;
   let rootEl = null;
   let selectedPreset = 'default';
-  let previewOpen = false;
   let searchQuery = '';
   let categoryFilter = 'all';
   let changedOnly = false;
@@ -242,7 +251,10 @@ const v14Ailments = (() => {
   let savedFlat = makeDefaultFlat();
   let draftFlat = makeDefaultFlat();
   let fieldErrors = {};
-  const ctrlMap = new Map();
+
+  let ui = null;
+  const paramRows = new Map();
+  const groupCards = {};
 
   function curLang() {
     if (typeof lang === 'string' && (lang === 'ru' || lang === 'en')) return lang;
@@ -323,20 +335,14 @@ const v14Ailments = (() => {
     for (const r of ROWS) {
       const k = 'v:' + r.id;
       const parsed = parseOptionalInt(flat[k], r.min, r.max);
-      if (!parsed.ok) {
-        errs[k] = t.errInt(r.min, r.max);
-      } else if (parsed.value !== null && (r.mode === 'L' || parsed.value !== 100)) {
-        values[r.id] = parsed.value;
-      }
+      if (!parsed.ok) errs[k] = t.errInt(r.min, r.max);
+      else if (parsed.value !== null && (r.mode === 'L' || parsed.value !== 100)) values[r.id] = parsed.value;
     }
 
     const sysKey = 'sys:' + SYS_THRESH_KEY;
     const th = parseOptionalThreshold(flat[sysKey]);
-    if (!th.ok) {
-      errs[sysKey] = t.errThreshold;
-    } else if (th.value !== null) {
-      system[SYS_THRESH_KEY] = th.value;
-    }
+    if (!th.ok) errs[sysKey] = t.errThreshold;
+    else if (th.value !== null) system[SYS_THRESH_KEY] = th.value;
 
     if (commitErrors) fieldErrors = errs;
     return {
@@ -360,94 +366,72 @@ const v14Ailments = (() => {
     if (typeof studioNav !== 'undefined' && typeof studioNav.refresh === 'function') {
       studioNav.refresh(VIEW_KEY);
     }
-  }
-
-  function setControlsLocked(locked, keys) {
-    const onEl = byId('v1407On');
-    const preEl = byId('v1407Preset');
-    if (!keys) {
-      if (onEl) onEl.disabled = locked;
-      if (preEl) preEl.disabled = locked;
-      for (const c of ctrlMap.values()) {
-        if (c.num) c.num.disabled = locked;
-        if (c.rng) c.rng.disabled = locked;
-        if (c.resetBtn) c.resetBtn.disabled = locked;
-      }
-      return;
-    }
-    const keySet = new Set(keys);
-    if (keySet.has('enabled') && onEl) onEl.disabled = locked;
-    for (const [k, c] of ctrlMap.entries()) {
-      if (!keySet.has(k)) continue;
-      if (c.num) c.num.disabled = locked;
-      if (c.rng) c.rng.disabled = locked;
-      if (c.resetBtn) c.resetBtn.disabled = locked;
+    if (ui) {
+      const check = validateFlat(draftFlat, false);
+      ui.hdr.setDirtyState({ dirty: isDirty(), valid: check.ok, saving });
     }
   }
 
-  function syncInputsFromDraft() {
-    const onEl = byId('v1407On');
-    if (onEl) onEl.checked = Boolean(draftFlat.enabled);
+  function setControlsLocked(locked) {
+    if (ui) ui.hdr.setLocked(locked);
+    syncInputsFromDraft(locked);
+  }
 
-    for (const [k, c] of ctrlMap.entries()) {
-      const valStr = draftFlat[k] ?? '';
-      if (c.num && c.num.value !== valStr) c.num.value = valStr;
-      if (c.rng) {
-        const trimmed = valStr.trim();
-        if (trimmed === '') {
-          c.rng.value = String(c.defaultSlider);
-        } else {
-          const n = Number(trimmed);
-          if (Number.isFinite(n) && n >= Number(c.rng.min) && n <= Number(c.rng.max)) c.rng.value = String(n);
-        }
-      }
-      if (c.resetBtn) c.resetBtn.hidden = valStr.trim() === '';
-      const errText = fieldErrors[k] || '';
-      if (c.errEl) { c.errEl.textContent = errText; c.errEl.hidden = !errText; }
-      if (c.num) {
-        if (errText) {
-          c.num.setAttribute('aria-invalid', 'true');
-          c.num.setAttribute('aria-describedby', c.errId);
-        } else {
-          c.num.removeAttribute('aria-invalid');
-          c.num.removeAttribute('aria-describedby');
-        }
-      }
+  function syncInputsFromDraft(forceLocked) {
+    const locked = forceLocked !== undefined ? forceLocked : saving;
+    if (ui && ui.hdr.onInput) ui.hdr.onInput.checked = Boolean(draftFlat.enabled);
+
+    for (const [k, rowUi] of paramRows.entries()) {
+      rowUi.sync(draftFlat[k] ?? '', fieldErrors[k] || '', locked);
     }
+
+    updateGroupCounts();
     updateStatus();
     updatePreview();
     renderAllTable();
   }
 
+  function updateGroupCounts() {
+    const countGroup = grp => ROWS.filter(r => r.group === grp && Boolean(draftFlat['v:' + r.id]?.trim())).length;
+    groupCards.dot?.setEditCount(countGroup('dot'));
+    groupCards.elements?.setEditCount(countGroup('elements'));
+    groupCards.alternate?.setEditCount(countGroup('alternate'));
+    groupCards.curses?.setEditCount(countGroup('curses'));
+    groupCards.debuffs?.setEditCount(countGroup('debuffs'));
+    groupCards.threshold_slow?.setEditCount(countGroup('threshold_slow') + (draftFlat['sys:' + SYS_THRESH_KEY]?.trim() ? 1 : 0));
+  }
+
   function updateStatus() {
     const t = at();
-    const v = validateFlat(draftFlat, false).payload;
+    const check = validateFlat(draftFlat, false);
+    const v = check.payload;
     const hasEdits = Object.keys(v.values).length > 0 || Object.keys(v.system).length > 0;
     const isAct = Boolean(draftFlat.enabled) && hasEdits;
 
-    const statusBadge = byId('v1407Status');
-    if (statusBadge) {
-      statusBadge.textContent = !draftFlat.enabled ? t.statusOff : (isAct ? t.statusOn : t.statusIdle);
-      statusBadge.className = 'badge' + (isAct ? ' ok' : '');
+    if (ui) {
+      ui.hdr.setStatus(!draftFlat.enabled ? t.statusOff : (isAct ? t.statusOn : t.statusIdle), isAct ? 'ok' : '');
+      ui.hdr.setDirtyState({ dirty: isDirty(), valid: check.ok, saving });
+      ui.loadErr.set(t.errLoad, loadFailed, 'danger');
     }
-
-    const errBox = byId('v1407LoadErr');
-    if (errBox) errBox.hidden = !loadFailed;
   }
 
   function updatePreview() {
-    const box = byId('v1407PreviewBox');
-    if (!box) return;
-    box.hidden = !previewOpen;
-    if (!previewOpen) return;
-
+    if (!ui) return;
     const t = at();
     const v = validateFlat(draftFlat, false).payload;
     const round2 = x => Math.round(x * 100) / 100;
 
-    const ig = round2(4 * (v.values.ignite_base_duration_seconds ?? 100) / 100);
-    const bl = round2(5 * (v.values.bleed_base_duration_seconds ?? 100) / 100);
-    const po = round2(2 * (v.values.poison_base_seconds ?? 100) / 100);
+    const igPct = v.values.ignite_base_duration_seconds ?? 100;
+    const blPct = v.values.bleed_base_duration_seconds ?? 100;
+    const poPct = v.values.poison_base_seconds ?? 100;
+
+    const ig = round2(4 * igPct / 100);
+    const bl = round2(5 * blPct / 100);
+    const po = round2(2 * poPct / 100);
+    const igTot = Math.round(1000 * ig);
+    const blTot = Math.round(1000 * bl);
+    const poTot = Math.round(500 * po);
+    const dotLonger = igPct > 100 || blPct > 100 || poPct > 100;
 
     const altDur = round2(4 * (v.values.alternate_ailment_duration_seconds ?? 100) / 100);
     const altEff = v.values.alternate_ailment_effect ?? 100;
@@ -467,12 +451,21 @@ const v14Ailments = (() => {
     const threshVal = v.system[SYS_THRESH_KEY] ?? 1;
     const isZero = Math.abs(threshVal) < 1e-9;
 
-    const setLine = (id, text) => { const el = byId(id); if (el) el.textContent = text; };
-    setLine('v1407PrevDot', t.prevDotLine(ig, bl, po));
-    setLine('v1407PrevAlt', t.prevAltLine(altDur, sc, br, sp));
-    setLine('v1407PrevCurse', t.prevCurseLine(curseEff, capTxt));
-    setLine('v1407PrevSlow', t.prevSlowLine(chRes, slRes));
-    setLine('v1407PrevThreshold', t.prevThresholdLine(threshVal, t.serverWide, isZero));
+    ui.live.setMetric('dot', t.prevDotTotal(ig, igTot, blTot, poTot), {
+      tone: dotLonger ? 'warn' : (igPct < 100 || blPct < 100 || poPct < 100 ? 'boosted' : ''),
+      sub: t.prevDotLine(ig, bl, po),
+    });
+    ui.live.setMetric('alt', t.prevAltLine(altDur, sc, br, sp), {
+      tone: altEff !== 100 || altDur !== 4 ? 'boosted' : '',
+    });
+    ui.live.setMetric('curse', t.prevCurseLine(curseEff, capTxt), {
+      tone: curseEff !== 100 || curseCap !== null ? 'boosted' : '',
+    });
+    ui.live.setMetric('slow', t.prevSlowLine(chRes, slRes), {
+      tone: chPct !== 100 || slPct !== 100 || threshVal !== 1 ? 'boosted' : '',
+      sub: t.prevThresholdLine(threshVal, isZero),
+    });
+    ui.live.setFoot(dotLonger ? t.dotDurationBoostAlert : '', dotLonger ? 'warn' : '');
   }
 
   function categoryLabel(group) {
@@ -488,16 +481,26 @@ const v14Ailments = (() => {
 
   function renderAllTable() {
     const tbody = byId('v1407Rows');
-    const pagerOut = byId('v1407PageOut');
-    const prevBtn = byId('v1407PrevBtn');
-    const nextBtn = byId('v1407NextBtn');
-    if (!tbody) return;
+    if (!tbody || !ui) return;
 
     const t = at();
     const q = searchQuery.trim().toLowerCase();
     const entries = [
-      ...ROWS.map(r => ({ kind: 'formula', row: r, group: r.group, ru: V14_AILMENTS_I18N.ru[r.i18n], en: V14_AILMENTS_I18N.en[r.i18n], label: t[r.i18n] })),
-      { kind: 'system', group: 'threshold_slow', ru: V14_AILMENTS_I18N.ru.monsterThresholdLbl, en: V14_AILMENTS_I18N.en.monsterThresholdLbl, label: `${t.monsterThresholdLbl} (${t.serverWide})` },
+      ...ROWS.map(r => ({
+        kind: 'formula',
+        row: r,
+        group: r.group,
+        ru: V14_AILMENTS_I18N.ru[r.i18n],
+        en: V14_AILMENTS_I18N.en[r.i18n],
+        label: t[r.i18n],
+      })),
+      {
+        kind: 'system',
+        group: 'threshold_slow',
+        ru: V14_AILMENTS_I18N.ru.monsterThresholdLbl,
+        en: V14_AILMENTS_I18N.en.monsterThresholdLbl,
+        label: `${t.monsterThresholdLbl} (${t.serverWide})`,
+      },
     ];
 
     const filtered = entries.filter(e => {
@@ -525,31 +528,24 @@ const v14Ailments = (() => {
       tbody.append(tr);
     } else {
       for (const e of slice) {
+        const key = e.kind === 'system' ? ('sys:' + SYS_THRESH_KEY) : ('v:' + e.row.id);
+        const raw = draftFlat[key]?.trim() || '';
         const tr = document.createElement('tr');
         const tdName = document.createElement('td');
         tdName.textContent = e.label;
         const tdCat = document.createElement('td');
         tdCat.textContent = categoryLabel(e.group);
         const tdVal = document.createElement('td');
+        if (e.kind === 'system') tdVal.textContent = raw === '' ? '×1' : '×' + raw;
+        else if (e.row.mode === 'L') tdVal.textContent = raw === '' ? t.atMostPh : `${t.atMost} ${raw}`;
+        else tdVal.textContent = raw === '' ? '100%' : raw + '%';
+
         const tdAct = document.createElement('td');
-        const span = document.createElement('span');
-
-        const key = e.kind === 'system' ? ('sys:' + SYS_THRESH_KEY) : ('v:' + e.row.id);
-        const raw = draftFlat[key]?.trim() || '';
-        if (e.kind === 'system') {
-          tdVal.textContent = raw === '' ? '×1' : '×' + raw;
-        } else if (e.row.mode === 'L') {
-          tdVal.textContent = raw === '' ? t.atMostPh : `${t.atMost} ${raw}`;
-        } else {
-          tdVal.textContent = raw === '' ? '100%' : raw + '%';
-        }
-
         const rst = document.createElement('button');
         rst.type = 'button';
-        rst.className = 'btn-sm';
+        rst.className = 'bsu-reset-btn' + (raw !== '' ? ' is-active' : '');
         rst.textContent = '↺';
-        rst.hidden = raw === '';
-        rst.disabled = saving;
+        rst.disabled = saving || raw === '';
         rst.setAttribute('aria-label', t.resetFieldAria(e.label));
         rst.onclick = () => {
           draftFlat[key] = '';
@@ -557,435 +553,217 @@ const v14Ailments = (() => {
           syncInputsFromDraft();
           syncNav();
         };
-        span.append(rst);
-        tdAct.append(span);
+        tdAct.append(rst);
         tr.append(tdName, tdCat, tdVal, tdAct);
         tbody.append(tr);
       }
     }
 
-    if (pagerOut) pagerOut.textContent = `${tablePage} / ${totalPages}`;
-    if (prevBtn) prevBtn.disabled = tablePage <= 1;
-    if (nextBtn) nextBtn.disabled = tablePage >= totalPages;
+    ui.pager.update(tablePage, totalPages, saving);
   }
 
-  function makeFieldControl(spec) {
+  function makeFieldRow(spec) {
     const flatKey = 'v:' + spec.id;
     const inputId = 'v1407_f_' + spec.i18n;
-    const rangeId = inputId + '_rng';
-    const errId = inputId + '_err';
-    const defaultSlider = spec.mode === 'L' ? spec.max : 100;
-
-    const wrap = document.createElement('label');
-    wrap.setAttribute('for', inputId);
-
-    const head = document.createElement('div');
-    head.className = 'v14-tools';
-    head.style.justifyContent = 'space-between';
-    const nameEl = document.createElement('span');
-    nameEl.id = inputId + '_lbl';
-    const rangeMeta = document.createElement('small');
-    rangeMeta.className = 'muted';
-    rangeMeta.textContent = spec.mode === 'L' ? `${spec.min}–${spec.max}` : `${spec.min}–${spec.max}%`;
-    head.append(nameEl, rangeMeta);
-
-    const controls = document.createElement('div');
-    controls.className = 'v14-tools';
-
-    const rng = document.createElement('input');
-    rng.id = rangeId;
-    rng.type = 'range';
-    rng.min = String(spec.min);
-    rng.max = String(spec.max);
-    rng.step = '1';
-    rng.value = String(defaultSlider);
-
-    const num = document.createElement('input');
-    num.id = inputId;
-    num.type = 'number';
-    num.min = String(spec.min);
-    num.max = String(spec.max);
-    num.step = '1';
-
-    const resetSpan = document.createElement('span');
-    const resetBtn = document.createElement('button');
-    resetBtn.type = 'button';
-    resetBtn.className = 'btn-sm';
-    resetBtn.textContent = '↺';
-    resetBtn.hidden = true;
-    resetSpan.append(resetBtn);
-
-    const errEl = document.createElement('small');
-    errEl.id = errId;
-    errEl.className = 'muted';
-    errEl.setAttribute('role', 'alert');
-    errEl.hidden = true;
-
-    const onEdit = valStr => {
-      const trimmed = String(valStr ?? '').trim();
-      const isDef = spec.mode !== 'L' && trimmed === '100';
-      draftFlat[flatKey] = isDef ? '' : String(valStr ?? '');
-      const v = validateFlat(draftFlat, false);
-      fieldErrors[flatKey] = v.errors[flatKey] || '';
-      if (v.errors[flatKey]) {
-        errEl.textContent = v.errors[flatKey];
-        errEl.hidden = false;
-        num.setAttribute('aria-invalid', 'true');
-        num.setAttribute('aria-describedby', errId);
-      } else {
-        errEl.textContent = '';
-        errEl.hidden = true;
-        num.removeAttribute('aria-invalid');
-        num.removeAttribute('aria-describedby');
-      }
-      resetBtn.hidden = draftFlat[flatKey].trim() === '';
-      const n = Number(trimmed);
-      if (trimmed === '') rng.value = String(defaultSlider);
-      else if (Number.isInteger(n) && n >= spec.min && n <= spec.max) rng.value = String(n);
-      updateStatus();
-      updatePreview();
-      renderAllTable();
-      syncNav();
-    };
-
-    rng.oninput = () => {
-      num.value = (spec.mode !== 'L' && rng.value === '100') ? '' : rng.value;
-      onEdit(num.value);
-    };
-    num.oninput = () => onEdit(num.value);
-    resetBtn.onclick = () => { num.value = ''; rng.value = String(defaultSlider); onEdit(''); };
-
-    ctrlMap.set(flatKey, { num, rng, resetBtn, errEl, errId, lblEl: nameEl, spec, defaultSlider });
-    controls.append(rng, num, resetSpan);
-    wrap.append(head, controls, errEl);
-    return wrap;
+    const isL = spec.mode === 'L';
+    const rowUi = BSUI.createParamRow({
+      formulaId: spec.id,
+      fieldKey: flatKey,
+      inputId,
+      rangeId: inputId + '_rng',
+      errId: inputId + '_err',
+      labelId: inputId + '_lbl',
+      min: spec.min,
+      max: spec.max,
+      step: '1',
+      slider: !isL,
+      baseValue: isL ? null : 100,
+      unit: isL ? '' : '%',
+      rangeText: isL ? `${spec.min}–${spec.max}` : `${spec.min}–${spec.max}%`,
+      onChange: val => {
+        draftFlat[flatKey] = val;
+        const v = validateFlat(draftFlat, false);
+        fieldErrors[flatKey] = v.errors[flatKey] || '';
+        syncInputsFromDraft();
+        syncNav();
+      },
+    });
+    paramRows.set(flatKey, rowUi);
+    return rowUi.el;
   }
 
-  function makeThresholdControl() {
+  function makeThresholdRow() {
     const flatKey = 'sys:' + SYS_THRESH_KEY;
-    const inputId = 'v1407MonsterThreshold';
-    const errId = 'v1407MonsterThresholdErr';
-
-    const wrap = document.createElement('label');
-    wrap.setAttribute('for', inputId);
-
-    const head = document.createElement('div');
-    head.className = 'v14-tools';
-    head.style.justifyContent = 'space-between';
-    const nameEl = document.createElement('span');
-    nameEl.id = 'v1407MonsterThresholdLbl';
-    const swBadge = document.createElement('span');
-    swBadge.id = 'v1407ServerWideBadge';
-    swBadge.className = 'badge';
-    head.append(nameEl, swBadge);
-
-    const tools = document.createElement('div');
-    tools.className = 'v14-tools';
-
-    const num = document.createElement('input');
-    num.id = inputId;
-    num.type = 'number';
-    num.min = '0';
-    num.max = '100';
-    num.step = '0.01';
-    num.placeholder = '1';
-
-    const resetSpan = document.createElement('span');
-    const resetBtn = document.createElement('button');
-    resetBtn.type = 'button';
-    resetBtn.className = 'btn-sm';
-    resetBtn.textContent = '↺';
-    resetBtn.hidden = true;
-    resetSpan.append(resetBtn);
-
-    const hintEl = document.createElement('small');
-    hintEl.id = 'v1407MonsterThresholdHint';
-    hintEl.className = 'muted';
-
-    const errEl = document.createElement('small');
-    errEl.id = errId;
-    errEl.className = 'muted';
-    errEl.setAttribute('role', 'alert');
-    errEl.hidden = true;
-
-    const onEdit = valStr => {
-      const trimmed = String(valStr ?? '').trim();
-      const parsed = parseOptionalThreshold(trimmed);
-      draftFlat[flatKey] = (parsed.ok && parsed.value === null) ? '' : String(valStr ?? '');
-      const v = validateFlat(draftFlat, false);
-      fieldErrors[flatKey] = v.errors[flatKey] || '';
-      if (v.errors[flatKey]) {
-        errEl.textContent = v.errors[flatKey];
-        errEl.hidden = false;
-        num.setAttribute('aria-invalid', 'true');
-        num.setAttribute('aria-describedby', errId);
-      } else {
-        errEl.textContent = '';
-        errEl.hidden = true;
-        num.removeAttribute('aria-invalid');
-        num.removeAttribute('aria-describedby');
-      }
-      resetBtn.hidden = draftFlat[flatKey].trim() === '';
-      updateStatus();
-      updatePreview();
-      renderAllTable();
-      syncNav();
-    };
-
-    num.oninput = () => onEdit(num.value);
-    resetBtn.onclick = () => { num.value = ''; onEdit(''); };
-
-    ctrlMap.set(flatKey, { num, rng: null, resetBtn, errEl, errId, lblEl: nameEl, isSystem: true, defaultSlider: 1 });
-    tools.append(num, resetSpan);
-    wrap.append(head, tools, hintEl, errEl);
-    return wrap;
+    const rowUi = BSUI.createParamRow({
+      fieldKey: flatKey,
+      inputId: 'v1407MonsterThreshold',
+      errId: 'v1407MonsterThresholdErr',
+      labelId: 'v1407MonsterThresholdLbl',
+      hintId: 'v1407MonsterThresholdHint',
+      min: 0,
+      max: 100,
+      step: '0.01',
+      slider: false,
+      baseValue: 1,
+      unit: '×',
+      rangeText: '0–100',
+      onChange: val => {
+        const parsed = parseOptionalThreshold(val);
+        draftFlat[flatKey] = (parsed.ok && parsed.value === null) ? '' : val;
+        const v = validateFlat(draftFlat, false);
+        fieldErrors[flatKey] = v.errors[flatKey] || '';
+        syncInputsFromDraft();
+        syncNav();
+      },
+    });
+    paramRows.set(flatKey, rowUi);
+    return rowUi.el;
   }
 
   function buildDom(root) {
     if (mounted) return;
     mounted = true;
     rootEl = root;
-    ctrlMap.clear();
+    root.classList.add('bsu-sheet-host');
+    paramRows.clear();
 
-    let titleEl = byId('v1407Title');
-    if (!titleEl) {
-      titleEl = document.createElement('h2');
-      titleEl.id = 'v1407Title';
-      titleEl.setAttribute('tabindex', '-1');
-    }
-    titleEl.style.margin = '0';
+    const sheet = BSUI.el('div', 'bsu-sheet');
 
-    const hdrBar = document.createElement('div');
-    hdrBar.className = 'v14-tools';
-    hdrBar.style.justifyContent = 'space-between';
-    hdrBar.style.marginBottom = '10px';
-    const titleGroup = document.createElement('div');
-    titleGroup.className = 'v14-tools';
-    const baseBadge = document.createElement('span');
-    baseBadge.id = 'v1407BaseBadge';
-    baseBadge.className = 'badge';
-    const statusBadge = document.createElement('span');
-    statusBadge.id = 'v1407Status';
-    statusBadge.className = 'badge';
-    titleGroup.append(titleEl, baseBadge, statusBadge);
-    hdrBar.append(titleGroup);
+    const hdr = BSUI.createEditorHeader({
+      prefix: 'v1407',
+      titleId: 'v1407Title',
+      statusId: 'v1407Status',
+      descId: 'v1407ScopeDesc',
+      onId: 'v1407On',
+      onLabelId: 'v1407OnLbl',
+      presetId: 'v1407Preset',
+      presetLabelId: 'v1407PresetLbl',
+      presets: [
+        { value: 'default', optId: 'v1407PreDef' },
+        { value: 'short_ailments', optId: 'v1407PreShort' },
+      ],
+      badges: [{ id: 'v1407ScopeBadge', className: 'bsu-scope-badge' }],
+      onToggle: checked => {
+        draftFlat.enabled = checked;
+        updateStatus();
+        updatePreview();
+        syncNav();
+      },
+      onApplyPreset: val => applyPreset(val, true),
+      onSave: () => save(),
+      onDiscard: () => discard(),
+    });
 
-    const topTools = document.createElement('div');
-    topTools.className = 'v14-tools';
-    topTools.style.marginBottom = '10px';
+    const loadErr = BSUI.createNotice({
+      id: 'v1407LoadErr',
+      textId: 'v1407LoadErrText',
+      retryId: 'v1407Retry',
+      role: 'alert',
+      tone: 'danger',
+      hidden: true,
+      onAction: () => load({ keepDraft: isDirty() }),
+    });
 
-    const onLbl = document.createElement('label');
-    onLbl.className = 'v14-tools';
-    const onInput = document.createElement('input');
-    onInput.id = 'v1407On';
-    onInput.type = 'checkbox';
-    onInput.className = 'bs-toggle';
-    const onSpan = document.createElement('span');
-    onSpan.id = 'v1407OnLbl';
-    onLbl.append(onInput, onSpan);
+    const live = BSUI.createLiveSummary({
+      id: 'v1407PreviewBox',
+      titleId: 'v1407PreviewTitle',
+      baseId: 'v1407BaseBadge',
+      items: [
+        { key: 'dot', valueId: 'v1407PrevDotTotal', subId: 'v1407PrevDot' },
+        { key: 'alt', valueId: 'v1407PrevAlt' },
+        { key: 'curse', valueId: 'v1407PrevCurse' },
+        { key: 'slow', valueId: 'v1407PrevSlow', subId: 'v1407PrevThreshold' },
+      ],
+    });
 
-    const presetWrap = document.createElement('label');
-    presetWrap.className = 'v14-tools';
-    const presetLbl = document.createElement('span');
-    presetLbl.id = 'v1407PresetLbl';
-    const presetSel = document.createElement('select');
-    presetSel.id = 'v1407Preset';
-    for (const [val, oid] of [['default', 'v1407PreDef'], ['short_ailments', 'v1407PreShort']]) {
-      const opt = document.createElement('option');
-      opt.value = val;
-      opt.id = oid;
-      presetSel.append(opt);
-    }
-    presetWrap.append(presetLbl, presetSel);
+    const grid = BSUI.createGroupGrid();
 
-    const previewBtn = document.createElement('button');
-    previewBtn.id = 'v1407PreviewBtn';
-    previewBtn.type = 'button';
-    previewBtn.className = 'btn-sm';
-    topTools.append(onLbl, presetWrap, previewBtn);
+    const cDot = BSUI.createGroupCard({ id: 'v1407CardDot', titleId: 'v1407Main' });
+    const dotWarn = BSUI.createNotice({ id: 'v1407DotWarn', tone: 'warn' });
+    cDot.body.append(dotWarn.el, makeFieldRow(ROWS[0]), makeFieldRow(ROWS[1]), makeFieldRow(ROWS[2]));
 
-    const errBox = document.createElement('div');
-    errBox.id = 'v1407LoadErr';
-    errBox.className = 'warn-banner';
-    errBox.setAttribute('role', 'alert');
-    errBox.hidden = true;
-    errBox.style.marginBottom = '10px';
-    const errRow = document.createElement('div');
-    errRow.className = 'v14-tools';
-    errRow.style.justifyContent = 'space-between';
-    const errTxt = document.createElement('span');
-    errTxt.id = 'v1407LoadErrText';
-    const retryBtn = document.createElement('button');
-    retryBtn.id = 'v1407Retry';
-    retryBtn.type = 'button';
-    retryBtn.className = 'btn-sm';
-    errRow.append(errTxt, retryBtn);
-    errBox.append(errRow);
+    const cElem = BSUI.createGroupCard({ id: 'v1407CardElem', titleId: 'v1407Second' });
+    cElem.body.append(makeFieldRow(ROWS[3]), makeFieldRow(ROWS[4]), makeFieldRow(ROWS[5]));
 
-    const previewBox = document.createElement('div');
-    previewBox.id = 'v1407PreviewBox';
-    previewBox.className = 'v14-card';
-    previewBox.hidden = true;
-    previewBox.style.marginBottom = '10px';
-    const prevTitle = document.createElement('strong');
-    prevTitle.id = 'v1407PreviewTitle';
-    previewBox.append(prevTitle);
-    for (const pid of ['v1407PrevDot', 'v1407PrevAlt', 'v1407PrevCurse', 'v1407PrevSlow', 'v1407PrevThreshold']) {
-      const line = document.createElement('div');
-      line.id = pid;
-      previewBox.append(line);
-    }
-
-    // Group 1: Damage over time (Ignite, Bleeding, Poison)
-    const dotHead = document.createElement('h3');
-    dotHead.id = 'v1407Main';
-    const dotWarn = document.createElement('p');
-    dotWarn.id = 'v1407DotWarn';
-    dotWarn.className = 'muted';
-    dotWarn.style.margin = '0 0 8px';
-    const dotGrid = document.createElement('div');
-    dotGrid.className = 'v14-row';
-    dotGrid.style.marginBottom = '12px';
-    for (const r of ROWS.filter(x => x.group === 'dot')) dotGrid.append(makeFieldControl(r));
-
-    // Group 2: Elements (Chill, Freeze, Shock)
-    const eleHead = document.createElement('h3');
-    eleHead.id = 'v1407Second';
-    const eleGrid = document.createElement('div');
-    eleGrid.className = 'v14-row';
-    eleGrid.style.marginBottom = '12px';
-    for (const r of ROWS.filter(x => x.group === 'elements')) eleGrid.append(makeFieldControl(r));
-
-    // Details 1: Alternate ailments (Scorch, Brittle, Sap -> ONE shared pair of inputs!)
-    const altDet = document.createElement('details');
-    altDet.id = 'v1407AltDet';
-    altDet.style.marginBottom = '8px';
-    const altSum = document.createElement('summary');
-    altSum.id = 'v1407More';
-    altSum.style.cursor = 'pointer';
-    const altBanner = document.createElement('p');
-    altBanner.id = 'v1407AltBanner';
-    altBanner.className = 'muted';
-    altBanner.style.margin = '8px 0';
-    const altBadges = document.createElement('div');
-    altBadges.className = 'v14-tools';
-    altBadges.style.marginBottom = '8px';
+    const cAlt = BSUI.createGroupCard({ id: 'v1407CardAlt', titleId: 'v1407More', descId: 'v1407AltBanner' });
+    const altBadges = BSUI.el('div', 'v14-tools');
     for (const bid of ['v1407AltScorch', 'v1407AltBrittle', 'v1407AltSap']) {
-      const b = document.createElement('span');
-      b.id = bid;
-      b.className = 'badge';
-      altBadges.append(b);
+      const sp = BSUI.el('span', 'badge');
+      sp.id = bid;
+      altBadges.append(sp);
     }
-    const altGrid = document.createElement('div');
-    altGrid.className = 'v14-row';
-    for (const r of ROWS.filter(x => x.group === 'alternate')) altGrid.append(makeFieldControl(r));
-    altDet.append(altSum, altBanner, altBadges, altGrid);
+    cAlt.body.append(altBadges, makeFieldRow(ROWS[6]), makeFieldRow(ROWS[7]));
 
-    // Details 2: Curses
-    const curDet = document.createElement('details');
-    curDet.id = 'v1407CursesDet';
-    curDet.style.marginBottom = '8px';
-    const curSum = document.createElement('summary');
-    curSum.id = 'v1407CursesSum';
-    curSum.style.cursor = 'pointer';
-    const curNote = document.createElement('p');
-    curNote.id = 'v1407CursesNote';
-    curNote.className = 'muted';
-    curNote.style.margin = '8px 0';
-    const curGrid = document.createElement('div');
-    curGrid.className = 'v14-row';
-    for (const r of ROWS.filter(x => x.group === 'curses')) curGrid.append(makeFieldControl(r));
-    curDet.append(curSum, curNote, curGrid);
+    const cCurses = BSUI.createGroupCard({ id: 'v1407CardCurses', titleId: 'v1407CursesTitle', descId: 'v1407CursesNote' });
+    cCurses.body.append(makeFieldRow(ROWS[8]), makeFieldRow(ROWS[9]));
 
-    // Details 3: Impale, Withered, Corrupted Blood
-    const debDet = document.createElement('details');
-    debDet.id = 'v1407DebuffsDet';
-    debDet.style.marginBottom = '8px';
-    const debSum = document.createElement('summary');
-    debSum.id = 'v1407DebuffsSum';
-    debSum.style.cursor = 'pointer';
-    const debNote = document.createElement('p');
-    debNote.id = 'v1407DebuffsNote';
-    debNote.className = 'muted';
-    debNote.style.margin = '8px 0';
-    const debGrid = document.createElement('div');
-    debGrid.className = 'v14-row';
-    for (const r of ROWS.filter(x => x.group === 'debuffs')) debGrid.append(makeFieldControl(r));
-    debDet.append(debSum, debNote, debGrid);
+    const cDebuffs = BSUI.createGroupCard({ id: 'v1407CardDebuffs', titleId: 'v1407DebuffsTitle', descId: 'v1407DebuffsNote' });
+    cDebuffs.body.append(makeFieldRow(ROWS[10]), makeFieldRow(ROWS[11]), makeFieldRow(ROWS[12]), makeFieldRow(ROWS[13]), makeFieldRow(ROWS[14]));
 
-    // Details 4: Monster threshold (server-wide), caps & slowdown
-    const thrDet = document.createElement('details');
-    thrDet.id = 'v1407ThresholdDet';
-    thrDet.style.marginBottom = '8px';
-    const thrSum = document.createElement('summary');
-    thrSum.id = 'v1407ThresholdSum';
-    thrSum.style.cursor = 'pointer';
-    const thrNote = document.createElement('p');
-    thrNote.id = 'v1407CapsNote';
-    thrNote.className = 'muted';
-    thrNote.style.margin = '8px 0';
-    const thrGrid = document.createElement('div');
-    thrGrid.className = 'v14-row';
-    thrGrid.append(makeThresholdControl());
-    for (const r of ROWS.filter(x => x.group === 'threshold_slow')) thrGrid.append(makeFieldControl(r));
-    thrDet.append(thrSum, thrNote, thrGrid);
+    const cThresh = BSUI.createGroupCard({
+      id: 'v1407CardThresh',
+      titleId: 'v1407ThreshTitle',
+      descId: 'v1407CapsNote',
+      scopeBadgeId: 'v1407ServerWideBadge',
+    });
+    cThresh.body.append(makeThresholdRow(), makeFieldRow(ROWS[16]), makeFieldRow(ROWS[17]), makeFieldRow(ROWS[15]), makeFieldRow(ROWS[18]));
 
-    // Details 5: All values table (12/page)
+    groupCards.dot = cDot;
+    groupCards.elements = cElem;
+    groupCards.alternate = cAlt;
+    groupCards.curses = cCurses;
+    groupCards.debuffs = cDebuffs;
+    groupCards.threshold_slow = cThresh;
+
+    grid.append(cDot.el, cElem.el, cAlt.el, cCurses.el, cDebuffs.el, cThresh.el);
+
+    const tblCard = BSUI.el('div', 'bsu-table-card');
     const allDet = document.createElement('details');
     allDet.id = 'v1407AllDet';
+    allDet.className = 'bsu-table-details';
     const allSum = document.createElement('summary');
     allSum.id = 'v1407AllSum';
-    allSum.style.cursor = 'pointer';
 
-    const tblTools = document.createElement('div');
-    tblTools.className = 'v14-tools';
-    tblTools.style.margin = '8px 0';
-
-    const catWrap = document.createElement('label');
-    catWrap.className = 'v14-tools';
-    const catLbl = document.createElement('span');
-    catLbl.id = 'v1407CatLbl';
+    const filterBar = BSUI.el('div', 'bsu-filter-bar');
+    filterBar.style.margin = '10px 0';
     const catSel = document.createElement('select');
     catSel.id = 'v1407CatSel';
     for (const [val, oid] of [
-      ['all', 'v1407CatAll'], ['dot', 'v1407CatDot'], ['elements', 'v1407CatElements'],
-      ['alternate', 'v1407CatAlt'], ['curses', 'v1407CatCurses'],
-      ['debuffs', 'v1407CatDebuffs'], ['threshold_slow', 'v1407CatThreshold'],
+      ['all', 'v1407CatAll'],
+      ['dot', 'v1407CatDot'],
+      ['elements', 'v1407CatElem'],
+      ['alternate', 'v1407CatAlt'],
+      ['curses', 'v1407CatCurses'],
+      ['debuffs', 'v1407CatDebuffs'],
+      ['threshold_slow', 'v1407CatThresh'],
     ]) {
       const opt = document.createElement('option');
       opt.value = val;
       opt.id = oid;
       catSel.append(opt);
     }
-    catWrap.append(catLbl, catSel);
 
-    const searchWrap = document.createElement('label');
-    searchWrap.className = 'v14-tools';
-    const searchLbl = document.createElement('span');
-    searchLbl.id = 'v1407SearchLbl';
     const searchInput = document.createElement('input');
     searchInput.id = 'v1407Query';
     searchInput.type = 'search';
     searchInput.maxLength = 80;
-    searchWrap.append(searchLbl, searchInput);
 
-    const chgWrap = document.createElement('label');
-    chgWrap.className = 'v14-tools';
+    const chgWrap = BSUI.el('label', 'v14-tools');
     const chgChk = document.createElement('input');
     chgChk.id = 'v1407ChangedOnly';
     chgChk.type = 'checkbox';
-    const chgLbl = document.createElement('span');
+    const chgLbl = BSUI.el('span');
     chgLbl.id = 'v1407ChangedOnlyLbl';
     chgWrap.append(chgChk, chgLbl);
 
-    tblTools.append(catWrap, searchWrap, chgWrap);
+    filterBar.append(catSel, searchInput, chgWrap);
 
-    const region = document.createElement('div');
+    const region = BSUI.el('div', 'bsu-table-region');
     region.id = 'v1407Region';
     region.setAttribute('role', 'region');
     region.setAttribute('tabindex', '0');
 
-    const table = document.createElement('table');
+    const table = BSUI.el('table', 'bsu-table');
     const thead = document.createElement('thead');
     const headRow = document.createElement('tr');
     for (const thId of ['v1407ThName', 'v1407ThCat', 'v1407ThVal', 'v1407ThAct']) {
@@ -1000,153 +778,140 @@ const v14Ailments = (() => {
     table.append(thead, tbody);
     region.append(table);
 
-    const pager = document.createElement('div');
-    pager.className = 'v14-tools';
-    pager.style.marginTop = '8px';
-    const prevBtn = document.createElement('button');
-    prevBtn.id = 'v1407PrevBtn';
-    prevBtn.type = 'button';
-    prevBtn.className = 'btn-sm';
-    prevBtn.disabled = true;
-    const pageOut = document.createElement('output');
-    pageOut.id = 'v1407PageOut';
-    pageOut.setAttribute('aria-live', 'polite');
-    pageOut.textContent = '1 / 1';
-    const nextBtn = document.createElement('button');
-    nextBtn.id = 'v1407NextBtn';
-    nextBtn.type = 'button';
-    nextBtn.className = 'btn-sm';
-    nextBtn.disabled = true;
-    pager.append(prevBtn, pageOut, nextBtn);
-
-    allDet.append(allSum, tblTools, region, pager);
-
-    root.replaceChildren(
-      hdrBar, topTools, errBox, previewBox,
-      dotHead, dotWarn, dotGrid,
-      eleHead, eleGrid,
-      altDet, curDet, debDet, thrDet, allDet
-    );
-
-    onInput.onchange = () => {
-      draftFlat.enabled = Boolean(onInput.checked);
-      updateStatus();
-      updatePreview();
-      syncNav();
-    };
-    presetSel.onchange = () => applyPreset(presetSel.value);
-    previewBtn.onclick = () => { previewOpen = !previewOpen; updatePreview(); };
-    retryBtn.onclick = () => load({ keepDraft: isDirty() });
+    const pager = BSUI.createPager({
+      id: 'v1407Pager',
+      prevId: 'v1407PrevBtn',
+      infoId: 'v1407PageOut',
+      nextId: 'v1407NextBtn',
+      onPrev: () => { if (tablePage > 1) { tablePage--; renderAllTable(); } },
+      onNext: () => { tablePage++; renderAllTable(); },
+    });
 
     catSel.onchange = () => { categoryFilter = catSel.value || 'all'; tablePage = 1; renderAllTable(); };
     searchInput.oninput = () => { searchQuery = searchInput.value || ''; tablePage = 1; renderAllTable(); };
     chgChk.onchange = () => { changedOnly = Boolean(chgChk.checked); tablePage = 1; renderAllTable(); };
-    prevBtn.onclick = () => { if (tablePage > 1) { tablePage--; renderAllTable(); } };
-    nextBtn.onclick = () => { tablePage++; renderAllTable(); };
 
+    allDet.append(allSum, filterBar, region, pager.el);
+    tblCard.append(allDet);
+
+    sheet.append(hdr.el, loadErr.el, live.el, grid, tblCard);
+    root.replaceChildren(sheet);
+
+    ui = { hdr, loadErr, live, dotWarn, pager, searchInput, catSel };
     applyLocalization();
     syncInputsFromDraft();
   }
 
-  function applyPreset(presetId) {
-    selectedPreset = presetId;
+  function applyPreset(presetId, notify = false) {
+    selectedPreset = presetId || 'default';
     const keepEnabled = Boolean(draftFlat.enabled);
     draftFlat = makeDefaultFlat();
     draftFlat.enabled = keepEnabled;
-    if (presetId === 'short_ailments') {
+    if (selectedPreset === 'short_ailments') {
       draftFlat['v:ignite_base_duration_seconds'] = '90';
       draftFlat['v:bleed_base_duration_seconds'] = '90';
       draftFlat['v:poison_base_seconds'] = '90';
-    } else if (presetId !== 'default') {
-      const found = (lastMeta?.presets || []).find(p => p.id === presetId);
+    } else if (selectedPreset !== 'default') {
+      const found = (lastMeta?.presets || []).find(p => p.id === selectedPreset);
       if (found && found.values && typeof found.values === 'object') {
         draftFlat = configToFlat({ enabled: keepEnabled, values: found.values, system: {} });
       }
     }
+    if (ui && ui.hdr.presetSel) ui.hdr.presetSel.value = selectedPreset;
     fieldErrors = {};
     syncInputsFromDraft();
     syncNav();
+    if (notify) {
+      const t = at();
+      emitToast(t.toastPresetApplied(selectedPreset === 'short_ailments' ? t.presetShort : t.presetDefault), 'info');
+    }
   }
 
   function applyLocalization() {
     const t = at();
     const setTxt = (id, text) => { const el = byId(id); if (el) el.textContent = text; };
+
     setTxt('v1407Btn', t.btn);
-    setTxt('v1407Title', t.title);
-    setTxt('v1407BaseBadge', t.baseNote);
-    setTxt('v1407OnLbl', t.on);
-    setTxt('v1407PresetLbl', t.preset);
-    setTxt('v1407PreDef', t.presetDefault);
-    setTxt('v1407PreShort', t.presetShort);
-    setTxt('v1407PreviewBtn', t.preview);
-    setTxt('v1407LoadErrText', t.errLoad);
-    setTxt('v1407Retry', t.retry);
-    setTxt('v1407PreviewTitle', t.previewTitle);
-    setTxt('v1407Main', t.main);
-    setTxt('v1407DotWarn', t.dotDurationWarn);
-    setTxt('v1407Second', t.second);
-    setTxt('v1407More', t.more);
-    setTxt('v1407AltBanner', t.altSharedBanner);
+    if (ui) {
+      ui.hdr.localize({
+        title: t.title,
+        desc: t.scopeDesc,
+        enable: t.on,
+        presetsTitle: t.preset,
+        presetLabels: { default: t.presetDefault, short_ailments: t.presetShort },
+      });
+      if (ui.hdr.scopeBadges[0]) ui.hdr.scopeBadges[0].textContent = t.leagueScope;
+      ui.loadErr.actionBtn.textContent = t.retry;
+      ui.dotWarn.set(t.dotDurationWarn, true, 'warn');
+      ui.live.localize({
+        baseNote: t.baseNote,
+        labels: {
+          dot: t.liveColDot,
+          alt: t.liveColAlt,
+          curse: t.liveColCurse,
+          slow: t.liveColSlow,
+        },
+      });
+      ui.pager.localize({ prev: t.prev, next: t.next });
+      ui.searchInput.placeholder = t.search;
+      ui.searchInput.setAttribute('aria-label', t.search);
+      ui.catSel.setAttribute('aria-label', t.category);
+    }
+
+    groupCards.dot?.setHeader(t.main, '');
+    groupCards.elements?.setHeader(t.second, '');
+    groupCards.alternate?.setHeader(t.more, t.altSharedBanner);
+    groupCards.curses?.setHeader(t.cursesGroup, t.cursesNote);
+    groupCards.debuffs?.setHeader(t.debuffsGroup, t.debuffsNote);
+    groupCards.threshold_slow?.setHeader(t.thresholdGroup, t.capsNote, t.serverWide);
+
     setTxt('v1407AltScorch', t.altScorch);
     setTxt('v1407AltBrittle', t.altBrittle);
     setTxt('v1407AltSap', t.altSap);
-    setTxt('v1407CursesSum', t.cursesGroup);
-    setTxt('v1407CursesNote', t.cursesNote);
-    setTxt('v1407DebuffsSum', t.debuffsGroup);
-    setTxt('v1407DebuffsNote', t.debuffsNote);
-    setTxt('v1407ThresholdSum', t.thresholdGroup);
-    setTxt('v1407CapsNote', t.capsNote);
-    setTxt('v1407MonsterThresholdLbl', t.monsterThresholdLbl);
-    setTxt('v1407ServerWideBadge', t.serverWide);
-    setTxt('v1407MonsterThresholdHint', t.monsterThresholdHint);
     setTxt('v1407AllSum', t.allValues);
-    setTxt('v1407CatLbl', t.category);
     setTxt('v1407CatAll', t.catAll);
     setTxt('v1407CatDot', t.catDot);
-    setTxt('v1407CatElements', t.catElements);
+    setTxt('v1407CatElem', t.catElements);
     setTxt('v1407CatAlt', t.catAlt);
     setTxt('v1407CatCurses', t.catCurses);
     setTxt('v1407CatDebuffs', t.catDebuffs);
-    setTxt('v1407CatThreshold', t.catThreshold);
-    setTxt('v1407SearchLbl', t.search);
+    setTxt('v1407CatThresh', t.catThreshold);
     setTxt('v1407ChangedOnlyLbl', t.changedOnly);
     setTxt('v1407ThName', t.thName);
     setTxt('v1407ThCat', t.thCategory);
     setTxt('v1407ThVal', t.thValue);
     setTxt('v1407ThAct', t.thAction);
-    setTxt('v1407PrevBtn', t.prev);
-    setTxt('v1407NextBtn', t.next);
 
-    for (const [, c] of ctrlMap.entries()) {
-      if (c.isSystem) {
-        if (c.num) c.num.setAttribute('aria-label', t.monsterThresholdLbl);
-        if (c.resetBtn) c.resetBtn.setAttribute('aria-label', t.resetFieldAria(t.monsterThresholdLbl));
-      } else if (c.spec) {
-        const baseLbl = t[c.spec.i18n];
-        const displayLbl = c.spec.mode === 'L' ? `${baseLbl} (${t.atMost})` : baseLbl;
-        if (c.lblEl) c.lblEl.textContent = displayLbl;
-        if (c.num) {
-          c.num.setAttribute('aria-label', displayLbl);
-          c.num.placeholder = c.spec.mode === 'L' ? t.atMostPh : t.inheritPh;
-        }
-        if (c.rng) c.rng.setAttribute('aria-label', displayLbl);
-        if (c.resetBtn) c.resetBtn.setAttribute('aria-label', t.resetFieldAria(baseLbl));
+    for (const r of ROWS) {
+      const rowUi = paramRows.get('v:' + r.id);
+      if (!rowUi) continue;
+      if (r.mode === 'L') {
+        rowUi.localize({
+          label: t[r.i18n],
+          baseText: `${BSUI.dict().basePrefix} ${t.atMostPh}`,
+          emptyPlaceholder: '—',
+          emptyStateText: t.atMostPh,
+          rangeText: `${t.atMost} ${r.min}–${r.max}`,
+        });
+      } else {
+        rowUi.localize({ label: t[r.i18n], rangeText: `${r.min}–${r.max}%` });
       }
     }
 
-    const onEl = byId('v1407On');
-    if (onEl) onEl.setAttribute('aria-label', t.on);
+    const thRow = paramRows.get('sys:' + SYS_THRESH_KEY);
+    if (thRow) {
+      thRow.localize({
+        label: t.monsterThresholdLbl,
+        baseText: `${BSUI.dict().basePrefix} ×1`,
+        hint: t.monsterThresholdHint,
+      });
+    }
+
     const reg = byId('v1407Region');
     if (reg) reg.setAttribute('aria-label', t.resultsRegion);
 
-    const v = validateFlat(draftFlat, true);
-    for (const [k, c] of ctrlMap.entries()) {
-      const msg = v.errors[k] || '';
-      if (c.errEl) { c.errEl.textContent = msg; c.errEl.hidden = !msg; }
-    }
-    updateStatus();
-    updatePreview();
-    renderAllTable();
+    validateFlat(draftFlat, true);
+    syncInputsFromDraft();
   }
 
   async function load(opts = {}) {
@@ -1186,6 +951,7 @@ const v14Ailments = (() => {
     } else if (!keepDraft && typeof studioNav !== 'undefined' && typeof studioNav.patchBaseline === 'function') {
       studioNav.patchBaseline(VIEW_KEY, { ...savedFlat });
     }
+    syncNav();
     return true;
   }
 
@@ -1217,7 +983,7 @@ const v14Ailments = (() => {
       loaded = true;
       loadFailed = false;
       fieldErrors = {};
-      syncInputsFromDraft();
+      syncInputsFromDraft(false);
 
       if (typeof studioNav !== 'undefined') {
         if (typeof studioNav.patchBaseline === 'function') studioNav.patchBaseline(VIEW_KEY, accepted);
@@ -1228,6 +994,7 @@ const v14Ailments = (() => {
     } finally {
       saving = false;
       setControlsLocked(false);
+      syncNav();
     }
   }
 
@@ -1235,9 +1002,7 @@ const v14Ailments = (() => {
     if (!Array.isArray(keys) || keys.length === 0) return save(opts);
     if (saving || typeof BS14 === 'undefined' || typeof BS14.saveSection !== 'function') return false;
     const partialFlat = { ...savedFlat };
-    for (const k of keys) {
-      if (k in draftFlat) partialFlat[k] = draftFlat[k];
-    }
+    for (const k of keys) { if (k in draftFlat) partialFlat[k] = draftFlat[k]; }
     const v = validateFlat(partialFlat, true);
     if (!v.ok) {
       syncInputsFromDraft();
@@ -1245,7 +1010,7 @@ const v14Ailments = (() => {
       return false;
     }
     saving = true;
-    setControlsLocked(true, keys);
+    setControlsLocked(true);
     try {
       const res = await BS14.saveSection(SLUG, v.payload, { skipRevision: !!opts.skipRevision });
       if (!res || !res.ok || !res.data || res.data.ok !== true) {
@@ -1262,7 +1027,7 @@ const v14Ailments = (() => {
           patch[k] = acceptedFull[k];
         }
       }
-      syncInputsFromDraft();
+      syncInputsFromDraft(false);
       if (typeof studioNav !== 'undefined') {
         if (typeof studioNav.patchBaseline === 'function') studioNav.patchBaseline(VIEW_KEY, patch);
         if (typeof studioNav.syncUnsavedBar === 'function') studioNav.syncUnsavedBar();
@@ -1270,7 +1035,8 @@ const v14Ailments = (() => {
       return true;
     } finally {
       saving = false;
-      setControlsLocked(false, keys);
+      setControlsLocked(false);
+      syncNav();
     }
   }
 
@@ -1278,8 +1044,7 @@ const v14Ailments = (() => {
     draftFlat = { ...savedFlat };
     fieldErrors = {};
     selectedPreset = 'default';
-    const preSel = byId('v1407Preset');
-    if (preSel) preSel.value = 'default';
+    if (ui && ui.hdr.presetSel) ui.hdr.presetSel.value = 'default';
     syncInputsFromDraft();
     syncNav();
   }
@@ -1292,6 +1057,7 @@ const v14Ailments = (() => {
     buildDom(root);
     applyLocalization();
     load({ signal: activeSignal, keepDraft: isDirty() });
+    BSUI.consumeFocusField(root);
   }
 
   function localize(_root, _curLang) {
@@ -1302,6 +1068,7 @@ const v14Ailments = (() => {
   function leave(_root) {
     active = false;
     activeSignal = undefined;
+    ui?.hdr?.closePresets?.();
     loadReq.cancel();
   }
 

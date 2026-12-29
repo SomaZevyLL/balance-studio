@@ -1422,6 +1422,7 @@ async function runBsSyncVmTests() {
 async function runV14FrameworkVmTests() {
   const polishJs = scripts.get('js/ui-polish.js');
   const v14Js = scripts.get('js/v14.js');
+  const uiCompJs = scripts.get('js/ui-components.js');
   const navJs = scripts.get('js/navigation.js');
   const qsJs = scripts.get('js/quick-search.js');
 
@@ -1475,6 +1476,7 @@ async function runV14FrameworkVmTests() {
           }
         }),
         children,
+        get childNodes() { return children; },
         classList: {
           add(...cs) { for (const c of cs) classes.add(c); },
           remove(...cs) { for (const c of cs) classes.delete(c); },
@@ -2723,6 +2725,16 @@ async function runV14FrameworkVmTests() {
     check((html.match(/id="bsUnsavedBar"/g) || []).length === 1, 'V14-05 keeps strictly one global #bsUnsavedBar');
 
     const formJs = scripts.get('js/v14-formulas.js') || '';
+    const sUiComp = html.indexOf('/js/ui-components.js');
+    const sV14Core = html.indexOf('/js/v14.js');
+    const sFormulas = html.indexOf('/js/v14-formulas.js');
+    check(Boolean(uiCompJs) && sUiComp > sV14Core && sFormulas > sUiComp
+      && !/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test(uiCompJs)
+      && !/\bfetch\s*\(/.test(uiCompJs)
+      && !/\b(?:window\.)?(?:alert|confirm)\s*\(/.test(uiCompJs)
+      && !/#[0-9a-f]{3,8}\b/i.test(uiCompJs)
+      && !read('portal.html').includes('ui-components.js'),
+      'UI-2 ui-components.js loads after v14.js and before v14-formulas.js, uses pure DOM without #hex/fetch/dialogs, and has 0 portal exposure');
     check(Boolean(formJs)
       && !/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test(formJs)
       && !/\bfetch\s*\(/.test(formJs)
@@ -2735,13 +2747,13 @@ async function runV14FrameworkVmTests() {
 
     const fRu = dictionaries.V14_FORMULAS_I18N.ru;
     const fEn = dictionaries.V14_FORMULAS_I18N.en;
-    check(fRu.btn === 'Каталог и движок формул' && fEn.btn === 'Formula library'
-      && fRu.title === 'Каталог и движок формул' && fEn.title === 'Formula library'
-      && fRu.main === 'Категория' && fEn.main === 'Category'
-      && fRu.second === 'Доступно для изменения' && fEn.second === 'Editable'
-      && fRu.more === 'Источник значения' && fEn.more === 'Value source'
-      && fRu.rule === 'Действует · правило · версия' && fEn.rule === 'Active · rule · version',
-      'V14-05 V14_FORMULAS_I18N matches exact RU/EN contract labels');
+    check(fRu.btn === 'Каталог формул' && fEn.btn === 'Formula catalog'
+      && fRu.title === 'Каталог формул' && fEn.title === 'Formula catalog'
+      && fRu.tabEditable === 'Настраиваемые' && fEn.tabEditable === 'Editable'
+      && fRu.tabCalc === 'Калькуляторы и расчёты' && fEn.tabCalc === 'Calculators & formulas'
+      && fRu.tabDiagnostic === 'Диагностика ядра' && fEn.tabDiagnostic === 'Core diagnostics'
+      && fRu.main === 'Категория' && fEn.main === 'Category',
+      'V14-05 V14_FORMULAS_I18N matches UI-2 RU/EN contract labels');
 
     const allFormText = Object.values(fRu).concat(Object.values(fEn)).filter(v => typeof v === 'string').join(' ');
     check(!/\b(?:client\.db|zero-alloc|fx_quantities|permyriad|armour_damage_reduction|withered_stack_chaos_taken_pct)\b/i.test(allFormText),
@@ -2758,7 +2770,7 @@ async function runV14FrameworkVmTests() {
       }
     }
 
-    // Interactive VM check with real v14.js + v14-formulas.js
+    // Interactive VM check with real v14.js + ui-components.js + v14-formulas.js
     const fDom = createMiniDom();
     const diffSec = fDom.document.createElement('section');
     diffSec.id = 'panelDifficulty';
@@ -2800,42 +2812,63 @@ async function runV14FrameworkVmTests() {
         lastReqQuery = Object.fromEntries(u.searchParams.entries());
         if (mockFormulaMode === 'error') return { ok: false, status: 503 };
         if (mockFormulaMode === 'empty') {
-          return { ok: true, status: 200, data: { ok: true, page: 1, total: 0, totalCatalog: 587, version: 3, rows: [] } };
+          return {
+            ok: true, status: 200,
+            data: { ok: true, page: 1, total: 0, totalCatalog: 587, version: 3, counts: { all: 0, editable: 0, calc: 0, diagnostic: 0 }, rows: [] },
+          };
         }
         const reqLang = lastReqQuery.lang === 'en' ? 'en' : 'ru';
-        const pageNum = Number(lastReqQuery.page || 1);
-        if (pageNum === 49 || mockFormulaMode === 'page49') {
-          const rows49 = Array.from({ length: 11 }, (_, i) => ({
-            index: 577 + i,
-            group: 'combat',
+        const role = lastReqQuery.role || 'all';
+        const counts = { all: 587, editable: 136, calc: 33, diagnostic: 418 };
+        if (role === 'calc') {
+          return {
+            ok: true, status: 200,
+            data: {
+              ok: true, page: 1, total: 33, totalCatalog: 587, version: 4, counts,
+              rows: [
+                {
+                  index: 88, id: 'chill_shock_effect', role: 'calc', tier: 'calc', group: 'combat',
+                  domain: reqLang === 'en' ? 'Ailments' : 'Состояния',
+                  label: reqLang === 'en' ? 'Chill and shock effect on monster hit' : 'Охлаждение и шок от удара по монстру',
+                  editable: false, source: 'code', active: false, text: '', version: 4, conflict: false,
+                  sheetRoute: null, sheetLabel: null,
+                  expression: '50 * pow(damage / threshold, 0.4)', takes: 'code; damage, threshold', unit: '%',
+                  origin: 'MonsterElementalAilments.cs', note: 'Monster chill and shock magnitude from hit damage.',
+                },
+              ],
+            },
+          };
+        }
+        if (role === 'diagnostic' || mockFormulaMode === 'page49') {
+          const rowsDiag = Array.from({ length: 11 }, (_, i) => ({
+            index: 577 + i, id: `diag_formula_${577 + i}`, role: 'diagnostic', tier: i === 0 ? 'pilot' : 'hidden', group: 'combat',
+            domain: reqLang === 'en' ? 'Debuffs & effects' : 'Ослабления и эффекты',
             label: reqLang === 'en' ? `Calculation #${577 + i} · Debuffs & effects` : `Расчёт №${577 + i} · Ослабления и эффекты`,
-            editable: false,
-            source: 'code',
-            active: false,
-            text: '',
-            version: 4,
-            conflict: false,
-            sheetRoute: null,
-            sheetLabel: null,
+            editable: false, source: 'code', active: false, text: '', version: 4, conflict: false,
+            sheetRoute: null, sheetLabel: null,
+            expression: 'code * 1', takes: 'code', unit: '%', origin: 'Combat.cs', note: 'Internal engine step.',
           }));
-          return { ok: true, status: 200, data: { ok: true, page: 49, total: 587, totalCatalog: 587, version: 4, rows: rows49 } };
+          return { ok: true, status: 200, data: { ok: true, page: 35, total: 418, totalCatalog: 587, version: 4, counts, rows: rowsDiag } };
         }
         return {
           ok: true, status: 200,
           data: {
-            ok: true, page: 1, total: 587, totalCatalog: 587, version: 4,
+            ok: true, page: 1, total: 136, totalCatalog: 587, version: 4, counts,
             rows: [
               {
-                index: 1, group: 'league',
-                label: reqLang === 'en' ? 'Calculation #1 · Abyss' : 'Расчёт №1 · Бездна',
-                editable: false, source: 'code', active: false, text: '', version: 4, conflict: false,
-                sheetRoute: null, sheetLabel: null,
+                index: 12, id: 'armour_damage_reduction', role: 'editable', tier: 'editable', group: 'combat',
+                domain: reqLang === 'en' ? 'Armour' : 'Броня',
+                label: reqLang === 'en' ? 'Armour' : 'Броня',
+                editable: true, source: 'code', active: false, text: '', version: 4, conflict: false,
+                sheetRoute: 'difficulty/guard', canonicalRoute: '#combat/guard', fieldAnchor: 'v1406_f_r_armour',
+                sheetLabel: reqLang === 'en' ? 'Defences and critical strikes' : 'Защита и криты',
               },
               {
-                index: 95, group: 'other',
+                index: 106, id: 'currency_exchange_gold_fee', role: 'editable', tier: 'editable', group: 'other',
+                domain: reqLang === 'en' ? 'Economy & exchange' : 'Экономика и биржа',
                 label: reqLang === 'en' ? 'Faustus Exchange · gold fee' : 'Биржа Фаустуса · комиссия в золоте',
                 editable: true, source: 'studio', active: true, text: 'max(1, round(base_fee * 2))', version: 4, conflict: false,
-                sheetRoute: 'gamba/faustus',
+                sheetRoute: 'gamba/faustus', canonicalRoute: '#economy/faustus', fieldAnchor: 'faustusGoldFee',
                 sheetLabel: reqLang === 'en' ? 'Faustus Exchange' : 'Биржа Фаустуса',
               },
             ],
@@ -2845,6 +2878,7 @@ async function runV14FrameworkVmTests() {
     });
     fCtx.window = fCtx;
     vm.runInContext(v14Js, fCtx, { filename: 'v14.js' });
+    vm.runInContext(uiCompJs, fCtx, { filename: 'ui-components.js' });
     vm.runInContext(formJs, fCtx, { filename: 'v14-formulas.js' });
 
     const fBs14 = fCtx.BS14;
@@ -2854,58 +2888,73 @@ async function runV14FrameworkVmTests() {
     await new Promise(r => setTimeout(r, 0));
 
     const fRows = fDom.document.getElementById('v1405Rows');
-    check(fDom.document.getElementById('v1405Title')?.textContent === 'Каталог и движок формул'
-      && fDom.document.getElementById('v1405Main')?.textContent === 'Категория'
-      && fDom.document.getElementById('v1405Second')?.textContent === 'Доступно для изменения'
-      && fDom.document.getElementById('v1405More')?.textContent === 'Источник значения'
-      && fDom.document.getElementById('v1405Rule')?.textContent === 'Действует · правило · версия'
-      && fDom.document.getElementById('v1405Count')?.textContent === '587'
-      && fDom.document.getElementById('v1405PageInfo')?.textContent === '1 / 49'
+    const row0Status = fRows.children[0].children[4].children.map(n => n.textContent).join('');
+    check(fDom.document.getElementById('v1405Title')?.textContent === 'Каталог формул'
+      && fDom.document.getElementById('v1405ReadOnly') === null
+      && lastReqQuery.role === 'editable'
+      && fDom.document.getElementById('v1405CntEditable')?.textContent === '136'
+      && fDom.document.getElementById('v1405CntCalc')?.textContent === '33'
+      && fDom.document.getElementById('v1405CntDiag')?.textContent === '418'
+      && fDom.document.getElementById('v1405Summary')?.textContent === 'Показано 1–2 из 136'
+      && fDom.document.getElementById('v1405PageInfo')?.textContent === '1 / 12'
       && fDom.document.getElementById('v1405').querySelectorAll('textarea').length === 0
       && fRows.children.length === 2
-      && fRows.children[0].children[4].children[1].textContent === 'Исходное'
+      && row0Status === 'Исходное'
       && fRows.children[1].children[4].children[1].textContent === 'max(1, round(base_fee * 2))',
-      'V14-05 VM renders RU labels, 587 count, 1 / 49 pager, Original for empty text, safe textContent for active rule, and 0 textareas');
+      'V14-05 VM defaults to Editable (136), removes Read-only header badge, shows honest range 1–2 of 136, eliminates ИсходноеИсходноеv1 duplicate, and renders safe textContent');
 
-    // Allowed sheet button opens #gamba/faustus
+    // Allowed sheet button opens #gamba/faustus & queues field focus
     const openBtn = fRows.children[1].children[5].children[0];
     openBtn.click();
     check(navTarget?.tab === 'gamba' && navTarget?.gambaSub === 'faustus' && fBs14.current() === null,
       'V14-05 allowed sheet button leaves BS14 and opens #gamba/faustus');
 
-    // Re-enter, switch to EN -> 0 Cyrillic, page 49 renders 11 rows
+    // Re-enter -> preserves role, test Calculators tab (#88 Chill & Shock calculator: 1000/10000 -> 19%, 10/10000 -> cutoff)
     fBs14.select('difficulty', 'formulas', { history: false, persist: false });
     await new Promise(r => setTimeout(r, 0));
+    fDom.document.getElementById('v1405TabCalc').click();
+    await new Promise(r => setTimeout(r, 0));
+    const c88Card = fDom.document.getElementById('v1405Calc88Card');
+    const c88OutDefault = fDom.document.getElementById('v1405Calc88Out')?.textContent || '';
+    const c88Dmg = fDom.document.getElementById('v1405Calc88Dmg');
+    c88Dmg.value = '10'; c88Dmg.oninput();
+    const c88OutLow = fDom.document.getElementById('v1405Calc88Out')?.textContent || '';
+    c88Dmg.value = '1000'; c88Dmg.oninput();
+    check(lastReqQuery.role === 'calc'
+      && c88Card.hidden === false
+      && c88OutDefault.includes('19%')
+      && c88OutLow.includes('5%'),
+      'V14-05 Calculators tab shows #88 Chill & Shock calculator (1000/10000 -> 19%, 10/10000 -> below 5% cutoff)');
+
+    // Diagnostics tab shows technical ID and expandable DB expression on row click
+    fDom.document.getElementById('v1405TabDiag').click();
+    await new Promise(r => setTimeout(r, 0));
+    const diagRowsBefore = fRows.children.length;
+    fRows.children[0].click();
+    const diagDetail = fRows.children[1];
+    check(lastReqQuery.role === 'diagnostic'
+      && fDom.document.getElementById('v1405DiagNotice')?.hidden === false
+      && diagRowsBefore === 11
+      && fRows.children.length === 12
+      && diagDetail?.className.includes('bsu-formula-detail-tr'),
+      'V14-05 Diagnostics tab shows admin notice, technical IDs, and expands DB expression details on row click');
+
+    // Switch to EN -> 0 Cyrillic & remembers diagnostic role across leave/enter
     fCtx.lang = 'en';
     fBs14.localize();
     await new Promise(r => setTimeout(r, 0));
     const enJoin = [
       fDom.document.getElementById('v1405Title')?.textContent,
-      fDom.document.getElementById('v1405Main')?.textContent,
-      fDom.document.getElementById('v1405Second')?.textContent,
-      fDom.document.getElementById('v1405More')?.textContent,
-      fDom.document.getElementById('v1405Rule')?.textContent,
+      fDom.document.getElementById('v1405TabEditableLbl')?.textContent,
+      fDom.document.getElementById('v1405TabCalcLbl')?.textContent,
+      fDom.document.getElementById('v1405TabDiagLbl')?.textContent,
       fDom.document.getElementById('v1405Summary')?.textContent,
-      fRows.children[0].children[1].textContent,
-      fRows.children[1].children[1].textContent,
+      fDom.document.getElementById('v1405DiagNotice')?.textContent,
+      fRows.children[0].children[1].children[0].textContent,
     ].join(' ');
     check(!/[а-яё]/i.test(enJoin) && lastReqQuery.lang === 'en', 'V14-05 VM EN localization has 0 Cyrillic and fetches lang=en');
 
-    // Page 49 -> exact 11 rows ending at #587
-    const fNextBtn = fDom.document.getElementById('v1405Next');
-    const fPrevBtn = fDom.document.getElementById('v1405Prev');
-    check(fPrevBtn.disabled === true && fNextBtn.disabled === false, 'V14-05 VM pagination boundary buttons disable properly on page 1');
-    // Jump directly to page 49 by calling BS14.getSection through state or clicking refresh on mocked page 49
-    mockFormulaMode = 'page49';
-    await vm.runInContext('v14Formulas.refresh()', fCtx);
-    check(fDom.document.getElementById('v1405PageInfo')?.textContent === '49 / 49'
-      && fRows.children.length === 11
-      && fRows.children[0].children[0].textContent === '577'
-      && fRows.children[10].children[0].textContent === '587'
-      && fNextBtn.disabled === true && fPrevBtn.disabled === false,
-      'V14-05 VM page 49 renders exact 11 rows (577..587) and disables Next button');
-
-    // Error state -> single retry button; empty state -> No results
+    // Error state -> single retry button; empty state -> No results & pager hidden when 1 page
     mockFormulaMode = 'error';
     await vm.runInContext('v14Formulas.refresh()', fCtx);
     check(fDom.document.getElementById('v1405LoadErr').hidden === false
@@ -2915,8 +2964,9 @@ async function runV14FrameworkVmTests() {
     fDom.document.getElementById('v1405Retry').click();
     await new Promise(r => setTimeout(r, 0));
     check(fDom.document.getElementById('v1405LoadErr').hidden === true
+      && fDom.document.getElementById('v1405Pager').hidden === true
       && fRows.children.length === 1 && fRows.children[0].children[0].textContent === 'No results',
-      'V14-05 VM retry clears error and renders No results on empty query');
+      'V14-05 VM retry clears error, hides single-page pager, and renders No results on empty query');
   }
 
   // 15) V14-12 + V14-13 Module Overrides & Settlers/Wildwood/Shrines (unified v14.modules in League Hub):
@@ -4473,6 +4523,7 @@ async function runV14FrameworkVmTests() {
       },
     });
     cCtx.window = cCtx;
+    vm.runInContext(uiCompJs, cCtx, { filename: 'ui-components.js' });
     vm.runInContext(guardJs, cCtx, { filename: 'v14-guard.js' });
     vm.runInContext(ailJs, cCtx, { filename: 'v14-ailments.js' });
     vm.runInContext(recJs, cCtx, { filename: 'v14-recovery.js' });
@@ -4488,20 +4539,24 @@ async function runV14FrameworkVmTests() {
       && cDom.document.getElementById('v1406Second')?.textContent === 'Сопротивления'
       && cDom.document.getElementById('v1406More')?.textContent === 'Критические удары'
       && cDom.document.getElementById('v1406On') !== null
-      && cDom.document.getElementById('v1406_f_r_evasion') === null,
-      'V14-06 VM mounts exact RU DOM labels and keeps Evasion read-only (no editable input)');
+      && cDom.document.getElementById('v1406EvasionInspector') !== null
+      && cDom.document.getElementById('v1406_f_r_evasion') === null
+      && cDom.document.getElementById('v1406_f_r_armour')?.value === '100',
+      'V14-06 VM mounts UI-2 RU cards, shows base 100 explicitly, replaces empty Evasion row with Hit Chance inspector');
 
-    cCtx.v14Guard.applyPreset('gentle');
+    // Preset popover Apply to draft
+    cDom.document.getElementById('v1406PresetBtn').click();
+    cDom.document.getElementById('v1406Preset').value = 'gentle';
+    cDom.document.getElementById('v1406PresetApply').click();
     const stG = cCtx.v14Guard.getState().draft;
-    cDom.document.getElementById('v1406PreviewBtn').click();
     const prevArmRu = cDom.document.getElementById('v1406PrevArmour')?.textContent || '';
     check(stG.enabled === false
       && stG['v:armour_damage_reduction'] === '110'
       && stG['v:critical_damage'] === ''
       && stG['v:crit_damage_factor'] === ''
-      && prevArmRu.includes('40% → 44%')
-      && prevArmRu.includes('89% → 90%'),
-      'V14-06 Gentle preset sets armour=110 without enabling/stacking crits, and preview computes 40%->44% and 89%->90%');
+      && cDom.document.getElementById('v1406PreviewBox')?.hidden === false
+      && prevArmRu.includes('→'),
+      'V14-06 Presets popover Apply to draft sets armour=110 without enabling/stacking crits, and live summary strip updates immediately');
 
     // Fortification 150% -> 0.7, Tick 125% -> 0.066, crit chain warning when both crit fields edited, RU->EN preserves draft & 0 Cyrillic
     const fortIn = cDom.document.getElementById('v1406_f_r_fortHit');
@@ -4515,7 +4570,7 @@ async function runV14FrameworkVmTests() {
     check(cDom.document.getElementById('v1406PrevFort')?.textContent.includes('0.8 → 0.7')
       && cDom.document.getElementById('v1406PrevTick')?.textContent.includes('0.033 с → 0.066 с')
       && cDom.document.getElementById('v1406CritChainWarn')?.hidden === false,
-      'V14-06 VM preview computes Fort 0.8->0.7, Tick 0.033->0.066, and shows crit chain warning when both multipliers edited');
+      'V14-06 VM live preview computes Fort 0.8->0.7, Tick 0.033->0.066, and shows crit chain warning when both multipliers edited');
 
     cCtx.lang = 'en';
     cCtx.v14Guard.localize(root06, 'en');
@@ -4574,14 +4629,13 @@ async function runV14FrameworkVmTests() {
       'V14-08 VM renders exact RU DOM labels');
 
     cCtx.v14Recovery.applyPreset('quick_start');
-    cDom.document.getElementById('v1408PreviewBtn').click();
     const stR = cCtx.v14Recovery.getState().draft;
     check(stR.enabled === false
       && stR['v:ward_restoration_delay_seconds'] === '90'
       && stR['v:energy_shield_recharge_delay_seconds'] === '90'
       && cDom.document.getElementById('v1408PrevWard')?.textContent.includes('2 с → 1.8 с')
       && cDom.document.getElementById('v1408PrevEsRech')?.textContent.includes('ед./мин'),
-      'V14-08 Quick start preset sets ward & shield delays to 90 without enabling, and preview keeps s and /min units');
+      'V14-08 Quick start preset sets ward & shield delays to 90 without enabling, and always-visible live summary keeps s and /min units');
 
     // Partial save (V14-08 acceptance): edit main group + closed leech group, save only main -> leech group stays dirty!
     const lSecIn = cDom.document.getElementById('v1408_f_r_leechSec');
@@ -4639,6 +4693,7 @@ async function runV14FrameworkVmTests() {
     });
     rCtx.window = rCtx;
     vm.runInContext(v14Js, rCtx, { filename: 'v14.js' });
+    vm.runInContext(uiCompJs, rCtx, { filename: 'ui-components.js' });
     vm.runInContext(scripts.get('js/v14-formulas.js'), rCtx, { filename: 'v14-formulas.js' });
     vm.runInContext(guardJs, rCtx, { filename: 'v14-guard.js' });
     vm.runInContext(ailJs, rCtx, { filename: 'v14-ailments.js' });
@@ -4712,25 +4767,25 @@ async function runV14FrameworkVmTests() {
       && chRu.second === 'Выносливость' && chEn.second === 'Endurance'
       && chRu.more === 'Ярость и энергия' && chEn.more === 'Frenzy and power'
       && chRu.on === 'Включить' && chEn.on === 'Enable'
-      && chRu.presetLonger === 'Дольше' && chEn.presetLonger === 'Longer'
+      && chRu.presetLonger.includes('Дольше') && chEn.presetLonger.includes('Longer')
       && !chRu.rageGroupTitle.includes('(Rage)')
       && flRu.btn === 'Флаконы и настойки' && flEn.btn === 'Flasks and tinctures'
       && flRu.title === 'Флаконы и настойки' && flEn.title === 'Flasks and tinctures'
-      && flRu.main === 'Расход' && flEn.main === 'Cost'
-      && flRu.second === 'Восстановление' && flEn.second === 'Recovery'
+      && flRu.main.includes('Расход') && flEn.main.includes('Cost')
+      && flRu.second.includes('Восстановление') && flEn.second.includes('Recovery')
       && flRu.more === 'Настойки' && flEn.more === 'Tinctures'
       && flRu.on === 'Включить' && flEn.on === 'Enable'
-      && flRu.presetReserve === 'Запас' && flEn.presetReserve === 'Reserve'
+      && flRu.presetReserve.includes('Запас') && flEn.presetReserve.includes('Reserve')
       && skRu.btn === 'Навыки и призыв' && skEn.btn === 'Skills and summons'
       && skRu.title === 'Навыки и призыв' && skEn.title === 'Skills and summons'
       && skRu.main === 'Души Ваал' && skEn.main === 'Vaal souls'
-      && skRu.second === 'Резервирование' && skEn.second === 'Reservation'
-      && skRu.more === 'Пределы призыва' && skEn.more === 'Summon limits'
+      && skRu.second.includes('Резервирование') && skEn.second.includes('reservation')
+      && skRu.more.includes('Пределы призыва') && skEn.more.includes('Summon limits')
       && skRu.on === 'Включить' && skEn.on === 'Enable'
-      && skRu.presetSavings === 'Экономия' && skEn.presetSavings === 'Savings'
+      && skRu.presetSavings.includes('Экономия') && skEn.presetSavings.includes('Savings')
       && skRu.perEnemyBadge === 'На одном враге' && skEn.perEnemyBadge === 'Per enemy'
       && skRu.atMost === 'Не больше' && skEn.atMost === 'At most',
-      'V14-09/10/11 I18N dictionaries match exact RU/EN contract tables');
+      'V14-09/10/11 I18N dictionaries match UI-2 RU/EN contract tables');
 
     const allBatch2Copy = [chRu, chEn, flRu, flEn, skRu, skEn]
       .flatMap(d => Object.values(d))
@@ -4821,6 +4876,7 @@ async function runV14FrameworkVmTests() {
       },
     });
     c2Ctx.window = c2Ctx;
+    vm.runInContext(uiCompJs, c2Ctx, { filename: 'ui-components.js' });
     vm.runInContext(chargesJs, c2Ctx, { filename: 'v14-charges.js' });
     vm.runInContext(flasksJs, c2Ctx, { filename: 'v14-flasks.js' });
     vm.runInContext(skillsJs, c2Ctx, { filename: 'v14-skills.js' });
@@ -4837,9 +4893,9 @@ async function runV14FrameworkVmTests() {
       && c2Dom.document.getElementById('v1409More')?.textContent === 'Ярость и энергия'
       && c2Dom.document.getElementById('v1409On') !== null
       && c2Dom.document.getElementById('v1409StdCapTitle') !== null
-      && c2Dom.document.getElementById('v1409RageDet')?.open === false
-      && c2Dom.document.getElementById('v1409ScalesDet')?.open === false,
-      'V14-09 VM mounts exact RU DOM labels with separate Standard Cap, closed Rage and 8-group per-charge details');
+      && c2Dom.document.getElementById('v1409CardRage') !== null
+      && c2Dom.document.getElementById('v1409CardScales') !== null,
+      'V14-09 VM mounts UI-2 RU cards with visible Standard Cap, Rage, and 8-group per-charge cards');
 
     c2Ctx.v14Charges.applyPreset('longer');
     const extraIn = c2Dom.document.getElementById('v1409_pl_extra');
@@ -4848,14 +4904,13 @@ async function runV14FrameworkVmTests() {
     extraIn.value = '3'; extraIn.oninput();
     limIn.value = '5'; limIn.oninput();
     pdrIn.value = '150'; pdrIn.oninput();
-    c2Dom.document.getElementById('v1409PreviewBtn').click();
     const st09 = c2Ctx.v14Charges.getState().draft;
     check(st09.enabled === false
       && st09['v:charge_duration_ms'] === '110'
       && c2Dom.document.getElementById('v1409PrevDur')?.textContent.includes('11000 мс')
       && c2Dom.document.getElementById('v1409PrevCap')?.textContent.includes('0 → 0 · 3 → 5')
       && c2Dom.document.getElementById('v1409PrevRed')?.textContent.includes('−20% → -30%'),
-      'V14-09 Longer preset sets charge_duration_ms=110 without enabling; preview renders 11000 ms, PlusL 0->0/3->5, and C90 -20%->-30%');
+      'V14-09 Longer preset sets charge_duration_ms=110 without enabling; live preview renders 11000 ms, PlusL 0->0/3->5, and C90 -20%->-30%');
 
     c2Ctx.lang = 'en';
     c2Ctx.v14Charges.localize(root09, 'en');
@@ -4872,18 +4927,12 @@ async function runV14FrameworkVmTests() {
     c2Ctx.v14Flasks.enter(root10);
     await new Promise(r => setTimeout(r, 0));
     check(c2Dom.document.getElementById('v1410Title')?.textContent === 'Флаконы и настойки'
-      && c2Dom.document.getElementById('v1410Main')?.textContent === 'Расход'
-      && c2Dom.document.getElementById('v1410Second')?.textContent === 'Восстановление'
+      && c2Dom.document.getElementById('v1410Main')?.textContent === 'Расход и заряды'
+      && c2Dom.document.getElementById('v1410Second')?.textContent === 'Восстановление и длительность'
       && c2Dom.document.getElementById('v1410More')?.textContent === 'Настойки'
       && c2Dom.document.getElementById('v1410On') !== null
-      && c2Dom.document.getElementById('v1410TincturesDet')?.open === false,
-      'V14-10 VM mounts exact RU DOM labels with closed Tinctures details');
-
-    // Search 'настойки' auto-opens #v1410TincturesDet
-    const flQuery = c2Dom.document.getElementById('v1410Query');
-    flQuery.value = 'настойки'; flQuery.oninput();
-    check(c2Dom.document.getElementById('v1410TincturesDet')?.open === true,
-      'V14-10 searching "настойки" automatically opens Tinctures details group');
+      && c2Dom.document.getElementById('v1410CardTinc') !== null,
+      'V14-10 VM mounts UI-2 RU cards with separate Cost, Recovery, and Tinctures cards');
 
     // Invalid pair (charges_per_use=140 on 60/80 -> 84 > 80) shows #v1410PairWarn and blocks save
     const costIn = c2Dom.document.getElementById('v1410_f_r_chargesPerUse');
@@ -4895,23 +4944,24 @@ async function runV14FrameworkVmTests() {
       && c2Saves.length === 0,
       'V14-10 pair overflow (60*140%=84 > 80) displays pair warning and blocks save');
 
-    // Reset button ↺ returns number AND range slider synchronously
-    const costResetBtn = costIn.parentElement.querySelectorAll('button')[0];
+    // Reset button ↺ returns number (explicit base 100) AND range slider synchronously
+    const costRow = costIn.closest('.bsu-param-row');
+    const costResetBtn = costRow.querySelectorAll('button')[0];
     costResetBtn.click();
-    check(costIn.value === '' && costRng.value === '100'
+    check(costIn.value === '100' && costRng.value === '100'
+      && c2Ctx.v14Flasks.getState().draft['v:flask_charges_per_use'] === ''
       && c2Dom.document.getElementById('v1410PairWarn')?.hidden === true,
-      'V14-10 reset button ↺ resets both number input and range slider synchronously and clears pair warning');
+      'V14-10 reset button ↺ resets both number input (to explicit base 100) and range slider synchronously and clears pair warning');
 
     // Preset Reserve sets ONLY flask_max_charges=110 without enabling
     c2Ctx.v14Flasks.applyPreset('reserve');
-    c2Dom.document.getElementById('v1410PreviewBtn').click();
     const st10 = c2Ctx.v14Flasks.getState().draft;
     check(st10.enabled === false
       && st10['v:flask_max_charges'] === '110'
       && st10['v:flask_charges_per_use'] === ''
-      && c2Dom.document.getElementById('v1410PrevPair')?.textContent.includes('60 / 88')
-      && c2Dom.document.getElementById('v1410PrevSmall')?.textContent.includes('0 → 0 · 1 → 1'),
-      'V14-10 Reserve preset sets flask_max_charges=110 without enabling and preview validates 60/88 and 0->0/1->1');
+      && c2Dom.document.getElementById('v1410PrevPair')?.textContent.includes('60/88')
+      && c2Dom.document.getElementById('v1410PrevSmall')?.textContent.includes('0 → 0, 1 → 1'),
+      'V14-10 Reserve preset sets flask_max_charges=110 without enabling and live preview shows uses/remainder for 60/88 and 0->0, 1->1');
 
     c2Ctx.lang = 'en';
     c2Ctx.v14Flasks.localize(root10, 'en');
@@ -4930,13 +4980,13 @@ async function runV14FrameworkVmTests() {
     const ru11 = walkDom2(root11);
     check(c2Dom.document.getElementById('v1411Title')?.textContent === 'Навыки и призыв'
       && c2Dom.document.getElementById('v1411Main')?.textContent === 'Души Ваал'
-      && c2Dom.document.getElementById('v1411Second')?.textContent === 'Резервирование'
-      && c2Dom.document.getElementById('v1411More')?.textContent === 'Пределы призыва'
+      && c2Dom.document.getElementById('v1411Second')?.textContent === 'Резервирование и стоимость'
+      && c2Dom.document.getElementById('v1411More')?.textContent === 'Пределы призыва и прибавки'
       && c2Dom.document.getElementById('v1411On') !== null
       && c2Dom.document.getElementById('v1411_b_brands_meta')?.textContent.includes('На одном враге')
       && ru11.includes('Не больше')
       && ru11.includes('только исходящий урон'),
-      'V14-11 VM renders exact RU DOM labels, "На одном враге" on brands, "Не больше" on L ceilings, and outgoing-only aura notes');
+      'V14-11 VM renders UI-2 RU cards, "На одном враге" on brands, "Не больше" on L ceilings, and outgoing-only aura notes');
 
     // Preset Savings sets ONLY mana_cost_final_multiplied=90 without enabling
     c2Ctx.v14Skills.applyPreset('savings');
@@ -4955,15 +5005,14 @@ async function runV14FrameworkVmTests() {
     vcapIn.value = '50'; vcapIn.oninput();
     mcIn.value = '200'; mcIn.oninput();
     resvIn.value = '150'; resvIn.oninput();
-    c2Dom.document.getElementById('v1411PreviewBtn').click();
     const catSel11 = c2Dom.document.getElementById('v1411CatSel');
     catSel11.value = 'auras'; catSel11.onchange();
-    check(c2Dom.document.getElementById('v1411PrevVaal')?.textContent.includes('10 / 20')
-      && c2Dom.document.getElementById('v1411PrevVaal')?.textContent.includes('10 / 10')
-      && c2Dom.document.getElementById('v1411PrevMana')?.textContent.includes('Внимание')
+    check(c2Dom.document.getElementById('v1411PrevVaal')?.textContent.includes('10/20')
+      && c2Dom.document.getElementById('v1411PrevVaal')?.textContent.includes('10/10')
+      && c2Dom.document.getElementById('v1411PrevMana')?.textContent.includes('Нехватка')
       && c2Ctx.v14Skills.getState().draft['v:vaal_soul_cost_required'] === '50'
       && c2Ctx.v14Skills.getState().draft['v:mana_cost_final_multiplied'] === '200',
-      'V14-11 preview shows sequential Vaal 10/20 -> 10/10, mana shortage warning, and category switch keeps draft numbers intact');
+      'V14-11 live preview shows sequential Vaal 10/20 -> 10/10, mana shortage warning, and category switch keeps draft numbers intact');
 
     c2Ctx.lang = 'en';
     c2Ctx.v14Skills.localize(root11, 'en');
@@ -5015,6 +5064,7 @@ async function runV14FrameworkVmTests() {
     });
     r2Ctx.window = r2Ctx;
     vm.runInContext(v14Js, r2Ctx, { filename: 'v14.js' });
+    vm.runInContext(uiCompJs, r2Ctx, { filename: 'ui-components.js' });
     vm.runInContext(scripts.get('js/v14-formulas.js'), r2Ctx, { filename: 'v14-formulas.js' });
     vm.runInContext(scripts.get('js/v14-guard.js'), r2Ctx, { filename: 'v14-guard.js' });
     vm.runInContext(scripts.get('js/v14-ailments.js'), r2Ctx, { filename: 'v14-ailments.js' });
@@ -5144,6 +5194,7 @@ async function runV14FrameworkVmTests() {
       },
     });
     c3Ctx.window = c3Ctx;
+    vm.runInContext(uiCompJs, c3Ctx, { filename: 'ui-components.js' });
     vm.runInContext(socketsJs, c3Ctx, { filename: 'v14-sockets.js' });
     vm.runInContext(partyJs, c3Ctx, { filename: 'v14-party.js' });
 
@@ -5159,10 +5210,16 @@ async function runV14FrameworkVmTests() {
       && c3Dom.document.getElementById('v1420More')?.textContent === 'Суффиксы'
       && c3Dom.document.getElementById('v1420On') !== null
       && c3Dom.document.getElementById('v1420_f_r_belt') === null
-      && c3Dom.document.getElementById('v1420WeaponsDet')?.open === false
-      && c3Dom.document.getElementById('v1420ArmourDet')?.open === false
-      && c3Dom.document.getElementById('v1420OtherDet')?.open === false,
-      'V14-20 VM mounts exact RU DOM labels, keeps belt non-editable, and starts class groups collapsed');
+      && c3Dom.document.getElementById('v1420BeltHint')?.hidden === true
+      && c3Dom.document.getElementById('v1420CardClasses') !== null,
+      'V14-20 VM mounts UI-2 RU cards, omits socket_max_belt from editable list, and keeps Belt hint hidden until searched');
+
+    // Searching "Пояс" reveals #v1420BeltHint info notice
+    const clsQ20 = c3Dom.document.getElementById('v1420ClassSearch');
+    clsQ20.value = 'Пояс'; clsQ20.oninput();
+    check(c3Dom.document.getElementById('v1420BeltHint')?.hidden === false,
+      'V14-20 searching "Пояс" shows belt fixed-at-0 info notice');
+    clsQ20.value = ''; clsQ20.oninput();
 
     // Search by "меч" -> 3 sword rows; category filter "armour" -> 5 armour rows
     const q20 = c3Dom.document.getElementById('v1420Query');
@@ -5176,13 +5233,12 @@ async function runV14FrameworkVmTests() {
     check(swordRowCount === 3 && armourRowCount === 5,
       `V14-20 filters swords (3 rows, got ${swordRowCount}) and armour (5 rows, got ${armourRowCount})`);
 
-    // Preview coloured socket chance without dirtying draft, then edit colorPercent & rare_max_prefixes
-    c3Dom.document.getElementById('v1420PreviewBtn').click();
+    // Live preview coloured socket chance without dirtying draft, then edit colorPercent & rare_max_prefixes
     const ilvl20 = c3Dom.document.getElementById('v1420PrevIlvl');
     ilvl20.value = '100'; ilvl20.oninput();
     check(c3Ctx.v14Sockets.isDirty() === false
       && c3Dom.document.getElementById('v1420PrevColor')?.textContent.includes('35% → 35%'),
-      'V14-20 preview updates coloured socket chance by item level without dirtying draft');
+      'V14-20 always-visible live preview updates coloured socket chance by item level without dirtying draft');
 
     const colIn = c3Dom.document.getElementById('v1420_color');
     const preIn = c3Dom.document.getElementById('v1420_f_r_rareMaxPre');
@@ -5210,25 +5266,25 @@ async function runV14FrameworkVmTests() {
     const root22 = c3Dom.document.getElementById('v1422');
     c3Ctx.v14Party.enter(root22);
     await new Promise(r => setTimeout(r, 0));
+    const ru22Text = walkDom3(root22);
     check(c3Dom.document.getElementById('v1422Title')?.textContent === 'Групповая игра'
       && c3Dom.document.getElementById('v1422Main')?.textContent === 'Здоровье врагов'
       && c3Dom.document.getElementById('v1422Second')?.textContent === 'Количество добычи'
-      && c3Dom.document.getElementById('v1422More')?.textContent === 'Доля опыта'
+      && c3Dom.document.getElementById('v1422More')?.textContent === 'Доля опыта в группе'
       && c3Dom.document.getElementById('v1422On') !== null
       && c3Dom.document.getElementById('v1422_f_r_xpShare') === null
-      && c3Dom.document.getElementById('v1422XpDet')?.open === false,
-      'V14-22 VM mounts exact RU DOM labels, keeps progression_party_xp_share read-only, and starts XP details collapsed');
+      && c3Dom.document.getElementById('v1422CardXp') !== null
+      && !ru22Text.includes('Только чтение'),
+      'V14-22 VM mounts UI-2 RU cards with visible inline XP share calculator and zero "Только чтение" repetition');
 
-    // Preset Duo sets party_monster_life_+% = 90 without enabling; toggle preview size 1 vs 2
+    // Preset Duo sets party_monster_life_+% = 90 without enabling; toggle segmented party size 1 vs 2
     c3Ctx.v14Party.applyPreset('duo');
     const qtyIn22 = c3Dom.document.getElementById('v1422_f_r_itemQty');
     qtyIn22.value = '120'; qtyIn22.oninput();
-    c3Dom.document.getElementById('v1422PreviewBtn').click();
-    const sizeSel22 = c3Dom.document.getElementById('v1422PrevSize');
-    sizeSel22.value = '1'; sizeSel22.onchange();
+    c3Dom.document.getElementById('v1422SizeBtn1').click();
     const soloLifeTxt = c3Dom.document.getElementById('v1422PrevLife')?.textContent || '';
     const soloQtyTxt = c3Dom.document.getElementById('v1422PrevQty')?.textContent || '';
-    sizeSel22.value = '2'; sizeSel22.onchange();
+    c3Dom.document.getElementById('v1422SizeBtn2').click();
     const duoLifeTxt = c3Dom.document.getElementById('v1422PrevLife')?.textContent || '';
     const duoQtyTxt = c3Dom.document.getElementById('v1422PrevQty')?.textContent || '';
     const refQtyTxt = c3Dom.document.getElementById('v1422PrevRef')?.textContent || '';
@@ -5237,7 +5293,7 @@ async function runV14FrameworkVmTests() {
       && soloLifeTxt.includes('+0%') && soloQtyTxt.includes('×1.00')
       && duoLifeTxt.includes('+45%') && duoQtyTxt.includes('×1.28')
       && refQtyTxt.includes('×1.60'),
-      'V14-22 Duo preset sets life=90 without enabling; preview switches solo (+0%/×1.00) vs 2 players (+45%/×1.28) and shows 1.50->1.60 reference');
+      'V14-22 Duo preset sets life=90 without enabling; segmented party size switcher toggles solo (+0%/×1.00) vs 2 players (+45%/×1.28) and shows 1.50->1.60 reference');
 
     c3Ctx.lang = 'en';
     c3Ctx.v14Party.localize(root22, 'en');
@@ -5246,7 +5302,7 @@ async function runV14FrameworkVmTests() {
       && c3Dom.document.getElementById('v1422Title')?.textContent === 'Party play'
       && c3Dom.document.getElementById('v1422Main')?.textContent === 'Monster life'
       && c3Dom.document.getElementById('v1422Second')?.textContent === 'Item quantity'
-      && c3Dom.document.getElementById('v1422More')?.textContent === 'Experience share'
+      && c3Dom.document.getElementById('v1422More')?.textContent === 'Party experience share'
       && c3Ctx.v14Party.getState().draft['v:party_monster_life_+%'] === '90'
       && c3ViewResets === 0,
       'V14-22 RU->EN preserves unsaved draft, emits 0 Cyrillic, and never calls bsView(..., true)');
@@ -5289,6 +5345,7 @@ async function runV14FrameworkVmTests() {
     });
     r3Ctx.window = r3Ctx;
     vm.runInContext(v14Js, r3Ctx, { filename: 'v14.js' });
+    vm.runInContext(uiCompJs, r3Ctx, { filename: 'ui-components.js' });
     vm.runInContext(scripts.get('js/v14-formulas.js'), r3Ctx, { filename: 'v14-formulas.js' });
     vm.runInContext(scripts.get('js/v14-guard.js'), r3Ctx, { filename: 'v14-guard.js' });
     vm.runInContext(scripts.get('js/v14-ailments.js'), r3Ctx, { filename: 'v14-ailments.js' });

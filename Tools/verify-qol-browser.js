@@ -2870,39 +2870,52 @@ async function main() {
           await js(`loadDifficulty('difficulty')`);
           await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'difficulty test draft discarded cleanly');
 
-          // 1y-v1405) Formula Library (#combat/formulas): 587 rows, page 49 = 11 rows, search last record,
-          //           empty result, no formula text editor, allowed sheet navigation (#gamba/faustus), RU/EN clean.
+          // 1y-v1405) Formula Catalog (#combat/formulas): default Editable (136), Calculators (33) with #88 calculator,
+          //           Diagnostics (418), honest range counter, no duplicate status, allowed sheet jump (#gamba/faustus), RU/EN clean.
           await click('#tabBtnCombat');
           await click('#v1405Btn');
-          await until(`!document.querySelector('#v1405').hidden && document.querySelector('#v1405Count')?.textContent === '587' && document.querySelectorAll('#v1405Rows tr').length === 12`, 'V14-05 formula catalog loaded');
+          await until(`!document.querySelector('#v1405').hidden && document.querySelector('#v1405CntEditable')?.textContent === '136' && document.querySelectorAll('#v1405Rows tr').length === 12`, 'V14-05 formula catalog loaded on default Editable (136) tab');
           const fMeta1 = await js(`(() => ({
             hash: location.hash,
+            summary: document.querySelector('#v1405Summary')?.textContent || '',
             pageInfo: document.querySelector('#v1405PageInfo')?.textContent || '',
+            cntEdit: document.querySelector('#v1405CntEditable')?.textContent || '',
+            cntCalc: document.querySelector('#v1405CntCalc')?.textContent || '',
+            cntDiag: document.querySelector('#v1405CntDiag')?.textContent || '',
+            roBadge: document.querySelector('#v1405ReadOnly') !== null,
             rows: document.querySelectorAll('#v1405Rows tr').length,
             textareas: document.querySelectorAll('#v1405 textarea').length,
             textInputs: document.querySelectorAll('#v1405 input[type="text"]').length,
             docOv: document.documentElement.scrollWidth - document.documentElement.clientWidth,
             cyr: (document.querySelector('#v1405')?.innerText.match(/[\\u0400-\\u04FF]+/g) || []).length,
           }))()`);
-          assert(fMeta1.hash === '#combat/formulas' && fMeta1.pageInfo === '1 / 49' && fMeta1.rows === 12
+          assert(fMeta1.hash === '#combat/formulas' && fMeta1.cntEdit === '136' && fMeta1.cntCalc === '33' && fMeta1.cntDiag === '418'
+            && fMeta1.roBadge === false && fMeta1.summary.includes('1–12') && fMeta1.pageInfo === '1 / 12' && fMeta1.rows === 12
             && fMeta1.textareas === 0 && fMeta1.textInputs === 0 && fMeta1.docOv <= 1
             && (lang !== 'en' || fMeta1.cyr === 0),
-            'V14-05 page 1 checks failed: ' + JSON.stringify(fMeta1));
+            'V14-05 Editable tab checks failed: ' + JSON.stringify(fMeta1));
 
-          // Search last record (#587)
+          // Calculators tab -> #88 Chill & Shock calculator (1000/10000 -> 19%)
+          await click('#v1405TabCalc');
+          await until(`!document.querySelector('#v1405Calc88Card').hidden && (document.querySelector('#v1405Calc88Out')?.textContent || '').includes('19%')`, 'V14-05 #88 calculator renders 19%');
+
+          // Diagnostics tab -> search last record (#587) & expand detail expression
+          await click('#v1405TabDiag');
+          await until(`!document.querySelector('#v1405DiagNotice').hidden`, 'V14-05 diagnostics notice visible');
+          await click('#v1405TabEditable');
           await setVal('#v1405Query', 'withered_stack_chaos_taken_pct');
           await js(`document.querySelector('#v1405Query').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
           await until(`document.querySelectorAll('#v1405Rows tr').length === 1 && document.querySelector('#v1405Rows tr td')?.textContent === '587'`, 'V14-05 last record search');
 
-          // Empty search result
+          // Empty search result & auto-hidden single-page pager
           await setVal('#v1405Query', 'no_such_formula_xyz_999');
           await js(`document.querySelector('#v1405Query').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
-          await until(`document.querySelector('#v1405Rows')?.innerText.includes(${JSON.stringify(lang === 'ru' ? 'Ничего не найдено' : 'No results')})`, 'V14-05 empty search state');
+          await until(`document.querySelector('#v1405Rows')?.innerText.includes(${JSON.stringify(lang === 'ru' ? 'Ничего не найдено' : 'No results')}) && document.querySelector('#v1405Pager')?.hidden === true`, 'V14-05 empty search state hides pager');
 
-          // Clear search & verify page 49 has exact 11 rows ending at 587
+          // Clear search & verify API page 49 has exact 11 rows ending at 587
           await setVal('#v1405Query', '');
           await js(`document.querySelector('#v1405Query').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
-          await until(`document.querySelector('#v1405PageInfo')?.textContent === '1 / 49'`, 'V14-05 reset search to 49 pages');
+          await until(`document.querySelector('#v1405PageInfo')?.textContent === '1 / 12'`, 'V14-05 reset search to 12 editable pages');
           await js(`delete window.__v1405p49; (async () => {
             const r = await BS14.getSection('formulas', { query: { page: '49', group: 'all', editable: '0', lang } });
             window.__v1405p49 = r?.data ? { page: r.data.page, count: r.data.rows.length, last: r.data.rows[r.data.rows.length - 1]?.index, ver: r.data.version } : null;
@@ -2931,8 +2944,7 @@ async function main() {
           }
           await click('#btnDensityNormal');
 
-          // Filter editable=1 and navigate to allowed sheet (#gamba/faustus)
-          await click('#v1405Editable');
+          // Navigate directly to allowed sheet (#economy/faustus) from Editable tab
           await setVal('#v1405Query', 'faustus');
           await js(`document.querySelector('#v1405Query').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
           await until(`document.querySelector('#v1405Rows [data-v1405-sheet="gamba/faustus"]') !== null`, 'V14-05 editable Faustus row');
@@ -2976,25 +2988,27 @@ async function main() {
               `1C panel ${cardId} check failed (${lang} ${width}x${height}): ` + JSON.stringify(c1Meta));
 
             if (cardId === '#v1422') {
-              // V14-22 Chrome check: wait for initial GET, switch party size 1 vs 2 in preview and verify bonus delta
+              // V14-22 Chrome check: wait for initial GET, apply Duo preset via popover, toggle party size 1 vs 2 and verify bonus delta
               await until(`window.v14Party?.getState?.().loaded === true`, 'V14-22 initial GET loaded');
+              await click('#v1422PresetBtn');
               await setVal('#v1422Preset', 'duo', 'change');
-              await click('#v1422PreviewBtn');
-              await until(`!document.querySelector('#v1422PreviewBox').hidden`, 'V14-22 preview open');
-              await setVal('#v1422PrevSize', '1', 'change');
+              await click('#v1422PresetApply');
+              await click('#v1422SizeBtn1');
               const p1 = await js(`({ life: document.querySelector('#v1422PrevLife')?.textContent || '', qty: document.querySelector('#v1422PrevQty')?.textContent || '' })`);
-              await setVal('#v1422PrevSize', '2', 'change');
+              await click('#v1422SizeBtn2');
               const p2 = await js(`({ life: document.querySelector('#v1422PrevLife')?.textContent || '', qty: document.querySelector('#v1422PrevQty')?.textContent || '' })`);
               assert(p1.life.includes('+0%') && p1.qty.includes('×1.00') && p2.life.includes('+45%') && p2.life !== p1.life,
-                'V14-22 preview solo (1) vs duo (2) delta failed: ' + JSON.stringify({ p1, p2 }));
-              await click('#v1422PreviewBtn');
+                'V14-22 live preview solo (1) vs duo (2) delta failed: ' + JSON.stringify({ p1, p2 }));
               await js(`window.v14Party?.discard?.()`);
               await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'V14-22 draft discarded cleanly');
             }
 
             if (cardId === '#v1420') {
-              // V14-20 Chrome check: wait for initial GET, filter swords (3) & armour (5), and verify equal input widths in affix row
+              // V14-20 Chrome check: wait for initial GET, filter swords (3) & armour (5), belt info hint, equal input widths, live preview
               await until(`window.v14Sockets?.getState?.().loaded === true`, 'V14-20 initial GET loaded');
+              await setVal('#v1420ClassSearch', lang === 'ru' ? 'Пояс' : 'Belt', 'input');
+              await until(`document.querySelector('#v1420BeltHint')?.hidden === false`, 'V14-20 belt search reveals info hint');
+              await setVal('#v1420ClassSearch', '', 'input');
               await click('#v1420AllSummary');
               await until(`document.querySelector('#v1420AllDet')?.open === true`, 'V14-20 all values details open');
               await setVal('#v1420Query', lang === 'ru' ? 'меч' : 'sword', 'input');
@@ -3005,15 +3019,13 @@ async function main() {
               await setVal('#v1420CatSel', 'all', 'change');
               await click('#v1420AllSummary');
               const wCheck = await js(`(() => {
-                const inputs = [...document.querySelectorAll('#v1420 .v14-row input[type="number"]')].filter(el => el.offsetWidth > 0).slice(0, 3);
+                const inputs = [...document.querySelectorAll('#v1420 #v1420CardAffix input[type="number"]')].filter(el => el.offsetWidth > 0).slice(0, 3);
                 const ws = inputs.map(el => Math.round(el.getBoundingClientRect().width));
                 return { count: ws.length, min: Math.min(...ws), max: Math.max(...ws), ws };
               })()`);
               assert(wCheck.count === 3 && (wCheck.max - wCheck.min) <= 2,
                 `V14-20 affix input widths must match in ${lang}: ` + JSON.stringify(wCheck));
-              await click('#v1420PreviewBtn');
-              await until(`!document.querySelector('#v1420PreviewBox').hidden && (document.querySelector('#v1420PrevColor')?.textContent || '').includes('%')`, 'V14-20 coloured socket preview renders');
-              await click('#v1420PreviewBtn');
+              await until(`!document.querySelector('#v1420PreviewBox').hidden && (document.querySelector('#v1420PrevColor')?.textContent || '').includes('%')`, 'V14-20 always-visible coloured socket preview renders');
             }
 
             await click('#tabBtnDifficulty');

@@ -1,5 +1,5 @@
 // Balance Studio V14-06 Defences and critical strikes (7075 Admin only; never loaded on 7076).
-// Classic script, pure DOM API only, uses BS14.getSection / BS14.saveSection via apiRequest(), never resets studioSignal.
+// Classic script, pure DOM API only, uses BSUI + BS14.getSection / BS14.saveSection via apiRequest().
 const V14_GUARD_I18N = {
   ru: {
     btn: 'Защита и криты',
@@ -8,67 +8,77 @@ const V14_GUARD_I18N = {
     second: 'Сопротивления',
     more: 'Критические удары',
     on: 'Включить',
-    preset: 'Набор',
-    presetDefault: 'Исходный',
-    presetGentle: 'Бережный',
-    preview: 'Примерить',
-    allValues: 'Все значения',
+    preset: 'Пресеты раздела',
+    presetDefault: 'Исходный (база 100%)',
+    presetGentle: 'Бережный (броня 110%)',
+    allValues: 'Сводная таблица всех параметров',
     search: 'Поиск',
     changedOnly: 'Только изменённые',
     category: 'Категория',
     catAll: 'Все категории',
     catPrimary: 'Броня и пределы',
+    catSupp: 'Подавление чар',
     catCrits: 'Критические удары',
-    catFort: 'Укрепление',
-    catElusive: 'Неуловимость',
-    catRecovery: 'Восстановление',
-    catMonsters: 'Монстры',
+    catFort: 'Укрепление и неуловимость',
+    catRecovery: 'Восстановление и монстры',
     prev: 'Назад',
     next: 'Далее',
     retry: 'Повторить',
     noResults: 'Ничего не найдено',
-    baseNote: '100% = исходное',
+    baseNote: 'База: стандартная игра (100%)',
     serverWide: 'Весь сервер',
-    readOnly: 'Только чтение',
+    leagueScope: 'Слой лиги',
     statusOff: 'Выключено',
     statusOn: 'Активно',
     statusIdle: 'Включено без правок',
-    sharedWarning: 'Общие расчёты защиты и критов могут затрагивать также монстров. Блок рассчитывается до последующих эффектов.',
-    critChainWarning: 'Внимание: одновременно изменены критический урон и множитель критического удара одной цепочки — их эффекты перемножаются.',
+    sharedWarning: 'Общие формулы защиты и критов могут затрагивать также монстров. Пределы блока и сопротивлений применяются до последующих эффектов.',
+    critChainInfo: 'Критический урон и множитель критического удара входят в одну цепочку расчёта — изменение обоих перемножает их эффект.',
+    critChainWarning: 'Внимание: одновременно изменены «Критический урон» и «Множитель критического удара» одной цепочки — их эффекты перемножаются!',
     capShiftLbl: 'Сдвиг, п. п.',
     capScaleLbl: 'Масштаб бонуса, %',
     capLimitLbl: 'Потолок, %',
     capLimitPh: 'Без потолка',
-    capDistinction: 'Раздельно задаются предел и масштаб бонуса; фактический шанс ограничен сверху этим пределом.',
-    evasionNote: 'Уклонение · только чтение',
-    fortGroup: 'Укрепление',
-    elusiveGroup: 'Неуловимость',
-    recoveryGroup: 'Восстановление',
-    monstersGroup: 'Монстры · базовый крит и регенерация',
+    capDistinction: 'Предел и масштаб бонуса задаются раздельно; фактический шанс ограничен сверху выбранным пределом.',
+    suppGroup: 'Подавление чар',
+    suppDesc: 'Масштабирует итоговый шанс подавления и долю снижаемого урона чар (не выше 100%).',
+    fortElusiveGroup: 'Укрепление и неуловимость',
+    fortElusiveDesc: 'Длительность, максимум зарядов и снижение урона от ударов для Укрепления, а также избегание и скорость Неуловимости.',
+    recoveryMonstersGroup: 'Восстановление после удара и монстры',
+    recoveryMonstersDesc: 'Время оглушения, восстановление после блока, регенерация монстров и общесерверный базовый шанс крита монстров.',
     monsterCritTitle: 'Базовый крит монстров',
-    monsterCritHint: 'Базовый шанс критического удара монстров на всём сервере (5% по умолчанию, от 0% до 100% с шагом 0.01%).',
-    inheritPh: '100%',
+    monsterCritHint: 'Общесерверный базовый шанс критического удара монстров (база 5%, от 0% до 100%, шаг 0.01%).',
+    evasionInspTitle: 'Инспектор шанса попадания и уклонения',
+    evasionInspBadge: 'Расчёт · без правки',
+    evasionInspDesc: 'Показатель уклонения в панели персонажа (ограничен 0–95%) не редактируется напрямую, так как реальный шанс попадания в бою вычисляется по меткости атакующего и уклонению защитника.',
+    evasionAccLbl: 'Меткость врага',
+    evasionEvaLbl: 'Ваше уклонение',
+    evasionOut: (hit, evade) => `Шанс попадания врага: ${hit}% · шанс уклонения в бою: ${evade}% (панель 0–95%)`,
+    liveHitLbl: 'Входящий физ. удар',
+    liveArmourLbl: 'Броня цели',
+    liveColHit: 'Удар по броне (предел 90%)',
+    liveColCap: 'Предел сопротивлений',
+    liveColCrit: 'Крит-цепочка и монстры',
+    liveColFortTick: 'Укрепление и оглушение',
+    liveHitVal: (basePdr, effPdr, baseDmg, effDmg) => `Снижение ${basePdr}% → ${effPdr}% · урон ${baseDmg} → ${effDmg}`,
+    prevArmourLine: (pct, a40, a89) => `Броня (${pct}%): 40% → ${a40}%, 89% → ${a89}% (предел 90%)`,
+    prevCapLine: (name, res) => `${name} (75% + 4%): → ${res}%`,
+    prevFortLine: (pct, res) => `Укрепление (${pct}%): 0.8 → ${res}`,
+    prevTickLine: (pct, tickOut) => `Оглушение (${pct}%): 0.033 с → ${tickOut} с`,
+    prevCritLine: (mult, monPct) => `Цепочка ×${mult} · крит монстров ${monPct}%`,
     thName: 'Название',
     thCategory: 'Категория',
     thValue: 'Значение',
     thAction: 'Сброс',
     resultsRegion: 'Все параметры защиты и критов',
-    resetFieldAria: lbl => `Вернуть исходное значение: ${lbl}`,
-    loading: 'Загрузка параметров защиты и критов…',
+    resetFieldAria: lbl => `Вернуть базовое значение: ${lbl}`,
     errLoad: 'Не удалось загрузить параметры защиты и критов.',
     errSave: 'Не удалось сохранить параметры защиты и критов.',
     errConflict: 'Настройки изменились в другой вкладке или конфликтуют с внешним слоем. Обновите раздел и повторите.',
-    errInt: (min, max) => `Введите целое число от ${min} до ${max} или оставьте пустым.`,
-    errCritPct: 'Введите число от 0 до 100 с шагом 0.01 или оставьте пустым.',
+    errInt: (min, max) => `Введите целое число от ${min} до ${max}.`,
+    errCritPct: 'Введите число от 0 до 100 с шагом 0.01.',
     toastSaved: 'Настройки защиты и критов сохранены.',
-    previewTitle: 'Пример расчёта до и после',
-    prevArmourLine: (pct, a40, a89) => `Броня (${pct}%): 40% → ${a40}%, 89% → ${a89}% (предел 90%)`,
-    prevCapLine: (name, res) => `${name} (база 75%, бонус +4%): → ${res}%`,
-    prevFortLine: (pct, res) => `Укрепление · снижение от ударов (${pct}%): множитель 0.8 → ${res}`,
-    prevTickLine: (pct, tickOut) => `Восстановление после оглушения и блока (${pct}%): 0.033 с → ${tickOut} с (предел 60 с)`,
-    prevCritLine: (pct, sw) => `Базовый крит монстров (${sw}): 5% → ${pct}%`,
+    toastPresetApplied: name => `Пресет «${name}» применён к черновику.`,
     r_armour: 'Броня',
-    r_evasion: 'Уклонение',
     r_maxRes: 'Предел сопротивления',
     r_maxBlock: 'Предел блока',
     r_maxSpellBlock: 'Предел блока чар',
@@ -93,67 +103,77 @@ const V14_GUARD_I18N = {
     second: 'Resistances',
     more: 'Critical strikes',
     on: 'Enable',
-    preset: 'Preset',
-    presetDefault: 'Default',
-    presetGentle: 'Gentle',
-    preview: 'Preview',
-    allValues: 'All values',
+    preset: 'Section presets',
+    presetDefault: 'Default (base 100%)',
+    presetGentle: 'Gentle (armour 110%)',
+    allValues: 'All parameters summary table',
     search: 'Search',
     changedOnly: 'Changed only',
     category: 'Category',
     catAll: 'All categories',
     catPrimary: 'Armour & caps',
+    catSupp: 'Spell suppression',
     catCrits: 'Critical strikes',
-    catFort: 'Fortification',
-    catElusive: 'Elusive',
-    catRecovery: 'Recovery',
-    catMonsters: 'Monsters',
+    catFort: 'Fortification & Elusive',
+    catRecovery: 'Recovery & monsters',
     prev: 'Previous',
     next: 'Next',
     retry: 'Retry',
     noResults: 'No results',
-    baseNote: '100% = original',
+    baseNote: 'Base: standard game (100%)',
     serverWide: 'Server-wide',
-    readOnly: 'Read only',
+    leagueScope: 'League layer',
     statusOff: 'Disabled',
     statusOn: 'Active',
     statusIdle: 'Enabled with no edits',
-    sharedWarning: 'Shared defence and critical formulas may also affect monsters. Block caps apply before subsequent effects.',
-    critChainWarning: 'Warning: both critical damage and critical factor in the same chain are modified — their multipliers stack.',
+    sharedWarning: 'Shared defence and critical formulas may also affect monsters. Block and resistance caps apply before subsequent effects.',
+    critChainInfo: 'Critical damage and critical factor belong to the same calculation chain — modifying both multiplies their effects.',
+    critChainWarning: 'Warning: both Critical damage and Critical factor in the same chain are modified — their multipliers stack!',
     capShiftLbl: 'Shift, pp',
     capScaleLbl: 'Bonus scale, %',
     capLimitLbl: 'Ceiling, %',
     capLimitPh: 'No cap',
-    capDistinction: 'Cap ceiling and bonus scaling are configured separately from the actual chance.',
-    evasionNote: 'Evasion · read only',
-    fortGroup: 'Fortification',
-    elusiveGroup: 'Elusive',
-    recoveryGroup: 'Recovery',
-    monstersGroup: 'Monsters · base crit and regeneration',
+    capDistinction: 'Cap ceiling and bonus scaling are configured separately; effective chance is bounded by the resulting cap.',
+    suppGroup: 'Spell suppression',
+    suppDesc: 'Scales final spell suppression chance and suppressed spell damage prevention (capped at 100%).',
+    fortElusiveGroup: 'Fortification and Elusive',
+    fortElusiveDesc: 'Duration, maximum stacks, and hit mitigation for Fortification alongside Elusive avoidance and movement speed.',
+    recoveryMonstersGroup: 'Hit recovery and monsters',
+    recoveryMonstersDesc: 'Stun duration, block recovery, monster life regeneration, and server-wide monster base critical strike chance.',
     monsterCritTitle: 'Monster base crit',
-    monsterCritHint: 'Server-wide monster base critical strike chance (5% default, 0% to 100% in 0.01% steps).',
-    inheritPh: '100%',
+    monsterCritHint: 'Server-wide monster base critical strike chance (base 5%, 0% to 100%, step 0.01%).',
+    evasionInspTitle: 'Hit chance & evasion inspector',
+    evasionInspBadge: 'Calculated · read only',
+    evasionInspDesc: 'Character panel evasion chance (clamped 0–95%) is not directly edited because live combat hit rolls depend on attacker accuracy versus defender evasion.',
+    evasionAccLbl: 'Attacker accuracy',
+    evasionEvaLbl: 'Defender evasion',
+    evasionOut: (hit, evade) => `Attacker hit chance: ${hit}% · combat evade chance: ${evade}% (panel 0–95%)`,
+    liveHitLbl: 'Incoming phys hit',
+    liveArmourLbl: 'Defender armour',
+    liveColHit: 'Armour hit sample (90% cap)',
+    liveColCap: 'Resistance cap',
+    liveColCrit: 'Crit chain & monsters',
+    liveColFortTick: 'Fortification & stun',
+    liveHitVal: (basePdr, effPdr, baseDmg, effDmg) => `Mitigation ${basePdr}% → ${effPdr}% · damage ${baseDmg} → ${effDmg}`,
+    prevArmourLine: (pct, a40, a89) => `Armour (${pct}%): 40% → ${a40}%, 89% → ${a89}% (90% cap)`,
+    prevCapLine: (name, res) => `${name} (75% + 4%): → ${res}%`,
+    prevFortLine: (pct, res) => `Fortification (${pct}%): 0.8 → ${res}`,
+    prevTickLine: (pct, tickOut) => `Stun (${pct}%): 0.033 s → ${tickOut} s`,
+    prevCritLine: (mult, monPct) => `Chain ×${mult} · monster crit ${monPct}%`,
     thName: 'Name',
     thCategory: 'Category',
     thValue: 'Value',
     thAction: 'Reset',
     resultsRegion: 'All defence and critical parameters',
-    resetFieldAria: lbl => `Reset to default: ${lbl}`,
-    loading: 'Loading defence and critical settings…',
+    resetFieldAria: lbl => `Reset to base value: ${lbl}`,
     errLoad: 'Could not load defence and critical settings.',
     errSave: 'Could not save defence and critical settings.',
     errConflict: 'Settings changed elsewhere or conflict with an external layer. Refresh and retry.',
-    errInt: (min, max) => `Enter a whole number from ${min} to ${max}, or leave blank.`,
-    errCritPct: 'Enter a number from 0 to 100 in 0.01 steps, or leave blank.',
+    errInt: (min, max) => `Enter a whole number from ${min} to ${max}.`,
+    errCritPct: 'Enter a number from 0 to 100 in 0.01 steps.',
     toastSaved: 'Defence and critical settings saved.',
-    previewTitle: 'Before and after preview',
-    prevArmourLine: (pct, a40, a89) => `Armour (${pct}%): 40% → ${a40}%, 89% → ${a89}% (90% cap)`,
-    prevCapLine: (name, res) => `${name} (base 75%, +4% bonus): → ${res}%`,
-    prevFortLine: (pct, res) => `Fortification hit mitigation (${pct}%): factor 0.8 → ${res}`,
-    prevTickLine: (pct, tickOut) => `Stun and block recovery (${pct}%): 0.033 s → ${tickOut} s (60 s cap)`,
-    prevCritLine: (pct, sw) => `Monster base crit (${sw}): 5% → ${pct}%`,
+    toastPresetApplied: name => `Preset "${name}" applied to draft.`,
     r_armour: 'Armour',
-    r_evasion: 'Evasion',
     r_maxRes: 'Resistance cap',
     r_maxBlock: 'Block cap',
     r_maxSpellBlock: 'Spell block cap',
@@ -182,25 +202,23 @@ const v14Guard = (() => {
 
   const ROWS = [
     { id: 'armour_damage_reduction', i18n: 'r_armour', group: 'primary', mode: 'C90', min: 50, max: 150, base: 100 },
-    { id: 'evasion_chance_clamped', i18n: 'r_evasion', group: 'primary', mode: 'R', min: 0, max: 0, base: null },
     { id: 'maximum_resistance', i18n: 'r_maxRes', group: 'caps', mode: 'Cap', min: -15, max: 15, base: 0 },
     { id: 'maximum_block_chance', i18n: 'r_maxBlock', group: 'caps', mode: 'Cap', min: -15, max: 15, base: 0 },
     { id: 'maximum_spell_block_chance', i18n: 'r_maxSpellBlock', group: 'caps', mode: 'Cap', min: -15, max: 15, base: 0 },
-    { id: 'character_suppression_chance_capped', i18n: 'r_suppChance', group: 'primary', mode: 'C100', min: 50, max: 150, base: 100 },
-    { id: 'character_suppression_effect', i18n: 'r_suppEffect', group: 'primary', mode: 'C100', min: 50, max: 150, base: 100 },
+    { id: 'character_suppression_chance_capped', i18n: 'r_suppChance', group: 'supp', mode: 'C100', min: 50, max: 150, base: 100 },
+    { id: 'character_suppression_effect', i18n: 'r_suppEffect', group: 'supp', mode: 'C100', min: 50, max: 150, base: 100 },
     { id: 'critical_damage', i18n: 'r_critDmg', group: 'crits', mode: 'P', min: 50, max: 150, base: 100 },
     { id: 'crit_damage_factor', i18n: 'r_critFactor', group: 'crits', mode: 'P', min: 50, max: 150, base: 100 },
     { id: 'critical_strike_chance', i18n: 'r_critChance', group: 'crits', mode: 'C10000', min: 50, max: 150, base: 100 },
-    { id: 'fortification_duration_seconds', i18n: 'r_fortDur', group: 'fortification', mode: 'T', min: 25, max: 300, base: 100 },
-    { id: 'fortification_maximum', i18n: 'r_fortMax', group: 'fortification', mode: 'I1', min: 50, max: 150, base: 100 },
-    { id: 'fortification_hit_damage_factor', i18n: 'r_fortHit', group: 'fortification', mode: 'Fort', min: 50, max: 150, base: 100 },
-    { id: 'elusive_avoid_pct', i18n: 'r_elusiveAvoid', group: 'elusive', mode: 'C100', min: 50, max: 150, base: 100 },
-    { id: 'elusive_movement_pct', i18n: 'r_elusiveMove', group: 'elusive', mode: 'P', min: 50, max: 150, base: 100 },
+    { id: 'fortification_duration_seconds', i18n: 'r_fortDur', group: 'fort', mode: 'T', min: 25, max: 300, base: 100 },
+    { id: 'fortification_maximum', i18n: 'r_fortMax', group: 'fort', mode: 'I1', min: 50, max: 150, base: 100 },
+    { id: 'fortification_hit_damage_factor', i18n: 'r_fortHit', group: 'fort', mode: 'Fort', min: 50, max: 150, base: 100 },
+    { id: 'elusive_avoid_pct', i18n: 'r_elusiveAvoid', group: 'fort', mode: 'C100', min: 50, max: 150, base: 100 },
+    { id: 'elusive_movement_pct', i18n: 'r_elusiveMove', group: 'fort', mode: 'P', min: 50, max: 150, base: 100 },
     { id: 'player_stun_duration_seconds', i18n: 'r_stunDur', group: 'recovery', mode: 'Tick', min: 25, max: 300, base: 100 },
     { id: 'player_block_recovery_seconds', i18n: 'r_blockRec', group: 'recovery', mode: 'Tick', min: 25, max: 300, base: 100 },
-    { id: 'monster_life_regen_per_second', i18n: 'r_monRegen', group: 'monsters', mode: 'P', min: 50, max: 150, base: 100 },
+    { id: 'monster_life_regen_per_second', i18n: 'r_monRegen', group: 'recovery', mode: 'P', min: 50, max: 150, base: 100 },
   ];
-  const EDITABLE_ROWS = ROWS.filter(r => r.mode !== 'R');
 
   const loadReq = typeof latestRequest === 'function'
     ? latestRequest()
@@ -216,16 +234,19 @@ const v14Guard = (() => {
   let activeSignal = undefined;
   let rootEl = null;
   let selectedPreset = 'default';
-  let previewOpen = false;
   let searchQuery = '';
   let categoryFilter = 'all';
   let changedOnly = false;
   let tablePage = 1;
   let lastMeta = null;
+  let sampleHit = 5000;
+  let sampleArmour = 25000;
+  let inspAccuracy = 3000;
+  let inspEvasion = 15000;
 
   function makeDefaultFlat() {
     const f = { enabled: false };
-    for (const r of EDITABLE_ROWS) {
+    for (const r of ROWS) {
       if (r.mode === 'Cap') {
         f['cap:' + r.id + ':shift'] = '';
         f['cap:' + r.id + ':scale'] = '';
@@ -241,8 +262,11 @@ const v14Guard = (() => {
   let savedFlat = makeDefaultFlat();
   let draftFlat = makeDefaultFlat();
   let fieldErrors = {};
-  const detailsOpen = { crits: false, fort: false, elusive: false, recovery: false, monsters: false, all: false };
-  const ctrlMap = new Map(); // flatKey -> { num, rng, resetBtn, errEl }
+
+  let ui = null;
+  const paramRows = new Map();
+  const capBlocks = new Map();
+  const groupCards = {};
 
   function curLang() {
     if (typeof lang === 'string' && (lang === 'ru' || lang === 'en')) return lang;
@@ -266,8 +290,7 @@ const v14Guard = (() => {
   }
 
   function formatPctFromPermyriad(pm) {
-    const pct = Math.round((Number(pm) / 100) * 100) / 100;
-    return String(pct);
+    return String(Math.round((Number(pm) / 100) * 100) / 100);
   }
 
   function configToFlat(cfg) {
@@ -275,7 +298,7 @@ const v14Guard = (() => {
     const c = cfg && typeof cfg === 'object' ? cfg : {};
     out.enabled = Boolean(c.enabled);
     const vals = c.values && typeof c.values === 'object' ? c.values : {};
-    for (const r of EDITABLE_ROWS) {
+    for (const r of ROWS) {
       const v = vals[r.id];
       if (v === undefined || v === null) continue;
       if (r.mode === 'Cap' && typeof v === 'object') {
@@ -334,7 +357,7 @@ const v14Guard = (() => {
     const values = {};
     const system = {};
 
-    for (const r of EDITABLE_ROWS) {
+    for (const r of ROWS) {
       if (r.mode === 'Cap') {
         const kSh = 'cap:' + r.id + ':shift';
         const kSc = 'cap:' + r.id + ':scale';
@@ -356,21 +379,15 @@ const v14Guard = (() => {
       } else {
         const k = 'v:' + r.id;
         const parsed = parseOptionalInt(flat[k], r.min, r.max);
-        if (!parsed.ok) {
-          errs[k] = t.errInt(r.min, r.max);
-        } else if (parsed.value !== null && parsed.value !== 100) {
-          values[r.id] = parsed.value;
-        }
+        if (!parsed.ok) errs[k] = t.errInt(r.min, r.max);
+        else if (parsed.value !== null && parsed.value !== 100) values[r.id] = parsed.value;
       }
     }
 
     const critKey = 'sys:' + SYS_CRIT_KEY;
     const critParsed = parseOptionalCritPct(flat[critKey]);
-    if (!critParsed.ok) {
-      errs[critKey] = t.errCritPct;
-    } else if (critParsed.permyriad !== null) {
-      system[SYS_CRIT_KEY] = critParsed.permyriad;
-    }
+    if (!critParsed.ok) errs[critKey] = t.errCritPct;
+    else if (critParsed.permyriad !== null) system[SYS_CRIT_KEY] = critParsed.permyriad;
 
     if (commitErrors) fieldErrors = errs;
     return {
@@ -394,157 +411,13 @@ const v14Guard = (() => {
     if (typeof studioNav !== 'undefined' && typeof studioNav.refresh === 'function') {
       studioNav.refresh(VIEW_KEY);
     }
-  }
-
-  function setControlsLocked(locked, keys) {
-    const onEl = byId('v1406On');
-    const preEl = byId('v1406Preset');
-    if (!keys) {
-      if (onEl) onEl.disabled = locked;
-      if (preEl) preEl.disabled = locked;
-      for (const c of ctrlMap.values()) {
-        if (c.num) c.num.disabled = locked;
-        if (c.rng) c.rng.disabled = locked;
-        if (c.resetBtn) c.resetBtn.disabled = locked;
-      }
-      return;
+    if (ui) {
+      const check = validateFlat(draftFlat, false);
+      ui.hdr.setDirtyState({ dirty: isDirty(), valid: check.ok, saving });
     }
-    const keySet = new Set(keys);
-    if (keySet.has('enabled') && onEl) onEl.disabled = locked;
-    for (const [k, c] of ctrlMap.entries()) {
-      if (!keySet.has(k)) continue;
-      if (c.num) c.num.disabled = locked;
-      if (c.rng) c.rng.disabled = locked;
-      if (c.resetBtn) c.resetBtn.disabled = locked;
-    }
-  }
-
-  function syncInputsFromDraft() {
-    const onEl = byId('v1406On');
-    if (onEl) onEl.checked = Boolean(draftFlat.enabled);
-
-    for (const [k, c] of ctrlMap.entries()) {
-      const valStr = draftFlat[k] ?? '';
-      if (c.num && c.num.value !== valStr) c.num.value = valStr;
-      if (c.rng) {
-        const trimmed = valStr.trim();
-        if (trimmed === '') {
-          c.rng.value = String(c.defaultSlider);
-        } else {
-          const n = Number(trimmed);
-          if (Number.isFinite(n) && n >= Number(c.rng.min) && n <= Number(c.rng.max)) {
-            c.rng.value = String(n);
-          }
-        }
-      }
-      if (c.resetBtn) c.resetBtn.hidden = valStr.trim() === '';
-      const errText = fieldErrors[k] || '';
-      if (c.errEl) {
-        c.errEl.textContent = errText;
-        c.errEl.hidden = !errText;
-      }
-      if (c.num) {
-        if (errText) {
-          c.num.setAttribute('aria-invalid', 'true');
-          c.num.setAttribute('aria-describedby', c.errId);
-        } else {
-          c.num.removeAttribute('aria-invalid');
-          c.num.removeAttribute('aria-describedby');
-        }
-      }
-    }
-    updateStatusAndWarnings();
-    updatePreview();
-    renderAllTable();
-  }
-
-  function updateStatusAndWarnings() {
-    const t = gt();
-    const check = validateFlat(draftFlat, false);
-    const hasEdits = Object.keys(check.payload.values).length > 0 || Object.keys(check.payload.system).length > 0;
-    const isAct = Boolean(draftFlat.enabled) && hasEdits;
-
-    const statusBadge = byId('v1406Status');
-    if (statusBadge) {
-      statusBadge.textContent = !draftFlat.enabled ? t.statusOff : (isAct ? t.statusOn : t.statusIdle);
-      statusBadge.className = 'badge' + (isAct ? ' ok' : '');
-    }
-
-    const critWarn = byId('v1406CritChainWarn');
-    if (critWarn) {
-      const bothCrits = Boolean(check.payload.values.critical_damage) && Boolean(check.payload.values.crit_damage_factor);
-      critWarn.textContent = t.critChainWarning;
-      critWarn.hidden = !bothCrits;
-    }
-
-    const errBox = byId('v1406LoadErr');
-    if (errBox) errBox.hidden = !loadFailed;
-  }
-
-  function updatePreview() {
-    const box = byId('v1406PreviewBox');
-    if (!box) return;
-    box.hidden = !previewOpen;
-    if (!previewOpen) return;
-
-    const t = gt();
-    const v = validateFlat(draftFlat, false).payload;
-    const armourPct = v.values.armour_damage_reduction ?? 100;
-    const a40 = Math.min(90, Math.max(0, Math.round(40 * armourPct / 100 * 100) / 100));
-    const a89 = Math.min(90, Math.max(0, Math.round(89 * armourPct / 100 * 100) / 100));
-
-    const capSpec = v.values.maximum_resistance || { shift: 0, scale: 100, limit: null };
-    const capCore = Math.min(90, 75 + capSpec.shift + Math.round(4 * capSpec.scale / 100));
-    const capRes = capSpec.limit !== null && capSpec.limit !== undefined ? Math.min(capSpec.limit, capCore) : capCore;
-
-    const fortPct = v.values.fortification_hit_damage_factor ?? 100;
-    const fortRes = Math.max(0, Math.min(1, Math.round((1 - (1 - 0.8) * fortPct / 100) * 1000) / 1000));
-
-    const tickPct = v.values.player_stun_duration_seconds ?? 100;
-    const tickOut = Math.min(60, Math.round(Math.ceil(Math.round(0.033 / 0.033) * tickPct / 100) * 0.033 * 1000) / 1000);
-
-    const critPm = v.system[SYS_CRIT_KEY] ?? SYS_CRIT_BASE_PM;
-    const critPctStr = formatPctFromPermyriad(critPm);
-
-    const setLine = (id, text) => { const el = byId(id); if (el) el.textContent = text; };
-    setLine('v1406PrevArmour', t.prevArmourLine(armourPct, a40, a89));
-    setLine('v1406PrevCap', t.prevCapLine(t.r_maxRes, capRes));
-    setLine('v1406PrevFort', t.prevFortLine(fortPct, fortRes));
-    setLine('v1406PrevTick', t.prevTickLine(tickPct, tickOut));
-    setLine('v1406PrevCrit', t.prevCritLine(critPctStr, t.serverWide));
-  }
-
-  function categoryLabel(group) {
-    const t = gt();
-    if (group === 'primary' || group === 'caps') return t.catPrimary;
-    if (group === 'crits') return t.catCrits;
-    if (group === 'fortification') return t.catFort;
-    if (group === 'elusive') return t.catElusive;
-    if (group === 'recovery') return t.catRecovery;
-    if (group === 'monsters') return t.catMonsters;
-    return t.catAll;
-  }
-
-  function formatRowValueForTable(r) {
-    const t = gt();
-    if (r.mode === 'R') return t.readOnly;
-    if (r.mode === 'Cap') {
-      const sh = draftFlat['cap:' + r.id + ':shift']?.trim() || '';
-      const sc = draftFlat['cap:' + r.id + ':scale']?.trim() || '';
-      const lim = draftFlat['cap:' + r.id + ':limit']?.trim() || '';
-      if (!sh && !sc && !lim) return '75% / 100%';
-      const parts = [];
-      if (sh) parts.push((Number(sh) > 0 ? '+' : '') + sh);
-      if (sc) parts.push(sc + '%');
-      if (lim) parts.push('≤ ' + lim + '%');
-      return parts.join(' · ');
-    }
-    const raw = draftFlat['v:' + r.id]?.trim() || '';
-    return raw === '' ? '100%' : raw + '%';
   }
 
   function isRowChanged(r) {
-    if (r.mode === 'R') return false;
     if (r.mode === 'Cap') {
       return Boolean(draftFlat['cap:' + r.id + ':shift']?.trim()
         || draftFlat['cap:' + r.id + ':scale']?.trim()
@@ -554,7 +427,6 @@ const v14Guard = (() => {
   }
 
   function resetRow(r) {
-    if (r.mode === 'R') return;
     if (r.mode === 'Cap') {
       draftFlat['cap:' + r.id + ':shift'] = '';
       draftFlat['cap:' + r.id + ':scale'] = '';
@@ -570,18 +442,191 @@ const v14Guard = (() => {
     syncNav();
   }
 
+  function setControlsLocked(locked) {
+    if (ui) ui.hdr.setLocked(locked);
+    syncInputsFromDraft(locked);
+  }
+
+  function syncInputsFromDraft(forceLocked) {
+    const locked = forceLocked !== undefined ? forceLocked : saving;
+    if (ui && ui.hdr.onInput) ui.hdr.onInput.checked = Boolean(draftFlat.enabled);
+
+    for (const [k, rowUi] of paramRows.entries()) {
+      rowUi.sync(draftFlat[k] ?? '', fieldErrors[k] || '', locked);
+    }
+
+    for (const [id, block] of capBlocks.entries()) {
+      let modified = false;
+      for (const part of block.parts) {
+        const val = draftFlat[part.flatKey] ?? '';
+        const err = fieldErrors[part.flatKey] || '';
+        const isMod = val.trim() !== '';
+        if (isMod) modified = true;
+        const disp = isMod ? val : (part.hasBase ? String(part.def) : '');
+        if (part.num.value !== disp) part.num.value = disp;
+        part.num.disabled = locked;
+        part.resetBtn.disabled = locked || !isMod;
+        part.resetBtn.classList.toggle('is-active', isMod && !locked);
+        part.errEl.textContent = err;
+        part.errEl.hidden = !err;
+        if (err) {
+          part.num.setAttribute('aria-invalid', 'true');
+          part.num.setAttribute('aria-describedby', part.errId);
+        } else {
+          part.num.removeAttribute('aria-invalid');
+          part.num.removeAttribute('aria-describedby');
+        }
+      }
+      block.el.classList.toggle('is-modified', modified);
+    }
+
+    updateGroupCounts();
+    updateStatusAndWarnings();
+    updatePreview();
+    updateEvasionInspector();
+    renderAllTable();
+  }
+
+  function updateGroupCounts() {
+    const countFor = list => list.reduce((acc, r) => acc + (isRowChanged(r) ? 1 : 0), 0);
+    groupCards.armour?.setEditCount(countFor(ROWS.filter(r => r.group === 'primary')));
+    groupCards.caps?.setEditCount(countFor(ROWS.filter(r => r.group === 'caps')));
+    groupCards.supp?.setEditCount(countFor(ROWS.filter(r => r.group === 'supp')));
+    groupCards.crits?.setEditCount(countFor(ROWS.filter(r => r.group === 'crits')));
+    groupCards.fort?.setEditCount(countFor(ROWS.filter(r => r.group === 'fort')));
+    const recCount = countFor(ROWS.filter(r => r.group === 'recovery'))
+      + (draftFlat['sys:' + SYS_CRIT_KEY]?.trim() ? 1 : 0);
+    groupCards.recovery?.setEditCount(recCount);
+  }
+
+  function updateStatusAndWarnings() {
+    const t = gt();
+    const check = validateFlat(draftFlat, false);
+    const hasEdits = Object.keys(check.payload.values).length > 0 || Object.keys(check.payload.system).length > 0;
+    const isAct = Boolean(draftFlat.enabled) && hasEdits;
+
+    if (ui) {
+      ui.hdr.setStatus(!draftFlat.enabled ? t.statusOff : (isAct ? t.statusOn : t.statusIdle), isAct ? 'ok' : '');
+      ui.hdr.setDirtyState({ dirty: isDirty(), valid: check.ok, saving });
+      ui.loadErr.set(t.errLoad, loadFailed, 'danger');
+
+      const bothCrits = Boolean(check.payload.values.critical_damage) && Boolean(check.payload.values.crit_damage_factor);
+      ui.critWarn.set(bothCrits ? t.critChainWarning : t.critChainInfo, true, bothCrits ? 'warn' : 'info');
+      const warnEl = byId('v1406CritChainWarn');
+      if (warnEl) warnEl.hidden = !bothCrits;
+    }
+  }
+
+  function updateEvasionInspector() {
+    const out = byId('v1406EvasionOut');
+    if (!out) return;
+    const acc = Math.max(0, Number(inspAccuracy) || 0);
+    const eva = Math.max(0, Number(inspEvasion) || 0);
+    const hitChance = acc <= 0
+      ? 5
+      : Math.max(5, Math.min(100, Math.floor((acc / (acc + Math.pow(eva / 5, 0.9))) * 125 + 0.5)));
+    const evadeChance = Math.max(0, Math.min(95, 100 - hitChance));
+    out.textContent = gt().evasionOut(hitChance, evadeChance);
+  }
+
+  function updatePreview() {
+    if (!ui) return;
+    const t = gt();
+    const v = validateFlat(draftFlat, false).payload;
+    const armourPct = v.values.armour_damage_reduction ?? 100;
+    const hit = Math.max(1, Number(sampleHit) || 5000);
+    const arm = Math.max(0, Number(sampleArmour) || 25000);
+    const basePdr = arm <= 0 ? 0 : Math.min(90, Math.floor((arm / (arm + hit * 5)) * 100 + 0.5));
+    const effPdr = Math.min(90, Math.max(0, Math.round(basePdr * armourPct / 100 * 100) / 100));
+    const baseDmg = Math.round(hit * (1 - basePdr / 100));
+    const effDmg = Math.round(hit * (1 - effPdr / 100));
+
+    const a40 = Math.min(90, Math.max(0, Math.round(40 * armourPct / 100 * 100) / 100));
+    const a89 = Math.min(90, Math.max(0, Math.round(89 * armourPct / 100 * 100) / 100));
+
+    const capSpec = v.values.maximum_resistance || { shift: 0, scale: 100, limit: null };
+    const capCore = Math.min(90, 75 + capSpec.shift + Math.round(4 * capSpec.scale / 100));
+    const capRes = capSpec.limit !== null && capSpec.limit !== undefined ? Math.min(capSpec.limit, capCore) : capCore;
+
+    const fortPct = v.values.fortification_hit_damage_factor ?? 100;
+    const fortRes = Math.max(0, Math.min(1, Math.round((1 - (1 - 0.8) * fortPct / 100) * 1000) / 1000));
+
+    const tickPct = v.values.player_stun_duration_seconds ?? 100;
+    const tickOut = Math.min(60, Math.round(Math.ceil(Math.round(0.033 / 0.033) * tickPct / 100) * 0.033 * 1000) / 1000);
+
+    const critDmgPct = v.values.critical_damage ?? 100;
+    const critFacPct = v.values.crit_damage_factor ?? 100;
+    const critChainMult = Math.round((critDmgPct / 100) * (critFacPct / 100) * 100) / 100;
+    const bothCrits = critDmgPct !== 100 && critFacPct !== 100;
+
+    const critPm = v.system[SYS_CRIT_KEY] ?? SYS_CRIT_BASE_PM;
+    const critPctStr = formatPctFromPermyriad(critPm);
+
+    ui.live.setMetric('hit', t.liveHitVal(basePdr, effPdr, baseDmg, effDmg), {
+      tone: armourPct > 100 ? 'boosted' : armourPct < 100 ? 'nerfed' : '',
+      sub: t.prevArmourLine(armourPct, a40, a89),
+    });
+    ui.live.setMetric('cap', t.prevCapLine(t.r_maxRes, capRes), {
+      tone: capRes > 79 ? 'boosted' : capRes < 79 ? 'nerfed' : '',
+    });
+    ui.live.setMetric('crit', t.prevCritLine(critChainMult.toFixed(2), critPctStr), {
+      tone: bothCrits ? 'warn' : (critChainMult !== 1 || critPm !== SYS_CRIT_BASE_PM ? 'boosted' : ''),
+    });
+    ui.live.setMetric('fort', t.prevFortLine(fortPct, fortRes), {
+      tone: fortPct !== 100 ? 'boosted' : '',
+      sub: t.prevTickLine(tickPct, tickOut),
+    });
+    ui.live.setFoot(bothCrits ? t.critChainWarning : '', bothCrits ? 'warn' : '');
+  }
+
+  function categoryLabel(group) {
+    const t = gt();
+    if (group === 'primary' || group === 'caps') return t.catPrimary;
+    if (group === 'supp') return t.catSupp;
+    if (group === 'crits') return t.catCrits;
+    if (group === 'fort') return t.catFort;
+    if (group === 'recovery') return t.catRecovery;
+    return t.catAll;
+  }
+
+  function formatRowValueForTable(r) {
+    if (r.mode === 'Cap') {
+      const sh = draftFlat['cap:' + r.id + ':shift']?.trim() || '';
+      const sc = draftFlat['cap:' + r.id + ':scale']?.trim() || '';
+      const lim = draftFlat['cap:' + r.id + ':limit']?.trim() || '';
+      if (!sh && !sc && !lim) return '75% / 100%';
+      const parts = [];
+      if (sh) parts.push((Number(sh) > 0 ? '+' : '') + sh);
+      if (sc) parts.push(sc + '%');
+      if (lim) parts.push('≤ ' + lim + '%');
+      return parts.join(' · ');
+    }
+    const raw = draftFlat['v:' + r.id]?.trim() || '';
+    return raw === '' ? '100%' : raw + '%';
+  }
+
   function renderAllTable() {
     const tbody = byId('v1406Rows');
-    const pagerOut = byId('v1406PageOut');
-    const prevBtn = byId('v1406PrevBtn');
-    const nextBtn = byId('v1406NextBtn');
-    if (!tbody) return;
+    if (!tbody || !ui) return;
 
     const t = gt();
     const q = searchQuery.trim().toLowerCase();
     const allEntries = [
-      ...ROWS.map(r => ({ kind: 'formula', row: r, group: r.group === 'caps' ? 'primary' : r.group, ru: V14_GUARD_I18N.ru[r.i18n], en: V14_GUARD_I18N.en[r.i18n], label: t[r.i18n] })),
-      { kind: 'system', group: 'monsters', ru: V14_GUARD_I18N.ru.monsterCritTitle, en: V14_GUARD_I18N.en.monsterCritTitle, label: `${t.monsterCritTitle} (${t.serverWide})` },
+      ...ROWS.map(r => ({
+        kind: 'formula',
+        row: r,
+        group: r.group === 'caps' ? 'primary' : r.group,
+        ru: V14_GUARD_I18N.ru[r.i18n],
+        en: V14_GUARD_I18N.en[r.i18n],
+        label: t[r.i18n],
+      })),
+      {
+        kind: 'system',
+        group: 'recovery',
+        ru: V14_GUARD_I18N.ru.monsterCritTitle,
+        en: V14_GUARD_I18N.en.monsterCritTitle,
+        label: `${t.monsterCritTitle} (${t.serverWide})`,
+      },
     ];
 
     const filtered = allEntries.filter(e => {
@@ -615,17 +660,15 @@ const v14Guard = (() => {
         tdCat.textContent = categoryLabel(e.group);
         const tdVal = document.createElement('td');
         const tdAct = document.createElement('td');
-        const span = document.createElement('span');
 
         if (e.kind === 'system') {
           const raw = draftFlat['sys:' + SYS_CRIT_KEY]?.trim() || '';
           tdVal.textContent = raw === '' ? '5%' : raw + '%';
           const rst = document.createElement('button');
           rst.type = 'button';
-          rst.className = 'btn-sm';
+          rst.className = 'bsu-reset-btn' + (raw !== '' ? ' is-active' : '');
           rst.textContent = '↺';
-          rst.hidden = raw === '';
-          rst.disabled = saving;
+          rst.disabled = saving || raw === '';
           rst.setAttribute('aria-label', t.resetFieldAria(t.monsterCritTitle));
           rst.onclick = () => {
             draftFlat['sys:' + SYS_CRIT_KEY] = '';
@@ -633,560 +676,399 @@ const v14Guard = (() => {
             syncInputsFromDraft();
             syncNav();
           };
-          span.append(rst);
+          tdAct.append(rst);
         } else {
           tdVal.textContent = formatRowValueForTable(e.row);
-          if (e.row.mode !== 'R') {
-            const rst = document.createElement('button');
-            rst.type = 'button';
-            rst.className = 'btn-sm';
-            rst.textContent = '↺';
-            rst.hidden = !isRowChanged(e.row);
-            rst.disabled = saving;
-            rst.setAttribute('aria-label', t.resetFieldAria(e.label));
-            rst.onclick = () => resetRow(e.row);
-            span.append(rst);
-          }
+          const changed = isRowChanged(e.row);
+          const rst = document.createElement('button');
+          rst.type = 'button';
+          rst.className = 'bsu-reset-btn' + (changed ? ' is-active' : '');
+          rst.textContent = '↺';
+          rst.disabled = saving || !changed;
+          rst.setAttribute('aria-label', t.resetFieldAria(e.label));
+          rst.onclick = () => resetRow(e.row);
+          tdAct.append(rst);
         }
-        tdAct.append(span);
         tr.append(tdName, tdCat, tdVal, tdAct);
         tbody.append(tr);
       }
     }
 
-    if (pagerOut) pagerOut.textContent = `${tablePage} / ${totalPages}`;
-    if (prevBtn) prevBtn.disabled = tablePage <= 1;
-    if (nextBtn) nextBtn.disabled = tablePage >= totalPages;
+    ui.pager.update(tablePage, totalPages, saving);
   }
 
-  function makeScalarControl(spec) {
+  function makeScalarRow(spec) {
     const flatKey = 'v:' + spec.id;
     const inputId = 'v1406_f_' + spec.i18n;
-    const rangeId = inputId + '_rng';
-    const errId = inputId + '_err';
-    const lblId = inputId + '_lbl';
-
-    const wrap = document.createElement('label');
-    wrap.setAttribute('for', inputId);
-
-    const head = document.createElement('div');
-    head.className = 'v14-tools';
-    head.style.justifyContent = 'space-between';
-    const nameEl = document.createElement('span');
-    nameEl.id = lblId;
-    const rangeMeta = document.createElement('small');
-    rangeMeta.className = 'muted';
-    rangeMeta.textContent = `${spec.min}–${spec.max}%`;
-    head.append(nameEl, rangeMeta);
-
-    const controls = document.createElement('div');
-    controls.className = 'v14-tools';
-
-    const rng = document.createElement('input');
-    rng.id = rangeId;
-    rng.type = 'range';
-    rng.min = String(spec.min);
-    rng.max = String(spec.max);
-    rng.step = '1';
-    rng.value = '100';
-
-    const num = document.createElement('input');
-    num.id = inputId;
-    num.type = 'number';
-    num.min = String(spec.min);
-    num.max = String(spec.max);
-    num.step = '1';
-    num.placeholder = '100%';
-
-    const resetSpan = document.createElement('span');
-    const resetBtn = document.createElement('button');
-    resetBtn.type = 'button';
-    resetBtn.className = 'btn-sm';
-    resetBtn.textContent = '↺';
-    resetBtn.hidden = true;
-    resetSpan.append(resetBtn);
-
-    const errEl = document.createElement('small');
-    errEl.id = errId;
-    errEl.className = 'muted';
-    errEl.setAttribute('role', 'alert');
-    errEl.hidden = true;
-
-    const onEdit = valStr => {
-      const trimmed = String(valStr ?? '').trim();
-      draftFlat[flatKey] = trimmed === '100' ? '' : String(valStr ?? '');
-      const v = validateFlat(draftFlat, false);
-      fieldErrors[flatKey] = v.errors[flatKey] || '';
-      if (v.errors[flatKey]) {
-        errEl.textContent = v.errors[flatKey];
-        errEl.hidden = false;
-        num.setAttribute('aria-invalid', 'true');
-        num.setAttribute('aria-describedby', errId);
-      } else {
-        errEl.textContent = '';
-        errEl.hidden = true;
-        num.removeAttribute('aria-invalid');
-        num.removeAttribute('aria-describedby');
-      }
-      resetBtn.hidden = draftFlat[flatKey].trim() === '';
-      const n = Number(trimmed);
-      if (trimmed === '') rng.value = '100';
-      else if (Number.isInteger(n) && n >= spec.min && n <= spec.max) rng.value = String(n);
-      updateStatusAndWarnings();
-      updatePreview();
-      renderAllTable();
-      syncNav();
-    };
-
-    rng.oninput = () => {
-      num.value = rng.value === '100' ? '' : rng.value;
-      onEdit(num.value);
-    };
-    num.oninput = () => onEdit(num.value);
-    resetBtn.onclick = () => {
-      num.value = '';
-      rng.value = '100';
-      onEdit('');
-    };
-
-    ctrlMap.set(flatKey, { num, rng, resetBtn, errEl, errId, lblEl: nameEl, spec, defaultSlider: 100 });
-    controls.append(rng, num, resetSpan);
-    wrap.append(head, controls, errEl);
-    return wrap;
+    const rowUi = BSUI.createParamRow({
+      formulaId: spec.id,
+      fieldKey: flatKey,
+      inputId,
+      rangeId: inputId + '_rng',
+      errId: inputId + '_err',
+      labelId: inputId + '_lbl',
+      min: spec.min,
+      max: spec.max,
+      step: '1',
+      baseValue: 100,
+      unit: '%',
+      rangeText: `${spec.min}–${spec.max}%`,
+      onChange: val => {
+        draftFlat[flatKey] = val;
+        const v = validateFlat(draftFlat, false);
+        fieldErrors[flatKey] = v.errors[flatKey] || '';
+        syncInputsFromDraft();
+        syncNav();
+      },
+    });
+    paramRows.set(flatKey, rowUi);
+    return rowUi.el;
   }
 
-  function makeCapBlock(spec) {
-    const card = document.createElement('div');
-    card.className = 'v14-card';
+  function makeCapSubBlock(spec) {
+    const box = BSUI.el('div', 'bsu-subblock');
+    box.setAttribute('data-formula-id', spec.id);
 
-    const title = document.createElement('strong');
+    const head = BSUI.el('div', 'bsu-subblock-head');
+    const title = BSUI.el('strong', 'bsu-subblock-title');
     title.id = 'v1406_cap_' + spec.i18n;
-    card.append(title);
+    const basePill = BSUI.el('span', 'bsu-base-pill');
+    basePill.id = 'v1406_cap_base_' + spec.i18n;
+    head.append(title, basePill);
 
-    const row = document.createElement('div');
-    row.className = 'v14-row';
-    row.style.marginTop = '8px';
-
+    const grid = BSUI.el('div', 'bsu-subblock-grid');
     const parts = [
-      { key: 'shift', min: -15, max: 15, def: 0, ph: '0', lblKey: 'capShiftLbl' },
-      { key: 'scale', min: 50, max: 150, def: 100, ph: '100%', lblKey: 'capScaleLbl' },
-      { key: 'limit', min: 1, max: 90, def: null, phKey: 'capLimitPh', lblKey: 'capLimitLbl' },
+      { key: 'shift', min: -15, max: 15, def: 0, hasBase: true, lblKey: 'capShiftLbl' },
+      { key: 'scale', min: 50, max: 150, def: 100, hasBase: true, lblKey: 'capScaleLbl' },
+      { key: 'limit', min: 1, max: 90, def: null, hasBase: false, phKey: 'capLimitPh', lblKey: 'capLimitLbl' },
     ];
 
+    const builtParts = [];
     for (const part of parts) {
       const flatKey = 'cap:' + spec.id + ':' + part.key;
       const inputId = 'v1406_' + spec.i18n + '_' + part.key;
       const errId = inputId + '_err';
 
+      const field = BSUI.el('div', 'bsu-mini-field');
       const lbl = document.createElement('label');
+      lbl.className = 'bsu-mini-lbl';
+      lbl.id = inputId + '_lbl';
       lbl.setAttribute('for', inputId);
-      const spanLbl = document.createElement('span');
-      spanLbl.id = inputId + '_lbl';
 
-      const tools = document.createElement('div');
-      tools.className = 'v14-tools';
-
+      const ctrl = BSUI.el('div', 'bsu-mini-ctrl');
       const num = document.createElement('input');
-      num.id = inputId;
       num.type = 'number';
+      num.id = inputId;
       num.min = String(part.min);
       num.max = String(part.max);
       num.step = '1';
-      if (part.ph) num.placeholder = part.ph;
+      num.inputMode = 'numeric';
+      if (part.hasBase) num.value = String(part.def);
 
-      const resetSpan = document.createElement('span');
-      const resetBtn = document.createElement('button');
+      const resetBtn = BSUI.el('button', 'bsu-reset-btn', '↺');
       resetBtn.type = 'button';
-      resetBtn.className = 'btn-sm';
-      resetBtn.textContent = '↺';
-      resetBtn.hidden = true;
-      resetSpan.append(resetBtn);
+      resetBtn.disabled = true;
 
-      const errEl = document.createElement('small');
+      const errEl = BSUI.el('small', 'bsu-param-err');
       errEl.id = errId;
-      errEl.className = 'muted';
       errEl.setAttribute('role', 'alert');
       errEl.hidden = true;
 
-      const onEdit = valStr => {
-        const trimmed = String(valStr ?? '').trim();
-        const isDef = part.def !== null && trimmed === String(part.def);
-        draftFlat[flatKey] = isDef ? '' : String(valStr ?? '');
+      num.oninput = () => {
+        const raw = String(num.value ?? '');
+        const trimmed = raw.trim();
+        const isDef = part.hasBase && trimmed !== '' && Number(trimmed) === part.def;
+        draftFlat[flatKey] = trimmed === '' || isDef ? '' : raw;
         const v = validateFlat(draftFlat, false);
         fieldErrors[flatKey] = v.errors[flatKey] || '';
-        if (v.errors[flatKey]) {
-          errEl.textContent = v.errors[flatKey];
-          errEl.hidden = false;
-          num.setAttribute('aria-invalid', 'true');
-          num.setAttribute('aria-describedby', errId);
-        } else {
-          errEl.textContent = '';
-          errEl.hidden = true;
-          num.removeAttribute('aria-invalid');
-          num.removeAttribute('aria-describedby');
+        syncInputsFromDraft();
+        syncNav();
+      };
+      num.onblur = () => {
+        if (part.hasBase && String(num.value ?? '').trim() === '') {
+          num.value = String(part.def);
         }
-        resetBtn.hidden = draftFlat[flatKey].trim() === '';
-        updateStatusAndWarnings();
-        updatePreview();
-        renderAllTable();
+      };
+      resetBtn.onclick = () => {
+        draftFlat[flatKey] = '';
+        delete fieldErrors[flatKey];
+        syncInputsFromDraft();
         syncNav();
       };
 
-      num.oninput = () => onEdit(num.value);
-      resetBtn.onclick = () => { num.value = ''; onEdit(''); };
-
-      ctrlMap.set(flatKey, {
-        num, rng: null, resetBtn, errEl, errId,
-        lblEl: spanLbl, capPart: part, spec, defaultSlider: part.def ?? 90,
-      });
-      tools.append(num, resetSpan);
-      lbl.append(spanLbl, tools, errEl);
-      row.append(lbl);
+      ctrl.append(num, resetBtn);
+      field.append(lbl, ctrl, errEl);
+      grid.append(field);
+      builtParts.push({ ...part, flatKey, inputId, errId, lblEl: lbl, num, resetBtn, errEl });
     }
 
-    card.append(row);
-    return card;
+    box.append(head, grid);
+    capBlocks.set(spec.id, { el: box, spec, titleEl: title, basePill, parts: builtParts });
+    return box;
   }
 
-  function makeSystemCritControl() {
+  function makeMonsterCritRow() {
     const flatKey = 'sys:' + SYS_CRIT_KEY;
-    const inputId = 'v1406MonsterCrit';
-    const errId = 'v1406MonsterCritErr';
+    const rowUi = BSUI.createParamRow({
+      fieldKey: flatKey,
+      inputId: 'v1406MonsterCrit',
+      errId: 'v1406MonsterCritErr',
+      labelId: 'v1406MonsterCritLbl',
+      hintId: 'v1406MonsterCritHint',
+      min: 0,
+      max: 100,
+      step: '0.01',
+      slider: false,
+      baseValue: 5,
+      unit: '%',
+      rangeText: '0–100%',
+      onChange: val => {
+        const parsed = parseOptionalCritPct(val);
+        draftFlat[flatKey] = (parsed.ok && parsed.permyriad === null) ? '' : val;
+        const v = validateFlat(draftFlat, false);
+        fieldErrors[flatKey] = v.errors[flatKey] || '';
+        syncInputsFromDraft();
+        syncNav();
+      },
+    });
+    paramRows.set(flatKey, rowUi);
+    return rowUi.el;
+  }
 
-    const wrap = document.createElement('label');
-    wrap.setAttribute('for', inputId);
+  function buildEvasionInspector() {
+    const box = BSUI.el('div', 'bsu-inspector');
+    box.id = 'v1406EvasionInspector';
+    box.setAttribute('data-formula-id', 'evasion_chance_clamped');
 
-    const head = document.createElement('div');
-    head.className = 'v14-tools';
-    head.style.justifyContent = 'space-between';
-    const nameEl = document.createElement('span');
-    nameEl.id = 'v1406MonsterCritLbl';
-    const swBadge = document.createElement('span');
-    swBadge.id = 'v1406ServerWideBadge';
-    swBadge.className = 'badge';
-    head.append(nameEl, swBadge);
+    const head = BSUI.el('div', 'bsu-inspector-head');
+    const title = BSUI.el('strong', 'bsu-inspector-title');
+    title.id = 'v1406EvasionInspTitle';
+    const badge = BSUI.el('span', 'badge bsu-scope-badge');
+    badge.id = 'v1406EvasionInspBadge';
+    head.append(title, badge);
 
-    const tools = document.createElement('div');
-    tools.className = 'v14-tools';
+    const desc = BSUI.el('small', 'bsu-param-hint');
+    desc.id = 'v1406EvasionInspDesc';
 
-    const num = document.createElement('input');
-    num.id = inputId;
-    num.type = 'number';
-    num.min = '0';
-    num.max = '100';
-    num.step = '0.01';
-    num.placeholder = '5%';
+    const inputs = BSUI.el('div', 'bsu-inspector-inputs');
+    const accWrap = BSUI.el('label', 'bsu-inspector-field');
+    const accSpan = BSUI.el('span');
+    accSpan.id = 'v1406EvasionAccLbl';
+    const accIn = document.createElement('input');
+    accIn.id = 'v1406EvasionAcc';
+    accIn.type = 'number';
+    accIn.min = '0';
+    accIn.max = '1000000';
+    accIn.step = '100';
+    accIn.value = String(inspAccuracy);
+    accIn.oninput = () => { inspAccuracy = Math.max(0, Number(accIn.value) || 0); updateEvasionInspector(); };
+    accWrap.append(accSpan, accIn);
 
-    const resetSpan = document.createElement('span');
-    const resetBtn = document.createElement('button');
-    resetBtn.type = 'button';
-    resetBtn.className = 'btn-sm';
-    resetBtn.textContent = '↺';
-    resetBtn.hidden = true;
-    resetSpan.append(resetBtn);
+    const evaWrap = BSUI.el('label', 'bsu-inspector-field');
+    const evaSpan = BSUI.el('span');
+    evaSpan.id = 'v1406EvasionEvaLbl';
+    const evaIn = document.createElement('input');
+    evaIn.id = 'v1406EvasionEva';
+    evaIn.type = 'number';
+    evaIn.min = '0';
+    evaIn.max = '1000000';
+    evaIn.step = '500';
+    evaIn.value = String(inspEvasion);
+    evaIn.oninput = () => { inspEvasion = Math.max(0, Number(evaIn.value) || 0); updateEvasionInspector(); };
+    evaWrap.append(evaSpan, evaIn);
 
-    const hintEl = document.createElement('small');
-    hintEl.id = 'v1406MonsterCritHint';
-    hintEl.className = 'muted';
+    inputs.append(accWrap, evaWrap);
 
-    const errEl = document.createElement('small');
-    errEl.id = errId;
-    errEl.className = 'muted';
-    errEl.setAttribute('role', 'alert');
-    errEl.hidden = true;
+    const out = BSUI.el('div', 'bsu-inspector-out');
+    out.id = 'v1406EvasionOut';
+    out.setAttribute('aria-live', 'polite');
 
-    const onEdit = valStr => {
-      const trimmed = String(valStr ?? '').trim();
-      const parsed = parseOptionalCritPct(trimmed);
-      draftFlat[flatKey] = (parsed.ok && parsed.permyriad === null) ? '' : String(valStr ?? '');
-      const v = validateFlat(draftFlat, false);
-      fieldErrors[flatKey] = v.errors[flatKey] || '';
-      if (v.errors[flatKey]) {
-        errEl.textContent = v.errors[flatKey];
-        errEl.hidden = false;
-        num.setAttribute('aria-invalid', 'true');
-        num.setAttribute('aria-describedby', errId);
-      } else {
-        errEl.textContent = '';
-        errEl.hidden = true;
-        num.removeAttribute('aria-invalid');
-        num.removeAttribute('aria-describedby');
-      }
-      resetBtn.hidden = draftFlat[flatKey].trim() === '';
-      updateStatusAndWarnings();
-      updatePreview();
-      renderAllTable();
-      syncNav();
-    };
-
-    num.oninput = () => onEdit(num.value);
-    resetBtn.onclick = () => { num.value = ''; onEdit(''); };
-
-    ctrlMap.set(flatKey, { num, rng: null, resetBtn, errEl, errId, lblEl: nameEl, isSystem: true, defaultSlider: 5 });
-    tools.append(num, resetSpan);
-    wrap.append(head, tools, hintEl, errEl);
-    return wrap;
+    box.append(head, desc, inputs, out);
+    return box;
   }
 
   function buildDom(root) {
     if (mounted) return;
     mounted = true;
     rootEl = root;
-    ctrlMap.clear();
+    root.classList.add('bsu-sheet-host');
+    paramRows.clear();
+    capBlocks.clear();
 
-    let titleEl = byId('v1406Title');
-    if (!titleEl) {
-      titleEl = document.createElement('h2');
-      titleEl.id = 'v1406Title';
-      titleEl.setAttribute('tabindex', '-1');
-    }
-    titleEl.style.margin = '0';
+    const sheet = BSUI.el('div', 'bsu-sheet');
 
-    const hdrBar = document.createElement('div');
-    hdrBar.className = 'v14-tools';
-    hdrBar.style.justifyContent = 'space-between';
-    hdrBar.style.marginBottom = '10px';
+    const hdr = BSUI.createEditorHeader({
+      prefix: 'v1406',
+      titleId: 'v1406Title',
+      statusId: 'v1406Status',
+      descId: 'v1406SharedWarn',
+      onId: 'v1406On',
+      onLabelId: 'v1406OnLbl',
+      presetId: 'v1406Preset',
+      presetLabelId: 'v1406PresetLbl',
+      presets: [
+        { value: 'default', optId: 'v1406PreDef' },
+        { value: 'gentle', optId: 'v1406PreGentle' },
+      ],
+      badges: [{ id: 'v1406ScopeBadge', className: 'bsu-scope-badge' }],
+      onToggle: checked => {
+        draftFlat.enabled = checked;
+        updateStatusAndWarnings();
+        updatePreview();
+        syncNav();
+      },
+      onApplyPreset: val => applyPreset(val, true),
+      onSave: () => save(),
+      onDiscard: () => discard(),
+    });
 
-    const titleGroup = document.createElement('div');
-    titleGroup.className = 'v14-tools';
-    const baseBadge = document.createElement('span');
-    baseBadge.id = 'v1406BaseBadge';
-    baseBadge.className = 'badge';
-    const statusBadge = document.createElement('span');
-    statusBadge.id = 'v1406Status';
-    statusBadge.className = 'badge';
-    titleGroup.append(titleEl, baseBadge, statusBadge);
-    hdrBar.append(titleGroup);
+    const loadErr = BSUI.createNotice({
+      id: 'v1406LoadErr',
+      textId: 'v1406LoadErrText',
+      retryId: 'v1406Retry',
+      role: 'alert',
+      tone: 'danger',
+      hidden: true,
+      onAction: () => load({ keepDraft: isDirty() }),
+    });
 
-    const topTools = document.createElement('div');
-    topTools.className = 'v14-tools';
-    topTools.style.marginBottom = '10px';
+    // Live Preview controls (incoming hit + armour)
+    const hitCtrl = BSUI.el('label', 'bsu-live-ctrl');
+    const hitLbl = BSUI.el('span');
+    hitLbl.id = 'v1406LiveHitLbl';
+    const hitIn = document.createElement('input');
+    hitIn.id = 'v1406LiveHit';
+    hitIn.type = 'number';
+    hitIn.min = '100';
+    hitIn.max = '1000000';
+    hitIn.step = '500';
+    hitIn.value = String(sampleHit);
+    hitIn.oninput = () => { sampleHit = Math.max(1, Number(hitIn.value) || 5000); updatePreview(); };
+    hitCtrl.append(hitLbl, hitIn);
 
-    const onLbl = document.createElement('label');
-    onLbl.className = 'v14-tools';
-    const onInput = document.createElement('input');
-    onInput.id = 'v1406On';
-    onInput.type = 'checkbox';
-    onInput.className = 'bs-toggle';
-    const onSpan = document.createElement('span');
-    onSpan.id = 'v1406OnLbl';
-    onLbl.append(onInput, onSpan);
+    const armCtrl = BSUI.el('label', 'bsu-live-ctrl');
+    const armLbl = BSUI.el('span');
+    armLbl.id = 'v1406LiveArmLbl';
+    const armIn = document.createElement('input');
+    armIn.id = 'v1406LiveArm';
+    armIn.type = 'number';
+    armIn.min = '0';
+    armIn.max = '1000000';
+    armIn.step = '1000';
+    armIn.value = String(sampleArmour);
+    armIn.oninput = () => { sampleArmour = Math.max(0, Number(armIn.value) || 0); updatePreview(); };
+    armCtrl.append(armLbl, armIn);
 
-    const presetWrap = document.createElement('label');
-    presetWrap.className = 'v14-tools';
-    const presetLbl = document.createElement('span');
-    presetLbl.id = 'v1406PresetLbl';
-    const presetSel = document.createElement('select');
-    presetSel.id = 'v1406Preset';
-    for (const [val, optId] of [['default', 'v1406PreDef'], ['gentle', 'v1406PreGentle']]) {
-      const opt = document.createElement('option');
-      opt.value = val;
-      opt.id = optId;
-      presetSel.append(opt);
-    }
-    presetWrap.append(presetLbl, presetSel);
+    const live = BSUI.createLiveSummary({
+      id: 'v1406PreviewBox',
+      titleId: 'v1406PreviewTitle',
+      baseId: 'v1406BaseBadge',
+      controls: [hitCtrl, armCtrl],
+      items: [
+        { key: 'hit', valueId: 'v1406LiveHitVal', subId: 'v1406PrevArmour' },
+        { key: 'cap', valueId: 'v1406PrevCap' },
+        { key: 'crit', valueId: 'v1406PrevCrit' },
+        { key: 'fort', valueId: 'v1406PrevFort', subId: 'v1406PrevTick' },
+      ],
+    });
 
-    const previewBtn = document.createElement('button');
-    previewBtn.id = 'v1406PreviewBtn';
-    previewBtn.type = 'button';
-    previewBtn.className = 'btn-sm';
+    // 2-Column Group Cards
+    const grid = BSUI.createGroupGrid();
 
-    topTools.append(onLbl, presetWrap, previewBtn);
+    const cArmour = BSUI.createGroupCard({ id: 'v1406CardArmour', titleId: 'v1406Main' });
+    cArmour.body.append(makeScalarRow(ROWS[0]), buildEvasionInspector());
 
-    const sharedWarn = document.createElement('p');
-    sharedWarn.id = 'v1406SharedWarn';
-    sharedWarn.className = 'muted';
-    sharedWarn.style.margin = '0 0 10px';
+    const cCaps = BSUI.createGroupCard({ id: 'v1406CardCaps', titleId: 'v1406Second', descId: 'v1406CapNote' });
+    cCaps.body.append(makeCapSubBlock(ROWS[1]), makeCapSubBlock(ROWS[2]), makeCapSubBlock(ROWS[3]));
 
-    const errBox = document.createElement('div');
-    errBox.id = 'v1406LoadErr';
-    errBox.className = 'warn-banner';
-    errBox.setAttribute('role', 'alert');
-    errBox.hidden = true;
-    errBox.style.marginBottom = '10px';
-    const errRow = document.createElement('div');
-    errRow.className = 'v14-tools';
-    errRow.style.justifyContent = 'space-between';
-    const errTxt = document.createElement('span');
-    errTxt.id = 'v1406LoadErrText';
-    const retryBtn = document.createElement('button');
-    retryBtn.id = 'v1406Retry';
-    retryBtn.type = 'button';
-    retryBtn.className = 'btn-sm';
-    errRow.append(errTxt, retryBtn);
-    errBox.append(errRow);
+    const cSupp = BSUI.createGroupCard({ id: 'v1406CardSupp', titleId: 'v1406SuppTitle', descId: 'v1406SuppDesc' });
+    cSupp.body.append(makeScalarRow(ROWS[4]), makeScalarRow(ROWS[5]));
 
-    const previewBox = document.createElement('div');
-    previewBox.id = 'v1406PreviewBox';
-    previewBox.className = 'v14-card';
-    previewBox.hidden = true;
-    previewBox.style.marginBottom = '10px';
-    const prevTitle = document.createElement('strong');
-    prevTitle.id = 'v1406PreviewTitle';
-    previewBox.append(prevTitle);
-    for (const pid of ['v1406PrevArmour', 'v1406PrevCap', 'v1406PrevFort', 'v1406PrevTick', 'v1406PrevCrit']) {
-      const line = document.createElement('div');
-      line.id = pid;
-      previewBox.append(line);
-    }
+    const cCrits = BSUI.createGroupCard({ id: 'v1406CardCrits', titleId: 'v1406More' });
+    const critWarn = BSUI.createNotice({ id: 'v1406CritChainInfo', tone: 'info' });
+    const critAlertHidden = BSUI.el('span');
+    critAlertHidden.id = 'v1406CritChainWarn';
+    critAlertHidden.hidden = true;
+    cCrits.body.append(critWarn.el, critAlertHidden, makeScalarRow(ROWS[6]), makeScalarRow(ROWS[7]), makeScalarRow(ROWS[8]));
 
-    // Primary section 1: Armour, Evasion (R), Spell Suppression
-    const mainHead = document.createElement('h3');
-    mainHead.id = 'v1406Main';
-    const primaryGrid = document.createElement('div');
-    primaryGrid.className = 'v14-row';
-    primaryGrid.style.marginBottom = '12px';
-    primaryGrid.append(makeScalarControl(ROWS[0]));
-    const evSpan = document.createElement('div');
-    evSpan.id = 'v1406EvasionRo';
-    evSpan.className = 'muted';
-    evSpan.style.display = 'flex';
-    evSpan.style.alignItems = 'flex-end';
-    primaryGrid.append(evSpan);
-    primaryGrid.append(makeScalarControl(ROWS[5]));
-    primaryGrid.append(makeScalarControl(ROWS[6]));
+    const cFort = BSUI.createGroupCard({ id: 'v1406CardFort', titleId: 'v1406FortTitle', descId: 'v1406FortDesc' });
+    cFort.body.append(
+      makeScalarRow(ROWS[9]),
+      makeScalarRow(ROWS[10]),
+      makeScalarRow(ROWS[11]),
+      makeScalarRow(ROWS[12]),
+      makeScalarRow(ROWS[13])
+    );
 
-    // Primary section 2: Resistances & Block Caps
-    const secondHead = document.createElement('h3');
-    secondHead.id = 'v1406Second';
-    const capNote = document.createElement('p');
-    capNote.id = 'v1406CapNote';
-    capNote.className = 'muted';
-    capNote.style.margin = '0 0 8px';
-    const capsWrap = document.createElement('div');
-    capsWrap.style.display = 'flex';
-    capsWrap.style.flexDirection = 'column';
-    capsWrap.style.gap = '8px';
-    capsWrap.style.marginBottom = '12px';
-    capsWrap.append(makeCapBlock(ROWS[2]), makeCapBlock(ROWS[3]), makeCapBlock(ROWS[4]));
+    const cRecovery = BSUI.createGroupCard({
+      id: 'v1406CardRecovery',
+      titleId: 'v1406RecTitle',
+      descId: 'v1406RecDesc',
+      scopeBadgeId: 'v1406ServerWideBadge',
+    });
+    cRecovery.body.append(
+      makeScalarRow(ROWS[14]),
+      makeScalarRow(ROWS[15]),
+      makeScalarRow(ROWS[16]),
+      makeMonsterCritRow()
+    );
 
-    // Details 1: Critical strikes
-    const critsDet = document.createElement('details');
-    critsDet.id = 'v1406CritsDet';
-    critsDet.style.marginBottom = '8px';
-    const critsSum = document.createElement('summary');
-    critsSum.id = 'v1406More';
-    critsSum.style.cursor = 'pointer';
-    const critChainWarn = document.createElement('div');
-    critChainWarn.id = 'v1406CritChainWarn';
-    critChainWarn.className = 'warn-banner';
-    critChainWarn.setAttribute('role', 'status');
-    critChainWarn.hidden = true;
-    critChainWarn.style.marginTop = '8px';
-    const critsGrid = document.createElement('div');
-    critsGrid.className = 'v14-row';
-    critsGrid.style.marginTop = '8px';
-    for (const r of ROWS.filter(x => x.group === 'crits')) critsGrid.append(makeScalarControl(r));
-    critsDet.append(critsSum, critChainWarn, critsGrid);
+    groupCards.armour = cArmour;
+    groupCards.caps = cCaps;
+    groupCards.supp = cSupp;
+    groupCards.crits = cCrits;
+    groupCards.fort = cFort;
+    groupCards.recovery = cRecovery;
 
-    // Details 2: Fortification
-    const fortDet = document.createElement('details');
-    fortDet.id = 'v1406FortDet';
-    fortDet.style.marginBottom = '8px';
-    const fortSum = document.createElement('summary');
-    fortSum.id = 'v1406FortSum';
-    fortSum.style.cursor = 'pointer';
-    const fortGrid = document.createElement('div');
-    fortGrid.className = 'v14-row';
-    fortGrid.style.marginTop = '8px';
-    for (const r of ROWS.filter(x => x.group === 'fortification')) fortGrid.append(makeScalarControl(r));
-    fortDet.append(fortSum, fortGrid);
+    grid.append(cArmour.el, cCaps.el, cSupp.el, cCrits.el, cFort.el, cRecovery.el);
 
-    // Details 3: Elusive
-    const elusiveDet = document.createElement('details');
-    elusiveDet.id = 'v1406ElusiveDet';
-    elusiveDet.style.marginBottom = '8px';
-    const elusiveSum = document.createElement('summary');
-    elusiveSum.id = 'v1406ElusiveSum';
-    elusiveSum.style.cursor = 'pointer';
-    const elusiveGrid = document.createElement('div');
-    elusiveGrid.className = 'v14-row';
-    elusiveGrid.style.marginTop = '8px';
-    for (const r of ROWS.filter(x => x.group === 'elusive')) elusiveGrid.append(makeScalarControl(r));
-    elusiveDet.append(elusiveSum, elusiveGrid);
-
-    // Details 4: Hit recovery (stun & block ticks)
-    const recDet = document.createElement('details');
-    recDet.id = 'v1406RecoveryDet';
-    recDet.style.marginBottom = '8px';
-    const recSum = document.createElement('summary');
-    recSum.id = 'v1406RecoverySum';
-    recSum.style.cursor = 'pointer';
-    const recGrid = document.createElement('div');
-    recGrid.className = 'v14-row';
-    recGrid.style.marginTop = '8px';
-    for (const r of ROWS.filter(x => x.group === 'recovery')) recGrid.append(makeScalarControl(r));
-    recDet.append(recSum, recGrid);
-
-    // Details 5: Monsters (base crit server-wide + monster life regen)
-    const monDet = document.createElement('details');
-    monDet.id = 'v1406MonstersDet';
-    monDet.style.marginBottom = '8px';
-    const monSum = document.createElement('summary');
-    monSum.id = 'v1406MonstersSum';
-    monSum.style.cursor = 'pointer';
-    const monGrid = document.createElement('div');
-    monGrid.className = 'v14-row';
-    monGrid.style.marginTop = '8px';
-    monGrid.append(makeSystemCritControl(), makeScalarControl(ROWS[17]));
-    monDet.append(monSum, monGrid);
-
-    // Details 6: All values table (12/page)
+    // Collapsible All Values Table Card
+    const tblCard = BSUI.el('div', 'bsu-table-card');
     const allDet = document.createElement('details');
     allDet.id = 'v1406AllDet';
+    allDet.className = 'bsu-table-details';
     const allSum = document.createElement('summary');
     allSum.id = 'v1406AllSum';
-    allSum.style.cursor = 'pointer';
 
-    const tblTools = document.createElement('div');
-    tblTools.className = 'v14-tools';
-    tblTools.style.margin = '8px 0';
-
-    const catWrap = document.createElement('label');
-    catWrap.className = 'v14-tools';
-    const catLbl = document.createElement('span');
-    catLbl.id = 'v1406CatLbl';
+    const filterBar = BSUI.el('div', 'bsu-filter-bar');
+    filterBar.style.margin = '10px 0';
     const catSel = document.createElement('select');
     catSel.id = 'v1406CatSel';
     for (const [val, oid] of [
-      ['all', 'v1406CatAll'], ['primary', 'v1406CatPrimary'], ['crits', 'v1406CatCrits'],
-      ['fortification', 'v1406CatFort'], ['elusive', 'v1406CatElusive'],
-      ['recovery', 'v1406CatRecovery'], ['monsters', 'v1406CatMonsters'],
+      ['all', 'v1406CatAll'],
+      ['primary', 'v1406CatPrimary'],
+      ['supp', 'v1406CatSupp'],
+      ['crits', 'v1406CatCrits'],
+      ['fort', 'v1406CatFort'],
+      ['recovery', 'v1406CatRecovery'],
     ]) {
       const opt = document.createElement('option');
       opt.value = val;
       opt.id = oid;
       catSel.append(opt);
     }
-    catWrap.append(catLbl, catSel);
 
-    const searchWrap = document.createElement('label');
-    searchWrap.className = 'v14-tools';
-    const searchLbl = document.createElement('span');
-    searchLbl.id = 'v1406SearchLbl';
     const searchInput = document.createElement('input');
     searchInput.id = 'v1406Query';
     searchInput.type = 'search';
     searchInput.maxLength = 80;
-    searchWrap.append(searchLbl, searchInput);
 
-    const chgWrap = document.createElement('label');
-    chgWrap.className = 'v14-tools';
+    const chgWrap = BSUI.el('label', 'v14-tools');
     const chgChk = document.createElement('input');
     chgChk.id = 'v1406ChangedOnly';
     chgChk.type = 'checkbox';
-    const chgLbl = document.createElement('span');
+    const chgLbl = BSUI.el('span');
     chgLbl.id = 'v1406ChangedOnlyLbl';
     chgWrap.append(chgChk, chgLbl);
 
-    tblTools.append(catWrap, searchWrap, chgWrap);
+    filterBar.append(catSel, searchInput, chgWrap);
 
-    const region = document.createElement('div');
+    const region = BSUI.el('div', 'bsu-table-region');
     region.id = 'v1406Region';
     region.setAttribute('role', 'region');
     region.setAttribute('tabindex', '0');
 
-    const table = document.createElement('table');
+    const table = BSUI.el('table', 'bsu-table');
     const thead = document.createElement('thead');
     const headRow = document.createElement('tr');
     for (const thId of ['v1406ThName', 'v1406ThCat', 'v1406ThVal', 'v1406ThAct']) {
@@ -1201,168 +1083,145 @@ const v14Guard = (() => {
     table.append(thead, tbody);
     region.append(table);
 
-    const pager = document.createElement('div');
-    pager.className = 'v14-tools';
-    pager.style.marginTop = '8px';
-    const prevBtn = document.createElement('button');
-    prevBtn.id = 'v1406PrevBtn';
-    prevBtn.type = 'button';
-    prevBtn.className = 'btn-sm';
-    prevBtn.disabled = true;
-    const pageOut = document.createElement('output');
-    pageOut.id = 'v1406PageOut';
-    pageOut.setAttribute('aria-live', 'polite');
-    pageOut.textContent = '1 / 1';
-    const nextBtn = document.createElement('button');
-    nextBtn.id = 'v1406NextBtn';
-    nextBtn.type = 'button';
-    nextBtn.className = 'btn-sm';
-    nextBtn.disabled = true;
-    pager.append(prevBtn, pageOut, nextBtn);
-
-    allDet.append(allSum, tblTools, region, pager);
-
-    root.replaceChildren(
-      hdrBar, topTools, sharedWarn, errBox, previewBox,
-      mainHead, primaryGrid, secondHead, capNote, capsWrap,
-      critsDet, fortDet, elusiveDet, recDet, monDet, allDet
-    );
-
-    // Wire events once
-    onInput.onchange = () => {
-      draftFlat.enabled = Boolean(onInput.checked);
-      updateStatusAndWarnings();
-      updatePreview();
-      syncNav();
-    };
-    presetSel.onchange = () => applyPreset(presetSel.value);
-    previewBtn.onclick = () => {
-      previewOpen = !previewOpen;
-      updatePreview();
-    };
-    retryBtn.onclick = () => load({ keepDraft: isDirty() });
-
-    critsDet.ontoggle = () => { detailsOpen.crits = critsDet.open; };
-    fortDet.ontoggle = () => { detailsOpen.fort = fortDet.open; };
-    elusiveDet.ontoggle = () => { detailsOpen.elusive = elusiveDet.open; };
-    recDet.ontoggle = () => { detailsOpen.recovery = recDet.open; };
-    monDet.ontoggle = () => { detailsOpen.monsters = monDet.open; };
-    allDet.ontoggle = () => { detailsOpen.all = allDet.open; };
+    const pager = BSUI.createPager({
+      id: 'v1406Pager',
+      prevId: 'v1406PrevBtn',
+      infoId: 'v1406PageOut',
+      nextId: 'v1406NextBtn',
+      onPrev: () => { if (tablePage > 1) { tablePage--; renderAllTable(); } },
+      onNext: () => { tablePage++; renderAllTable(); },
+    });
 
     catSel.onchange = () => { categoryFilter = catSel.value || 'all'; tablePage = 1; renderAllTable(); };
     searchInput.oninput = () => { searchQuery = searchInput.value || ''; tablePage = 1; renderAllTable(); };
     chgChk.onchange = () => { changedOnly = Boolean(chgChk.checked); tablePage = 1; renderAllTable(); };
-    prevBtn.onclick = () => { if (tablePage > 1) { tablePage--; renderAllTable(); } };
-    nextBtn.onclick = () => { tablePage++; renderAllTable(); };
+
+    allDet.append(allSum, filterBar, region, pager.el);
+    tblCard.append(allDet);
+
+    sheet.append(hdr.el, loadErr.el, live.el, grid, tblCard);
+    root.replaceChildren(sheet);
+
+    ui = { hdr, loadErr, live, critWarn, pager, searchInput, catSel };
 
     applyLocalization();
     syncInputsFromDraft();
   }
 
-  function applyPreset(presetId) {
-    selectedPreset = presetId;
-    // Presets replace ONLY values of this sheet and never toggle 'enabled'.
+  function applyPreset(presetId, notify = false) {
+    selectedPreset = presetId || 'default';
     const keepEnabled = Boolean(draftFlat.enabled);
     draftFlat = makeDefaultFlat();
     draftFlat.enabled = keepEnabled;
-    if (presetId === 'gentle') {
+    if (selectedPreset === 'gentle') {
       draftFlat['v:armour_damage_reduction'] = '110';
-    } else if (presetId !== 'default') {
-      const found = (lastMeta?.presets || []).find(p => p.id === presetId);
+    } else if (selectedPreset !== 'default') {
+      const found = (lastMeta?.presets || []).find(p => p.id === selectedPreset);
       if (found && found.values && typeof found.values === 'object') {
-        const applied = configToFlat({ enabled: keepEnabled, values: found.values, system: {} });
-        draftFlat = applied;
+        draftFlat = configToFlat({ enabled: keepEnabled, values: found.values, system: {} });
       }
     }
+    if (ui && ui.hdr.presetSel) ui.hdr.presetSel.value = selectedPreset;
     fieldErrors = {};
     syncInputsFromDraft();
     syncNav();
+    if (notify) {
+      const t = gt();
+      emitToast(t.toastPresetApplied(selectedPreset === 'gentle' ? t.presetGentle : t.presetDefault), 'info');
+    }
   }
 
   function applyLocalization() {
     const t = gt();
     const setTxt = (id, text) => { const el = byId(id); if (el) el.textContent = text; };
+
     setTxt('v1406Btn', t.btn);
-    setTxt('v1406Title', t.title);
-    setTxt('v1406BaseBadge', t.baseNote);
-    setTxt('v1406OnLbl', t.on);
-    setTxt('v1406PresetLbl', t.preset);
-    setTxt('v1406PreDef', t.presetDefault);
-    setTxt('v1406PreGentle', t.presetGentle);
-    setTxt('v1406PreviewBtn', t.preview);
-    setTxt('v1406SharedWarn', t.sharedWarning);
-    setTxt('v1406LoadErrText', t.errLoad);
-    setTxt('v1406Retry', t.retry);
-    setTxt('v1406PreviewTitle', t.previewTitle);
-    setTxt('v1406Main', t.main);
-    setTxt('v1406EvasionRo', t.evasionNote);
-    setTxt('v1406Second', t.second);
-    setTxt('v1406CapNote', t.capDistinction);
-    setTxt('v1406More', t.more);
-    setTxt('v1406FortSum', t.fortGroup);
-    setTxt('v1406ElusiveSum', t.elusiveGroup);
-    setTxt('v1406RecoverySum', t.recoveryGroup);
-    setTxt('v1406MonstersSum', t.monstersGroup);
-    setTxt('v1406MonsterCritLbl', t.monsterCritTitle);
-    setTxt('v1406ServerWideBadge', t.serverWide);
-    setTxt('v1406MonsterCritHint', t.monsterCritHint);
+    if (ui) {
+      ui.hdr.localize({
+        title: t.title,
+        desc: t.sharedWarning,
+        enable: t.on,
+        presetsTitle: t.preset,
+        presetLabels: { default: t.presetDefault, gentle: t.presetGentle },
+      });
+      if (ui.hdr.scopeBadges[0]) ui.hdr.scopeBadges[0].textContent = t.leagueScope;
+      ui.loadErr.actionBtn.textContent = t.retry;
+      ui.live.localize({
+        baseNote: t.baseNote,
+        labels: {
+          hit: t.liveColHit,
+          cap: t.liveColCap,
+          crit: t.liveColCrit,
+          fort: t.liveColFortTick,
+        },
+      });
+      ui.pager.localize({ prev: t.prev, next: t.next });
+      ui.searchInput.placeholder = t.search;
+      ui.searchInput.setAttribute('aria-label', t.search);
+      ui.catSel.setAttribute('aria-label', t.category);
+    }
+
+    setTxt('v1406LiveHitLbl', t.liveHitLbl);
+    setTxt('v1406LiveArmLbl', t.liveArmourLbl);
+    setTxt('v1406EvasionInspTitle', t.evasionInspTitle);
+    setTxt('v1406EvasionInspBadge', t.evasionInspBadge);
+    setTxt('v1406EvasionInspDesc', t.evasionInspDesc);
+    setTxt('v1406EvasionAccLbl', t.evasionAccLbl);
+    setTxt('v1406EvasionEvaLbl', t.evasionEvaLbl);
+
+    groupCards.armour?.setHeader(t.main, '');
+    groupCards.caps?.setHeader(t.second, t.capDistinction);
+    groupCards.supp?.setHeader(t.suppGroup, t.suppDesc);
+    groupCards.crits?.setHeader(t.more, '');
+    groupCards.fort?.setHeader(t.fortElusiveGroup, t.fortElusiveDesc);
+    groupCards.recovery?.setHeader(t.recoveryMonstersGroup, t.recoveryMonstersDesc, t.serverWide);
+
     setTxt('v1406AllSum', t.allValues);
-    setTxt('v1406CatLbl', t.category);
     setTxt('v1406CatAll', t.catAll);
     setTxt('v1406CatPrimary', t.catPrimary);
+    setTxt('v1406CatSupp', t.catSupp);
     setTxt('v1406CatCrits', t.catCrits);
     setTxt('v1406CatFort', t.catFort);
-    setTxt('v1406CatElusive', t.catElusive);
     setTxt('v1406CatRecovery', t.catRecovery);
-    setTxt('v1406CatMonsters', t.catMonsters);
-    setTxt('v1406SearchLbl', t.search);
     setTxt('v1406ChangedOnlyLbl', t.changedOnly);
     setTxt('v1406ThName', t.thName);
     setTxt('v1406ThCat', t.thCategory);
     setTxt('v1406ThVal', t.thValue);
     setTxt('v1406ThAct', t.thAction);
-    setTxt('v1406PrevBtn', t.prev);
-    setTxt('v1406NextBtn', t.next);
 
-    for (const r of ROWS.filter(x => x.mode === 'Cap')) {
-      setTxt('v1406_cap_' + r.i18n, t[r.i18n]);
-    }
-
-    for (const [, c] of ctrlMap.entries()) {
-      if (c.isSystem) {
-        if (c.num) c.num.setAttribute('aria-label', t.monsterCritTitle);
-        if (c.resetBtn) c.resetBtn.setAttribute('aria-label', t.resetFieldAria(t.monsterCritTitle));
-      } else if (c.capPart) {
-        const pLbl = t[c.capPart.lblKey];
-        if (c.lblEl) c.lblEl.textContent = pLbl;
-        if (c.num) {
-          c.num.setAttribute('aria-label', `${t[c.spec.i18n]} · ${pLbl}`);
-          if (c.capPart.phKey) c.num.placeholder = t[c.capPart.phKey];
+    for (const r of ROWS) {
+      if (r.mode === 'Cap') {
+        const blk = capBlocks.get(r.id);
+        if (!blk) continue;
+        blk.titleEl.textContent = t[r.i18n];
+        blk.basePill.textContent = `${BSUI.dict().basePrefix} 75% / 100%`;
+        for (const p of blk.parts) {
+          const pl = t[p.lblKey];
+          p.lblEl.textContent = pl;
+          p.num.setAttribute('aria-label', `${t[r.i18n]} · ${pl}`);
+          if (p.phKey) p.num.placeholder = t[p.phKey];
+          p.resetBtn.setAttribute('aria-label', t.resetFieldAria(`${t[r.i18n]} · ${pl}`));
         }
-        if (c.resetBtn) c.resetBtn.setAttribute('aria-label', t.resetFieldAria(`${t[c.spec.i18n]} · ${pLbl}`));
-      } else if (c.spec) {
-        const lbl = t[c.spec.i18n];
-        if (c.lblEl) c.lblEl.textContent = lbl;
-        if (c.num) { c.num.setAttribute('aria-label', lbl); c.num.placeholder = t.inheritPh; }
-        if (c.rng) c.rng.setAttribute('aria-label', lbl);
-        if (c.resetBtn) c.resetBtn.setAttribute('aria-label', t.resetFieldAria(lbl));
+      } else {
+        const rowUi = paramRows.get('v:' + r.id);
+        if (rowUi) rowUi.localize({ label: t[r.i18n], rangeText: `${r.min}–${r.max}%` });
       }
     }
 
-    const onEl = byId('v1406On');
-    if (onEl) onEl.setAttribute('aria-label', t.on);
+    const critRow = paramRows.get('sys:' + SYS_CRIT_KEY);
+    if (critRow) {
+      critRow.localize({
+        label: t.monsterCritTitle,
+        baseText: `${BSUI.dict().basePrefix} 5%`,
+        hint: t.monsterCritHint,
+      });
+    }
+
     const reg = byId('v1406Region');
     if (reg) reg.setAttribute('aria-label', t.resultsRegion);
 
-    // Re-localize active error messages without wiping unsaved values
-    const v = validateFlat(draftFlat, true);
-    for (const [k, c] of ctrlMap.entries()) {
-      const msg = v.errors[k] || '';
-      if (c.errEl) { c.errEl.textContent = msg; c.errEl.hidden = !msg; }
-    }
-    updateStatusAndWarnings();
-    updatePreview();
-    renderAllTable();
+    validateFlat(draftFlat, true);
+    syncInputsFromDraft();
   }
 
   async function load(opts = {}) {
@@ -1402,6 +1261,7 @@ const v14Guard = (() => {
     } else if (!keepDraft && typeof studioNav !== 'undefined' && typeof studioNav.patchBaseline === 'function') {
       studioNav.patchBaseline(VIEW_KEY, { ...savedFlat });
     }
+    syncNav();
     return true;
   }
 
@@ -1410,8 +1270,7 @@ const v14Guard = (() => {
     const v = validateFlat(draftFlat, true);
     if (!v.ok) {
       syncInputsFromDraft();
-      const firstErr = Object.values(v.errors)[0] || gt().errSave;
-      emitToast(firstErr, 'warn');
+      emitToast(Object.values(v.errors)[0] || gt().errSave, 'warn');
       return false;
     }
 
@@ -1434,7 +1293,7 @@ const v14Guard = (() => {
       loaded = true;
       loadFailed = false;
       fieldErrors = {};
-      syncInputsFromDraft();
+      syncInputsFromDraft(false);
 
       if (typeof studioNav !== 'undefined') {
         if (typeof studioNav.patchBaseline === 'function') studioNav.patchBaseline(VIEW_KEY, accepted);
@@ -1445,6 +1304,7 @@ const v14Guard = (() => {
     } finally {
       saving = false;
       setControlsLocked(false);
+      syncNav();
     }
   }
 
@@ -1462,7 +1322,7 @@ const v14Guard = (() => {
       return false;
     }
     saving = true;
-    setControlsLocked(true, keys);
+    setControlsLocked(true);
     try {
       const res = await BS14.saveSection(SLUG, v.payload, { skipRevision: !!opts.skipRevision });
       if (!res || !res.ok || !res.data || res.data.ok !== true) {
@@ -1479,7 +1339,7 @@ const v14Guard = (() => {
           patch[k] = acceptedFull[k];
         }
       }
-      syncInputsFromDraft();
+      syncInputsFromDraft(false);
       if (typeof studioNav !== 'undefined') {
         if (typeof studioNav.patchBaseline === 'function') studioNav.patchBaseline(VIEW_KEY, patch);
         if (typeof studioNav.syncUnsavedBar === 'function') studioNav.syncUnsavedBar();
@@ -1487,7 +1347,8 @@ const v14Guard = (() => {
       return true;
     } finally {
       saving = false;
-      setControlsLocked(false, keys);
+      setControlsLocked(false);
+      syncNav();
     }
   }
 
@@ -1495,8 +1356,7 @@ const v14Guard = (() => {
     draftFlat = { ...savedFlat };
     fieldErrors = {};
     selectedPreset = 'default';
-    const preSel = byId('v1406Preset');
-    if (preSel) preSel.value = 'default';
+    if (ui && ui.hdr.presetSel) ui.hdr.presetSel.value = 'default';
     syncInputsFromDraft();
     syncNav();
   }
@@ -1509,6 +1369,7 @@ const v14Guard = (() => {
     buildDom(root);
     applyLocalization();
     load({ signal: activeSignal, keepDraft: isDirty() });
+    BSUI.consumeFocusField(root);
   }
 
   function localize(_root, _curLang) {
@@ -1519,6 +1380,7 @@ const v14Guard = (() => {
   function leave(_root) {
     active = false;
     activeSignal = undefined;
+    ui?.hdr?.closePresets?.();
     loadReq.cancel();
   }
 
