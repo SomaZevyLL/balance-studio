@@ -64,6 +64,7 @@ const ACCESS_I18N = {
     stashUniqueNote: 'Примечание: скрытые категории новой вкладки «Уникальные предметы» инициализируются при следующем перезаходе/перезагрузке тайника.',
     stashGrantErr: err => `Ошибка выдачи вкладок: ${err}`,
     stashToastGranted: (cnt, acc) => `Выдано вкладок: ${cnt} (${acc})`,
+    stashOpenInspector: 'Инспектор тайника',
     fwTitle: 'Файрвол чат-команд в игре',
     fwEnabled: 'Включить защиту чат-команд',
     fwHlp: 'Перехватывает все слэш-команды (/) до их выполнения. Обычные сообщения в чат не затрагиваются. Админы всегда имеют полный доступ.',
@@ -98,8 +99,8 @@ const ACCESS_I18N = {
     v1403Main: 'Защищённые команды',
     v1403Second: 'Удалить старое правило',
     v1403More: 'Только администраторы',
-    v1403StatusOn: 'Защита включена',
-    v1403StatusOff: 'Выключено — защиты нет',
+    v1403StatusOn: 'Защита включена · 7 команд',
+    v1403StatusOff: 'Защита выключена · 7 команд',
     v1403NoteOn: 'Пока файрвол включён, 7 служебных команд Атласа и шахты доступны только аккаунтам из списка администраторов в обоих режимах и даже при пустом списке админов. Обычные команды /atlaspassives, /delve и /pet сохраняются. Действует для загруженного мода и игрового чата.',
     v1403NoteOff: 'Файрвол выключен — защита 7 служебных команд Атласа и шахты не действует. Включите защиту чат-команд выше, чтобы ограничить их только администраторами.',
     v1403LegacyWarn: 'В сохранённом белом списке найдена устаревшая команда /petloot. По умолчанию она больше не добавляется; при желании уберите её из черновика и сохраните настройки.',
@@ -183,7 +184,11 @@ const ACCESS_I18N = {
     logoutBtn: 'Выйти',
     revTitle: 'История ревизий конфигов (последние 20)',
     revHlp: 'Автоматически сохраняет снапшот balance-studio*.json при каждом сохранении в редакторе или импорте пресета. Перед откатом текущее состояние сохраняется как страховочная ревизия.',
+    revPublicNote: 'Откат административных конфигов. Игроки видят только опубликованные правила в «Изменения → Правила» на гостевом портале :7076.',
+    revCountBadge: (n, max) => `Снимков: ${n} / ${max}`,
     revEmpty: 'Сохранённых ревизий пока нет.',
+    revLoadErr: 'Не удалось загрузить историю ревизий.',
+    revThVer: 'Снимок',
     revThTime: 'Время (UTC)',
     revThSection: 'Раздел / причина',
     revThEdits: 'Правок',
@@ -191,6 +196,9 @@ const ACCESS_I18N = {
     revBtnRestore: 'Восстановить',
     revSafetyTag: 'страховка',
     revInitialTag: 'исходная',
+    revConfirmTitle: 'Подтверждение восстановления ревизии',
+    revConfirmOk: 'Восстановить снимок',
+    revConfirmCancel: 'Отмена',
     revConfirmRestore: (ts, sec) => `Восстановить конфиг от ${ts} (${sec})? Текущее состояние будет сохранено как страховочная ревизия.`,
     revRestoredToast: 'Конфиг восстановлен из ревизии! Создана страховочная ревизия текущего состояния.',
     revRestoreErr: err => `Ошибка восстановления ревизии: ${err}`,
@@ -256,6 +264,7 @@ const ACCESS_I18N = {
     stashUniqueNote: 'Note: hidden category sub-pages for a brand-new Unique tab initialize on next stash load / relog.',
     stashGrantErr: err => `Failed to grant tabs: ${err}`,
     stashToastGranted: (cnt, acc) => `Granted ${cnt} tab(s) to ${acc}`,
+    stashOpenInspector: 'Stash inspector',
     fwTitle: 'In-Game Chat Command Firewall',
     fwEnabled: 'Enable chat command protection',
     fwHlp: 'Intercepts all slash commands (/) before execution. Regular chat messages are untouched. Admins always keep full access.',
@@ -290,8 +299,8 @@ const ACCESS_I18N = {
     v1403Main: 'Protected commands',
     v1403Second: 'Remove old rule',
     v1403More: 'Administrators only',
-    v1403StatusOn: 'Protection active',
-    v1403StatusOff: 'Disabled — no protection',
+    v1403StatusOn: 'Protection on · 7 commands',
+    v1403StatusOff: 'Protection off · 7 commands',
     v1403NoteOn: 'While the firewall is enabled, 7 Atlas and Delve dev commands are restricted to administrator accounts in both modes and even with an empty admin list. Regular commands /atlaspassives, /delve and /pet stay available. Applies while the mod is loaded for in-game chat.',
     v1403NoteOff: 'Firewall is off — protection for the 7 Atlas and Delve dev commands is inactive. Enable chat command protection above to restrict them to administrators.',
     v1403LegacyWarn: 'Your saved whitelist contains the legacy /petloot rule. It is no longer included by default; remove it from the draft and save if you no longer need it.',
@@ -380,7 +389,11 @@ const ACCESS_I18N = {
     logoutBtn: 'Sign out',
     revTitle: 'Config Revision History (last 20)',
     revHlp: 'Automatically snapshots balance-studio*.json on every editor save or preset import/apply. Saves a safety snapshot of current settings before restoring.',
+    revPublicNote: 'Admin config rollback only. Players see published rules separately under Changes → Rules on the :7076 guest portal.',
+    revCountBadge: (n, max) => `Snapshots: ${n} / ${max}`,
     revEmpty: 'No saved config revisions yet.',
+    revLoadErr: 'Could not load revision history.',
+    revThVer: 'Snapshot',
     revThTime: 'Time (UTC)',
     revThSection: 'Section / Reason',
     revThEdits: 'Edits',
@@ -388,6 +401,9 @@ const ACCESS_I18N = {
     revBtnRestore: 'Restore',
     revSafetyTag: 'safety',
     revInitialTag: 'baseline',
+    revConfirmTitle: 'Confirm config revision restore',
+    revConfirmOk: 'Restore snapshot',
+    revConfirmCancel: 'Cancel',
     revConfirmRestore: (ts, sec) => `Restore config snapshot from ${ts} (${sec})? Current settings will be saved as a safety revision first.`,
     revRestoredToast: 'Config restored from revision! Safety snapshot of previous state created.',
     revRestoreErr: err => `Failed to restore revision: ${err}`,
@@ -492,6 +508,8 @@ function updateAuthUI(st) {
 const accessRequests = latestRequest();
 const revisionRequests = latestRequest();
 let accessRevisions = [];
+let accessRevisionsMax = 20;
+let accessRevisionsFailed = false;
 let revBusy = false;
 
 async function loadAccess(forceReload = false) {
@@ -509,9 +527,16 @@ async function loadAccess(forceReload = false) {
 
 async function loadRevisions() {
   const current = revisionRequests.begin();
+  accessRevisionsFailed = false;
   const r = await apiRequest('/api/revisions', { cache: 'no-store' }, current);
-  if (!current() || !r.ok) return;
+  if (!current()) return;
+  if (!r.ok) {
+    accessRevisionsFailed = true;
+    renderRevisions();
+    return;
+  }
   accessRevisions = r.data?.revisions || [];
+  if (Number(r.data?.maxRevisions) > 0) accessRevisionsMax = Number(r.data.maxRevisions);
   renderRevisions();
 }
 
@@ -817,20 +842,30 @@ function formatRevTime(utcStr) {
 function renderRevisions() {
   const t = AT();
   const tbody = $('aRevisionsBody');
-  if (!tbody) return;
+  const badge = $('aRevCountBadge');
+  const errBox = $('aRevErrBox');
+  const errText = $('aRevErrText');
+  const wrap = $('aRevisionsTableWrap');
+  if (badge) badge.textContent = t.revCountBadge(accessRevisions.length, accessRevisionsMax);
+  if (errText) errText.textContent = t.revLoadErr;
+  if (errBox) errBox.classList.toggle('hidden', !accessRevisionsFailed);
+  if (wrap) wrap.classList.toggle('hidden', accessRevisionsFailed);
+  if (!tbody || accessRevisionsFailed) return;
   if (!accessRevisions.length) {
-    tbody.innerHTML = `<tr><td colspan="4" style="color:var(--muted);text-align:center;padding:16px">${esc(t.revEmpty)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="5" style="color:var(--muted);text-align:center;padding:16px">${esc(t.revEmpty)}</td></tr>`;
     return;
   }
-  tbody.innerHTML = accessRevisions.map(rev => {
+  tbody.innerHTML = accessRevisions.map((rev, idx) => {
     const sec = t.revSections[rev.section] || rev.section || 'system';
     const rsn = t.revReasons[rev.reason] || rev.reason || 'save';
+    const shortId = String(rev.id || '').slice(0, 14) || ('#' + (accessRevisions.length - idx));
     const tag = rev.isSafety
       ? ` <span class="badge warn">${esc(t.revSafetyTag)}</span>`
       : rev.reason === 'initial'
         ? ` <span class="badge">${esc(t.revInitialTag)}</span>`
         : '';
     return `<tr>
+      <td style="white-space:nowrap"><span class="bsu-rev-id" title="${esc(rev.id || '')}">${esc(shortId)}</span></td>
       <td style="white-space:nowrap;color:var(--muted)"><code>${esc(formatRevTime(rev.createdUtc))}</code></td>
       <td><strong>${esc(sec)}</strong> <span style="color:var(--muted);font-size:12px">(${esc(rsn)})</span>${tag}</td>
       <td><span class="badge">${Number(rev.activeEditsCount || 0)}</span></td>
@@ -847,7 +882,12 @@ async function restoreRevisionById(id) {
   if (!rev || revBusy) return;
   const t = AT();
   const sec = `${t.revSections[rev.section] || rev.section} · ${t.revReasons[rev.reason] || rev.reason}`;
-  if (!(await bsConfirm(t.revConfirmRestore(formatRevTime(rev.createdUtc), sec)))) return;
+  if (!(await bsConfirm(t.revConfirmRestore(formatRevTime(rev.createdUtc), sec), {
+    title: t.revConfirmTitle,
+    okText: t.revConfirmOk,
+    cancelText: t.revConfirmCancel,
+    danger: true,
+  }))) return;
   revBusy = true;
   renderRevisions();
   try {
@@ -1132,6 +1172,7 @@ function applyLangAccess() {
   // Stash Tabs subtab labels
   $('lblAStashTargetTitle').textContent = t.stashTargetTitle;
   $('hlpAStashTarget').textContent = t.stashTargetHlp;
+  if ($('btnAStashOpenInspector')) $('btnAStashOpenInspector').textContent = t.stashOpenInspector;
   $('btnAStashRefresh').textContent = t.refresh;
   $('lblAStashAccount').textContent = t.stashAccount;
   $('lblAStashLeague').textContent = t.stashLeague;
@@ -1162,6 +1203,9 @@ function applyLangAccess() {
   $('lblARevTitle').textContent = t.revTitle;
   $('btnARefreshRevisions').textContent = t.refresh;
   $('hlpARev').textContent = t.revHlp;
+  if ($('aRevPublicNote')) $('aRevPublicNote').textContent = t.revPublicNote;
+  if ($('btnARevRetry')) $('btnARevRetry').textContent = t.retry;
+  if ($('thARevVer')) $('thARevVer').textContent = t.revThVer;
   $('thARevTime').textContent = t.revThTime;
   $('thARevSection').textContent = t.revThSection;
   $('thARevEdits').textContent = t.revThEdits;
@@ -1551,6 +1595,11 @@ function wireAccessEvents() {
 
   // Stash Tabs subtab events
   $('btnAStashRefresh').onclick = () => loadStashMeta(true);
+  if ($('btnAStashOpenInspector')) {
+    $('btnAStashOpenInspector').onclick = () => {
+      if (typeof switchTab === 'function') switchTab('access', undefined, { v14: 'inspect', force: true });
+    };
+  }
   $('aStashAccount').onchange = () => {
     stashSelectedAccount = $('aStashAccount').value;
     const accObj = getSelectedStashAccountObj();
@@ -1648,6 +1697,7 @@ function wireAccessEvents() {
     renderAuditLog();
   };
   $('btnARefreshRevisions').onclick = () => loadRevisions();
+  if ($('btnARevRetry')) $('btnARevRetry').onclick = () => loadRevisions();
 
   $('btnACopyNetsh').onclick = () => copyAccessText($('aNetshCmd').textContent || '');
 
@@ -1768,6 +1818,8 @@ function wireAccessEvents() {
   $('authPassInput').onkeydown = e => { if (e.key === 'Enter') doLogin(); };
 
   $('btnLogoutHdr').onclick = async () => {
+    if (typeof v14Deposit !== 'undefined' && typeof v14Deposit.resetOnLogout === 'function') v14Deposit.resetOnLogout();
+    if (typeof v14Private !== 'undefined' && typeof v14Private.resetAll === 'function') v14Private.resetAll();
     await apiRequest('/api/auth/logout', { method: 'POST' });
     const st = await checkAuthStatus();
     updateAuthUI(st);

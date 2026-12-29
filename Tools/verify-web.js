@@ -2166,7 +2166,8 @@ async function runV14FrameworkVmTests() {
     check(pDom.document.getElementById('v1402Title')?.textContent === 'Состояние и публичные правила'
       && pDom.document.getElementById('v1402Main')?.textContent === 'Правила'
       && pDom.document.getElementById('v1402Second')?.textContent === 'Действующие изменения'
-      && pDom.document.getElementById('v1402More')?.textContent === 'Без изменений'
+      && pDom.document.getElementById('v1402More')?.textContent === 'Действуют стандартные правила'
+      && !pDom.document.getElementById('v1402State')?.querySelector('details')
       && pTabsEl.children.length === 9
       && pContentEl.querySelector('[data-portal-v14-subtabs="patchnotes"]') !== null,
       'Guest #patchnotes/rules empty RU view matches V14-02 labels and renders inside #pContent');
@@ -2196,8 +2197,9 @@ async function runV14FrameworkVmTests() {
     rulesMode = 'empty';
     retryBtns[0].click();
     await new Promise(r => setTimeout(r, 0));
-    check(pDom.document.getElementById('v1402More')?.textContent === 'No changes',
-      'Clicking single Retry button reloads #patchnotes/rules cleanly in EN');
+    check(pDom.document.getElementById('v1402More')?.textContent === 'Default server rules apply'
+      && !pDom.document.getElementById('v1402State')?.querySelector('details'),
+      'Clicking single Retry button reloads #patchnotes/rules cleanly in EN with clean default text (no details wrapper)');
 
     // Guest Ctrl+K finds patchnotes/rules in both RU and EN
     ptApi.setLang('ru');
@@ -2215,8 +2217,10 @@ async function runV14FrameworkVmTests() {
     // Generic subview registration, abort signal on tab switch, unknown fallback, and storage restore
     check(ptApi.registerPortalSubView({ tab: 'core', key: 'variants', title: { ru: 'Дубль', en: 'Dup' }, render() {} }) === false,
       'Portal rejects duplicate built-in core/variants subview key');
-    check(ptApi.registerPortalSubView({ tab: 'core', key: 'seeds', title: { ru: 'Дубль', en: 'Dup' }, render() {} }) === false,
-      'Portal rejects duplicate built-in core/seeds subview key');
+    check(ptApi.registerPortalSubView({ tab: 'trees', key: 'seeds', title: { ru: 'Дубль', en: 'Dup' }, render() {} }) === false,
+      'Portal rejects duplicate built-in trees/seeds subview key');
+    check(ptApi.resolvePortalRoute('patchnotes', '#core/seeds') === 'trees' && ptApi.getActive().sub === 'seeds',
+      'Portal keeps legacy #core/seeds hash redirecting cleanly to #trees/seeds');
     check(ptApi.registerPortalSubView({ tab: 'core', key: 'demo_sub', title: { ru: 'Демо', en: 'Demo' }, render(_host, c) { lastPortalSubSignal = c.signal; } }) === true,
       'Portal registers additional static read-only subview');
     check(ptApi.registerPortalSubView({ tab: 'core', key: 'demo_sub', title: { ru: 'Дубль', en: 'Dup' }, render() {} }) === false,
@@ -2242,19 +2246,20 @@ async function runV14FrameworkVmTests() {
   //     single Save/Discard action pair, legacy /petloot draft removal preserving sibling unsaved draft, and 0 guest portal exposure.
   {
     const accessSection = pageHtml('server');
-    const fwPos = accessSection.indexOf('id="aFirewallMode"');
+    const fwEnPos = accessSection.indexOf('id="aFirewallEnabled"');
+    const fwModePos = accessSection.indexOf('id="aFirewallMode"');
     const v03Pos = accessSection.indexOf('id="v1403Card"');
-    check(fwPos > 0 && v03Pos > fwPos
+    check(fwEnPos > 0 && fwModePos > fwEnPos && v03Pos > fwEnPos && v03Pos < fwModePos
       && accessSection.includes('<h2 id="v1403Title" tabindex="-1"')
       && accessSection.includes('id="v1403Main"')
       && accessSection.includes('id="v1403Second"')
       && accessSection.includes('id="v1403More"')
       && accessSection.includes('id="v1403Rows"')
       && accessSection.includes('id="v1403LegacyBox"'),
-      'V14-03 static DOM block lives inside #aSubFirewall after #aFirewallMode with required v1403 IDs');
+      'V14-03 inline command protection block sits beside #aFirewallEnabled (before #aFirewallMode) with required v1403 IDs');
     check((html.match(/id="bsUnsavedBar"/g) || []).length === 1,
       'V14-03 keeps strictly one global #bsUnsavedBar');
-    const v1403Slice = accessSection.slice(v03Pos, accessSection.indexOf('id="lblALogTitle"'));
+    const v1403Slice = accessSection.slice(v03Pos, accessSection.indexOf('id="aRespecAccess"'));
     check(!/btnSave|btnReset|bsUnsaved/i.test(v1403Slice),
       'V14-03 card does not duplicate Save/Reset or unsaved bar actions');
     check(!read('portal.html').includes('v1403') && !portal.includes('v1403') && !portal.includes('/api/access/'),
@@ -2365,7 +2370,7 @@ async function runV14FrameworkVmTests() {
       && v1403Second.textContent === 'Удалить старое правило'
       && v1403More.textContent === 'Только администраторы'
       && v1403Count.textContent === '7'
-      && v1403Status.textContent === 'Выключено — защиты нет'
+      && v1403Status.textContent === 'Защита выключена · 7 команд'
       && v1403LegacyBox.hidden === false,
       'V14-03 VM renders 7 protected commands, RU labels, firewall-off neutrality, and shows legacy /petloot banner');
 
@@ -2378,7 +2383,7 @@ async function runV14FrameworkVmTests() {
     const enJoined = [v1403Title.textContent, v1403Main.textContent, v1403Second.textContent, v1403More.textContent,
       v1403Status.textContent, v1403Note.textContent, v1403LegacyText.textContent, v1403ThCmd.textContent, v1403ThArea.textContent, v1403ThPolicy.textContent].join(' ');
     check(v1403Title.textContent === 'Command protection'
-      && v1403Status.textContent === 'Protection active'
+      && v1403Status.textContent === 'Protection on · 7 commands'
       && !/[а-яё]/i.test(enJoined)
       && v1403Rows.children.every(tr => tr.children[2].children[0].textContent === 'Administrators only'),
       'V14-03 VM renders EN labels with 0 Cyrillic and active protection status');
@@ -3421,6 +3426,8 @@ async function runV14FrameworkVmTests() {
       },
       apiRequest: async (url, opts = {}) => {
         if (url === '/api/v14/backups') {
+          if (backupMode === '503') return { ok: false, status: 503, data: { ok: false, code: 'unavailable' } };
+          if (backupMode === 'empty') return { ok: true, status: 200, data: { ok: true, ready: true, busy: false, last: null } };
           const last = backupMode === 'partial'
             ? {
                 id: '20261228T060000Z-0123456789abcdef0123456789abcdef',
@@ -3450,6 +3457,7 @@ async function runV14FrameworkVmTests() {
           return { ok: true, status: 202, data: { ok: true, id: '20261228T061000Z-abcdef0123456789abcdef0123456789' } };
         }
         if (url === '/api/v14/schedule' && (!opts.method || opts.method === 'GET')) {
+          if (backupMode === '503') return { ok: false, status: 503, data: { ok: false, code: 'unavailable' } };
           return { ok: true, status: 200, data: { ok: true, ...schedServer } };
         }
         if (url === '/api/v14/schedule' && opts.method === 'POST') {
@@ -3568,6 +3576,27 @@ async function runV14FrameworkVmTests() {
       && bsDom.document.getElementById('v1427StateBadge')?.textContent === 'Paused at limit'
       && bsViewResetCount === 0,
       'V14-26/27 RU->EN switch preserves draft, emits 0 Cyrillic, and never calls bsView(..., true)');
+
+    // Audit regression check: 503 on V14-26 & V14-27 strictly hides ready/empty copy and shows Retry panel
+    backupMode = '503';
+    bsCtx.lang = 'ru';
+    bsCtx.BS14.localize();
+    await bsCtx.v14Backups.refresh();
+    await bsCtx.v14Schedule.load();
+    check(bsDom.document.getElementById('v1426ReadyWrap')?.hidden === true
+      && bsDom.document.getElementById('v1426LoadErr')?.hidden === false
+      && bsDom.document.getElementById('v1426Retry')?.hidden === false
+      && bsDom.document.getElementById('v1426FilesBody')?.children.length === 0
+      && bsDom.document.getElementById('v1427ReadyWrap')?.hidden === true
+      && bsDom.document.getElementById('v1427LoadErr')?.hidden === false
+      && bsDom.document.getElementById('v1427Retry')?.hidden === false,
+      'V14-26/27 503 unavailable strictly hides ready/empty blocks and displays Retry state panels');
+    backupMode = 'empty';
+    await bsCtx.v14Backups.refresh();
+    check(bsDom.document.getElementById('v1426ReadyWrap')?.hidden === false
+      && bsDom.document.getElementById('v1426EmptyBox')?.hidden === false
+      && bsDom.document.getElementById('v1426FilesRegion')?.hidden === true,
+      'V14-26 200 OK empty state shows empty box and hides empty verification table');
   }
 
   // 17) V14-15 (Simulacrum Waves) + V14-17 (Sanctum) + V14-19 (Tempests) in League Hub:
@@ -4300,15 +4329,19 @@ async function runV14FrameworkVmTests() {
     vm.runInContext(drJs, ctx24, { filename: 'death-recap.js' });
     ctx24.mountV1424ChatSummaryBlock(host24, { chatEnabled: true, chatLanguage: 'ru' }, dictionaries.DEATH_RECAP_I18N.ru);
     const prevRu24 = dom24.document.getElementById('v1424Preview')?.textContent || '';
-    const det24Open = dom24.document.getElementById('v1424MoreDetails')?.open;
+    const ruMismatchHidden = dom24.document.getElementById('v1424LangMismatch')?.hidden === true;
     ctx24.lang = 'en';
+    ctx24.mountV1424ChatSummaryBlock(host24, { chatEnabled: true, chatLanguage: 'ru' }, dictionaries.DEATH_RECAP_I18N.en);
+    const enRuMismatchShown = dom24.document.getElementById('v1424LangMismatch')?.hidden === false
+      && (dom24.document.getElementById('v1424LangMismatch')?.textContent || '').includes('differs from UI language');
     ctx24.mountV1424ChatSummaryBlock(host24, { chatEnabled: true, chatLanguage: 'en' }, dictionaries.DEATH_RECAP_I18N.en);
     const enTxt24 = (function walk(n) { return (n.textContent || '') + ' ' + (n.children || []).map(walk).join(' '); })(host24);
-    check(prevRu24.includes('Последний удар — ') && !det24Open
+    check(prevRu24.includes('Последний удар — ') && ruMismatchHidden && enRuMismatchShown
+      && dom24.document.getElementById('v1424LangMismatch')?.hidden === true
       && dom24.document.getElementById('v1424Title')?.textContent === 'Private death summary'
       && dom24.document.getElementById('v1424Preview')?.textContent.includes('Last hit — ')
       && !/[а-яё]/i.test(enTxt24),
-      'V14-24 VM renders closed example details, RU/EN private chat preview, and 0 Cyrillic in EN');
+      'V14-24 VM renders side-by-side preview, explicit language mismatch badge, RU/EN private chat preview, and 0 Cyrillic in EN');
 
     // V14-25 static & VM checks
     const v25FnSlice = chJs.slice(chJs.indexOf('function mountV1425BuildExportCard'), chJs.indexOf('function bindLadderSubtabEvents'));
@@ -4340,15 +4373,20 @@ async function runV14FrameworkVmTests() {
     vm.runInContext(chJs, ctx25, { filename: 'tab-challenges.js' });
     const mockLd25 = { topPreview: [{ name: 'Hero', className: 'Witch', ascendancyName: 'Elementalist', level: 100, paragonLevel: 3 }], snapshotGroups: [] };
     ctx25.mountV1425BuildExportCard(host25, mockLd25, dictionaries.CH_T.ru);
-    const det25Open = dom25.document.getElementById('v1425MoreDetails')?.open;
     const ruTitle25 = dom25.document.getElementById('v1425Title')?.textContent;
+    const hasVisibleControls25 = Boolean(dom25.document.getElementById('v1425CharSelect')
+      && dom25.document.getElementById('v1425SnapSelect')
+      && dom25.document.getElementById('v1425CopyBtn')
+      && !dom25.document.getElementById('v1425MoreDetails'));
+    const ruParagon25 = dom25.document.getElementById('v1425ParagonVal')?.textContent || '';
     ctx25.lang = 'en';
     ctx25.mountV1425BuildExportCard(host25, mockLd25, dictionaries.CH_T.en);
     const enTxt25 = (function walk(n) { return (n.textContent || '') + ' ' + (n.children || []).map(walk).join(' '); })(host25);
-    check(ruTitle25 === 'Экспорт сборки' && !det25Open
+    check(ruTitle25 === 'Экспорт сборки' && hasVisibleControls25
+      && ruParagon25.includes('100') && ruParagon25.includes('+3')
       && dom25.document.getElementById('v1425Title')?.textContent === 'Build export'
       && !/[а-яё]/i.test(enTxt25),
-      'V14-25 VM renders build export card with closed Copy code details and 0 Cyrillic in EN');
+      'V14-25 VM renders immediately visible character/snapshot PoB export controls, Bandit/Paragon preview, and 0 Cyrillic in EN');
 
     // Verify bsCharacterModalHtml handles both bandit-present and legacy null-bandit snapshots in RU & EN
     const csCtx = vm.createContext({ console });
@@ -5780,15 +5818,21 @@ async function runV14FrameworkVmTests() {
       fetch: async (url, opts) => {
         gpFetches.push({ url, signal: opts?.signal });
         if (url.startsWith('/api/portal/summary')) {
-          return { ok: true, status: 200, json: async () => ({ ok: true, portal: { title: 'LocalExile', welcome: '' }, counts: { ladderEnabled: false, dropFeedEnabled: false } }) };
+          return { ok: true, status: 200, json: async () => ({ ok: true, portal: { title: 'LocalExile', welcome: '' }, counts: { ladderEnabled: false, dropFeedEnabled: false, economyFlowsEnabled: true } }) };
         }
         if (url.startsWith('/api/portal/v14/variants')) {
+          const isVest = url.includes('kind=vestigial');
           return {
             ok: true, status: 200,
-            json: async () => ({
-              ok: true, kind: 'foulborn', total: 248, totalRows: 363, page: 1,
-              rows: [{ name: 'Headhunter', changes: [{ from: '+40 to Strength', to: '+80 to Strength' }] }],
-            }),
+            json: async () => isVest
+              ? { ok: true, kind: 'vestigial', total: 426, totalRows: 476, page: 1, rows: [{ name: 'Kaom', changes: [{ to: '+1000 to maximum Life' }] }] }
+              : { ok: true, kind: 'foulborn', total: 248, totalRows: 363, page: 1, rows: [{ name: 'Headhunter', changes: [{ from: '+40 to Strength', to: '+80 to Strength' }] }] },
+          };
+        }
+        if (url.startsWith('/api/trees/graph')) {
+          return {
+            ok: true, status: 200,
+            json: async () => ({ ok: true, nodes: [{ graphId: 26725, name: 'Beef', isNotable: true }] }),
           };
         }
         if (url.startsWith('/api/portal/v14/seeds')) {
@@ -5802,6 +5846,9 @@ async function runV14FrameworkVmTests() {
             }),
           };
         }
+        if (url.startsWith('/api/portal/v14/economy')) {
+          return { ok: false, status: 503, json: async () => ({ ok: false }) };
+        }
         return { ok: true, status: 200, json: async () => ({ ok: true, rows: [], total: 0, page: 1 }) };
       },
     });
@@ -5814,37 +5861,48 @@ async function runV14FrameworkVmTests() {
     vm.runInContext(portalExported, gpCtx, { filename: 'portal.js' });
     await new Promise(r => setTimeout(r, 0));
 
-    // Check #core/variants on portal
+    // Check #core/variants on portal (dual separate counters + side-by-side comparison)
     gpCtx.__portalW2.selectPortalTab('core', { subView: 'variants', force: true, renew: true });
-    await new Promise(r => setTimeout(r, 0));
+    await new Promise(r => setTimeout(r, 5));
     check(gpFetches.some(f => f.url.startsWith('/api/portal/v14/variants'))
       && gpDom.document.getElementById('v1430Title')?.textContent === 'Варианты уникальных предметов'
-      && gpDom.document.getElementById('v1430PortalCount')?.textContent.includes('248'),
-      'Portal #core/variants fetches /api/portal/v14/variants and renders localized items');
+      && gpDom.document.getElementById('v1430PortalCount')?.textContent.includes('248')
+      && (gpDom.document.getElementById('v1430PortalCountFoulborn')?.textContent || '').includes('248')
+      && (gpDom.document.getElementById('v1430PortalCountVestigial')?.textContent || '').includes('426'),
+      'Portal #core/variants fetches /api/portal/v14/variants and shows dual non-summed counters (248/363 and 426/476)');
 
-    // Check #core/seeds on portal (notice visible BEFORE calculation, RU & EN 0 Cyrillic)
-    gpCtx.__portalW2.selectPortalTab('core', { subView: 'seeds', force: true, renew: true });
-    await new Promise(r => setTimeout(r, 0));
+    // Check #trees/seeds on portal (searchable node picker + notice visible BEFORE calculation, RU & EN 0 Cyrillic)
+    gpCtx.__portalW2.selectPortalTab('trees', { subView: 'seeds', force: true, renew: true });
+    await new Promise(r => setTimeout(r, 5));
     check(gpDom.document.getElementById('v1431Title')?.textContent === 'Самоцветы Бездны'
+      && gpDom.document.getElementById('v1431PortalNodeSearch') !== null
       && gpDom.document.getElementById('v1431PortalNotice')?.textContent.includes('Если узел затронут'),
-      'Portal #core/seeds shows "Если узел затронут" notice BEFORE calculation');
+      'Portal #trees/seeds shows passive node picker and "Если узел затронут" notice BEFORE calculation');
 
     gpCtx.__portalW2.setLang('en');
-    await new Promise(r => setTimeout(r, 0));
+    await new Promise(r => setTimeout(r, 5));
     const gpEnSeeds = walkDomW2(gpDom.document.getElementById('v1431'));
     check(!/[а-яё]/i.test(gpEnSeeds)
       && gpDom.document.getElementById('v1431Title')?.textContent === 'Abyss jewels'
       && gpDom.document.getElementById('v1431PortalNotice')?.textContent.includes('If affected'),
-      'Portal #core/seeds EN shows "If affected" with 0 Cyrillic');
+      'Portal #trees/seeds EN shows "If affected" with 0 Cyrillic');
+
+    // Check #dropfeed/economy on portal error (503) strictly hides table & 1/1 pager and shows Retry button
+    gpCtx.__portalW2.selectPortalTab('dropfeed', { subView: 'economy', force: true, renew: true });
+    await new Promise(r => setTimeout(r, 5));
+    check(gpDom.document.getElementById('v1441PortalRegion')?.hidden === true
+      && gpDom.document.getElementById('v1441PortalPager')?.hidden === true
+      && gpDom.document.getElementById('v1441PortalRetry') !== null,
+      'Portal #dropfeed/economy hides table header & 1/1 pager on unavailable/error and shows Retry');
 
     // Portal Ctrl+K finds both Variants & Jewels without jumping to admin
     gpDom.jumpQuery.value = 'jewels';
     gpCtx.__portalW2.filterTabs();
-    check(gpDom.jumpList.children.some(b => b.textContent.includes('Jewels')),
-      'Portal Ctrl+K finds #core/seeds in EN');
+    check(gpDom.jumpList.children.some(b => b.textContent.toLowerCase().includes('jewels')),
+      'Portal Ctrl+K finds #trees/seeds in EN');
     gpDom.jumpQuery.value = 'variants';
     gpCtx.__portalW2.filterTabs();
-    check(gpDom.jumpList.children.some(b => b.textContent.includes('Variants')),
+    check(gpDom.jumpList.children.some(b => b.textContent.toLowerCase().includes('variants')),
       'Portal Ctrl+K finds #core/variants in EN');
   }
 
@@ -6574,7 +6632,8 @@ async function runV14FrameworkVmTests() {
         const title = doc3.getElementById('v14'+n+'Title')?.textContent;
         check(title && /[а-яё]/i.test(title) === (locale === 'ru') && (locale !== 'en' || !/[а-яё]/i.test(walkB2(card))),
           'V14-'+n+' localized '+locale);
-        if (n===43) check(!walkB2(card).includes('SecretOwner') && !walkB2(card).includes('privateA'),'V14-43 private storefront');
+        if (n===43) check(!walkB2(card).includes('SecretOwner') && !walkB2(card).includes('privateA')
+          && !doc3.getElementById('v1443More'),'V14-43 private storefront hides owner and omits Skipped block when 0');
         if (n===44) {
           const before = b2w3Resets;
           const accept = card.querySelectorAll('input').find(e=>e.type==='checkbox');
@@ -6593,7 +6652,11 @@ async function runV14FrameworkVmTests() {
           const reset = b2w3Resets;
           let select = card.querySelector('select');
           select.value = '0'; select.onchange(); await tick();
-          check(walkB2(card).includes('PreviousTab'),'V14-45 first snapshot');
+          check(walkB2(card).includes('PreviousTab')
+            && doc3.getElementById('v1445More') !== null
+            && doc3.getElementById('v1445Grid') !== null
+            && doc3.getElementById('v1445GuildState') !== null,
+            'V14-45 opens saved items list by default beside interactive grid with guild status');
           select = card.querySelector('select'); select.value = '1'; select.onchange();
           check(!walkB2(card).includes('PreviousTab') && b2w3Resets===reset,'V14-45 immediate clearing, local cancellation');
           b2w3Ctx.BS14.leave();
@@ -6612,6 +6675,9 @@ async function runV14FrameworkVmTests() {
     check(order48.includes('Beta') && order48.indexOf('Beta') < order48.indexOf('Alpha') &&
       b2Dom.document.activeElement?.id==='v1448Move3x0x1' && b2w3Resets===depResets,
       'V14-48 keyboard reorder retains focus and shared view');
+    view48.resetOnLogout();
+    check(!walkB2(depRoot).includes('Alpha') && depRoot.querySelector('input').disabled,
+      'V14-48 resetOnLogout clears local binding and disables order controls');
     view48.leave();
     check(!walkB2(depRoot).includes('Alpha'),'V14-48 leaving removes private rows');
     check(b2w3Ctx.v14Flows.isDirty() && b2w3Ctx.v14Cards.isDirty(),'Private navigation preserves adjacent balance drafts');

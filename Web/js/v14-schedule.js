@@ -10,12 +10,17 @@ const V14_SCHEDULE_I18N = {
     enable: 'Включить',
     refresh: 'Обновить',
     retry: 'Повторить',
+    modeScheduleNote: 'Автоматическое копирование по таймеру и остановка по квоте каталогов.',
+    openManualBtn: '← Ручные копии и проверка баз',
     localOnlyBadge: 'Только локальный оператор',
     stateOff: 'Выключено',
     stateScheduled: 'По расписанию',
     statePausedLimit: 'Пауза по лимиту',
     stateRunning: 'Выполняется',
     stateRetry: 'Повтор после ошибки',
+    stateUnavailable: 'Сервис недоступен',
+    stateError: 'Ошибка загрузки',
+    stateLocalOnly: 'Ограничено локальным оператором',
     limitBanner: 'Пауза по лимиту: достигнут предел каталогов резервных копий (включая неполные). Старые копии не удаляются автоматически — после освобождения места вручную расписание возобновится.',
     quotaHead: 'Каталоги копий',
     quotaPolicy: 'Достижение предела ставит расписание на паузу и не удаляет существующие копии.',
@@ -29,6 +34,9 @@ const V14_SCHEDULE_I18N = {
     dueNow: 'Готово к запуску на следующем тике',
     retryNote: 'Последний плановый запуск завершился ошибкой — повтор запланирован через 30 минут.',
     errLoad: 'Не удалось загрузить расписание резервного копирования.',
+    errLoadSub: 'Сервер не вернул текущее состояние расписания. Повторите запрос позже.',
+    errUnavailable: 'Служба расписания копий недоступна.',
+    errUnavailableSub: 'Сервис резервного копирования временно отключён. Настройки скрыты до восстановления ответа.',
     errInterval: 'Введите целое число часов от 1 до 168.',
     errMaxSets: 'Введите целое число предельного количества копий от 1 до 100.',
     errConflict: 'Расписание изменилось в другой вкладке. Обновите панель и повторите сохранение.',
@@ -46,12 +54,17 @@ const V14_SCHEDULE_I18N = {
     enable: 'Enable',
     refresh: 'Refresh',
     retry: 'Retry',
+    modeScheduleNote: 'Automatic scheduled backups with quota pause and zero auto-deletion.',
+    openManualBtn: '← Manual backups & DB verification',
     localOnlyBadge: 'Local operator only',
     stateOff: 'Disabled',
     stateScheduled: 'Scheduled',
     statePausedLimit: 'Paused at limit',
     stateRunning: 'Running',
     stateRetry: 'Retry scheduled',
+    stateUnavailable: 'Service unavailable',
+    stateError: 'Load error',
+    stateLocalOnly: 'Local operator required',
     limitBanner: 'Paused at limit: the backup directory limit (including incomplete sets) has been reached. Existing backups are never deleted automatically — free space manually to resume.',
     quotaHead: 'Backup sets',
     quotaPolicy: 'Reaching the limit pauses automation and never deletes existing backups.',
@@ -65,6 +78,9 @@ const V14_SCHEDULE_I18N = {
     dueNow: 'Due on next scheduler check',
     retryNote: 'The last scheduled run failed — a retry is scheduled 30 minutes later.',
     errLoad: 'Could not load backup schedule.',
+    errLoadSub: 'The server did not return current schedule status. Retry shortly.',
+    errUnavailable: 'Backup schedule service is unavailable.',
+    errUnavailableSub: 'The backup service is temporarily offline. Controls are hidden until status recovers.',
     errInterval: 'Enter a whole number of hours from 1 to 168.',
     errMaxSets: 'Enter a whole number backup limit from 1 to 100.',
     errConflict: 'Schedule settings changed elsewhere. Refresh this panel and try again.',
@@ -89,6 +105,7 @@ const v14Schedule = (() => {
   let loading = false;
   let saving = false;
   let loadFailed = false;
+  let viewState = 'loading'; // 'loading' | 'ready' | 'unavailable' | 'local_only' | 'error'
   let navRegistered = false;
   let activeSignal = undefined;
   let rootEl = null;
@@ -122,10 +139,6 @@ const v14Schedule = (() => {
   function byId(id) {
     if (typeof $ === 'function') return $(id);
     return typeof document !== 'undefined' ? document.getElementById(id) : null;
-  }
-
-  function setStyle(el, props) {
-    if (el && el.style && props) Object.assign(el.style, props);
   }
 
   function configToDraft(cfg) {
@@ -258,14 +271,15 @@ const v14Schedule = (() => {
       titleEl.id = 'v1427Title';
       titleEl.setAttribute('tabindex', '-1');
     }
-    setStyle(titleEl, { margin: '0' });
+    titleEl.className = 'bsu-title';
 
     const hdrBar = document.createElement('div');
-    hdrBar.className = 'v14-tools';
-    setStyle(hdrBar, { justifyContent: 'space-between', marginBottom: '10px' });
+    hdrBar.className = 'bsu-header';
 
     const titleGroup = document.createElement('div');
-    titleGroup.className = 'v14-tools';
+    titleGroup.className = 'bsu-header-main';
+    const titleRow = document.createElement('div');
+    titleRow.className = 'v14-tools';
 
     const stateBadge = document.createElement('span');
     stateBadge.id = 'v1427StateBadge';
@@ -275,12 +289,14 @@ const v14Schedule = (() => {
     localBadge.id = 'v1427LocalBadge';
     localBadge.className = 'badge';
 
-    titleGroup.append(titleEl, stateBadge, localBadge);
+    titleRow.append(titleEl, stateBadge, localBadge);
+    titleGroup.append(titleRow);
 
     const ctlGroup = document.createElement('div');
-    ctlGroup.className = 'v14-tools';
+    ctlGroup.className = 'bsu-header-actions';
 
     const onWrap = document.createElement('label');
+    onWrap.id = 'v1427OnWrap';
     onWrap.className = 'v14-tools';
     const onInput = document.createElement('input');
     onInput.id = 'v1427On';
@@ -298,39 +314,60 @@ const v14Schedule = (() => {
     ctlGroup.append(onWrap, refreshBtn);
     hdrBar.append(titleGroup, ctlGroup);
 
-    // Load error banner with single Retry button.
+    // Mode strip linking back to manual backups.
+    const modeStrip = document.createElement('div');
+    modeStrip.className = 'bsu-mode-strip';
+    const modeNote = document.createElement('span');
+    modeNote.id = 'v1427ModeNote';
+    const openManualBtn = document.createElement('button');
+    openManualBtn.id = 'v1427OpenManual';
+    openManualBtn.type = 'button';
+    openManualBtn.className = 'btn-sm';
+    openManualBtn.onclick = () => {
+      if (typeof BS14 !== 'undefined' && typeof BS14.select === 'function') {
+        BS14.select('access', 'backups');
+      }
+    };
+    modeStrip.append(modeNote, openManualBtn);
+
+    // Dedicated state panel for loading / unavailable (503) / local_only (403) / error.
     const errBox = document.createElement('div');
     errBox.id = 'v1427LoadErr';
-    errBox.className = 'warn-banner';
+    errBox.className = 'bsu-state-panel bsu-state-panel--error';
     errBox.setAttribute('role', 'alert');
-    setStyle(errBox, { marginBottom: '10px' });
     errBox.hidden = true;
-    const errRow = document.createElement('div');
-    errRow.className = 'v14-tools';
-    setStyle(errRow, { justifyContent: 'space-between' });
-    const errText = document.createElement('span');
+    const errBody = document.createElement('div');
+    errBody.className = 'bsu-state-panel-body';
+    const errText = document.createElement('div');
     errText.id = 'v1427LoadErrText';
+    errText.className = 'bsu-state-panel-title';
+    const errSub = document.createElement('div');
+    errSub.id = 'v1427LoadErrSub';
+    errSub.className = 'bsu-state-panel-sub';
+    errBody.append(errText, errSub);
     const retryBtn = document.createElement('button');
     retryBtn.id = 'v1427Retry';
     retryBtn.type = 'button';
     retryBtn.className = 'btn-sm';
-    errRow.append(errText, retryBtn);
-    errBox.append(errRow);
+    errBox.append(errBody, retryBtn);
+
+    // Ready content wrapper (hidden when service is unavailable / errored / loading).
+    const readyWrap = document.createElement('div');
+    readyWrap.id = 'v1427ReadyWrap';
 
     // Paused-at-limit banner (shown when serverState === 'paused_limit').
     const limitBanner = document.createElement('div');
     limitBanner.id = 'v1427LimitBanner';
     limitBanner.className = 'warn-banner';
     limitBanner.setAttribute('role', 'status');
-    setStyle(limitBanner, { marginBottom: '10px' });
     limitBanner.hidden = true;
 
     // Main 3-column grid: Interval in hours | Backup limit | Quota summary.
     const row = document.createElement('div');
-    row.className = 'v14-row';
-    setStyle(row, { marginBottom: '12px' });
+    row.className = 'bsu-sched-inputs';
 
     const intLabel = document.createElement('label');
+    intLabel.className = 'bsu-sched-field';
     const intTitle = document.createElement('span');
     intTitle.id = 'v1427Main';
     const intInput = document.createElement('input');
@@ -346,11 +383,12 @@ const v14Schedule = (() => {
     const intErr = document.createElement('small');
     intErr.id = 'v1427IntervalErr';
     intErr.setAttribute('role', 'alert');
-    setStyle(intErr, { color: 'var(--danger)' });
+    intErr.style.color = 'var(--danger)';
     intErr.hidden = true;
     intLabel.append(intTitle, intInput, intHint, intErr);
 
     const maxLabel = document.createElement('label');
+    maxLabel.className = 'bsu-sched-field';
     const maxTitle = document.createElement('span');
     maxTitle.id = 'v1427Second';
     const maxInput = document.createElement('input');
@@ -366,20 +404,21 @@ const v14Schedule = (() => {
     const maxErr = document.createElement('small');
     maxErr.id = 'v1427MaxSetsErr';
     maxErr.setAttribute('role', 'alert');
-    setStyle(maxErr, { color: 'var(--danger)' });
+    maxErr.style.color = 'var(--danger)';
     maxErr.hidden = true;
     maxLabel.append(maxTitle, maxInput, maxHint, maxErr);
 
     const quotaTile = document.createElement('div');
-    quotaTile.className = 'kpi-tile';
+    quotaTile.className = 'bsu-backup-tile';
     const quotaHead = document.createElement('strong');
     quotaHead.id = 'v1427QuotaHead';
+    quotaHead.className = 'bsu-backup-tile-lbl';
     const quotaVal = document.createElement('div');
     quotaVal.id = 'v1427QuotaVal';
-    quotaVal.className = 'mono';
+    quotaVal.className = 'bsu-backup-tile-val mono';
     const quotaPolicy = document.createElement('div');
     quotaPolicy.id = 'v1427QuotaPolicy';
-    quotaPolicy.className = 'muted';
+    quotaPolicy.className = 'bsu-backup-tile-meta';
     quotaTile.append(quotaHead, quotaVal, quotaPolicy);
 
     row.append(intLabel, maxLabel, quotaTile);
@@ -389,10 +428,10 @@ const v14Schedule = (() => {
     details.id = 'v1427Details';
     const summary = document.createElement('summary');
     summary.id = 'v1427More';
-    setStyle(summary, { cursor: 'pointer' });
+    summary.style.cursor = 'pointer';
 
     const detailsBody = document.createElement('div');
-    setStyle(detailsBody, { marginTop: '8px' });
+    detailsBody.style.marginTop = '8px';
 
     const offNote = document.createElement('div');
     offNote.id = 'v1427OffNote';
@@ -400,37 +439,40 @@ const v14Schedule = (() => {
 
     const nextWrap = document.createElement('div');
     nextWrap.id = 'v1427NextWrap';
-    nextWrap.className = 'v14-row';
+    nextWrap.className = 'bsu-backup-grid';
     nextWrap.hidden = true;
 
     const utcTile = document.createElement('div');
-    utcTile.className = 'kpi-tile';
+    utcTile.className = 'bsu-backup-tile';
     const utcLbl = document.createElement('strong');
     utcLbl.id = 'v1427NextUtcLbl';
+    utcLbl.className = 'bsu-backup-tile-lbl';
     const utcVal = document.createElement('div');
     utcVal.id = 'v1427NextUtcVal';
-    utcVal.className = 'mono';
+    utcVal.className = 'bsu-backup-tile-val mono';
     utcTile.append(utcLbl, utcVal);
 
     const locTile = document.createElement('div');
-    locTile.className = 'kpi-tile';
+    locTile.className = 'bsu-backup-tile';
     const locLbl = document.createElement('strong');
     locLbl.id = 'v1427NextLocalLbl';
+    locLbl.className = 'bsu-backup-tile-lbl';
     const locVal = document.createElement('div');
     locVal.id = 'v1427NextLocalVal';
-    locVal.className = 'mono';
+    locVal.className = 'bsu-backup-tile-val mono';
     locTile.append(locLbl, locVal);
 
     const remTile = document.createElement('div');
-    remTile.className = 'kpi-tile';
+    remTile.className = 'bsu-backup-tile';
     const remLbl = document.createElement('strong');
     remLbl.id = 'v1427CountdownLbl';
+    remLbl.className = 'bsu-backup-tile-lbl';
     const remVal = document.createElement('div');
     remVal.id = 'v1427CountdownVal';
-    remVal.className = 'mono';
+    remVal.className = 'bsu-backup-tile-val mono';
     const retryNote = document.createElement('div');
     retryNote.id = 'v1427RetryNote';
-    retryNote.className = 'muted';
+    retryNote.className = 'bsu-backup-tile-meta';
     retryNote.hidden = true;
     remTile.append(remLbl, remVal, retryNote);
 
@@ -438,7 +480,8 @@ const v14Schedule = (() => {
     detailsBody.append(offNote, nextWrap);
     details.append(summary, detailsBody);
 
-    root.replaceChildren(hdrBar, errBox, limitBanner, row, details);
+    readyWrap.append(limitBanner, row, details);
+    root.replaceChildren(hdrBar, modeStrip, errBox, readyWrap);
 
     // Wire events once.
     onInput.onchange = () => {
@@ -480,11 +523,12 @@ const v14Schedule = (() => {
     setTxt('v1427Main', t.main);
     setTxt('v1427Second', t.second);
     setTxt('v1427More', t.more);
+    setTxt('v1427ModeNote', t.modeScheduleNote);
+    setTxt('v1427OpenManual', t.openManualBtn);
     setTxt('v1427OnLbl', t.enable);
     setTxt('v1427RefreshBtn', t.refresh);
     setTxt('v1427Retry', t.retry);
     setTxt('v1427LocalBadge', t.localOnlyBadge);
-    setTxt('v1427LoadErrText', t.errLoad);
     setTxt('v1427LimitBanner', t.limitBanner);
     setTxt('v1427QuotaHead', t.quotaHead);
     setTxt('v1427QuotaPolicy', t.quotaPolicy);
@@ -506,6 +550,11 @@ const v14Schedule = (() => {
     const t = st();
     const badge = byId('v1427StateBadge');
     const errBox = byId('v1427LoadErr');
+    const errText = byId('v1427LoadErrText');
+    const errSub = byId('v1427LoadErrSub');
+    const retryBtn = byId('v1427Retry');
+    const readyWrap = byId('v1427ReadyWrap');
+    const onWrap = byId('v1427OnWrap');
     const limitBanner = byId('v1427LimitBanner');
     const quotaVal = byId('v1427QuotaVal');
     const offNote = byId('v1427OffNote');
@@ -515,17 +564,66 @@ const v14Schedule = (() => {
     const remVal = byId('v1427CountdownVal');
     const retryNote = byId('v1427RetryNote');
 
-    if (errBox) errBox.hidden = !loadFailed;
+    const isNonReady = viewState !== 'ready';
+    if (readyWrap) readyWrap.hidden = isNonReady;
+    if (onWrap) onWrap.hidden = isNonReady;
+    setControlsLocked(saving || isNonReady);
 
-    const badgeText = loading && !loaded ? t.loading : stateLabel(serverState);
+    if (errBox) {
+      errBox.hidden = !isNonReady;
+      if (viewState === 'loading') {
+        errBox.className = 'bsu-state-panel';
+        errBox.setAttribute('role', 'status');
+        if (errText) errText.textContent = t.loading;
+        if (errSub) errSub.textContent = '';
+        if (retryBtn) retryBtn.hidden = true;
+      } else if (viewState === 'unavailable') {
+        errBox.className = 'bsu-state-panel bsu-state-panel--warn';
+        errBox.setAttribute('role', 'alert');
+        if (errText) errText.textContent = t.errUnavailable;
+        if (errSub) errSub.textContent = t.errUnavailableSub;
+        if (retryBtn) retryBtn.hidden = false;
+      } else if (viewState === 'local_only') {
+        errBox.className = 'bsu-state-panel bsu-state-panel--warn';
+        errBox.setAttribute('role', 'alert');
+        if (errText) errText.textContent = t.stateLocalOnly;
+        if (errSub) errSub.textContent = t.errLocalOnly;
+        if (retryBtn) retryBtn.hidden = true;
+      } else if (viewState === 'error') {
+        errBox.className = 'bsu-state-panel bsu-state-panel--error';
+        errBox.setAttribute('role', 'alert');
+        if (errText) errText.textContent = t.errLoad;
+        if (errSub) errSub.textContent = t.errLoadSub;
+        if (retryBtn) retryBtn.hidden = false;
+      } else {
+        if (errText) errText.textContent = '';
+        if (errSub) errSub.textContent = '';
+      }
+    }
+
+    const badgeText = viewState === 'loading'
+      ? t.loading
+      : viewState === 'unavailable'
+        ? t.stateUnavailable
+        : viewState === 'local_only'
+          ? t.stateLocalOnly
+          : viewState === 'error'
+            ? t.stateError
+            : stateLabel(serverState);
     if (badge) {
       badge.textContent = badgeText;
       badge.className = 'badge'
-        + (serverState === 'paused_limit' || serverState === 'retry' || serverState === 'running'
+        + (isNonReady || serverState === 'paused_limit' || serverState === 'retry' || serverState === 'running'
           ? ' warn'
           : serverState === 'scheduled'
             ? ' ok'
             : '');
+    }
+
+    if (isNonReady) {
+      if (limitBanner) limitBanner.hidden = true;
+      if (nextWrap) nextWrap.hidden = true;
+      return;
     }
 
     const isPausedLimit = serverState === 'paused_limit';
@@ -570,6 +668,7 @@ const v14Schedule = (() => {
       || (activeSignal && !activeSignal.aborted ? activeSignal : undefined);
 
     loading = true;
+    if (!loaded) viewState = 'loading';
     renderState();
 
     const reqOpts = sig ? { signal: sig } : undefined;
@@ -579,9 +678,12 @@ const v14Schedule = (() => {
     loading = false;
     if (!res || !res.ok || !res.data || res.data.ok !== true) {
       loadFailed = true;
-      const errTxt = byId('v1427LoadErrText');
-      if (errTxt && res && res.status === 403 && res.data?.code === 'local_only') {
-        errTxt.textContent = st().errLocalOnly;
+      if (res && res.status === 403 && res.data?.code === 'local_only') {
+        viewState = 'local_only';
+      } else if (res && (res.status === 503 || res.data?.code === 'unavailable')) {
+        viewState = 'unavailable';
+      } else {
+        viewState = 'error';
       }
       renderState();
       return false;
@@ -599,6 +701,7 @@ const v14Schedule = (() => {
     saved = configToDraft(d.config);
     loaded = true;
     loadFailed = false;
+    viewState = 'ready';
 
     if (!keepDraft) {
       draft = structuredClone(saved);
@@ -618,7 +721,7 @@ const v14Schedule = (() => {
   }
 
   async function save() {
-    if (saving || typeof apiRequest !== 'function') return false;
+    if (saving || viewState !== 'ready' || typeof apiRequest !== 'function') return false;
     const v = validateDraft(true);
     if (!v.ok) return false;
 
@@ -648,7 +751,9 @@ const v14Schedule = (() => {
           ? t.errConflict
           : code === 'local_only'
             ? t.errLocalOnly
-            : (res?.message || t.errSave);
+            : code === 'unavailable' || res?.status === 503
+              ? t.errUnavailable
+              : t.errSave;
         if (typeof toast === 'function') toast(msg, 'err');
         return false;
       }
@@ -664,6 +769,7 @@ const v14Schedule = (() => {
       draft = structuredClone(accepted);
       loaded = true;
       loadFailed = false;
+      viewState = 'ready';
 
       syncInputsFromDraft();
       validateDraft(false);
@@ -677,7 +783,7 @@ const v14Schedule = (() => {
       return true;
     } finally {
       saving = false;
-      setControlsLocked(false);
+      setControlsLocked(viewState !== 'ready');
     }
   }
 
@@ -746,6 +852,7 @@ const v14Schedule = (() => {
       loaded,
       loading,
       loadFailed,
+      viewState,
       active,
       version,
       serverState,

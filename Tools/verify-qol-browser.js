@@ -1218,26 +1218,34 @@ async function main() {
         assert(await js(`document.querySelectorAll('#panelChallenges .bs-subtab')[0].id === 'chSubBtnLadder'`), 'Ladder subtab must be first in order on 7075');
         await until(`document.querySelector('[data-ld-admin-inspect="SmokeExile"]') !== null`, 'admin ladder Inspect button');
         await click('#chSubBtnBuilds');
-        await until(`document.querySelector('#v1425Card') !== null && document.querySelector('#v1425Title') !== null`, 'V14-25 Build export card renders inside #challenges/ladder');
+        await until(`document.querySelector('#v1425Card') !== null && document.querySelector('#v1425Title') !== null`, 'V14-25 Build export card renders inside #players/builds');
         const v1425Meta = await js(`(() => ({
           title: document.querySelector('#v1425Title')?.textContent?.trim() || '',
-          moreOpen: !!document.querySelector('#v1425MoreDetails')?.open,
+          hasControls: document.querySelector('#v1425CopyBtn') !== null && document.querySelector('#v1425CharSelect') !== null,
           overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
           hasCyr: /[А-Яа-яЁё]/.test(document.querySelector('#v1425Card')?.innerText || '')
         }))()`);
-        assert(v1425Meta.title.length > 0 && !v1425Meta.moreOpen && !v1425Meta.overflow && (lang === 'ru' || !v1425Meta.hasCyr),
-          'V14-25 card must render closed Copy code details, no overflow, 0 Cyrillic in EN: ' + JSON.stringify(v1425Meta));
+        assert(v1425Meta.title.length > 0 && v1425Meta.hasControls && !v1425Meta.overflow && (lang === 'ru' || !v1425Meta.hasCyr),
+          'V14-25 card must render visible PoB export controls, no overflow, 0 Cyrillic in EN: ' + JSON.stringify(v1425Meta));
         await click('#chSubBtnDeathRecap');
-        await until(`document.querySelector('#v1424Card') !== null && document.querySelector('#drChatEnabled') !== null`, 'V14-24 private death summary renders inside #challenges/deathrecap');
-        const v1424Meta = await js(`(() => ({
-          title: document.querySelector('#v1424Title')?.textContent?.trim() || '',
-          moreOpen: !!document.querySelector('#v1424MoreDetails')?.open,
-          chatOn: !!document.querySelector('#drChatEnabled')?.checked,
-          overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
-          hasCyr: /[А-Яа-яЁё]/.test(document.querySelector('#panelChallenges')?.innerText || '')
-        }))()`);
-        assert(v1424Meta.title.length > 0 && !v1424Meta.moreOpen && !v1424Meta.chatOn && !v1424Meta.overflow && (lang === 'ru' || !v1424Meta.hasCyr),
-          'V14-24 block must render neutral off with closed example details, no overflow, 0 Cyrillic in EN: ' + JSON.stringify(v1424Meta));
+        await until(`document.querySelector('#v1424Card') !== null && document.querySelector('#drChatEnabled') !== null`, 'V14-24 private death summary renders inside #players/deaths');
+        const v1424Meta = await js(`(() => {
+          const clone = document.querySelector('#panelChallenges')?.cloneNode(true);
+          clone?.querySelectorAll('[data-v1424-sample-lang="ru"]').forEach(el => el.remove());
+          return {
+            title: document.querySelector('#v1424Title')?.textContent?.trim() || '',
+            previewVisible: document.querySelector('#v1424PreviewBox') !== null,
+            mismatchVisible: document.querySelector('#v1424LangMismatch')?.hidden === false,
+            chatLang: document.querySelector('#drChatLang')?.value || 'ru',
+            chatOn: !!document.querySelector('#drChatEnabled')?.checked,
+            overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+            hasCyrChrome: /[А-Яа-яЁё]/.test(clone?.innerText || '')
+          };
+        })()`);
+        assert(v1424Meta.title.length > 0 && v1424Meta.previewVisible && !v1424Meta.chatOn && !v1424Meta.overflow
+          && (v1424Meta.chatLang === lang ? !v1424Meta.mismatchVisible : v1424Meta.mismatchVisible)
+          && (lang === 'ru' || !v1424Meta.hasCyrChrome),
+          'V14-24 block must render side-by-side preview, mismatch badge when chatLanguage != UI lang, no overflow, 0 Cyrillic in EN chrome: ' + JSON.stringify(v1424Meta));
         await click('#chSubBtnLadder');
         await until(`document.querySelector('[data-ld-admin-inspect="SmokeExile"]') !== null`, 'returned to admin ladder subtab');
         await click('[data-ld-admin-inspect="SmokeExile"]');
@@ -3526,29 +3534,35 @@ async function main() {
         assert(contentMeta.selectCount === 2 && contentMeta.allSelectsOk, 'Content readiness <select> elements must not be vertically clipped: ' + JSON.stringify(contentMeta));
         assert(!contentMeta.hasMojibake && !contentMeta.hasRawMdPath, 'Content readiness must not contain Â§ or raw .md# paths');
 
-        // 2c) Wave 2 guest portal screens (#core/variants & #core/seeds)
+        // 2c) Wave 2 / UI-3B guest portal screens (#core/variants & #trees/seeds)
         await click('[data-portal-v14-subtabs="core"] [data-portal-v14-sub="variants"]');
         await until(`document.querySelector('#v1430Title') !== null && (document.querySelector('#v1430PortalCount')?.textContent || '').trim().length > 0`, 'guest #core/variants loaded');
         const gVarMeta = await js(`({
           hash: location.hash,
           title: document.querySelector('#v1430Title')?.textContent?.trim() || '',
           count: document.querySelector('#v1430PortalCount')?.textContent?.trim() || '',
+          hasFoulbornCounter: document.querySelector('#v1430PortalCountFoulborn') !== null,
+          hasVestigialCounter: document.querySelector('#v1430PortalCountVestigial') !== null,
           cyr: (document.querySelector('#v1430')?.innerText.match(/[\\u0400-\\u04FF]+/g) || []).length
         })`);
-        assert(gVarMeta.hash === '#core/variants' && gVarMeta.title.length > 0 && gVarMeta.count.includes('248') && (lang !== 'en' || gVarMeta.cyr === 0),
+        assert(gVarMeta.hash === '#core/variants' && gVarMeta.title.length > 0 && gVarMeta.count.includes('248')
+          && gVarMeta.hasFoulbornCounter && gVarMeta.hasVestigialCounter && (lang !== 'en' || gVarMeta.cyr === 0),
           'Guest #core/variants check failed: ' + JSON.stringify(gVarMeta));
 
-        await click('[data-portal-v14-subtabs="core"] [data-portal-v14-sub="seeds"]');
-        await until(`document.querySelector('#v1431Title') !== null && (document.querySelector('#v1431PortalNotice')?.textContent || '').trim().length > 0`, 'guest #core/seeds loaded');
+        await click('[data-ptab="trees"]');
+        await until(`document.querySelector('[data-portal-v14-subtabs="trees"] [data-portal-v14-sub="seeds"]') !== null`, 'guest Trees sub-bar with Abyss Jewels rendered');
+        await click('[data-portal-v14-subtabs="trees"] [data-portal-v14-sub="seeds"]');
+        await until(`document.querySelector('#v1431Title') !== null && (document.querySelector('#v1431PortalNotice')?.textContent || '').trim().length > 0`, 'guest #trees/seeds loaded');
         const gSeedMeta = await js(`({
           hash: location.hash,
+          hasPicker: document.querySelector('#v1431PortalNodeSearch') !== null,
           notice: document.querySelector('#v1431PortalNotice')?.textContent?.trim() || '',
           cyr: (document.querySelector('#v1431')?.innerText.match(/[\\u0400-\\u04FF]+/g) || []).length
         })`);
-        assert(gSeedMeta.hash === '#core/seeds'
+        assert(gSeedMeta.hash === '#trees/seeds' && gSeedMeta.hasPicker
           && gSeedMeta.notice.includes(lang === 'ru' ? 'Если узел затронут' : 'If affected')
           && (lang !== 'en' || gSeedMeta.cyr === 0),
-          'Guest #core/seeds check failed: ' + JSON.stringify(gSeedMeta));
+          'Guest #trees/seeds check failed: ' + JSON.stringify(gSeedMeta));
 
         // 2g) Guest 8th tab (Drop Feed) mounts cleanly with 0 errors and no horizontal overflow
         await click('[data-ptab="dropfeed"]');

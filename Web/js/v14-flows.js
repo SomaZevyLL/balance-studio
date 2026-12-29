@@ -4,25 +4,37 @@ const V14_FLOWS_I18N = {
   ru: {
     btn: 'Баланс находок',
     title: 'Баланс находок',
+    subtitle: 'Управление сбором почасовой статистики и публикацией анонимной сводки на гостевой портал :7076.',
+    controlsTitle: 'Управление сбором и публикацией',
+    reportTitle: 'Почасовой отчёт',
     main: 'Поднято',
     second: 'Продано торговцу',
     more: 'Изменение золота',
-    on: 'Включить',
+    goldSub: 'уже включает подбор',
+    on: 'Включить сбор',
     preview: 'Примерить',
     refresh: 'Обновить',
     retry: 'Повторить',
-    publishLbl: 'Публиковать сводку гостям',
+    publishLbl: 'Публиковать сводку гостям (:7076)',
     hoursLbl: 'Окно истории (ч)',
-    search: 'Поиск',
-    searchPh: 'Фильтр предметов…',
+    hourFilterLbl: 'Час (UTC)',
+    allHours: 'Все часы',
+    search: 'Предмет',
+    searchPh: 'Фильтр по названию или тиру…',
     previous: 'Назад',
     next: 'Далее',
-    noResults: 'Ничего не найдено',
+    noResults: 'По текущим фильтрам строк не найдено.',
+    stateDisabledTitle: 'Сбор баланса находок выключен',
+    stateDisabledSub: 'Включите сбор в блоке управления выше и сохраните настройки, чтобы собирать почасовые данные.',
+    stateEmptyTitle: 'За выбранное окно данных пока нет',
+    stateEmptySub: 'Строки появятся после завершённых игровых событий подбора, продаж, крафта или замеров золота.',
+    stateErrTitle: 'Не удалось загрузить баланс находок',
+    stateErrSub: 'Проверьте доступность сервера и повторите запрос.',
     statusOff: 'Выключено',
     statusOn: 'Сбор активен',
     statusPub: 'Сбор и публикация',
     privacyNote: 'Настройки приватны и исключены из профилей и гостевых заметок. Гости видят только завершённые UTC-часы с 5 и более разными аккаунтами без имён.',
-    goldNote: 'Изменение золота уже включает подобранное золото и не суммируется с ним. Разрывы между замерами (выход игрока) начинают новую базу.',
+    goldNote: 'Δ золота уже включает подобранное золото — не суммируйте его со строками подбора. Разрывы между замерами (выход игрока) начинают новую базу.',
     goldGapWarn: 'Зафиксированы разрывы выборки золота — для отключённых аккаунтов база сбрасывалась.',
     coverageTitle: 'Охват источников',
     covPicked: 'Подбор с земли',
@@ -55,25 +67,37 @@ const V14_FLOWS_I18N = {
   en: {
     btn: 'Economy flows',
     title: 'Economy flows',
+    subtitle: 'Manage hourly flow collection and anonymous guest portal (:7076) publication.',
+    controlsTitle: 'Collection & publication settings',
+    reportTitle: 'Hourly report',
     main: 'Picked up',
     second: 'Sold to vendor',
     more: 'Gold change',
-    on: 'Enable',
+    goldSub: 'already includes pickups',
+    on: 'Enable collection',
     preview: 'Preview',
     refresh: 'Refresh',
     retry: 'Retry',
-    publishLbl: 'Publish guest summary',
+    publishLbl: 'Publish guest summary (:7076)',
     hoursLbl: 'History window (h)',
-    search: 'Search',
-    searchPh: 'Filter items…',
+    hourFilterLbl: 'Hour (UTC)',
+    allHours: 'All hours',
+    search: 'Item',
+    searchPh: 'Filter by item or tier…',
     previous: 'Previous',
     next: 'Next',
-    noResults: 'No results',
+    noResults: 'No rows match the active filters.',
+    stateDisabledTitle: 'Economy flow collection is disabled',
+    stateDisabledSub: 'Enable collection above and save settings to start recording hourly pickups, sales, crafts, and gold change.',
+    stateEmptyTitle: 'No flow data recorded for this window',
+    stateEmptySub: 'Rows will appear once completed pickups, vendor sales, crafts, or gold samples are logged.',
+    stateErrTitle: 'Could not load economy flows',
+    stateErrSub: 'Check server availability and retry.',
     statusOff: 'Disabled',
     statusOn: 'Collecting',
     statusPub: 'Collecting & publishing',
     privacyNote: 'Settings are private and excluded from presets and guest patch notes. Guests see only completed UTC hours with at least 5 distinct accounts and no names.',
-    goldNote: 'Gold change already includes picked-up gold and must not be summed with pickups. Offline gaps start a fresh baseline.',
+    goldNote: 'Gold delta already includes picked-up gold — do not sum it with pickup rows. Offline gaps start a fresh baseline.',
     goldGapWarn: 'Gold sampling gaps were detected; baselines reset when accounts went offline.',
     coverageTitle: 'Source coverage',
     covPicked: 'Ground pickups',
@@ -113,6 +137,7 @@ const v14Flows = (() => {
 
   let mounted = false;
   let loaded = false;
+  let loading = false;
   let active = false;
   let viewSignal = undefined;
   let localCtrl = null;
@@ -120,7 +145,6 @@ const v14Flows = (() => {
   let saving = false;
   let loadFailed = false;
   let previewOpen = false;
-  let detailsOpen = false;
   let navWired = false;
   let version = 0;
 
@@ -135,6 +159,7 @@ const v14Flows = (() => {
     rows: [],
   };
   let tableQuery = '';
+  let hourFilter = '';
   let tablePage = 1;
   const ui = {};
 
@@ -142,6 +167,7 @@ const v14Flows = (() => {
   const T = () => V14_FLOWS_I18N[curLang()];
   const cloneCfg = c => ({ enabled: Boolean(c?.enabled), publish: Boolean(c?.publish), hours: Number(c?.hours || 24) });
   const isDirty = () => draft.enabled !== last.enabled || draft.publish !== last.publish || draft.hours !== last.hours;
+  const fmtHour = h => String(h || '').replace('T', ' ').replace(':00:00Z', ':00');
 
   function toastMsg(msg, tone) {
     if (typeof bsToast === 'function') bsToast(msg, tone);
@@ -192,6 +218,7 @@ const v14Flows = (() => {
     cancelLocal();
     const myGen = reqGen;
     localCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    loading = true;
     loadFailed = false;
     paint();
 
@@ -204,6 +231,7 @@ const v14Flows = (() => {
     }
     if (!active || myGen !== reqGen) return;
 
+    loading = false;
     if (!res || !res.ok || !res.data || res.data.ok === false) {
       loadFailed = true;
       paint();
@@ -263,7 +291,7 @@ const v14Flows = (() => {
         if (typeof res.data?.version === 'number') version = res.data.version;
         toastMsg(T().errConflict, 'err');
       } else {
-        toastMsg(res?.data?.error || T().errSave, 'err');
+        toastMsg(T().errSave, 'err');
       }
       paint();
       return false;
@@ -284,20 +312,112 @@ const v14Flows = (() => {
     return true;
   }
 
+  function uniqueHours() {
+    const rows = Array.isArray(meta?.rows) ? meta.rows : [];
+    const seen = new Set();
+    const out = [];
+    for (const r of rows) {
+      const h = String(r.hour || '');
+      if (h && !seen.has(h)) {
+        seen.add(h);
+        out.push(h);
+      }
+    }
+    return out;
+  }
+
   function filteredRows() {
     const rows = Array.isArray(meta?.rows) ? meta.rows : [];
     const q = tableQuery.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter(r =>
-      String(r.label || '').toLowerCase().includes(q)
-      || String(r.hour || '').toLowerCase().includes(q)
-      || String(r.tier || '').toLowerCase().includes(q));
+    return rows.filter(r => {
+      if (hourFilter && String(r.hour || '') !== hourFilter) return false;
+      if (!q) return true;
+      return String(r.label || '').toLowerCase().includes(q)
+        || String(r.hour || '').toLowerCase().includes(q)
+        || String(r.tier || '').toLowerCase().includes(q);
+    });
   }
 
-  function paintRows() {
-    if (!ui.tbody) return;
+  function paintReportState() {
     const t = T();
+    const allRows = Array.isArray(meta?.rows) ? meta.rows : [];
+
+    // Rebuild hour selector options cleanly while preserving selection if still present.
+    const hours = uniqueHours();
+    if (hourFilter && !hours.includes(hourFilter)) hourFilter = '';
+    ui.hourSel.replaceChildren();
+    const allOpt = document.createElement('option');
+    allOpt.value = '';
+    allOpt.textContent = t.allHours;
+    ui.hourSel.append(allOpt);
+    for (const h of hours) {
+      const opt = document.createElement('option');
+      opt.value = h;
+      opt.textContent = fmtHour(h);
+      ui.hourSel.append(opt);
+    }
+    ui.hourSel.value = hourFilter;
+    ui.hourSel.disabled = hours.length === 0;
+
+    // Distinct report states: loading | error | disabled | empty | ready
+    const setReportPanel = (cls, role, title, sub, withRetry) => {
+      ui.reportStateBox.hidden = false;
+      ui.reportStateBox.className = cls;
+      ui.reportStateBox.setAttribute('role', role);
+      const body = document.createElement('div');
+      body.className = 'bsu-state-panel-body';
+      const ttl = document.createElement('div');
+      ttl.className = 'bsu-state-panel-title';
+      ttl.textContent = title;
+      body.append(ttl);
+      if (sub) {
+        const sb = document.createElement('div');
+        sb.className = 'bsu-state-panel-sub';
+        sb.textContent = sub;
+        body.append(sb);
+      }
+      if (withRetry) {
+        const btn = document.createElement('button');
+        btn.id = 'v1441Retry';
+        btn.type = 'button';
+        btn.className = 'btn-sm';
+        btn.textContent = t.retry;
+        btn.onclick = () => loadData(isDirty());
+        ui.reportStateBox.replaceChildren(body, btn);
+      } else {
+        ui.reportStateBox.replaceChildren(body);
+      }
+      ui.region.hidden = true;
+      ui.pager.hidden = true;
+      ui.tbody.replaceChildren();
+    };
+
+    if (loading && !loaded) {
+      setReportPanel('bsu-state-panel', 'status', t.loading, '', false);
+      return;
+    }
+    if (loadFailed) {
+      setReportPanel('bsu-state-panel bsu-state-panel--error', 'alert', t.stateErrTitle, t.stateErrSub, true);
+      return;
+    }
+    if (!last.enabled && !draft.enabled && allRows.length === 0) {
+      setReportPanel('bsu-state-panel bsu-state-panel--empty', 'status', t.stateDisabledTitle, t.stateDisabledSub, false);
+      return;
+    }
+    if (allRows.length === 0) {
+      setReportPanel('bsu-state-panel bsu-state-panel--empty', 'status', t.stateEmptyTitle, t.stateEmptySub, false);
+      return;
+    }
+
     const list = filteredRows();
+    if (list.length === 0) {
+      setReportPanel('bsu-state-panel bsu-state-panel--empty', 'status', t.noResults, '', false);
+      return;
+    }
+
+    ui.reportStateBox.hidden = true;
+    ui.region.hidden = false;
+
     const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
     if (tablePage > totalPages) tablePage = totalPages;
     if (tablePage < 1) tablePage = 1;
@@ -306,34 +426,27 @@ const v14Flows = (() => {
     const slice = list.slice(start, start + PAGE_SIZE);
     ui.tbody.replaceChildren();
 
-    if (slice.length === 0) {
+    for (const r of slice) {
       const tr = document.createElement('tr');
-      const td = document.createElement('td');
-      td.colSpan = 8;
-      td.textContent = t.noResults;
-      tr.append(td);
-      ui.tbody.append(tr);
-    } else {
-      for (const r of slice) {
-        const tr = document.createElement('tr');
-        const cells = [
-          String(r.hour || '').replace('T', ' ').replace(':00:00Z', ':00'),
-          String(r.label || ''),
-          r.tier ? String(r.tier) : '—',
-          String(r.picked ?? 0),
-          String(r.sold ?? 0),
-          String(r.reward ?? 0),
-          String(r.craftEvents ?? 0),
-          String(r.goldDelta ?? 0),
-        ];
-        for (const text of cells) {
-          const td = document.createElement('td');
-          td.textContent = text;
-          tr.append(td);
-        }
-        ui.tbody.append(tr);
+      const cells = [
+        fmtHour(r.hour),
+        String(r.label || ''),
+        r.tier ? String(r.tier) : '—',
+        String(r.picked ?? 0),
+        String(r.sold ?? 0),
+        String(r.reward ?? 0),
+        String(r.craftEvents ?? 0),
+        String(r.goldDelta ?? 0),
+      ];
+      for (const text of cells) {
+        const td = document.createElement('td');
+        td.textContent = text;
+        tr.append(td);
       }
+      ui.tbody.append(tr);
     }
+
+    ui.pager.hidden = totalPages <= 1;
     ui.pageOut.textContent = `${tablePage} / ${totalPages}`;
     ui.prevPageBtn.disabled = tablePage <= 1;
     ui.nextPageBtn.disabled = tablePage >= totalPages;
@@ -347,6 +460,10 @@ const v14Flows = (() => {
     const btnEl = document.getElementById('v1441Btn');
     if (btnEl) btnEl.textContent = t.btn;
 
+    ui.subtitle.textContent = t.subtitle;
+    ui.controlsTitle.textContent = t.controlsTitle;
+    ui.reportTitle.textContent = t.reportTitle;
+
     ui.onLbl.textContent = t.on;
     ui.onCb.checked = Boolean(draft.enabled);
     ui.onCb.disabled = saving;
@@ -354,6 +471,7 @@ const v14Flows = (() => {
     ui.pubCb.checked = Boolean(draft.publish);
     ui.pubCb.disabled = saving;
     ui.statusBadge.textContent = !draft.enabled ? t.statusOff : (draft.publish ? t.statusPub : t.statusOn);
+    ui.statusBadge.className = 'badge' + (draft.enabled ? ' ok' : '');
     ui.tryBtn.textContent = t.preview;
     ui.refreshBtn.textContent = t.refresh;
 
@@ -378,9 +496,11 @@ const v14Flows = (() => {
     ui.mainVal.textContent = String(totalPicked);
     ui.secondLbl.textContent = t.second;
     ui.secondVal.textContent = String(totalSold);
+    ui.goldKpiLbl.textContent = t.more;
+    ui.goldKpiVal.textContent = String(totalGoldDelta);
+    ui.goldKpiSub.textContent = t.goldSub;
     ui.privacyNote.textContent = t.privacyNote;
 
-    ui.moreSummary.textContent = t.more;
     ui.goldNote.textContent = t.goldNote;
     ui.goldDeltaVal.textContent = `${t.thGoldDelta}: ${totalGoldDelta}`;
     ui.goldGapWarn.hidden = !meta?.hasGoldGaps;
@@ -405,23 +525,11 @@ const v14Flows = (() => {
       ? t.windowLbl(meta.fromUtc.replace('T', ' ').replace('Z', ''), meta.toUtc.replace('T', ' ').replace('Z', ''))
       : '';
 
-    ui.errBox.hidden = !loadFailed;
-    ui.errBox.replaceChildren();
-    if (loadFailed) {
-      const p = document.createElement('span');
-      p.textContent = t.errLoad + ' ';
-      const r = document.createElement('button');
-      r.type = 'button';
-      r.className = 'btn-sm';
-      r.textContent = t.retry;
-      r.onclick = () => loadData(isDirty());
-      ui.errBox.append(p, r);
-    }
-
     ui.previewBox.hidden = !previewOpen;
     ui.previewTitle.textContent = t.previewTitle;
     ui.previewBody.textContent = draft.enabled ? t.previewOn(draft.hours, draft.publish) : t.previewOff;
 
+    ui.hourFilterLbl.textContent = t.hourFilterLbl;
     ui.searchLbl.textContent = t.search;
     ui.searchIn.placeholder = t.searchPh;
     ui.thHour.textContent = t.thHour;
@@ -436,33 +544,34 @@ const v14Flows = (() => {
     ui.prevPageBtn.textContent = t.previous;
     ui.nextPageBtn.textContent = t.next;
 
-    paintRows();
+    paintReportState();
   }
 
   function mount(root) {
     if (mounted || !root) return;
     mounted = true;
 
-    const topTools = document.createElement('div');
-    topTools.className = 'v14-tools';
-    const onWrap = document.createElement('label');
-    const onCb = document.createElement('input');
-    onCb.type = 'checkbox';
-    onCb.id = 'v1441On';
-    onCb.onchange = () => { draft.enabled = onCb.checked; paint(); notifyChanged(); };
-    const onLbl = document.createElement('span');
-    onWrap.append(onCb, onLbl);
-
-    const pubWrap = document.createElement('label');
-    const pubCb = document.createElement('input');
-    pubCb.type = 'checkbox';
-    pubCb.id = 'v1441Publish';
-    pubCb.onchange = () => { draft.publish = pubCb.checked; paint(); notifyChanged(); };
-    const pubLbl = document.createElement('span');
-    pubWrap.append(pubCb, pubLbl);
-
+    const headerBar = document.createElement('div');
+    headerBar.className = 'bsu-header';
+    const headerMain = document.createElement('div');
+    headerMain.className = 'bsu-header-main';
+    const titleEl = document.getElementById('v1441Title');
+    const titleLine = document.createElement('div');
+    titleLine.className = 'v14-tools';
     const statusBadge = document.createElement('span');
     statusBadge.className = 'badge';
+    if (titleEl) {
+      titleEl.className = 'bsu-title';
+      titleLine.append(titleEl, statusBadge);
+    } else {
+      titleLine.append(statusBadge);
+    }
+    const subtitle = document.createElement('p');
+    subtitle.className = 'bsu-subtitle';
+    headerMain.append(titleLine, subtitle);
+
+    const headerActions = document.createElement('div');
+    headerActions.className = 'bsu-header-actions';
     const tryBtn = document.createElement('button');
     tryBtn.type = 'button';
     tryBtn.className = 'btn-sm';
@@ -471,26 +580,58 @@ const v14Flows = (() => {
     refreshBtn.type = 'button';
     refreshBtn.className = 'btn-sm';
     refreshBtn.onclick = () => loadData(isDirty());
-    topTools.append(onWrap, pubWrap, statusBadge, tryBtn, refreshBtn);
+    headerActions.append(tryBtn, refreshBtn);
+    headerBar.append(headerMain, headerActions);
 
-    const errBox = document.createElement('div');
-    errBox.className = 'v14-tools';
-    errBox.setAttribute('role', 'alert');
-    errBox.hidden = true;
-
+    // Live KPI summary row.
     const kpiRow = document.createElement('div');
-    kpiRow.className = 'v14-row';
+    kpiRow.className = 'bsu-backup-grid';
     const mkStat = (id) => {
       const box = document.createElement('div');
+      box.className = 'bsu-backup-tile';
       const lbl = document.createElement('span');
       lbl.id = id;
-      lbl.className = 'muted';
-      const val = document.createElement('strong');
-      box.append(lbl, document.createElement('br'), val);
-      return { box, lbl, val };
+      lbl.className = 'bsu-backup-tile-lbl';
+      const val = document.createElement('div');
+      val.className = 'bsu-backup-tile-val';
+      const sub = document.createElement('div');
+      sub.className = 'bsu-backup-tile-meta';
+      box.append(lbl, val, sub);
+      return { box, lbl, val, sub };
     };
     const mStat = mkStat('v1441Main');
     const sStat = mkStat('v1441Second');
+    const gStat = mkStat('v1441More');
+    kpiRow.append(mStat.box, sStat.box, gStat.box);
+
+    // Section 1: Controls card (separated from report).
+    const controlsCard = document.createElement('div');
+    controlsCard.className = 'bsu-flows-section';
+    const controlsTitle = document.createElement('h3');
+    controlsTitle.className = 'bsu-flows-section-title';
+
+    const topTools = document.createElement('div');
+    topTools.className = 'v14-tools';
+    const onWrap = document.createElement('label');
+    onWrap.className = 'chk-label';
+    const onCb = document.createElement('input');
+    onCb.type = 'checkbox';
+    onCb.className = 'bs-toggle';
+    onCb.id = 'v1441On';
+    onCb.onchange = () => { draft.enabled = onCb.checked; paint(); notifyChanged(); };
+    const onLbl = document.createElement('span');
+    onWrap.append(onCb, onLbl);
+
+    const pubWrap = document.createElement('label');
+    pubWrap.className = 'chk-label';
+    const pubCb = document.createElement('input');
+    pubCb.type = 'checkbox';
+    pubCb.className = 'bs-toggle';
+    pubCb.id = 'v1441Publish';
+    pubCb.onchange = () => { draft.publish = pubCb.checked; paint(); notifyChanged(); };
+    const pubLbl = document.createElement('span');
+    pubWrap.append(pubCb, pubLbl);
+    topTools.append(onWrap, pubWrap);
 
     const hrsWrap = document.createElement('label');
     hrsWrap.setAttribute('for', 'v1441Hours');
@@ -529,7 +670,6 @@ const v14Flows = (() => {
     hoursErr.style.color = 'var(--danger)';
     hoursErr.hidden = true;
     hrsWrap.append(hoursLbl, hrsTools, hoursErr);
-    kpiRow.append(mStat.box, sStat.box, hrsWrap);
 
     const privacyNote = document.createElement('p');
     privacyNote.className = 'muted';
@@ -537,46 +677,77 @@ const v14Flows = (() => {
     const covTitle = document.createElement('strong');
     const covList = document.createElement('div');
     covList.className = 'v14-tools';
-    const windowInfo = document.createElement('p');
-    windowInfo.className = 'muted';
 
     const previewBox = document.createElement('div');
-    previewBox.className = 'v14-card';
+    previewBox.className = 'bsu-state-panel';
     previewBox.hidden = true;
-    const previewTitle = document.createElement('strong');
-    const previewBody = document.createElement('p');
-    previewBox.append(previewTitle, previewBody);
+    const previewBodyWrap = document.createElement('div');
+    previewBodyWrap.className = 'bsu-state-panel-body';
+    const previewTitle = document.createElement('div');
+    previewTitle.className = 'bsu-state-panel-title';
+    const previewBody = document.createElement('div');
+    previewBody.className = 'bsu-state-panel-sub';
+    previewBodyWrap.append(previewTitle, previewBody);
+    previewBox.append(previewBodyWrap);
 
-    const moreDet = document.createElement('details');
-    moreDet.id = 'v1441MoreDet';
-    moreDet.open = Boolean(detailsOpen);
-    moreDet.ontoggle = () => { detailsOpen = moreDet.open; };
-    const moreSummary = document.createElement('summary');
-    moreSummary.id = 'v1441More';
+    controlsCard.append(controlsTitle, topTools, hrsWrap, privacyNote, covTitle, covList, previewBox);
+
+    // Section 2: Report card (separated from controls, with hour & item filters + gold delta callout).
+    const reportCard = document.createElement('div');
+    reportCard.className = 'bsu-flows-section';
+    const reportHead = document.createElement('div');
+    reportHead.className = 'v14-tools';
+    reportHead.style.justifyContent = 'space-between';
+    const reportTitle = document.createElement('h3');
+    reportTitle.className = 'bsu-flows-section-title';
+    const windowInfo = document.createElement('span');
+    windowInfo.className = 'muted';
+    reportHead.append(reportTitle, windowInfo);
+
+    const goldCallout = document.createElement('div');
+    goldCallout.className = 'bsu-gold-callout';
+    goldCallout.setAttribute('role', 'note');
+    const goldNote = document.createElement('span');
     const goldDeltaVal = document.createElement('strong');
-    const goldNote = document.createElement('p');
-    goldNote.className = 'muted';
-    const goldGapWarn = document.createElement('p');
+    goldCallout.append(goldNote, goldDeltaVal);
+
+    const goldGapWarn = document.createElement('div');
+    goldGapWarn.className = 'warn-banner';
     goldGapWarn.setAttribute('role', 'alert');
-    goldGapWarn.style.color = 'var(--danger)';
     goldGapWarn.hidden = true;
 
     const tblTools = document.createElement('div');
     tblTools.className = 'v14-tools';
+
+    const hourWrap = document.createElement('label');
+    hourWrap.setAttribute('for', 'v1441HourFilter');
+    const hourFilterLbl = document.createElement('span');
+    const hourSel = document.createElement('select');
+    hourSel.id = 'v1441HourFilter';
+    hourSel.onchange = () => { hourFilter = hourSel.value; tablePage = 1; paintReportState(); };
+    hourWrap.append(hourFilterLbl, hourSel);
+
     const searchWrap = document.createElement('label');
+    searchWrap.setAttribute('for', 'v1441Search');
     const searchLbl = document.createElement('span');
     const searchIn = document.createElement('input');
     searchIn.type = 'search';
     searchIn.id = 'v1441Search';
     searchIn.maxLength = 80;
-    searchIn.oninput = () => { tableQuery = searchIn.value; tablePage = 1; paintRows(); };
+    searchIn.oninput = () => { tableQuery = searchIn.value; tablePage = 1; paintReportState(); };
     searchWrap.append(searchLbl, searchIn);
-    tblTools.append(searchWrap);
+
+    tblTools.append(hourWrap, searchWrap);
+
+    const reportStateBox = document.createElement('div');
+    reportStateBox.id = 'v1441ReportState';
+    reportStateBox.hidden = true;
 
     const region = document.createElement('div');
     region.setAttribute('role', 'region');
     region.setAttribute('tabindex', '0');
     const table = document.createElement('table');
+    table.className = 'bsu-table';
     const thead = document.createElement('thead');
     const hr = document.createElement('tr');
     const thHour = document.createElement('th'); thHour.scope = 'col';
@@ -598,26 +769,30 @@ const v14Flows = (() => {
     pager.className = 'v14-tools';
     const prevPageBtn = document.createElement('button');
     prevPageBtn.type = 'button'; prevPageBtn.className = 'btn-sm';
-    prevPageBtn.onclick = () => { if (tablePage > 1) { tablePage--; paintRows(); } };
+    prevPageBtn.onclick = () => { if (tablePage > 1) { tablePage--; paintReportState(); } };
     const pageOut = document.createElement('output');
     pageOut.setAttribute('aria-live', 'polite');
     const nextPageBtn = document.createElement('button');
     nextPageBtn.type = 'button'; nextPageBtn.className = 'btn-sm';
-    nextPageBtn.onclick = () => { tablePage++; paintRows(); };
+    nextPageBtn.onclick = () => { tablePage++; paintReportState(); };
     pager.append(prevPageBtn, pageOut, nextPageBtn);
 
-    moreDet.append(moreSummary, goldDeltaVal, goldNote, goldGapWarn, tblTools, region, pager);
-    root.append(topTools, errBox, kpiRow, privacyNote, covTitle, covList, windowInfo, previewBox, moreDet);
+    reportCard.append(reportHead, goldCallout, goldGapWarn, tblTools, reportStateBox, region, pager);
+    root.append(headerBar, kpiRow, controlsCard, reportCard);
 
     Object.assign(ui, {
-      onCb, onLbl, pubCb, pubLbl, statusBadge, tryBtn, refreshBtn, errBox,
-      mainLbl: mStat.lbl, mainVal: mStat.val, secondLbl: sStat.lbl, secondVal: sStat.val,
+      subtitle, controlsTitle, reportTitle,
+      onCb, onLbl, pubCb, pubLbl, statusBadge, tryBtn, refreshBtn,
+      mainLbl: mStat.lbl, mainVal: mStat.val,
+      secondLbl: sStat.lbl, secondVal: sStat.val,
+      goldKpiLbl: gStat.lbl, goldKpiVal: gStat.val, goldKpiSub: gStat.sub,
       hoursLbl, hoursRange, hoursIn, hoursReset, hoursErr,
       privacyNote, covTitle, covList, windowInfo,
       previewBox, previewTitle, previewBody,
-      moreSummary, goldDeltaVal, goldNote, goldGapWarn,
-      searchLbl, searchIn, region, thHour, thItem, thTier, thPicked, thSold, thReward, thCrafts, thGoldDelta,
-      tbody, prevPageBtn, pageOut, nextPageBtn,
+      goldDeltaVal, goldNote, goldGapWarn,
+      hourFilterLbl, hourSel, searchLbl, searchIn, reportStateBox,
+      region, thHour, thItem, thTier, thPicked, thSold, thReward, thCrafts, thGoldDelta,
+      tbody, pager, prevPageBtn, pageOut, nextPageBtn,
     });
     paint();
   }

@@ -15,6 +15,10 @@ let adminLdData = null;
 let adminLdLoading = false;
 let adminLdModalTab = 'build';
 let adminLdSelectedItem = 0;
+let adminLdPobChar = '';
+let adminLdPobSnap = 'live';
+const adminLdPobMetaCache = new Map();
+const adminLdPobMetaReq = typeof latestRequest === 'function' ? latestRequest() : { begin: () => () => true, cancel() {} };
 let chFilterRotation = '';
 let chFilterDifficulty = '';
 let chFilterStatus = '';
@@ -86,6 +90,13 @@ const CH_T = {
     v1425LiveOpt: 'Сейчас (Live)',
     v1425CopyBtn: 'Копировать код PoB',
     v1425NoChars: 'Нет персонажей для экспорта.',
+    v1425BanditUnknown: 'Не записан в снимке',
+    v1425LegacyAssumption: 'Старый снимок: по умолчанию «Убить всех»',
+    v1425ParagonSummary: (lvl, p) => p > 0 ? `XML макс. 100 · Paragon +${p} (в заметках сборки)` : `XML ур. ${Math.min(100, Number(lvl || 1))} · без Paragon`,
+    v1425LoadingMeta: 'Загрузка данных снимка…',
+    v1425PobShort: 'PoB',
+    v1425SelectedBar: 'Экспорт PoB выбранного персонажа',
+    v1425OpenModal: 'Карточка билда',
     enabledLbl: 'Отслеживать прогресс достижений',
     announceLbl: 'Сообщать о выполнении достижений в общем чате',
     autoMtxLbl: 'Выдавать косметику и питомцев автоматически',
@@ -234,6 +245,13 @@ const CH_T = {
     v1425LiveOpt: 'Live',
     v1425CopyBtn: 'Copy PoB code',
     v1425NoChars: 'No characters available for export.',
+    v1425BanditUnknown: 'Not recorded in snapshot',
+    v1425LegacyAssumption: 'Legacy snapshot: defaults to Kill All',
+    v1425ParagonSummary: (lvl, p) => p > 0 ? `XML max 100 · Paragon +${p} (in Build Notes)` : `XML lvl ${Math.min(100, Number(lvl || 1))} · no Paragon`,
+    v1425LoadingMeta: 'Loading snapshot details…',
+    v1425PobShort: 'PoB',
+    v1425SelectedBar: 'PoB export for selected character',
+    v1425OpenModal: 'Inspect build',
     enabledLbl: 'Enable Challenges system and automatic tracking',
     announceLbl: 'Announce completions in chat to all online players',
     autoMtxLbl: 'Automatically grant MTX / Pets to account on completion',
@@ -1381,6 +1399,32 @@ function renderAdminLadderModal() {
   });
 }
 
+function formatBanditLabel(rawBandit) {
+  const raw = typeof rawBandit === 'string' ? rawBandit.trim() : '';
+  const ru = lang === 'ru';
+  if (raw === 'Kraityn') return { text: ru ? 'Крайтын' : 'Kraityn', assumed: false };
+  if (raw === 'Alira') return { text: ru ? 'Алира' : 'Alira', assumed: false };
+  if (raw === 'Oak') return { text: ru ? 'Дуб' : 'Oak', assumed: false };
+  if (raw === 'None') return { text: ru ? 'Убить всех (Эрамир)' : 'Kill All (Eramir)', assumed: false };
+  return { text: chT().v1425BanditUnknown, assumed: true };
+}
+
+async function fetchAdminPobMeta(charName, snapId, onDone) {
+  if (!charName || typeof apiRequest !== 'function') return;
+  const key = `${charName}::${snapId || 'live'}`;
+  if (adminLdPobMetaCache.has(key)) {
+    if (onDone) onDone(adminLdPobMetaCache.get(key));
+    return;
+  }
+  const current = adminLdPobMetaReq.begin();
+  const params = new URLSearchParams({ name: charName, snapshot: snapId || 'live' });
+  const res = await apiRequest('/api/ladder/character?' + params.toString(), { cache: 'no-store' }, current);
+  if (!current()) return;
+  const build = res?.ok && res.data?.found ? res.data.build : null;
+  if (build) adminLdPobMetaCache.set(key, build);
+  if (onDone) onDone(build);
+}
+
 function renderLadderSubtab(st, t) {
   const cfg = st.config || {};
   const milestones = cfg.snapshotMilestonesHours || [];
@@ -1389,6 +1433,46 @@ function renderLadderSubtab(st, t) {
   const groups = st.snapshotGroups || [];
   const top = st.topPreview || [];
   const leagues = st.leagues || [];
+
+  if (!adminLdPobChar || !top.some(r => r.name === adminLdPobChar)) {
+    adminLdPobChar = top[0]?.name || '';
+  }
+  const selRow = top.find(r => r.name === adminLdPobChar) || top[0] || null;
+  const metaKey = selRow ? `${selRow.name}::${adminLdPobSnap || 'live'}` : '';
+  const cachedBuild = metaKey ? adminLdPobMetaCache.get(metaKey) : null;
+  const banditInfo = cachedBuild ? formatBanditLabel(cachedBuild.bandit) : null;
+  const paragonLvl = Number(cachedBuild?.paragonLevel ?? selRow?.paragonLevel ?? 0);
+  const charLvl = Number(cachedBuild?.level ?? selRow?.level ?? 1);
+
+  const inlinePobBar = !selRow ? '' : `
+    <div class="bsu-pob-bar" id="ldInlinePobBar">
+      <div class="bsu-pob-bar-top">
+        <div>
+          <strong style="color:var(--accent);font-size:13.5px">${esc(t.v1425SelectedBar)}: ${esc(selRow.name)}</strong>
+          <span class="badge" style="margin-left:6px">${esc(selRow.ascendancyName || selRow.className)} · ${charLvl}${paragonLvl > 0 ? ` (+${paragonLvl})` : ''}</span>
+        </div>
+        <div class="v14-tools">
+          <label style="font-size:12px;color:var(--muted)">${esc(t.v1425SnapLbl)}
+            <select id="ldInlinePobSnap" class="input-sm">
+              <option value="live" ${adminLdPobSnap === 'live' ? 'selected' : ''}>${esc(t.v1425LiveOpt)}</option>
+              ${groups.map(g => `<option value="${esc(g.id)}" ${adminLdPobSnap === g.id ? 'selected' : ''}>${esc(lang === 'en' ? (g.labelEn || g.label || g.id) : (g.label || g.labelEn || g.id))}</option>`).join('')}
+            </select>
+          </label>
+          <button type="button" class="btn-sm primary" id="btnLdInlineCopyPob">${esc(t.v1425CopyBtn)}</button>
+        </div>
+      </div>
+      <div class="bsu-pob-meta-grid">
+        <div class="bsu-pob-meta-item">
+          <strong>${esc(t.v1425Main)}</strong>
+          <div class="bsu-pob-meta-val" id="ldInlineBanditVal">${esc(banditInfo ? banditInfo.text : t.v1425LoadingMeta)}</div>
+          ${banditInfo?.assumed ? `<span class="bsu-pob-assumption">${esc(t.v1425LegacyAssumption)}</span>` : ''}
+        </div>
+        <div class="bsu-pob-meta-item">
+          <strong>${esc(t.v1425Second)}</strong>
+          <div class="bsu-pob-meta-val" id="ldInlineParagonVal">${esc(t.v1425ParagonSummary(charLvl, paragonLvl))}</div>
+        </div>
+      </div>
+    </div>`;
 
   const msRows = milestones.map((m, idx) => `
     <tr>
@@ -1447,7 +1531,7 @@ function renderLadderSubtab(st, t) {
           <th></th>
         </tr></thead>
         <tbody>${top.map(r => `
-          <tr class="ld-admin-row" data-ld-admin-open="${esc(r.name)}">
+          <tr class="ld-admin-row ${selRow && selRow.name === r.name ? 'bsu-stash-row--selected' : ''}" data-ld-admin-open="${esc(r.name)}">
             <td><strong>#${r.rank}</strong></td>
             <td>
               ${r.isOnline ? `<span class="ld-online-dot" title="${lang === 'ru' ? 'В игре' : 'Online'}"></span>` : ''}
@@ -1462,6 +1546,7 @@ function renderLadderSubtab(st, t) {
             <td><span class="badge">${r.snapshotCount || 0}</span></td>
             <td style="text-align:right;white-space:nowrap">
               <button type="button" class="btn-sm primary" data-ld-admin-inspect="${esc(r.name)}">${esc(t.ldInspect)}</button>
+              <button type="button" class="btn-sm" data-ld-admin-pob="${esc(r.name)}">${esc(t.v1425PobShort)}</button>
               <button type="button" class="btn-sm" data-ld-admin-check="${esc(r.name)}">${esc(t.ldCheckBuild)}</button>
             </td>
           </tr>
@@ -1507,6 +1592,12 @@ function renderLadderSubtab(st, t) {
     </div>
 
     <div class="card" style="margin-bottom:12px">
+      <h3 style="margin:0 0 10px;font-size:14.5px;color:var(--accent)">${esc(t.ldTopTitle)}</h3>
+      ${inlinePobBar}
+      ${topRows}
+    </div>
+
+    <div class="card" style="margin-bottom:12px">
       <h3 style="margin:0 0 4px;font-size:15px;color:var(--accent)">${esc(t.ldManualTitle)}</h3>
       <div style="font-size:12px;color:var(--muted);margin-bottom:10px">${esc(t.ldManualSub)}</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
@@ -1547,11 +1638,6 @@ function renderLadderSubtab(st, t) {
         </div>
       </div>
     </div>
-
-    <div class="card">
-      <h3 style="margin:0 0 10px;font-size:14.5px;color:var(--accent)">${esc(t.ldTopTitle)}</h3>
-      ${topRows}
-    </div>
     <div id="adminLdModalHost">${renderAdminLadderModal()}</div>
   `;
 }
@@ -1566,67 +1652,107 @@ function mountV1425BuildExportCard(host, st, t) {
   card.id = 'v1425Card';
   card.setAttribute('aria-labelledby', 'v1425Title');
 
+  const hdr = document.createElement('div');
+  hdr.className = 'bsu-pob-bar-top';
+  hdr.style.marginBottom = '10px';
   const title = document.createElement('h2');
   title.id = 'v1425Title';
   title.tabIndex = -1;
-  title.style.margin = '0 0 8px';
+  title.style.margin = '0';
   title.style.fontSize = '15px';
   title.style.color = 'var(--accent)';
   title.textContent = t.v1425Title;
-  card.append(title);
-
-  const row = document.createElement('div');
-  row.className = 'v14-row';
-
-  const banditBox = document.createElement('div');
-  const banditTitle = document.createElement('strong');
-  banditTitle.id = 'v1425Main';
-  banditTitle.style.display = 'block';
-  banditTitle.style.marginBottom = '4px';
-  banditTitle.textContent = t.v1425Main;
-  const banditDesc = document.createElement('div');
-  banditDesc.className = 'field-hint';
-  banditDesc.textContent = t.v1425MainDesc;
-  banditBox.append(banditTitle, banditDesc);
-
-  const paragonBox = document.createElement('div');
-  const paragonTitle = document.createElement('strong');
-  paragonTitle.id = 'v1425Second';
-  paragonTitle.style.display = 'block';
-  paragonTitle.style.marginBottom = '4px';
-  paragonTitle.textContent = t.v1425Second;
-  const paragonDesc = document.createElement('div');
-  paragonDesc.className = 'field-hint';
-  paragonDesc.textContent = t.v1425SecondDesc;
-  paragonBox.append(paragonTitle, paragonDesc);
-
-  row.append(banditBox, paragonBox);
-  card.append(row);
-
-  const det = document.createElement('details');
-  det.id = 'v1425MoreDetails';
-  det.style.marginTop = '10px';
-  const sum = document.createElement('summary');
-  sum.id = 'v1425More';
-  sum.style.cursor = 'pointer';
-  sum.style.fontWeight = '600';
-  sum.textContent = t.v1425More;
-  det.append(sum);
+  const moreLbl = document.createElement('span');
+  moreLbl.id = 'v1425More';
+  moreLbl.className = 'badge';
+  moreLbl.textContent = t.v1425More;
+  hdr.append(title, moreLbl);
+  card.append(hdr);
 
   const hint = document.createElement('div');
   hint.className = 'field-hint';
-  hint.style.margin = '6px 0 8px';
+  hint.style.marginBottom = '10px';
   hint.textContent = t.v1425MoreHint;
-  det.append(hint);
+  card.append(hint);
 
   const tools = document.createElement('div');
   tools.className = 'v14-tools';
+  tools.style.marginBottom = '12px';
+
+  const metaGrid = document.createElement('div');
+  metaGrid.className = 'bsu-pob-meta-grid';
+
+  const banditBox = document.createElement('div');
+  banditBox.className = 'bsu-pob-meta-item';
+  const banditTitle = document.createElement('strong');
+  banditTitle.id = 'v1425Main';
+  banditTitle.textContent = t.v1425Main;
+  const banditVal = document.createElement('div');
+  banditVal.id = 'v1425BanditVal';
+  banditVal.className = 'bsu-pob-meta-val';
+  const banditAssumption = document.createElement('span');
+  banditAssumption.id = 'v1425BanditAssumption';
+  banditAssumption.className = 'bsu-pob-assumption';
+  banditAssumption.hidden = true;
+  banditAssumption.textContent = t.v1425LegacyAssumption;
+  const banditDesc = document.createElement('div');
+  banditDesc.className = 'field-hint';
+  banditDesc.textContent = t.v1425MainDesc;
+  banditBox.append(banditTitle, banditVal, banditAssumption, banditDesc);
+
+  const paragonBox = document.createElement('div');
+  paragonBox.className = 'bsu-pob-meta-item';
+  const paragonTitle = document.createElement('strong');
+  paragonTitle.id = 'v1425Second';
+  paragonTitle.textContent = t.v1425Second;
+  const paragonVal = document.createElement('div');
+  paragonVal.id = 'v1425ParagonVal';
+  paragonVal.className = 'bsu-pob-meta-val';
+  const paragonDesc = document.createElement('div');
+  paragonDesc.className = 'field-hint';
+  paragonDesc.textContent = t.v1425SecondDesc;
+  paragonBox.append(paragonTitle, paragonVal, paragonDesc);
+
+  metaGrid.append(banditBox, paragonBox);
+
+  const updateMetaPreview = (charName, snapId) => {
+    const row = top.find(x => x.name === charName) || top[0] || null;
+    if (!row) {
+      banditVal.textContent = '—';
+      banditAssumption.hidden = true;
+      paragonVal.textContent = '—';
+      return;
+    }
+    const key = `${row.name}::${snapId || 'live'}`;
+    const applyBuild = b => {
+      const bi = formatBanditLabel(b?.bandit);
+      banditVal.textContent = b ? bi.text : t.v1425BanditUnknown;
+      banditAssumption.hidden = !b || !bi.assumed;
+      const lvl = Number(b?.level ?? row.level ?? 1);
+      const pg = Number(b?.paragonLevel ?? row.paragonLevel ?? 0);
+      paragonVal.textContent = t.v1425ParagonSummary(lvl, pg);
+    };
+    paragonVal.textContent = t.v1425ParagonSummary(row.level || 1, row.paragonLevel || 0);
+    if (adminLdPobMetaCache.has(key)) {
+      applyBuild(adminLdPobMetaCache.get(key));
+    } else if (typeof apiRequest === 'function') {
+      banditVal.textContent = t.v1425LoadingMeta;
+      banditAssumption.hidden = true;
+      fetchAdminPobMeta(row.name, snapId || 'live', b => {
+        if (banditVal.isConnected) applyBuild(b);
+      });
+    } else {
+      banditVal.textContent = t.v1425BanditUnknown;
+      banditAssumption.hidden = false;
+    }
+  };
 
   if (top.length === 0) {
     const empty = document.createElement('span');
     empty.className = 'field-hint';
     empty.textContent = t.v1425NoChars;
     tools.append(empty);
+    updateMetaPreview('', 'live');
   } else {
     const charLbl = document.createElement('label');
     charLbl.textContent = t.v1425CharLbl + ' ';
@@ -1638,6 +1764,7 @@ function mountV1425BuildExportCard(host, st, t) {
       opt.value = r.name || '';
       const lvlStr = r.paragonLevel > 0 ? `100 (+${r.paragonLevel})` : String(r.level || 1);
       opt.textContent = `${r.name} · ${r.ascendancyName || r.className} · ${lvlStr}`;
+      if (adminLdPobChar && r.name === adminLdPobChar) opt.selected = true;
       charSel.append(opt);
     }
     charLbl.append(charSel);
@@ -1655,6 +1782,7 @@ function mountV1425BuildExportCard(host, st, t) {
       const opt = document.createElement('option');
       opt.value = g.id || '';
       opt.textContent = lang === 'en' ? (g.labelEn || g.label || g.id) : (g.label || g.labelEn || g.id);
+      if (adminLdPobSnap && g.id === adminLdPobSnap) opt.selected = true;
       snapSel.append(opt);
     }
     snapLbl.append(snapSel);
@@ -1666,11 +1794,20 @@ function mountV1425BuildExportCard(host, st, t) {
     copyBtn.textContent = t.v1425CopyBtn;
     copyBtn.onclick = () => copyAdminCharacterPob(charSel.value, snapSel.value || 'live');
 
+    charSel.onchange = () => {
+      adminLdPobChar = charSel.value;
+      updateMetaPreview(charSel.value, snapSel.value || 'live');
+    };
+    snapSel.onchange = () => {
+      adminLdPobSnap = snapSel.value || 'live';
+      updateMetaPreview(charSel.value, snapSel.value || 'live');
+    };
+
     tools.append(charLbl, snapLbl, copyBtn);
+    updateMetaPreview(charSel.value, snapSel.value || 'live');
   }
 
-  det.append(tools);
-  card.append(det);
+  card.append(tools, metaGrid);
   host.replaceChildren(card);
 }
 
@@ -1832,6 +1969,33 @@ function bindLadderSubtabEvents() {
       openAdminLadderInspector(btn.dataset.ldAdminInspect, 'live', true);
     };
   });
+
+  document.querySelectorAll('[data-ld-admin-pob]').forEach(btn => {
+    btn.onclick = e => {
+      e.stopPropagation();
+      adminLdPobChar = btn.dataset.ldAdminPob;
+      renderChallenges();
+      const bar = $('ldInlinePobBar');
+      if (bar && typeof bar.scrollIntoView === 'function') bar.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    };
+  });
+
+  if ($('ldInlinePobSnap')) {
+    $('ldInlinePobSnap').onchange = e => {
+      adminLdPobSnap = e.target.value || 'live';
+      renderChallenges();
+    };
+  }
+  if ($('btnLdInlineCopyPob')) {
+    $('btnLdInlineCopyPob').onclick = () => {
+      if (adminLdPobChar) copyAdminCharacterPob(adminLdPobChar, adminLdPobSnap || 'live');
+    };
+  }
+  if (adminLdPobChar && !adminLdPobMetaCache.has(`${adminLdPobChar}::${adminLdPobSnap || 'live'}`)) {
+    fetchAdminPobMeta(adminLdPobChar, adminLdPobSnap || 'live', () => {
+      if (chSubTab === 'ladder' && $('ldInlinePobBar')) renderChallenges();
+    });
+  }
 
   document.querySelectorAll('[data-ld-admin-check]').forEach(btn => {
     btn.onclick = () => {

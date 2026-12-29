@@ -661,6 +661,10 @@ function bsCharacterModalHtml(opts) {
           ${tmPills}
         </div>
       </div>
+      <div class="bsu-modal-pob-strip">
+        <span><strong>${escape(tr('Выбор разбойника', 'Bandit choice'))}:</strong> ${escape(banditText)}${!b.bandit ? ` <span class="bsu-pob-assumption">${escape(tr('Старый снимок: в PoB «Убить всех»', 'Legacy snapshot: Kill All in PoB'))}</span>` : ''}</span>
+        <span><strong>${escape(tr('PoB уровень', 'PoB level'))}:</strong> ${b.paragonLevel > 0 ? escape(tr(`XML макс. 100 · Paragon +${b.paragonLevel} в заметках`, `XML max 100 · Paragon +${b.paragonLevel} in Build Notes`)) : escape(tr(`XML ур. ${Math.min(100, Number(b.level || 1))}`, `XML lvl ${Math.min(100, Number(b.level || 1))}`))}</span>
+      </div>
       <div class="modal-body ld-char-modal-body">
         ${modalTab === 'stats' ? statsBodyHtml : buildBodyHtml}
       </div>

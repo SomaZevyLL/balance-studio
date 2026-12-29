@@ -2372,7 +2372,8 @@ function restoreAdminSubtabs(route, skipLoad = false) {
     if (needs('campaign')) switchDifficultySubtab(cVal, false);
   }
   if (needs('challenges') && typeof switchChallengesSub === 'function') {
-    const val = pick(explicitFor('challenges'), getSaved('challenges'), s => !!document.querySelector(`#panelChallenges [data-sub="${CSS.escape(s)}"]`), 'ladder');
+    const normChSub = s => s === 'deaths' ? 'deathrecap' : s;
+    const val = pick(normChSub(explicitFor('challenges')), normChSub(getSaved('challenges')), s => !!document.querySelector(`#panelChallenges [data-sub="${CSS.escape(s)}"]`), 'ladder');
     switchChallengesSub(val, optsFor('challenges'));
   }
   if (needs('access') && typeof switchAccessSub === 'function') {

@@ -10,22 +10,32 @@ const V14_BACKUPS_I18N = {
     refresh: 'Обновить',
     retry: 'Повторить',
     runNow: 'Создать копию',
+    modeManualNote: 'Ручное копирование и проверка баз персонажей и аккаунтов.',
+    openScheduleBtn: 'Открыть расписание →',
     confirmTitle: 'Создать резервную копию баз',
-    confirmBody: 'Будет создана новая проверенная копия баз персонажей и аккаунтов в локальном каталоге резервных копий. Предыдущие копии не удаляются.',
+    confirmBody: 'Будет создана новая проверенная копия баз персонажей и аккаунтов в локальном каталоге резервных копий. Предыдущие копии не удаляются и не скачиваются через браузер.',
     confirmOk: 'Создать копию',
     confirmCancel: 'Отмена',
     localOnlyBadge: 'Только локальный оператор',
     confirmedOnlyNote: 'Только подтверждённое действие · без скачивания через браузер и без автоудаления старых копий.',
     stateReady: 'Готово к копированию',
     stateBusy: 'Выполняется копирование…',
-    stateUnavailable: 'Недоступно',
+    stateUnavailable: 'Сервис недоступен',
+    stateError: 'Ошибка загрузки',
+    stateLocalOnly: 'Ограничено локальным оператором',
     reasonClosed: 'Базы сохранений сейчас закрыты или недоступны.',
     reasonProvider: 'Компонент резервного копирования недоступен.',
     reasonSpace: 'Недостаточно свободного места на диске для безопасной копии.',
     reasonUnsafeDir: 'Каталог резервных копий не прошёл проверку безопасности.',
     reasonLocalOnly: 'Операция доступна только локальному оператору сервера.',
-    reasonUnavailable: 'Служба резервного копирования остановлена.',
+    reasonUnavailable: 'Служба резервного копирования сейчас недоступна. Повторите запрос после её запуска.',
+    errLoadTitle: 'Не удалось получить состояние резервного копирования',
+    errLoadSub: 'Сервер не вернул актуальный статус копий. Повторите запрос позже.',
+    errUnavailableTitle: 'Служба резервного копирования недоступна',
+    errUnavailableSub: 'Сервис временно отключён или базы ещё не готовы. Данные о существующих копиях скрыты до восстановления ответа.',
+    errLocalTitle: 'Доступ ограничен локальным оператором',
     noBackupsYet: 'Резервных копий пока нет.',
+    emptyHint: 'Запустите первую проверенную копию кнопкой «Создать копию» выше.',
     lastComplete: 'Проверена',
     lastPartial: 'Частичный сбой',
     lastFailed: 'Сбой',
@@ -54,7 +64,7 @@ const V14_BACKUPS_I18N = {
     utcLabel: 'UTC',
     localLabel: 'Местное',
     detailsNote: 'Каждая база копируется отдельно в режиме только для чтения без блокировки игры, затем новая копия открывается отдельно и проходит проверку целостности. Манифест завершённости записывается последним только при успехе обеих баз.',
-    loading: 'Загрузка состояния…',
+    loading: 'Загрузка состояния резервных копий…',
   },
   en: {
     btn: 'Database backup',
@@ -65,22 +75,32 @@ const V14_BACKUPS_I18N = {
     refresh: 'Refresh',
     retry: 'Retry',
     runNow: 'Back up now',
+    modeManualNote: 'Manual backup and per-database verification for characters and accounts.',
+    openScheduleBtn: 'Open schedule →',
     confirmTitle: 'Create database backup',
-    confirmBody: 'A new verified copy of the character and account databases will be created in the local backup directory. Existing backups are never deleted.',
+    confirmBody: 'A new verified copy of the character and account databases will be created in the local backup directory. Existing backups are never deleted and are not downloaded via browser.',
     confirmOk: 'Back up now',
     confirmCancel: 'Cancel',
     localOnlyBadge: 'Local operator only',
     confirmedOnlyNote: 'Confirmed action only · no browser download and no automatic deletion of old backups.',
     stateReady: 'Ready',
     stateBusy: 'Backup in progress…',
-    stateUnavailable: 'Unavailable',
+    stateUnavailable: 'Service unavailable',
+    stateError: 'Load error',
+    stateLocalOnly: 'Local operator required',
     reasonClosed: 'Save databases are currently closed or unavailable.',
     reasonProvider: 'Database backup provider is unavailable.',
     reasonSpace: 'Not enough free disk space for a safe backup.',
     reasonUnsafeDir: 'Backup destination directory failed security validation.',
     reasonLocalOnly: 'This operation is restricted to the local server operator.',
-    reasonUnavailable: 'Backup service is stopped.',
+    reasonUnavailable: 'Backup service is currently unavailable. Retry once the service is ready.',
+    errLoadTitle: 'Could not load database backup status',
+    errLoadSub: 'The server did not return current backup status. Retry shortly.',
+    errUnavailableTitle: 'Backup service is unavailable',
+    errUnavailableSub: 'The backup service is stopped or databases are not ready yet. Backup list is hidden until status recovers.',
+    errLocalTitle: 'Restricted to local server operator',
     noBackupsYet: 'No backups recorded yet.',
+    emptyHint: 'Create the first verified snapshot using the Back up now button above.',
     lastComplete: 'Verified',
     lastPartial: 'Partial failure',
     lastFailed: 'Failed',
@@ -126,6 +146,7 @@ const v14Backups = (() => {
   let active = false;
   let loading = false;
   let loadFailed = false;
+  let viewState = 'loading'; // 'loading' | 'ready' | 'unavailable' | 'local_only' | 'error'
   let runningRequest = false;
   let pollTimer = null;
   let activeSignal = undefined;
@@ -152,10 +173,6 @@ const v14Backups = (() => {
   function byId(id) {
     if (typeof $ === 'function') return $(id);
     return typeof document !== 'undefined' ? document.getElementById(id) : null;
-  }
-
-  function setStyle(el, props) {
-    if (el && el.style && props) Object.assign(el.style, props);
   }
 
   function formatBytes(bytes) {
@@ -240,14 +257,15 @@ const v14Backups = (() => {
       titleEl.id = 'v1426Title';
       titleEl.setAttribute('tabindex', '-1');
     }
-    setStyle(titleEl, { margin: '0' });
+    titleEl.className = 'bsu-title';
 
     const hdrBar = document.createElement('div');
-    hdrBar.className = 'v14-tools';
-    setStyle(hdrBar, { justifyContent: 'space-between', marginBottom: '10px' });
+    hdrBar.className = 'bsu-header';
 
     const titleGroup = document.createElement('div');
-    titleGroup.className = 'v14-tools';
+    titleGroup.className = 'bsu-header-main';
+    const titleRow = document.createElement('div');
+    titleRow.className = 'v14-tools';
 
     const statusBadge = document.createElement('span');
     statusBadge.id = 'v1426StatusBadge';
@@ -257,15 +275,16 @@ const v14Backups = (() => {
     localBadge.id = 'v1426LocalBadge';
     localBadge.className = 'badge';
 
-    titleGroup.append(titleEl, statusBadge, localBadge);
+    titleRow.append(titleEl, statusBadge, localBadge);
+    titleGroup.append(titleRow);
 
     const actionGroup = document.createElement('div');
-    actionGroup.className = 'v14-tools';
+    actionGroup.className = 'bsu-header-actions';
 
     const runBtn = document.createElement('button');
     runBtn.id = 'v1426RunBtn';
     runBtn.type = 'button';
-    runBtn.className = 'btn-sm';
+    runBtn.className = 'btn-sm primary';
 
     const refreshBtn = document.createElement('button');
     refreshBtn.id = 'v1426RefreshBtn';
@@ -275,82 +294,126 @@ const v14Backups = (() => {
     actionGroup.append(runBtn, refreshBtn);
     hdrBar.append(titleGroup, actionGroup);
 
-    // Load error banner with single Retry button.
+    // Mode strip linking manual backup and schedule panels clearly.
+    const modeStrip = document.createElement('div');
+    modeStrip.className = 'bsu-mode-strip';
+    const modeNote = document.createElement('span');
+    modeNote.id = 'v1426ModeNote';
+    const openSchedBtn = document.createElement('button');
+    openSchedBtn.id = 'v1426OpenSchedule';
+    openSchedBtn.type = 'button';
+    openSchedBtn.className = 'btn-sm';
+    openSchedBtn.onclick = () => {
+      if (typeof BS14 !== 'undefined' && typeof BS14.select === 'function') {
+        BS14.select('access', 'schedule');
+      }
+    };
+    modeStrip.append(modeNote, openSchedBtn);
+
+    // Dedicated state panel for loading / unavailable (503) / local_only (403) / error.
+    // Whenever this panel is visible, empty-backup copy & table are strictly hidden.
     const errBox = document.createElement('div');
     errBox.id = 'v1426LoadErr';
-    errBox.className = 'warn-banner';
+    errBox.className = 'bsu-state-panel bsu-state-panel--error';
     errBox.setAttribute('role', 'alert');
-    setStyle(errBox, { marginBottom: '10px' });
     errBox.hidden = true;
 
-    const errRow = document.createElement('div');
-    errRow.className = 'v14-tools';
-    setStyle(errRow, { justifyContent: 'space-between' });
-    const errText = document.createElement('span');
+    const errBody = document.createElement('div');
+    errBody.className = 'bsu-state-panel-body';
+    const errText = document.createElement('div');
     errText.id = 'v1426LoadErrText';
+    errText.className = 'bsu-state-panel-title';
+    const errSub = document.createElement('div');
+    errSub.id = 'v1426LoadErrSub';
+    errSub.className = 'bsu-state-panel-sub';
+    errBody.append(errText, errSub);
+
     const retryBtn = document.createElement('button');
     retryBtn.id = 'v1426Retry';
     retryBtn.type = 'button';
     retryBtn.className = 'btn-sm';
-    errRow.append(errText, retryBtn);
-    errBox.append(errRow);
+    errBox.append(errBody, retryBtn);
+
+    // Ready-only content wrapper (hidden during loading / 503 / 403 / error so "No backups yet" NEVER leaks).
+    const readyWrap = document.createElement('div');
+    readyWrap.id = 'v1426ReadyWrap';
 
     // Prominent partial / failed status banner.
     const warnBanner = document.createElement('div');
     warnBanner.id = 'v1426WarnBanner';
     warnBanner.className = 'warn-banner';
     warnBanner.setAttribute('role', 'alert');
-    setStyle(warnBanner, { marginBottom: '10px' });
     warnBanner.hidden = true;
 
     // Summary row: Status | Last backup | Confirmation policy.
     const summaryRow = document.createElement('div');
-    summaryRow.className = 'v14-row';
-    setStyle(summaryRow, { marginBottom: '12px' });
+    summaryRow.className = 'bsu-backup-grid';
 
     const statusCol = document.createElement('div');
-    statusCol.className = 'kpi-tile';
+    statusCol.className = 'bsu-backup-tile';
     const statusLbl = document.createElement('strong');
     statusLbl.id = 'v1426Main';
+    statusLbl.className = 'bsu-backup-tile-lbl';
     const statusVal = document.createElement('div');
     statusVal.id = 'v1426StatusVal';
+    statusVal.className = 'bsu-backup-tile-val';
     statusVal.setAttribute('role', 'status');
     statusVal.setAttribute('aria-live', 'polite');
     const statusNote = document.createElement('div');
     statusNote.id = 'v1426StatusNote';
-    statusNote.className = 'muted';
+    statusNote.className = 'bsu-backup-tile-meta';
     statusCol.append(statusLbl, statusVal, statusNote);
 
     const lastCol = document.createElement('div');
-    lastCol.className = 'kpi-tile';
+    lastCol.className = 'bsu-backup-tile';
     const lastLbl = document.createElement('strong');
     lastLbl.id = 'v1426Second';
+    lastLbl.className = 'bsu-backup-tile-lbl';
     const lastVal = document.createElement('div');
     lastVal.id = 'v1426LastVal';
+    lastVal.className = 'bsu-backup-tile-val';
     const lastMeta = document.createElement('div');
     lastMeta.id = 'v1426LastMeta';
-    lastMeta.className = 'muted';
+    lastMeta.className = 'bsu-backup-tile-meta';
     lastCol.append(lastLbl, lastVal, lastMeta);
 
     const policyCol = document.createElement('div');
-    policyCol.className = 'kpi-tile';
+    policyCol.className = 'bsu-backup-tile';
     const policyLbl = document.createElement('strong');
     policyLbl.id = 'v1426PolicyLbl';
+    policyLbl.className = 'bsu-backup-tile-lbl';
     const policyNote = document.createElement('div');
     policyNote.id = 'v1426PolicyNote';
-    policyNote.className = 'muted';
+    policyNote.className = 'bsu-backup-tile-meta';
     policyCol.append(policyLbl, policyNote);
 
     summaryRow.append(statusCol, lastCol, policyCol);
 
-    // Per-DB verification results table (always renders each DB independently).
+    // Explicit empty state panel (shown ONLY on 200 OK when state.last === null).
+    const emptyBox = document.createElement('div');
+    emptyBox.id = 'v1426EmptyBox';
+    emptyBox.className = 'bsu-state-panel bsu-state-panel--empty';
+    emptyBox.setAttribute('role', 'status');
+    emptyBox.hidden = true;
+    const emptyBody = document.createElement('div');
+    emptyBody.className = 'bsu-state-panel-body';
+    const emptyTitle = document.createElement('div');
+    emptyTitle.id = 'v1426EmptyTitle';
+    emptyTitle.className = 'bsu-state-panel-title';
+    const emptySub = document.createElement('div');
+    emptySub.id = 'v1426EmptySub';
+    emptySub.className = 'bsu-state-panel-sub';
+    emptyBody.append(emptyTitle, emptySub);
+    emptyBox.append(emptyBody);
+
+    // Per-DB verification results table (always renders each DB independently when last exists).
     const filesRegion = document.createElement('div');
     filesRegion.id = 'v1426FilesRegion';
     filesRegion.setAttribute('role', 'region');
     filesRegion.setAttribute('tabindex', '0');
-    setStyle(filesRegion, { marginBottom: '12px' });
 
     const table = document.createElement('table');
+    table.className = 'bsu-table';
     const thead = document.createElement('thead');
     const headRow = document.createElement('tr');
     for (const thId of ['v1426ThDb', 'v1426ThResult', 'v1426ThCheckedAt', 'v1426ThSize']) {
@@ -366,19 +429,18 @@ const v14Backups = (() => {
     table.append(thead, tbody);
     filesRegion.append(table);
 
-    // Closed <details> with #v1426More summary and action note.
+    // Closed <details> with #v1426More summary and verification explanation.
     const details = document.createElement('details');
     details.id = 'v1426Details';
     const summary = document.createElement('summary');
     summary.id = 'v1426More';
-    setStyle(summary, { cursor: 'pointer' });
+    summary.style.cursor = 'pointer';
 
     const detailsBody = document.createElement('div');
-    setStyle(detailsBody, { marginTop: '8px' });
+    detailsBody.style.marginTop = '8px';
     const detailsNote = document.createElement('p');
     detailsNote.id = 'v1426DetailsNote';
     detailsNote.className = 'muted';
-    setStyle(detailsNote, { margin: '0 0 8px 0' });
     const detailsRunBtn = document.createElement('button');
     detailsRunBtn.id = 'v1426DetailsRunBtn';
     detailsRunBtn.type = 'button';
@@ -386,7 +448,8 @@ const v14Backups = (() => {
     detailsBody.append(detailsNote, detailsRunBtn);
     details.append(summary, detailsBody);
 
-    root.replaceChildren(hdrBar, errBox, warnBanner, summaryRow, filesRegion, details);
+    readyWrap.append(warnBanner, summaryRow, emptyBox, filesRegion, details);
+    root.replaceChildren(hdrBar, modeStrip, errBox, readyWrap);
 
     // Wire events once.
     runBtn.onclick = () => triggerBackupRun();
@@ -408,15 +471,18 @@ const v14Backups = (() => {
     setTxt('v1426Main', t.main);
     setTxt('v1426Second', t.second);
     setTxt('v1426More', t.more);
+    setTxt('v1426ModeNote', t.modeManualNote);
+    setTxt('v1426OpenSchedule', t.openScheduleBtn);
     setTxt('v1426LocalBadge', t.localOnlyBadge);
     setTxt('v1426RunBtn', t.runNow);
     setTxt('v1426DetailsRunBtn', t.runNow);
     setTxt('v1426RefreshBtn', t.refresh);
     setTxt('v1426Retry', t.retry);
-    setTxt('v1426LoadErrText', t.errLoad);
     setTxt('v1426PolicyLbl', t.localOnlyBadge);
     setTxt('v1426PolicyNote', t.confirmedOnlyNote);
     setTxt('v1426DetailsNote', t.detailsNote);
+    setTxt('v1426EmptyTitle', t.noBackupsYet);
+    setTxt('v1426EmptySub', t.emptyHint);
     setTxt('v1426ThDb', t.thDb);
     setTxt('v1426ThResult', t.thResult);
     setTxt('v1426ThCheckedAt', t.thCheckedAt);
@@ -437,71 +503,125 @@ const v14Backups = (() => {
     const lastMeta = byId('v1426LastMeta');
     const warnBanner = byId('v1426WarnBanner');
     const errBox = byId('v1426LoadErr');
+    const errText = byId('v1426LoadErrText');
+    const errSub = byId('v1426LoadErrSub');
+    const retryBtn = byId('v1426Retry');
+    const readyWrap = byId('v1426ReadyWrap');
+    const emptyBox = byId('v1426EmptyBox');
+    const filesRegion = byId('v1426FilesRegion');
     const runBtn = byId('v1426RunBtn');
     const detailsRunBtn = byId('v1426DetailsRunBtn');
     const tbody = byId('v1426FilesBody');
 
-    if (errBox) errBox.hidden = !loadFailed;
+    const isNonReady = viewState !== 'ready';
+    if (readyWrap) readyWrap.hidden = isNonReady;
 
-    const statusLabel = loading && !state.busy && !state.last
+    if (errBox) {
+      errBox.hidden = !isNonReady;
+      if (viewState === 'loading') {
+        errBox.className = 'bsu-state-panel';
+        errBox.setAttribute('role', 'status');
+        if (errText) errText.textContent = t.loading;
+        if (errSub) errSub.textContent = '';
+        if (retryBtn) retryBtn.hidden = true;
+      } else if (viewState === 'unavailable') {
+        errBox.className = 'bsu-state-panel bsu-state-panel--warn';
+        errBox.setAttribute('role', 'alert');
+        if (errText) errText.textContent = t.errUnavailableTitle;
+        if (errSub) errSub.textContent = t.errUnavailableSub;
+        if (retryBtn) retryBtn.hidden = false;
+      } else if (viewState === 'local_only') {
+        errBox.className = 'bsu-state-panel bsu-state-panel--warn';
+        errBox.setAttribute('role', 'alert');
+        if (errText) errText.textContent = t.errLocalTitle;
+        if (errSub) errSub.textContent = t.reasonLocalOnly;
+        if (retryBtn) retryBtn.hidden = true;
+      } else if (viewState === 'error') {
+        errBox.className = 'bsu-state-panel bsu-state-panel--error';
+        errBox.setAttribute('role', 'alert');
+        if (errText) errText.textContent = t.errLoadTitle;
+        if (errSub) errSub.textContent = t.errLoadSub;
+        if (retryBtn) retryBtn.hidden = false;
+      } else {
+        if (errText) errText.textContent = '';
+        if (errSub) errSub.textContent = '';
+      }
+    }
+
+    const statusLabel = viewState === 'loading'
       ? t.loading
-      : state.busy
-        ? t.stateBusy
-        : state.ready
-          ? t.stateReady
-          : t.stateUnavailable;
+      : viewState === 'unavailable'
+        ? t.stateUnavailable
+        : viewState === 'local_only'
+          ? t.stateLocalOnly
+          : viewState === 'error'
+            ? t.stateError
+            : state.busy
+              ? t.stateBusy
+              : state.ready
+                ? t.stateReady
+                : t.stateUnavailable;
 
     if (badge) {
       badge.textContent = statusLabel;
-      badge.className = 'badge' + (state.busy ? ' warn' : state.ready ? ' ok' : '');
+      badge.className = 'badge'
+        + (viewState === 'error' || viewState === 'unavailable' || viewState === 'local_only' || state.busy
+          ? ' warn'
+          : viewState === 'ready' && state.ready
+            ? ' ok'
+            : '');
     }
-    if (statusVal) statusVal.textContent = statusLabel;
-    if (statusNote) statusNote.textContent = state.ready || state.busy ? '' : reasonText(state.reason);
 
-    const disableRun = runningRequest || state.busy || !state.ready;
+    const disableRun = isNonReady || runningRequest || state.busy || !state.ready;
     if (runBtn) runBtn.disabled = disableRun;
     if (detailsRunBtn) detailsRunBtn.disabled = disableRun;
 
+    if (isNonReady) {
+      if (warnBanner) { warnBanner.textContent = ''; warnBanner.hidden = true; }
+      if (tbody) tbody.replaceChildren();
+      return;
+    }
+
+    if (statusVal) statusVal.textContent = statusLabel;
+    if (statusNote) statusNote.textContent = state.ready || state.busy ? '' : reasonText(state.reason);
+
     const last = state.last;
-    if (!last) {
+    const files = Array.isArray(last?.files) ? last.files : [];
+    const hasBackup = !!last;
+
+    if (!hasBackup) {
       if (lastVal) lastVal.textContent = t.noBackupsYet;
       if (lastMeta) lastMeta.textContent = '';
       if (warnBanner) {
         warnBanner.textContent = '';
         warnBanner.hidden = true;
       }
-    } else {
-      if (lastVal) lastVal.textContent = `${lastStateLabel(last.state)} · ${formatBytes(last.bytes)}`;
-      if (lastMeta) lastMeta.textContent = `${t.idLabel}: ${last.id} · ${formatUtcAndLocal(last.utc)}`;
+      if (emptyBox) emptyBox.hidden = false;
+      if (filesRegion) filesRegion.hidden = true;
+      if (tbody) tbody.replaceChildren();
+      return;
+    }
 
-      if (warnBanner) {
-        if (last.state === 'partial') {
-          warnBanner.textContent = t.partialBanner;
-          warnBanner.hidden = false;
-        } else if (last.state === 'failed' || last.state === 'cancelled') {
-          warnBanner.textContent = t.failedBanner;
-          warnBanner.hidden = false;
-        } else {
-          warnBanner.textContent = '';
-          warnBanner.hidden = true;
-        }
+    if (emptyBox) emptyBox.hidden = true;
+    if (filesRegion) filesRegion.hidden = files.length === 0;
+    if (lastVal) lastVal.textContent = `${lastStateLabel(last.state)} · ${formatBytes(last.bytes)}`;
+    if (lastMeta) lastMeta.textContent = `${t.idLabel}: ${last.id} · ${formatUtcAndLocal(last.utc)}`;
+
+    if (warnBanner) {
+      if (last.state === 'partial') {
+        warnBanner.textContent = t.partialBanner;
+        warnBanner.hidden = false;
+      } else if (last.state === 'failed' || last.state === 'cancelled') {
+        warnBanner.textContent = t.failedBanner;
+        warnBanner.hidden = false;
+      } else {
+        warnBanner.textContent = '';
+        warnBanner.hidden = true;
       }
     }
 
     if (!tbody) return;
     tbody.replaceChildren();
-    const files = Array.isArray(last?.files) ? last.files : [];
-    if (files.length === 0) {
-      const tr = document.createElement('tr');
-      const td = document.createElement('td');
-      td.colSpan = 4;
-      td.className = 'muted';
-      td.textContent = t.noBackupsYet;
-      tr.append(td);
-      tbody.append(tr);
-      return;
-    }
-
     for (const f of files) {
       const tr = document.createElement('tr');
 
@@ -535,6 +655,7 @@ const v14Backups = (() => {
 
     if (!opts.fromPoll) {
       loading = true;
+      if (viewState !== 'ready') viewState = 'loading';
       renderState();
     }
 
@@ -544,17 +665,23 @@ const v14Backups = (() => {
 
     loading = false;
     if (!res || !res.ok || !res.data || res.data.ok !== true) {
+      state.ready = false;
+      state.busy = false;
+      state.last = null;
+      stopPolling();
       if (res && res.status === 403 && res.data?.code === 'local_only') {
-        state.ready = false;
-        state.busy = false;
         state.reason = 'local_only';
         loadFailed = false;
-        stopPolling();
-        renderState();
-        return false;
+        viewState = 'local_only';
+      } else if (res && (res.status === 503 || res.data?.code === 'unavailable')) {
+        state.reason = 'unavailable';
+        loadFailed = true;
+        viewState = 'unavailable';
+      } else {
+        state.reason = null;
+        loadFailed = true;
+        viewState = 'error';
       }
-      loadFailed = true;
-      stopPolling();
       renderState();
       return false;
     }
@@ -566,6 +693,7 @@ const v14Backups = (() => {
     state.reason = d.reason || null;
     state.last = d.last && typeof d.last === 'object' ? d.last : null;
     loadFailed = false;
+    viewState = 'ready';
     renderState();
 
     if (state.busy) {
@@ -585,7 +713,7 @@ const v14Backups = (() => {
   }
 
   async function triggerBackupRun() {
-    if (runningRequest || state.busy || typeof apiRequest !== 'function') return false;
+    if (runningRequest || state.busy || viewState !== 'ready' || typeof apiRequest !== 'function') return false;
     const t = bt();
 
     if (typeof bsConfirm === 'function') {
@@ -611,7 +739,7 @@ const v14Backups = (() => {
         const code = res?.data?.code || res?.code || '';
         const msg = code === 'busy'
           ? t.busyToast
-          : reasonText(code) || res?.message || t.errRun;
+          : reasonText(code) || t.errRun;
         if (typeof toast === 'function') toast(msg, code === 'busy' ? 'warn' : 'err');
         await loadStatus({ fromPoll: true });
         return false;
@@ -677,7 +805,7 @@ const v14Backups = (() => {
     leave,
     refresh: () => loadStatus({ fromUser: true }),
     runNow: triggerBackupRun,
-    getState: () => ({ ...state, loading, loadFailed, active }),
+    getState: () => ({ ...state, loading, loadFailed, viewState, active }),
     root: () => rootEl,
   };
 })();

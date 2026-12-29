@@ -18,7 +18,7 @@
       tabCosmetics: 'Косметика и питомцы',
       tabCrafting: 'Крафт и пулы',
       tabLeagues: 'Лиговые механики',
-      tabDifficulty: 'Сложность', tabCampaign: 'Кампания', tabCore: 'Совместимость', cDefault: 'Доступно по умолчанию', cProgress: 'Прогресс коллекции',
+      tabDifficulty: 'Сложность', tabCampaign: 'Кампания', tabCore: 'Справочники', tabChanges: 'Изменения', tabPatchNotesSub: 'Патчноут', tabCoreSub: 'Билд, контент и моды', tabTreesSub: 'Деревья пассивок', tabDropEventsSub: 'События', cDefault: 'Доступно по умолчанию', cProgress: 'Прогресс коллекции',
       tabChallenges: 'Достижения',
       tabLadder: 'Ладдер',
       tabDropFeed: 'Лента дропа',
@@ -260,7 +260,7 @@
       v14Title: 'Состояние и публичные правила',
       v14Main: 'Правила',
       v14Second: 'Действующие изменения',
-      v14More: 'Без изменений',
+      v14More: 'Действуют стандартные правила',
       v14MoreHint: 'Активных расширенных правил сейчас нет — действуют стандартные настройки сервера.',
       v14SearchLbl: 'Поиск',
       v14SearchPh: 'Поиск по правилам...',
@@ -272,7 +272,7 @@
       v14ThValue: 'Значение',
       v14ResultsLbl: 'Результаты',
       v14Count: n => `Активных правил: ${n}`,
-      v14VariantsTab: 'Варианты',
+      v14VariantsTab: 'Варианты уников',
       v14VariantsTitle: 'Варианты уникальных предметов',
       v14VariantsMain: 'Изменённые свойства',
       v14VariantsSecond: 'Наследные свойства',
@@ -280,19 +280,28 @@
       v14VariantsNew: 'Новое свойство',
       v14VariantsLegacy: 'Наследное свойство',
       v14VariantsSearchPh: 'Название предмета или свойства...',
-      v14VariantsHint: 'Один уникальный предмет может иметь несколько замен, поэтому строк свойств больше, чем предметов.',
-      v14VariantsCount: (items, rows) => `Предметов: ${items} · строк свойств: ${rows}`,
+      v14VariantsHint: 'Один уникальный предмет может иметь несколько замен, поэтому строк свойств больше, чем предметов. Счётчики двух наборов показываются раздельно и не суммируются.',
+      v14VariantsCount: (items, rows) => `${items} / ${rows}`,
+      v14VariantsCounterDetail: (items, rows) => `Предметов: ${items} · строк свойств: ${rows}`,
       v14VariantsModCount: n => `Свойств: ${n}`,
       v14VariantsErr: 'Не удалось загрузить варианты уникальных предметов.',
-      v14SeedsTab: 'Самоцветы',
+      v14SeedsTab: 'Самоцветы Бездны',
       v14SeedsTitle: 'Самоцветы Бездны',
       v14SeedsMain: 'Версия',
       v14SeedsSecond: 'Номер самоцвета',
       v14SeedsMore: 'Узел дерева',
       v14SeedsCalc: 'Рассчитать',
+      v14SeedsPickerTitle: 'Выбор узла пассивного дерева',
+      v14SeedsPickerPh: 'Поиск узла по названию или ID…',
+      v14SeedsKindAll: 'Все',
+      v14SeedsKindKeystone: 'Ключевые',
+      v14SeedsKindNotable: 'Значимые',
+      v14SeedsKindSmall: 'Малые',
+      v14SeedsPickerLoading: 'Загрузка узлов дерева…',
+      v14SeedsPickerFallback: 'Введите числовой ID узла справа, если список узлов не загружен.',
       v14SeedsIfAffected: 'Если узел затронут: расчёт показывает эффект преобразования при попадании узла в область действия самоцвета (принадлежность зависит от гнезда, пути и класса).',
-      v14SeedsV11Path: 'Самоцвет Бездны №11 зависит от проложенного пути от гнезда самоцвета до старта класса персонажа.',
-      v14SeedsIdle: 'Выберите версию (7…11), номер (100…8000) и идентификатор узла, затем нажмите «Рассчитать».',
+      v14SeedsV11Path: 'Самоцвет Бездны №11 (Reclaimed Malevolence) зависит от проложенного пути от гнезда самоцвета до старта класса персонажа.',
+      v14SeedsIdle: 'Выберите узел в списке слева или введите его ID, укажите версию (7…11) и номер (100…8000), затем нажмите «Рассчитать».',
       v14SeedsNodePh: 'Например, 26725',
       v14SeedsNodeHint: 'Числовой идентификатор узла пассивного дерева (1…65535).',
       v14SeedsVer7: 'Самоцвет Бездны №7',
@@ -308,18 +317,21 @@
       v14SeedsThValue: 'Значение',
       v14SeedsErrRange: 'Проверьте значения: версия 7…11, номер 100…8000, узел 1…65535.',
       v14SeedsErrNotFound: 'Узел с указанным идентификатором не найден.',
-      v14SeedsErrRate: 'Слишком много расчётов (до 10 в секунду). Подождите секунду и повторите.',
+      v14SeedsErrRate: 'Превышен лимит расчётов (до 10 в секунду). Подождите секунду и нажмите «Рассчитать» вручную.',
       v14SeedsErrUnavailable: 'Каталоги самоцветов или пассивного дерева недоступны.',
       v14SeedsNodeFmt: (id, name) => name ? `Узел #${id} — ${name}` : `Узел #${id}`,
-      v14EconomyTab: 'Находки',
+      v14EconomyTab: 'Находки за час',
       v14EconomyTitle: 'Находки за час',
-      v14EconomyHint: 'Отображаются только завершённые UTC-часы с 5 и более разными аккаунтами без имён.',
+      v14EconomyHint: 'Отображаются только завершённые часы UTC при достижении порога от 5 разных аккаунтов без имён.',
+      v14EconomyBadgeHours: 'Завершённые часы UTC',
+      v14EconomyBadgeThresh: 'Порог: от 5 разных аккаунтов',
       v14EconomySearchPh: 'Фильтр предметов…',
       v14EconomyThHour: 'Час (UTC)',
       v14EconomyThItem: 'Предмет',
       v14EconomyThPicked: 'Поднято',
       v14EconomyEmpty: 'Нет опубликованных находок за выбранный период.',
       v14EconomyErr: 'Сводка находок сейчас недоступна.',
+      v14EconomyErrSub: 'Публикация отключена, данные ещё не накоплены или сервер временно недоступен.',
       v14EconomyPrev: 'Назад',
       v14EconomyNext: 'Далее',
     },
@@ -340,7 +352,7 @@
       tabCosmetics: 'Cosmetics & Pets',
       tabCrafting: 'Crafting & Pools',
       tabLeagues: 'League Mechanics',
-      tabDifficulty: 'Difficulty', tabCampaign: 'Campaign', tabCore: 'Compatibility', cDefault: 'Available by default', cProgress: 'Collection progress',
+      tabDifficulty: 'Difficulty', tabCampaign: 'Campaign', tabCore: 'References', tabChanges: 'Changes', tabPatchNotesSub: 'Patch Notes', tabCoreSub: 'Build, content & mods', tabTreesSub: 'Passive trees', tabDropEventsSub: 'Events', cDefault: 'Available by default', cProgress: 'Collection progress',
       tabChallenges: 'Challenges',
       tabLadder: 'Ladder',
       tabDropFeed: 'Drop Feed',
@@ -582,7 +594,7 @@
       v14Title: 'State and public rules',
       v14Main: 'Rules',
       v14Second: 'Active changes',
-      v14More: 'No changes',
+      v14More: 'Default server rules apply',
       v14MoreHint: 'No extended rules are currently active — default server settings apply.',
       v14SearchLbl: 'Search',
       v14SearchPh: 'Search rules...',
@@ -594,7 +606,7 @@
       v14ThValue: 'Value',
       v14ResultsLbl: 'Results',
       v14Count: n => `Active rules: ${n}`,
-      v14VariantsTab: 'Variants',
+      v14VariantsTab: 'Unique variants',
       v14VariantsTitle: 'Unique variants',
       v14VariantsMain: 'Changed modifiers',
       v14VariantsSecond: 'Legacy modifiers',
@@ -602,19 +614,28 @@
       v14VariantsNew: 'New modifier',
       v14VariantsLegacy: 'Legacy modifier',
       v14VariantsSearchPh: 'Item or modifier name...',
-      v14VariantsHint: 'A single unique item may have multiple replacements, so modifier rows exceed the number of unique items.',
-      v14VariantsCount: (items, rows) => `Items: ${items} · modifier rows: ${rows}`,
+      v14VariantsHint: 'A single unique item may have multiple replacements, so modifier rows exceed the number of unique items. Both sets show separate counters and are never summed.',
+      v14VariantsCount: (items, rows) => `${items} / ${rows}`,
+      v14VariantsCounterDetail: (items, rows) => `Items: ${items} · modifier rows: ${rows}`,
       v14VariantsModCount: n => `Modifiers: ${n}`,
       v14VariantsErr: 'Could not load unique item variants.',
-      v14SeedsTab: 'Jewels',
+      v14SeedsTab: 'Abyss jewels',
       v14SeedsTitle: 'Abyss jewels',
       v14SeedsMain: 'Version',
       v14SeedsSecond: 'Jewel seed',
       v14SeedsMore: 'Tree node',
       v14SeedsCalc: 'Calculate',
+      v14SeedsPickerTitle: 'Pick a passive tree node',
+      v14SeedsPickerPh: 'Search node by name or ID…',
+      v14SeedsKindAll: 'All',
+      v14SeedsKindKeystone: 'Keystones',
+      v14SeedsKindNotable: 'Notables',
+      v14SeedsKindSmall: 'Small',
+      v14SeedsPickerLoading: 'Loading passive tree nodes…',
+      v14SeedsPickerFallback: 'Enter a numeric node ID on the right if the node list is unavailable.',
       v14SeedsIfAffected: 'If affected: calculation shows the node transformation when the node falls within the jewel radius or path (membership depends on socket, path, and class).',
       v14SeedsV11Path: 'Reclaimed Malevolence (version 11) depends on the allocated path from the jewel socket to the character class start.',
-      v14SeedsIdle: 'Choose version (7…11), seed (100…8000), and passive tree node ID, then click Calculate.',
+      v14SeedsIdle: 'Pick a node on the left or enter its ID, choose version (7…11) and seed (100…8000), then click Calculate.',
       v14SeedsNodePh: 'e.g. 26725',
       v14SeedsNodeHint: 'Numeric passive tree node graph ID (1…65535).',
       v14SeedsVer7: '7 · Festering Vengeance',
@@ -630,18 +651,21 @@
       v14SeedsThValue: 'Value',
       v14SeedsErrRange: 'Check inputs: version 7…11, seed 100…8000, node 1…65535.',
       v14SeedsErrNotFound: 'No passive tree node was found with that ID.',
-      v14SeedsErrRate: 'Rate limit exceeded (max 10 calculations per second). Wait a second and retry.',
+      v14SeedsErrRate: 'Rate limit exceeded (max 10 calculations per second). Wait a second and click Calculate manually.',
       v14SeedsErrUnavailable: 'Timeless jewel or passive tree catalogs are unavailable.',
       v14SeedsNodeFmt: (id, name) => name ? `Node #${id} — ${name}` : `Node #${id}`,
-      v14EconomyTab: 'Finds',
+      v14EconomyTab: 'Hourly finds',
       v14EconomyTitle: 'Hourly finds',
-      v14EconomyHint: 'Shows only completed UTC hours with at least 5 distinct accounts and no names.',
+      v14EconomyHint: 'Shows only completed UTC hours meeting the threshold of 5+ distinct accounts with no names.',
+      v14EconomyBadgeHours: 'Completed UTC hours',
+      v14EconomyBadgeThresh: 'Threshold: 5+ distinct accounts',
       v14EconomySearchPh: 'Filter items…',
       v14EconomyThHour: 'Hour (UTC)',
       v14EconomyThItem: 'Item',
       v14EconomyThPicked: 'Picked up',
       v14EconomyEmpty: 'No published finds for this period.',
-      v14EconomyErr: 'Economy summary is currently unavailable.',
+      v14EconomyErr: 'Hourly finds summary is currently unavailable.',
+      v14EconomyErrSub: 'Publication is disabled, no completed hours qualify yet, or the server is temporarily unavailable.',
       v14EconomyPrev: 'Previous',
       v14EconomyNext: 'Next',
     },
@@ -739,7 +763,7 @@
   function portalTabs(language) {
     const d = PT[language];
     return [
-      ['patchnotes', patchI18N[language].title],
+      ['patchnotes', d.tabChanges],
       ['core', d.tabCore],
       ['challenges', (language === 'ru' ? 'Ладдер и достижения' : 'Ladder & Achievements')],
       ['cosmetics', d.tabCosmetics],
@@ -823,6 +847,15 @@
     return out;
   }
 
+  function portalSubRootLabel(tab) {
+    const d = t();
+    if (tab === 'patchnotes') return d.tabPatchNotesSub;
+    if (tab === 'core') return d.tabCoreSub;
+    if (tab === 'trees') return d.tabTreesSub;
+    if (tab === 'dropfeed') return d.tabDropEventsSub;
+    return portalTabDisplayLabel(tab);
+  }
+
   function createPortalSubNavBar(tab) {
     const subList = portalSubViewsForTab(tab);
     if (!subList.length) return null;
@@ -841,7 +874,7 @@
       return btn;
     };
 
-    bar.append(makeBtn('', portalTabDisplayLabel(tab), !activePortalSub));
+    bar.append(makeBtn('', portalSubRootLabel(tab), !activePortalSub));
     for (const sv of subList) {
       bar.append(makeBtn(sv.key, sv.title[lang] || sv.title.ru, activePortalSub === sv.key));
     }
@@ -931,11 +964,17 @@
     }
 
     activePortalSub = '';
-    const v14SubCandidate = fromUrl
-      ? (explicitSub || '').toLowerCase()
-      : (savedSub('v14:' + target) || '').toLowerCase();
-    if (v14SubCandidate && getPortalSubView(target, v14SubCandidate)) {
-      activePortalSub = v14SubCandidate;
+    // Legacy alias: #core/seeds maps smoothly to #trees/seeds alongside Passive Trees.
+    if (fromUrl && target === 'core' && (explicitSub || '').toLowerCase() === 'seeds' && getPortalSubView('trees', 'seeds')) {
+      target = 'trees';
+      activePortalSub = 'seeds';
+    } else {
+      const v14SubCandidate = fromUrl
+        ? (explicitSub || '').toLowerCase()
+        : (savedSub('v14:' + target) || '').toLowerCase();
+      if (v14SubCandidate && getPortalSubView(target, v14SubCandidate)) {
+        activePortalSub = v14SubCandidate;
+      }
     }
 
     if (!activePortalSub && target === 'core' && typeof corePanel !== 'undefined' && typeof corePanel.setView === 'function') {
@@ -946,7 +985,7 @@
         corePanel.setView('check', false);
       }
     }
-    if (target === 'trees') treeRoute = explicitSub;
+    if (target === 'trees') treeRoute = activePortalSub ? '' : explicitSub;
     return target;
   }
 
@@ -1086,7 +1125,9 @@
     if (activeTab === 'trees') {
       const tree = treeRoute ?? $('pContent').querySelector('[data-tree].active')?.dataset.tree;
       treeRoute = undefined;
-      return mountTrees($('pContent'), { lang, request, signal, tree, storage: PORTAL_SUBTABS_KEY });
+      const ret = mountTrees($('pContent'), { lang, request, signal, tree, storage: PORTAL_SUBTABS_KEY });
+      attachPortalSubBar();
+      return ret;
     }
     if (activeTab === 'labyrinth') return labyrinthMap($('pContent'), lang, request, signal);
     if (activeTab === 'filter') return filterStudio($('pContent'), lang, request, signal);
@@ -2023,13 +2064,13 @@
     const ladderOn = data?.counts?.ladderEnabled !== false;
     const alternate = new Map(portalTabs(lang === 'ru' ? 'en' : 'ru'));
     const extraAliases = {
-      patchnotes: ' патчноут патчноуты изменения обновления баланс patch notes changelog updates',
-      core: ' совместимость ядро билд pob моды compatibility build check',
+      patchnotes: ' патчноут патчноуты изменения обновления баланс правила patch notes changelog changes updates rules',
+      core: ' справочники совместимость ядро билд pob моды варианты references compatibility build check mods variants',
       cosmetics: ' косметика питомцы убежища скины коллекция pets hideouts collection',
       filter: ' фильтр лута лутфильтр строгость правила loot filter strictness',
       labyrinth: ' лабиринт карта маршрут изаро аргус святыни ключи labyrinth lab map izaro argus',
-      trees: ' деревья пассивки дерево trees passives',
-      dropfeed: ' лента дропа редкий дроп находки выпадения drop feed drops finds',
+      trees: ' деревья пассивки дерево самоцветы бездны trees passives abyss jewels seeds',
+      dropfeed: ' лента дропа редкий дроп находки события выпадения drop feed drops events finds',
       deaths: ' разбор смертей смерти смерть гибель урон рип death recap deaths death damage rip',
     };
     const targets = portalTabs(lang).map(([id, label]) => [
@@ -2176,58 +2217,60 @@
   function renderPortalV14Rules(body, ctx) {
     const d = PT[ctx.lang] || PT.ru;
     const card = document.createElement('div');
-    card.className = 'v14-card';
+    card.className = 'v14-card bsu-portal-card';
     card.id = 'v1402';
     card.setAttribute('aria-labelledby', 'v1402Title');
 
+    const hdr = document.createElement('div');
+    hdr.className = 'bsu-portal-hdr';
+    const titleWrap = document.createElement('div');
     const title = document.createElement('h2');
     title.id = 'v1402Title';
     title.setAttribute('tabindex', '-1');
     title.textContent = d.v14Title;
 
+    const metaBar = document.createElement('div');
+    metaBar.className = 'v14-tools';
+    metaBar.style.marginTop = '6px';
+    const mainTag = document.createElement('span');
+    mainTag.id = 'v1402Main';
+    mainTag.className = 'badge';
+    mainTag.textContent = d.v14Main;
+    const secondTag = document.createElement('span');
+    secondTag.id = 'v1402Second';
+    secondTag.className = 'badge';
+    secondTag.textContent = d.v14Second;
+    const countOut = document.createElement('output');
+    countOut.id = 'v1402Count';
+    countOut.className = 'badge ok';
+    countOut.setAttribute('aria-live', 'polite');
+    metaBar.append(mainTag, secondTag, countOut);
+    titleWrap.append(title, metaBar);
+
     const tools = document.createElement('div');
     tools.className = 'v14-tools';
-
     const searchLbl = document.createElement('label');
     searchLbl.setAttribute('for', 'v1402Query');
     searchLbl.textContent = d.v14SearchLbl;
-
     const searchInput = document.createElement('input');
     searchInput.id = 'v1402Query';
     searchInput.type = 'search';
     searchInput.maxLength = 80;
     searchInput.autocomplete = 'off';
     searchInput.placeholder = d.v14SearchPh;
-
     const refreshBtn = document.createElement('button');
     refreshBtn.id = 'v1402Refresh';
     refreshBtn.type = 'button';
     refreshBtn.className = 'btn-sm';
     refreshBtn.textContent = d.v14Refresh;
-
     tools.append(searchLbl, searchInput, refreshBtn);
 
-    const metaBar = document.createElement('div');
-    metaBar.className = 'v14-tools';
-
-    const mainTag = document.createElement('span');
-    mainTag.id = 'v1402Main';
-    mainTag.textContent = d.v14Main;
-
-    const secondTag = document.createElement('span');
-    secondTag.id = 'v1402Second';
-    secondTag.textContent = d.v14Second;
-
-    const countOut = document.createElement('output');
-    countOut.id = 'v1402Count';
-    countOut.setAttribute('aria-live', 'polite');
-
-    metaBar.append(mainTag, secondTag, countOut);
+    hdr.append(titleWrap, tools);
 
     const stateBox = document.createElement('div');
     stateBox.id = 'v1402State';
 
-    card.append(title, tools, metaBar, stateBox);
+    card.append(hdr, stateBox);
     body.replaceChildren(card);
 
     let currentQuery = '';
@@ -2245,23 +2288,33 @@
     }
 
     function paintLoading() {
-      const p = document.createElement('p');
+      const box = document.createElement('div');
+      box.className = 'bsu-state-panel';
+      box.setAttribute('role', 'status');
+      const p = document.createElement('div');
+      p.className = 'bsu-state-panel-title';
       p.textContent = d.loading;
-      stateBox.replaceChildren(p);
+      box.append(p);
+      stateBox.replaceChildren(box);
     }
 
     function paintError() {
       const wrap = document.createElement('div');
+      wrap.className = 'bsu-state-panel bsu-state-panel--error';
       wrap.setAttribute('role', 'alert');
-      const msg = document.createElement('p');
+      const textWrap = document.createElement('div');
+      textWrap.className = 'bsu-state-panel-body';
+      const msg = document.createElement('div');
+      msg.className = 'bsu-state-panel-title';
       msg.textContent = d.loadErr;
+      textWrap.append(msg);
       const retryBtn = document.createElement('button');
       retryBtn.id = 'v1402Retry';
       retryBtn.type = 'button';
       retryBtn.className = 'btn-sm';
       retryBtn.textContent = d.loadRetry;
       retryBtn.onclick = () => loadRules(currentPage);
-      wrap.append(msg, retryBtn);
+      wrap.append(textWrap, retryBtn);
       stateBox.replaceChildren(wrap);
     }
 
@@ -2274,22 +2327,18 @@
       countOut.textContent = d.v14Count(total);
 
       if (rows.length === 0) {
-        if (currentQuery) {
-          const empty = document.createElement('p');
-          empty.id = 'v1402More';
-          empty.setAttribute('role', 'status');
-          empty.textContent = d.v14NoResults;
-          stateBox.replaceChildren(empty);
-          return;
-        }
-        const details = document.createElement('details');
-        const summary = document.createElement('summary');
-        summary.id = 'v1402More';
-        summary.textContent = d.v14More;
-        const hint = document.createElement('p');
-        hint.textContent = d.v14MoreHint;
-        details.append(summary, hint);
-        stateBox.replaceChildren(details);
+        const panel = document.createElement('div');
+        panel.className = 'bsu-state-panel bsu-state-panel--empty';
+        panel.setAttribute('role', 'status');
+        const inner = document.createElement('div');
+        inner.className = 'bsu-state-panel-body';
+        const line = document.createElement('div');
+        line.id = 'v1402More';
+        line.className = 'bsu-state-panel-title';
+        line.textContent = currentQuery ? d.v14NoResults : d.v14More;
+        inner.append(line);
+        panel.append(inner);
+        stateBox.replaceChildren(panel);
         return;
       }
 
@@ -2299,6 +2348,7 @@
       region.setAttribute('tabindex', '0');
 
       const table = document.createElement('table');
+      table.className = 'bsu-table';
       const thead = document.createElement('thead');
       const headRow = document.createElement('tr');
       const thRule = document.createElement('th');
@@ -2325,8 +2375,14 @@
       table.append(thead, tbody);
       region.append(table);
 
+      if (totalPages <= 1) {
+        stateBox.replaceChildren(region);
+        return;
+      }
+
       const pager = document.createElement('div');
       pager.className = 'v14-tools';
+      pager.style.marginTop = '10px';
       const prevBtn = document.createElement('button');
       prevBtn.type = 'button';
       prevBtn.className = 'btn-sm';
@@ -2394,10 +2450,12 @@
   function renderPortalV14Variants(body, ctx) {
     const d = PT[ctx.lang] || PT.ru;
     const card = document.createElement('div');
-    card.className = 'v14-card';
+    card.className = 'v14-card bsu-portal-card';
     card.id = 'v1430';
     card.setAttribute('aria-labelledby', 'v1430Title');
 
+    const hdr = document.createElement('div');
+    hdr.className = 'bsu-portal-hdr';
     const title = document.createElement('h2');
     title.id = 'v1430Title';
     title.setAttribute('tabindex', '-1');
@@ -2405,25 +2463,49 @@
 
     const tools = document.createElement('div');
     tools.className = 'v14-tools';
-
     const searchLbl = document.createElement('label');
     searchLbl.setAttribute('for', 'v1430PortalQuery');
     searchLbl.textContent = d.v14SearchLbl;
-
     const searchInput = document.createElement('input');
     searchInput.id = 'v1430PortalQuery';
     searchInput.type = 'search';
     searchInput.maxLength = 80;
     searchInput.autocomplete = 'off';
     searchInput.placeholder = d.v14VariantsSearchPh;
-
     const refreshBtn = document.createElement('button');
     refreshBtn.id = 'v1430PortalRefresh';
     refreshBtn.type = 'button';
     refreshBtn.className = 'btn-sm';
     refreshBtn.textContent = d.v14Refresh;
-
     tools.append(searchLbl, searchInput, refreshBtn);
+    hdr.append(title, tools);
+
+    // Dual separate non-summed counters for Foulborn (e.g. 248/363) and Vestigial (e.g. 426/476).
+    const counters = document.createElement('div');
+    counters.className = 'bsu-portal-counters';
+
+    const fbBox = document.createElement('div');
+    fbBox.className = 'bsu-portal-counter bsu-portal-counter--active';
+    const fbLbl = document.createElement('span');
+    fbLbl.className = 'bsu-portal-counter-lbl';
+    fbLbl.textContent = d.v14VariantsMain;
+    const fbVal = document.createElement('span');
+    fbVal.id = 'v1430PortalCountFoulborn';
+    fbVal.className = 'bsu-portal-counter-val';
+    fbVal.textContent = '—';
+    fbBox.append(fbLbl, fbVal);
+
+    const vsBox = document.createElement('div');
+    vsBox.className = 'bsu-portal-counter';
+    const vsLbl = document.createElement('span');
+    vsLbl.className = 'bsu-portal-counter-lbl';
+    vsLbl.textContent = d.v14VariantsSecond;
+    const vsVal = document.createElement('span');
+    vsVal.id = 'v1430PortalCountVestigial';
+    vsVal.className = 'bsu-portal-counter-val';
+    vsVal.textContent = '—';
+    vsBox.append(vsLbl, vsVal);
+    counters.append(fbBox, vsBox);
 
     const modeBar = document.createElement('div');
     modeBar.className = 'bs-subtabs';
@@ -2448,19 +2530,23 @@
     metaBar.className = 'v14-tools';
     const countOut = document.createElement('output');
     countOut.id = 'v1430PortalCount';
+    countOut.className = 'badge';
     countOut.setAttribute('aria-live', 'polite');
     const moreSpan = document.createElement('span');
     moreSpan.id = 'v1430More';
+    moreSpan.className = 'muted';
     moreSpan.textContent = d.v14VariantsMore;
     metaBar.append(countOut, moreSpan);
 
     const hintP = document.createElement('p');
+    hintP.className = 'muted';
+    hintP.style.margin = '0';
     hintP.textContent = d.v14VariantsHint;
 
     const stateBox = document.createElement('div');
     stateBox.id = 'v1430PortalState';
 
-    card.append(title, tools, modeBar, metaBar, hintP, stateBox);
+    card.append(hdr, counters, modeBar, metaBar, hintP, stateBox);
     body.replaceChildren(card);
 
     let currentKind = 'foulborn';
@@ -2469,6 +2555,19 @@
     let reqGen = 0;
     let searchTimer = null;
     let localCtrl = null;
+    const totalsByKind = { foulborn: null, vestigial: null };
+    let peerFetched = false;
+
+    function syncCounterBoxes() {
+      fbBox.className = 'bsu-portal-counter' + (currentKind === 'foulborn' ? ' bsu-portal-counter--active' : '');
+      vsBox.className = 'bsu-portal-counter' + (currentKind === 'vestigial' ? ' bsu-portal-counter--active' : '');
+      if (totalsByKind.foulborn) {
+        fbVal.textContent = d.v14VariantsCount(totalsByKind.foulborn.items, totalsByKind.foulborn.rows);
+      }
+      if (totalsByKind.vestigial) {
+        vsVal.textContent = d.v14VariantsCount(totalsByKind.vestigial.items, totalsByKind.vestigial.rows);
+      }
+    }
 
     function abortLocal() {
       if (searchTimer !== null) {
@@ -2486,23 +2585,33 @@
     }
 
     function paintLoading() {
-      const p = document.createElement('p');
+      const box = document.createElement('div');
+      box.className = 'bsu-state-panel';
+      box.setAttribute('role', 'status');
+      const p = document.createElement('div');
+      p.className = 'bsu-state-panel-title';
       p.textContent = d.loading;
-      stateBox.replaceChildren(p);
+      box.append(p);
+      stateBox.replaceChildren(box);
     }
 
     function paintError() {
       const wrap = document.createElement('div');
+      wrap.className = 'bsu-state-panel bsu-state-panel--error';
       wrap.setAttribute('role', 'alert');
-      const msg = document.createElement('p');
+      const textWrap = document.createElement('div');
+      textWrap.className = 'bsu-state-panel-body';
+      const msg = document.createElement('div');
+      msg.className = 'bsu-state-panel-title';
       msg.textContent = d.v14VariantsErr;
+      textWrap.append(msg);
       const retryBtn = document.createElement('button');
       retryBtn.id = 'v1430PortalRetry';
       retryBtn.type = 'button';
       retryBtn.className = 'btn-sm';
       retryBtn.textContent = d.loadRetry;
       retryBtn.onclick = () => loadVariants(currentPage);
-      wrap.append(msg, retryBtn);
+      wrap.append(textWrap, retryBtn);
       stateBox.replaceChildren(wrap);
     }
 
@@ -2510,85 +2619,97 @@
       const rows = Array.isArray(payload.rows) ? payload.rows : [];
       const total = Number.isInteger(payload.total) && payload.total >= 0 ? payload.total : rows.length;
       const totalRows = Number.isInteger(payload.totalRows) && payload.totalRows >= 0 ? payload.totalRows : rows.reduce((a, r) => a + (Array.isArray(r.changes) ? r.changes.length : 0), 0);
+      const catNames = Number.isInteger(payload.catalogTotalNames) ? payload.catalogTotalNames : total;
+      const catRows = Number.isInteger(payload.catalogTotalRows) ? payload.catalogTotalRows : totalRows;
       const totalPages = Math.max(1, Math.ceil(total / 12));
       currentPage = Math.min(Math.max(1, Number(payload.page) || currentPage), totalPages);
-      countOut.textContent = d.v14VariantsCount(total, totalRows);
+      countOut.textContent = d.v14VariantsCounterDetail(total, totalRows);
+      if (!currentQuery || Number.isInteger(payload.catalogTotalNames)) {
+        totalsByKind[currentKind] = { items: catNames, rows: catRows };
+        syncCounterBoxes();
+      }
 
       if (rows.length === 0) {
-        const empty = document.createElement('p');
+        const empty = document.createElement('div');
+        empty.className = 'bsu-state-panel bsu-state-panel--empty';
         empty.setAttribute('role', 'status');
-        empty.textContent = d.v14NoResults;
+        const p = document.createElement('div');
+        p.className = 'bsu-state-panel-title';
+        p.textContent = d.v14NoResults;
+        empty.append(p);
         stateBox.replaceChildren(empty);
         return;
       }
 
       const region = document.createElement('div');
+      region.className = 'bsu-portal-variant-list';
       region.setAttribute('role', 'region');
       region.setAttribute('aria-label', d.v14ResultsLbl);
       region.setAttribute('tabindex', '0');
 
-      const opened = [];
       for (const item of rows) {
-        const det = document.createElement('details');
-        det.open = false;
+        const itemCard = document.createElement('div');
+        itemCard.className = 'bsu-portal-variant-card';
         const changes = Array.isArray(item.changes) ? item.changes : [];
-        const sum = document.createElement('summary');
+
+        const head = document.createElement('div');
+        head.className = 'bsu-portal-variant-head';
         const nm = document.createElement('strong');
         nm.textContent = String(item.name || '');
         const cnt = document.createElement('span');
-        cnt.textContent = ' · ' + d.v14VariantsModCount(changes.length);
-        sum.append(nm, cnt);
+        cnt.className = 'badge';
+        cnt.textContent = d.v14VariantsModCount(changes.length);
+        head.append(nm, cnt);
+        itemCard.append(head);
 
-        det.addEventListener('toggle', () => {
-          if (!det.open) return;
-          for (const other of opened) {
-            if (other !== det && other.open) other.open = false;
-          }
-        });
-        opened.push(det);
-
-        const tbl = document.createElement('table');
-        const thead = document.createElement('thead');
-        const htr = document.createElement('tr');
-        if (currentKind === 'foulborn') {
-          const thF = document.createElement('th');
-          thF.setAttribute('scope', 'col');
-          thF.textContent = d.v14VariantsMore;
-          const thT = document.createElement('th');
-          thT.setAttribute('scope', 'col');
-          thT.textContent = d.v14VariantsNew;
-          htr.append(thF, thT);
-        } else {
-          const thL = document.createElement('th');
-          thL.setAttribute('scope', 'col');
-          thL.textContent = d.v14VariantsLegacy;
-          htr.append(thL);
-        }
-        thead.append(htr);
-
-        const tb = document.createElement('tbody');
         for (const ch of changes) {
-          const trEl = document.createElement('tr');
           if (currentKind === 'foulborn') {
-            const tdF = document.createElement('td');
-            tdF.textContent = String(ch?.from ?? '');
-            const tdT = document.createElement('td');
-            tdT.textContent = String(ch?.to ?? '');
-            trEl.append(tdF, tdT);
+            const cmp = document.createElement('div');
+            cmp.className = 'bsu-portal-compare';
+
+            const colFrom = document.createElement('div');
+            colFrom.className = 'bsu-portal-compare-col';
+            const lblFrom = document.createElement('span');
+            lblFrom.className = 'bsu-portal-compare-lbl';
+            lblFrom.textContent = d.v14VariantsMore;
+            const txtFrom = document.createElement('span');
+            txtFrom.textContent = String(ch?.from ?? '');
+            colFrom.append(lblFrom, txtFrom);
+
+            const colTo = document.createElement('div');
+            colTo.className = 'bsu-portal-compare-col bsu-portal-compare-col--new';
+            const lblTo = document.createElement('span');
+            lblTo.className = 'bsu-portal-compare-lbl';
+            lblTo.textContent = d.v14VariantsNew;
+            const txtTo = document.createElement('span');
+            txtTo.textContent = String(ch?.to ?? '');
+            colTo.append(lblTo, txtTo);
+
+            cmp.append(colFrom, colTo);
+            itemCard.append(cmp);
           } else {
-            const tdT = document.createElement('td');
-            tdT.textContent = String(ch?.to ?? '');
-            trEl.append(tdT);
+            const colLeg = document.createElement('div');
+            colLeg.className = 'bsu-portal-compare-col';
+            const lblLeg = document.createElement('span');
+            lblLeg.className = 'bsu-portal-compare-lbl';
+            lblLeg.textContent = d.v14VariantsLegacy;
+            const txtLeg = document.createElement('span');
+            txtLeg.textContent = String(ch?.to ?? '');
+            colLeg.append(lblLeg, txtLeg);
+            itemCard.append(colLeg);
           }
-          tb.append(trEl);
         }
-        tbl.append(thead, tb);
-        det.append(sum, tbl);
-        region.append(det);
+        region.append(itemCard);
+      }
+
+      if (totalPages <= 1) {
+        stateBox.replaceChildren(region);
+        return;
       }
 
       const pager = document.createElement('div');
       pager.className = 'v14-tools';
+      pager.style.marginTop = '10px';
       const prevBtn = document.createElement('button');
       prevBtn.type = 'button';
       prevBtn.className = 'btn-sm';
@@ -2611,6 +2732,21 @@
       stateBox.replaceChildren(region, pager);
     }
 
+    async function prefetchPeerCounter() {
+      if (peerFetched) return;
+      peerFetched = true;
+      const peerKind = currentKind === 'foulborn' ? 'vestigial' : 'foulborn';
+      const params = new URLSearchParams({ kind: peerKind, lang: ctx.lang === 'en' ? 'en' : 'ru', page: '1' });
+      const res = await ctx.request('/api/portal/v14/variants?' + params.toString(), { cache: 'no-store' });
+      if (ctx.signal?.aborted || !body.isConnected || !res?.ok || !res.data || res.data.ok === false) return;
+      const items = Number(res.data.catalogTotalNames ?? res.data.total ?? 0);
+      const rowsCnt = Number(res.data.catalogTotalRows ?? res.data.totalRows ?? 0);
+      if (items > 0 || rowsCnt > 0) {
+        totalsByKind[peerKind] = { items, rows: rowsCnt };
+        syncCounterBoxes();
+      }
+    }
+
     async function loadVariants(targetPage) {
       const myGen = ++reqGen;
       abortLocal();
@@ -2624,6 +2760,7 @@
 
       refreshBtn.disabled = true;
       paintLoading();
+      prefetchPeerCounter();
       const res = await ctx.request('/api/portal/v14/variants?' + params.toString(), {
         cache: 'no-store',
         signal: localCtrl?.signal,
@@ -2665,10 +2802,12 @@
     return loadVariants(1);
   }
 
+  let portalTreeNodesCache = null;
+
   function renderPortalV14Seeds(body, ctx) {
     const d = PT[ctx.lang] || PT.ru;
     const card = document.createElement('div');
-    card.className = 'v14-card';
+    card.className = 'v14-card bsu-portal-card';
     card.id = 'v1431';
     card.setAttribute('aria-labelledby', 'v1431Title');
 
@@ -2677,16 +2816,73 @@
     title.setAttribute('tabindex', '-1');
     title.textContent = d.v14SeedsTitle;
 
-    // Mandatory "If affected" notice visible BEFORE calculation
-    const noticeP = document.createElement('p');
+    // Mandatory "If affected" notice visible BEFORE calculation.
+    const noticeP = document.createElement('div');
     noticeP.id = 'v1431PortalNotice';
+    noticeP.className = 'bsu-state-panel bsu-state-panel--warn';
     noticeP.setAttribute('role', 'note');
     noticeP.textContent = d.v14SeedsIfAffected;
 
-    const pathP = document.createElement('p');
+    const pathP = document.createElement('div');
     pathP.id = 'v1431PortalPathNote';
+    pathP.className = 'bsu-state-panel';
     pathP.hidden = true;
     pathP.textContent = d.v14SeedsV11Path;
+
+    const split = document.createElement('div');
+    split.className = 'bsu-portal-seeds-split';
+
+    // Left column: Searchable passive tree node picker.
+    const pickerPane = document.createElement('div');
+    pickerPane.className = 'bsu-portal-node-picker';
+    const pickerTitle = document.createElement('strong');
+    pickerTitle.textContent = d.v14SeedsPickerTitle;
+
+    const nodeSearchIn = document.createElement('input');
+    nodeSearchIn.id = 'v1431PortalNodeSearch';
+    nodeSearchIn.type = 'search';
+    nodeSearchIn.maxLength = 80;
+    nodeSearchIn.autocomplete = 'off';
+    nodeSearchIn.placeholder = d.v14SeedsPickerPh;
+    nodeSearchIn.setAttribute('aria-label', d.v14SeedsPickerTitle);
+
+    const kindBar = document.createElement('div');
+    kindBar.className = 'v14-tools';
+    let pickerKind = 'all';
+    const kindBtns = [];
+    for (const [k, lbl] of [
+      ['all', d.v14SeedsKindAll],
+      ['keystone', d.v14SeedsKindKeystone],
+      ['notable', d.v14SeedsKindNotable],
+      ['small', d.v14SeedsKindSmall],
+    ]) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'qchip' + (k === 'all' ? ' active' : '');
+      b.textContent = lbl;
+      b.onclick = () => {
+        pickerKind = k;
+        for (const [bk, btn] of kindBtns) btn.classList.toggle('active', bk === k);
+        paintNodePicker();
+      };
+      kindBtns.push([k, b]);
+      kindBar.append(b);
+    }
+
+    const nodeList = document.createElement('div');
+    nodeList.id = 'v1431PortalNodeList';
+    nodeList.className = 'bsu-portal-node-list';
+    const pickerStatus = document.createElement('p');
+    pickerStatus.className = 'muted';
+    pickerStatus.style.margin = '0';
+    pickerStatus.textContent = d.v14SeedsPickerLoading;
+    nodeList.append(pickerStatus);
+
+    pickerPane.append(pickerTitle, nodeSearchIn, kindBar, nodeList);
+
+    // Right column: Controls + Result panel.
+    const rightCol = document.createElement('div');
+    rightCol.className = 'bsu-portal-card';
 
     const row = document.createElement('div');
     row.className = 'v14-row';
@@ -2745,10 +2941,14 @@
     tools.className = 'v14-tools';
     const calcBtn = document.createElement('button');
     calcBtn.type = 'button';
-    calcBtn.className = 'btn-sm';
+    calcBtn.className = 'btn-sm primary';
     calcBtn.id = 'v1431PortalCalc';
     calcBtn.textContent = d.v14SeedsCalc;
-    tools.append(calcBtn);
+    const chosenNodeBadge = document.createElement('span');
+    chosenNodeBadge.id = 'v1431PortalChosenNode';
+    chosenNodeBadge.className = 'badge';
+    chosenNodeBadge.hidden = true;
+    tools.append(calcBtn, chosenNodeBadge);
 
     const det = document.createElement('details');
     det.id = 'v1431PortalDet';
@@ -2762,11 +2962,14 @@
 
     const resultBox = document.createElement('div');
     resultBox.id = 'v1431PortalResult';
-    const idleP = document.createElement('p');
-    idleP.textContent = d.v14SeedsIdle;
-    resultBox.append(idleP);
+    const idleBox = document.createElement('div');
+    idleBox.className = 'bsu-state-panel bsu-state-panel--empty';
+    idleBox.textContent = d.v14SeedsIdle;
+    resultBox.append(idleBox);
 
-    card.append(title, noticeP, pathP, row, tools, det, resultBox);
+    rightCol.append(row, tools, det, resultBox);
+    split.append(pickerPane, rightCol);
+    card.append(title, noticeP, pathP, split);
     body.replaceChildren(card);
 
     let reqGen = 0;
@@ -2785,10 +2988,84 @@
       ctx.signal.addEventListener('abort', abortLocal, { once: true });
     }
 
+    function paintNodePicker() {
+      nodeList.replaceChildren();
+      if (!Array.isArray(portalTreeNodesCache) || portalTreeNodesCache.length === 0) {
+        const fb = document.createElement('p');
+        fb.className = 'muted';
+        fb.style.margin = '0';
+        fb.textContent = d.v14SeedsPickerFallback;
+        nodeList.append(fb);
+        return;
+      }
+      const q = String(nodeSearchIn.value || '').trim().toLowerCase();
+      const curId = String(nodeIn.value || '').trim();
+      const matched = [];
+      for (const n of portalTreeNodesCache) {
+        if (pickerKind !== 'all' && n.kind !== pickerKind) continue;
+        if (q && !n.search.includes(q)) continue;
+        matched.push(n);
+        if (matched.length >= 120) break;
+      }
+      if (matched.length === 0) {
+        const emp = document.createElement('p');
+        emp.className = 'muted';
+        emp.style.margin = '0';
+        emp.textContent = d.v14NoResults;
+        nodeList.append(emp);
+        return;
+      }
+      for (const n of matched) {
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.className = 'bsu-portal-node-item' + (String(n.id) === curId ? ' is-selected' : '');
+        const left = document.createElement('span');
+        left.textContent = n.name;
+        const right = document.createElement('span');
+        right.className = 'muted mono';
+        right.textContent = '#' + n.id;
+        item.append(left, right);
+        item.onclick = () => {
+          nodeIn.value = String(n.id);
+          chosenNodeBadge.textContent = d.v14SeedsNodeFmt(n.id, n.name);
+          chosenNodeBadge.hidden = false;
+          abortLocal();
+          paintNodePicker();
+        };
+        nodeList.append(item);
+      }
+    }
+
+    async function loadTreePickerNodes() {
+      if (Array.isArray(portalTreeNodesCache)) {
+        paintNodePicker();
+        return;
+      }
+      const res = await ctx.request('/api/trees/graph?tree=character', { cache: 'no-store' });
+      if (ctx.signal?.aborted || !body.isConnected) return;
+      const rawNodes = Array.isArray(res?.data?.nodes) ? res.data.nodes : [];
+      if (rawNodes.length > 0) {
+        const parsed = [];
+        for (const n of rawNodes) {
+          const id = Number(n.graphId ?? n.id ?? 0);
+          const name = String(n.name || '').trim();
+          if (!Number.isInteger(id) || id < 1 || !name || n.isMastery || n.isJewelSocket || n.isAscendancyStart) continue;
+          const kind = n.isKeystone ? 'keystone' : n.isNotable ? 'notable' : 'small';
+          parsed.push({ id, name, kind, search: (name + ' ' + id).toLowerCase() });
+        }
+        const order = { keystone: 0, notable: 1, small: 2 };
+        parsed.sort((a, b) => (order[a.kind] - order[b.kind]) || a.name.localeCompare(b.name));
+        portalTreeNodesCache = parsed;
+      }
+      paintNodePicker();
+    }
+
     function paintErr(msg) {
       const wrap = document.createElement('div');
+      wrap.className = 'bsu-state-panel bsu-state-panel--error';
       wrap.setAttribute('role', 'alert');
-      const p = document.createElement('p');
+      const p = document.createElement('div');
+      p.className = 'bsu-state-panel-title';
       p.textContent = msg;
       wrap.append(p);
       resultBox.replaceChildren(wrap);
@@ -2798,18 +3075,20 @@
       const wrap = document.createElement('div');
       const head = document.createElement('div');
       head.className = 'v14-tools';
+      head.style.marginBottom = '8px';
       const jw = document.createElement('strong');
       jw.textContent = `${payload.jewelName || ''} · #${payload.seed}`;
       const nd = document.createElement('span');
       nd.textContent = d.v14SeedsNodeFmt(payload.node, payload.nodeName);
       const badge = document.createElement('span');
-      badge.className = 'badge';
+      badge.className = 'badge warn';
       badge.textContent = d.v14SeedsCondBadge;
       head.append(jw, nd, badge);
       wrap.append(head);
 
       if (payload.note) {
         const np = document.createElement('p');
+        np.className = 'muted';
         np.textContent = String(payload.note);
         wrap.append(np);
       }
@@ -2817,7 +3096,8 @@
       const rows = Array.isArray(payload.rows) ? payload.rows : [];
       if (rows.length === 0) {
         if (!payload.note) {
-          const ep = document.createElement('p');
+          const ep = document.createElement('div');
+          ep.className = 'bsu-state-panel bsu-state-panel--empty';
           ep.setAttribute('role', 'status');
           ep.textContent = d.v14SeedsEmpty;
           wrap.append(ep);
@@ -2834,15 +3114,17 @@
       for (const r of rows) {
         const sh = document.createElement('div');
         sh.className = 'v14-tools';
+        sh.style.margin = '8px 0 6px';
         const nm = document.createElement('strong');
         nm.textContent = String(r.name || '');
         const mb = document.createElement('span');
-        mb.className = 'badge';
+        mb.className = 'badge' + (r.replaces ? ' warn' : ' ok');
         mb.textContent = r.replaces ? d.v14SeedsReplaces : d.v14SeedsAdds;
         sh.append(nm, mb);
         region.append(sh);
 
         const tbl = document.createElement('table');
+        tbl.className = 'bsu-table';
         const thead = document.createElement('thead');
         const htr = document.createElement('tr');
         const thS = document.createElement('th');
@@ -2890,7 +3172,8 @@
       const myGen = reqGen;
       localCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
       calcBtn.disabled = true;
-      const lp = document.createElement('p');
+      const lp = document.createElement('div');
+      lp.className = 'bsu-state-panel';
       lp.textContent = d.loading;
       resultBox.replaceChildren(lp);
 
@@ -2909,6 +3192,7 @@
 
       if (!res || !res.ok || !res.data || res.data.ok === false) {
         const st = Number(res?.status || 0);
+        // Never auto-retry on 429 rate limit.
         if (st === 404) paintErr(d.v14SeedsErrNotFound);
         else if (st === 429) paintErr(d.v14SeedsErrRate);
         else if (st === 503) paintErr(d.v14SeedsErrUnavailable);
@@ -2919,31 +3203,55 @@
       paintData(res.data);
     }
 
+    nodeSearchIn.oninput = () => paintNodePicker();
     verSel.onchange = () => {
       pathP.hidden = verSel.value !== '11';
       abortLocal();
     };
     seedIn.oninput = () => abortLocal();
-    nodeIn.oninput = () => abortLocal();
+    nodeIn.oninput = () => {
+      const hit = Array.isArray(portalTreeNodesCache) ? portalTreeNodesCache.find(n => String(n.id) === String(nodeIn.value || '').trim()) : null;
+      if (hit) {
+        chosenNodeBadge.textContent = d.v14SeedsNodeFmt(hit.id, hit.name);
+        chosenNodeBadge.hidden = false;
+      } else {
+        chosenNodeBadge.hidden = true;
+      }
+      abortLocal();
+      paintNodePicker();
+    };
     nodeIn.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); runCalc(); } };
     calcBtn.onclick = () => runCalc();
+
+    loadTreePickerNodes();
   }
 
   function renderPortalV14Economy(body, ctx) {
     const d = PT[ctx.lang] || PT.ru;
     const card = document.createElement('div');
-    card.className = 'v14-card';
+    card.className = 'v14-card bsu-portal-card';
     card.id = 'v1441Portal';
     card.setAttribute('aria-labelledby', 'v1441PortalTitle');
 
+    const hdr = document.createElement('div');
+    hdr.className = 'bsu-portal-hdr';
+    const titleWrap = document.createElement('div');
     const title = document.createElement('h2');
     title.id = 'v1441PortalTitle';
     title.setAttribute('tabindex', '-1');
     title.textContent = d.v14EconomyTitle;
 
-    const hint = document.createElement('p');
-    hint.className = 'muted';
-    hint.textContent = d.v14EconomyHint;
+    const badgesRow = document.createElement('div');
+    badgesRow.className = 'bsu-portal-econ-badges';
+    badgesRow.style.marginTop = '6px';
+    const bHours = document.createElement('span');
+    bHours.className = 'badge';
+    bHours.textContent = d.v14EconomyBadgeHours;
+    const bThresh = document.createElement('span');
+    bThresh.className = 'badge';
+    bThresh.textContent = d.v14EconomyBadgeThresh;
+    badgesRow.append(bHours, bThresh);
+    titleWrap.append(title, badgesRow);
 
     const tools = document.createElement('div');
     tools.className = 'v14-tools';
@@ -2961,15 +3269,24 @@
     refreshBtn.textContent = d.v14Refresh;
     tools.append(searchLbl, searchIn, refreshBtn);
 
-    const statusP = document.createElement('p');
-    statusP.setAttribute('role', 'status');
-    statusP.textContent = d.loading;
+    hdr.append(titleWrap, tools);
+
+    const hint = document.createElement('p');
+    hint.className = 'muted';
+    hint.style.margin = '0';
+    hint.textContent = d.v14EconomyHint;
+
+    const stateBox = document.createElement('div');
+    stateBox.id = 'v1441PortalState';
 
     const region = document.createElement('div');
+    region.id = 'v1441PortalRegion';
     region.setAttribute('role', 'region');
     region.setAttribute('aria-label', d.v14EconomyTitle);
     region.setAttribute('tabindex', '0');
+    region.hidden = true;
     const table = document.createElement('table');
+    table.className = 'bsu-table';
     const thead = document.createElement('thead');
     const htr = document.createElement('tr');
     for (const label of [d.v14EconomyThHour, d.v14EconomyThItem, d.v14EconomyThPicked]) {
@@ -2984,7 +3301,9 @@
     region.append(table);
 
     const pager = document.createElement('div');
+    pager.id = 'v1441PortalPager';
     pager.className = 'v14-tools';
+    pager.hidden = true;
     const prevBtn = document.createElement('button');
     prevBtn.type = 'button'; prevBtn.className = 'btn-sm'; prevBtn.textContent = d.v14EconomyPrev;
     const pageOut = document.createElement('output');
@@ -2994,7 +3313,7 @@
     nextBtn.type = 'button'; nextBtn.className = 'btn-sm'; nextBtn.textContent = d.v14EconomyNext;
     pager.append(prevBtn, pageOut, nextBtn);
 
-    card.append(title, hint, tools, statusP, region, pager);
+    card.append(hdr, hint, stateBox, region, pager);
     body.replaceChildren(card);
 
     let reqGen = 0;
@@ -3011,12 +3330,46 @@
       }, { once: true });
     }
 
+    function showPanel(cls, role, msg, sub, withRetry) {
+      region.hidden = true;
+      pager.hidden = true;
+      tbody.replaceChildren();
+      stateBox.hidden = false;
+      const box = document.createElement('div');
+      box.className = cls;
+      box.setAttribute('role', role);
+      const inner = document.createElement('div');
+      inner.className = 'bsu-state-panel-body';
+      const ttl = document.createElement('div');
+      ttl.className = 'bsu-state-panel-title';
+      ttl.textContent = msg;
+      inner.append(ttl);
+      if (sub) {
+        const sb = document.createElement('div');
+        sb.className = 'bsu-state-panel-sub';
+        sb.textContent = sub;
+        inner.append(sb);
+      }
+      if (withRetry) {
+        const rBtn = document.createElement('button');
+        rBtn.id = 'v1441PortalRetry';
+        rBtn.type = 'button';
+        rBtn.className = 'btn-sm';
+        rBtn.textContent = d.loadRetry;
+        rBtn.onclick = () => loadEconomy(curPage);
+        box.append(inner, rBtn);
+      } else {
+        box.append(inner);
+      }
+      stateBox.replaceChildren(box);
+    }
+
     async function loadEconomy(page) {
       reqGen++;
       const myGen = reqGen;
       if (localCtrl) { try { localCtrl.abort(); } catch {} localCtrl = null; }
       localCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      statusP.textContent = d.loading;
+      showPanel('bsu-state-panel', 'status', d.loading, '', false);
 
       const params = new URLSearchParams();
       if (curQuery) params.set('q', curQuery);
@@ -3028,12 +3381,8 @@
       });
       if (ctx.signal?.aborted || !body.isConnected || myGen !== reqGen) return;
 
-      tbody.replaceChildren();
       if (!res || !res.ok || !res.data || res.data.ok === false) {
-        statusP.textContent = d.v14EconomyErr;
-        pageOut.textContent = '1 / 1';
-        prevBtn.disabled = true;
-        nextBtn.disabled = true;
+        showPanel('bsu-state-panel bsu-state-panel--warn', 'alert', d.v14EconomyErr, d.v14EconomyErrSub, true);
         return;
       }
 
@@ -3041,7 +3390,15 @@
       const total = Number(res.data.total || 0);
       curPage = Number(res.data.page || 1);
       const totalPages = Math.max(1, Math.ceil(total / 12));
-      statusP.textContent = rows.length === 0 ? d.v14EconomyEmpty : '';
+
+      if (rows.length === 0) {
+        showPanel('bsu-state-panel bsu-state-panel--empty', 'status', d.v14EconomyEmpty, '', false);
+        return;
+      }
+
+      stateBox.hidden = true;
+      stateBox.replaceChildren();
+      tbody.replaceChildren();
 
       for (const r of rows) {
         const tr = document.createElement('tr');
@@ -3057,6 +3414,8 @@
         tbody.append(tr);
       }
 
+      region.hidden = false;
+      pager.hidden = totalPages <= 1;
       pageOut.textContent = `${curPage} / ${totalPages}`;
       prevBtn.disabled = curPage <= 1;
       nextBtn.disabled = curPage >= totalPages;
@@ -3084,7 +3443,7 @@
   });
 
   registerPortalSubView({
-    tab: 'core',
+    tab: 'trees',
     key: 'seeds',
     title: { ru: PT.ru.v14SeedsTab, en: PT.en.v14SeedsTab },
     aliases: 'исторический самоцвет бездна сид timeless abyss seed jewel festering vengeance extinguishing grasp baleful dominion destructive aspiration reclaimed malevolence',

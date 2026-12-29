@@ -4909,6 +4909,40 @@
             </label>
           </details>
         </div>
+        <div class="bsu-inline-prot" id="v1403Card" aria-labelledby="v1403Title">
+          <div class="bsu-inline-prot-top">
+            <div class="bsu-inline-prot-meta">
+              <h2 id="v1403Title" tabindex="-1" class="bsu-inline-prot-title"></h2>
+              <span id="v1403Status" class="badge" role="status"></span>
+            </div>
+            <div class="bsu-inline-prot-meta">
+              <strong id="v1403Main" style="font-size:12.5px;color:var(--muted)"></strong>
+              <span id="v1403Count" class="badge">7</span>
+            </div>
+          </div>
+          <div id="v1403Note" class="studio-explainer"></div>
+          <div id="v1403LegacyBox" class="warn-banner" hidden>
+            <div id="v1403LegacyText"></div>
+            <div class="v14-tools" style="margin-top:6px">
+              <button type="button" class="btn-sm" id="v1403Second"></button>
+            </div>
+          </div>
+          <details id="v1403Details">
+            <summary id="v1403More"></summary>
+            <div id="v1403Region" role="region" aria-labelledby="v1403Main" tabindex="0" style="margin-top:8px">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col" id="v1403ThCmd"></th>
+                    <th scope="col" id="v1403ThArea"></th>
+                    <th scope="col" id="v1403ThPolicy"></th>
+                  </tr>
+                </thead>
+                <tbody id="v1403Rows"></tbody>
+              </table>
+            </div>
+          </details>
+        </div>
         <div class="field" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border)">
           <label for="aRespecAccess" id="lblARespecAccess" style="font-weight:600;color:var(--accent)"></label>
           <select id="aRespecAccess" style="max-width:420px;margin-top:4px">
@@ -4958,41 +4992,6 @@
           </div>
           <div id="aCmdChips" class="danger-mod-list"></div>
         </div>
-      </div>
-
-      <div class="v14-card" id="v1403Card" aria-labelledby="v1403Title">
-        <div class="v14-tools" style="justify-content:space-between;margin-bottom:6px">
-          <div class="v14-tools">
-            <h2 id="v1403Title" tabindex="-1" style="margin:0;font-size:14.5px;color:var(--accent)"></h2>
-            <span id="v1403Status" class="badge" role="status"></span>
-          </div>
-          <div class="v14-tools">
-            <strong id="v1403Main" style="font-size:12.5px;color:var(--muted)"></strong>
-            <span id="v1403Count" class="badge">7</span>
-          </div>
-        </div>
-        <div id="v1403Note" class="studio-explainer" style="margin-bottom:8px"></div>
-        <div id="v1403LegacyBox" class="warn-banner" style="margin-bottom:8px" hidden>
-          <div id="v1403LegacyText"></div>
-          <div class="v14-tools" style="margin-top:6px">
-            <button type="button" class="btn-sm" id="v1403Second"></button>
-          </div>
-        </div>
-        <details id="v1403Details">
-          <summary id="v1403More" style="cursor:pointer;font-size:13px;font-weight:600;color:var(--text)"></summary>
-          <div id="v1403Region" role="region" aria-labelledby="v1403Main" tabindex="0" style="margin-top:8px">
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col" id="v1403ThCmd"></th>
-                  <th scope="col" id="v1403ThArea"></th>
-                  <th scope="col" id="v1403ThPolicy"></th>
-                </tr>
-              </thead>
-              <tbody id="v1403Rows"></tbody>
-            </table>
-          </div>
-        </details>
       </div>
 
       <div class="card">
@@ -5134,15 +5133,26 @@
 
     </div>
     <div class="card hidden" id="aRevisionsCard">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap">
-          <h3 id="lblARevTitle" style="margin:0;font-size:14.5px;color:var(--accent)"></h3>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <h3 id="lblARevTitle" style="margin:0;font-size:15px;color:var(--accent)"></h3>
+            <span id="aRevCountBadge" class="badge"></span>
+          </div>
           <button type="button" class="btn-sm" id="btnARefreshRevisions"></button>
         </div>
         <div id="hlpARev" class="studio-explainer spaced"></div>
-        <div class="audit-log-wrap">
+        <div id="aRevPublicNote" class="bsu-rev-note"></div>
+        <div id="aRevErrBox" class="bsu-state-panel bsu-state-panel--error hidden" role="alert" style="margin-bottom:10px">
+          <div class="bsu-state-panel-body">
+            <span id="aRevErrText" class="bsu-state-panel-title"></span>
+          </div>
+          <button type="button" class="btn-sm" id="btnARevRetry"></button>
+        </div>
+        <div class="audit-log-wrap" id="aRevisionsTableWrap">
           <table>
             <thead>
               <tr>
+                <th id="thARevVer"></th>
                 <th id="thARevTime"></th>
                 <th id="thARevSection"></th>
                 <th id="thARevEdits"></th>
@@ -5331,6 +5341,7 @@
           </div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
             <span id="aStashOnlineBadge" class="badge hidden"></span>
+            <button type="button" class="btn-sm" id="btnAStashOpenInspector"></button>
             <button type="button" class="btn-sm" id="btnAStashRefresh"></button>
           </div>
         </div>

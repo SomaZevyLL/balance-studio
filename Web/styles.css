@@ -14672,3 +14672,762 @@ body.bs-compact .bsu-dw-toolbar {
   padding: 10px;
   gap: 6px;
 }
+
+/* =====================================================================
+   UI-3B: Service/Operator, Economy & Guest Portal 7076 Components
+   Token-only CSS (zero #hex literals outside :root).
+   ===================================================================== */
+
+/* Inline V14-03 Command Protection block beside Firewall toggle */
+.bsu-inline-prot {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.bsu-inline-prot-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.bsu-inline-prot-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--accent);
+}
+.bsu-inline-prot-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.bsu-inline-prot details {
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+.bsu-inline-prot summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* Shared state panel (loading / empty / unavailable / error) */
+.bsu-state-panel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+.bsu-state-panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+.bsu-state-panel-title {
+  font-weight: 700;
+  font-size: 13.5px;
+  color: var(--text);
+}
+.bsu-state-panel-sub {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.bsu-state-panel--error {
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+}
+.bsu-state-panel--error .bsu-state-panel-title {
+  color: var(--danger-hi);
+}
+.bsu-state-panel--warn {
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+}
+.bsu-state-panel--warn .bsu-state-panel-title {
+  color: var(--warn-hi);
+}
+.bsu-state-panel--empty {
+  background: var(--surface-1);
+  border-style: dashed;
+}
+
+/* V14-02 Revision history */
+.bsu-rev-note {
+  margin-bottom: 10px;
+  padding: 9px 12px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.bsu-rev-id {
+  font-family: var(--mono, monospace);
+  font-size: 11.5px;
+  color: var(--accent);
+}
+
+/* V14-26 / V14-27 Backup & Schedule mode bar and cards */
+.bsu-mode-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  margin-bottom: 12px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.bsu-backup-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.bsu-backup-tile {
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.bsu-backup-tile-lbl {
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  font-weight: 700;
+}
+.bsu-backup-tile-val {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+.bsu-backup-tile-meta {
+  font-size: 12px;
+  color: var(--muted);
+  word-break: break-word;
+}
+.bsu-sched-inputs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.bsu-sched-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.bsu-sched-field > span {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* V14-24 Private Death Summary split layout */
+.bsu-death-split {
+  display: grid;
+  grid-template-columns: minmax(260px, 1fr) minmax(280px, 1.15fr);
+  gap: 14px;
+  align-items: start;
+}
+.bsu-death-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.bsu-death-preview-box {
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.bsu-death-preview-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.bsu-death-preview-line {
+  padding: 9px 11px;
+  border-radius: var(--r-sm);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  font-family: var(--mono, monospace);
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text);
+  word-break: break-word;
+}
+.bsu-lang-mismatch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: var(--r-pill);
+  font-size: 11.5px;
+  font-weight: 600;
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  color: var(--warn-hi);
+}
+@media (max-width: 900px) {
+  .bsu-death-split {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* V14-25 PoB Export card & inline ladder bar */
+.bsu-pob-bar {
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.bsu-pob-bar-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.bsu-pob-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+.bsu-pob-meta-item {
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.bsu-pob-meta-item strong {
+  font-size: 12.5px;
+  color: var(--accent);
+}
+.bsu-pob-meta-val {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+.bsu-pob-assumption {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  font-size: 11.5px;
+  font-weight: 600;
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  color: var(--warn-hi);
+  width: fit-content;
+}
+.bsu-modal-pob-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 14px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* V14-45 / V14-46 Stash Inspector & Guild permissions */
+.bsu-guild-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  margin: 10px 0;
+}
+.bsu-guild-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: var(--r-pill);
+  font-size: 12px;
+  font-weight: 700;
+  border: 1px solid var(--border);
+  background: var(--surface-1);
+  color: var(--text);
+}
+.bsu-guild-pill--allowed {
+  background: var(--ok-bg);
+  border-color: var(--ok-border);
+  color: var(--ok-hi);
+}
+.bsu-guild-pill--denied {
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+  color: var(--danger-hi);
+}
+.bsu-guild-pill--unknown {
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+  color: var(--warn-hi);
+}
+.bsu-stash-split {
+  display: grid;
+  grid-template-columns: minmax(250px, auto) minmax(320px, 1fr);
+  gap: 14px;
+  align-items: start;
+  margin-top: 10px;
+}
+.bsu-stash-pane {
+  padding: 12px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  min-width: 0;
+}
+.bsu-stash-pane-title {
+  margin: 0 0 8px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--accent);
+}
+.bsu-stash-grid {
+  display: grid;
+  gap: 2px;
+  padding: 6px;
+  border-radius: var(--r-sm);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  width: fit-content;
+  max-width: 100%;
+  overflow: auto;
+}
+.bsu-stash-cell {
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--mono, monospace);
+  font-size: 10.5px;
+  border-radius: 3px;
+  border: 1px solid var(--border);
+  background: var(--surface-1);
+  color: var(--muted);
+  padding: 0;
+  cursor: default;
+}
+.bsu-stash-cell--quad {
+  width: 14px;
+  height: 14px;
+  font-size: 9px;
+}
+.bsu-stash-cell--occupied {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--text);
+  font-weight: 700;
+  cursor: pointer;
+}
+.bsu-stash-cell--selected {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--panel);
+}
+.bsu-stash-row--clickable {
+  cursor: pointer;
+}
+.bsu-stash-row--selected {
+  background: var(--accent-soft);
+}
+.bsu-stash-letter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
+  border-radius: var(--r-sm);
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  font-family: var(--mono, monospace);
+  font-size: 11px;
+  font-weight: 700;
+  margin-right: 6px;
+}
+@media (max-width: 1080px) {
+  .bsu-stash-split {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* V14-48 Ctrl+Click Stash Priority step-by-step binding */
+.bsu-session-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  margin-bottom: 10px;
+}
+.bsu-deposit-steps {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.bsu-step-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--r-pill);
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+.bsu-step-pill--active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--text);
+}
+.bsu-step-pill--done {
+  background: var(--ok-bg);
+  border-color: var(--ok-border);
+  color: var(--ok-hi);
+}
+.bsu-affinity-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 10px;
+  margin: 10px 0;
+}
+.bsu-affinity-card {
+  padding: 12px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.bsu-affinity-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.bsu-affinity-card--disabled {
+  opacity: 0.65;
+}
+
+/* V14-41 Economy Flows separated cards */
+.bsu-flows-section {
+  padding: 14px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.bsu-flows-section-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--accent);
+}
+.bsu-gold-callout {
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  color: var(--warn-hi);
+  font-size: 12.5px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* V14-43 Trade storefront */
+.bsu-trade-price-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.bsu-trade-price {
+  font-weight: 700;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.bsu-trade-src {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+.bsu-trade-skipped {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+/* V14-44 Rates draft / publish / restore separation */
+.bsu-rates-section {
+  padding: 14px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.bsu-rates-fee-note {
+  padding: 9px 12px;
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.bsu-rates-cur {
+  font-family: var(--mono, monospace);
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.bsu-rates-restore-card {
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+  border: 1px dashed var(--border-hi);
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Guest Portal :7076 V14 views */
+.bsu-portal-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.bsu-portal-hdr {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.bsu-portal-hdr h2 {
+  margin: 0;
+  font-size: 16px;
+  color: var(--accent);
+}
+.bsu-portal-counters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+.bsu-portal-counter {
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.bsu-portal-counter--active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.bsu-portal-counter-lbl {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.bsu-portal-counter-val {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.bsu-portal-variant-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.bsu-portal-variant-card {
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.bsu-portal-variant-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.bsu-portal-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.bsu-portal-compare-col {
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.bsu-portal-compare-col--new {
+  border-color: var(--ok-border);
+  background: var(--ok-bg);
+}
+.bsu-portal-compare-lbl {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  margin-bottom: 3px;
+}
+.bsu-portal-seeds-split {
+  display: grid;
+  grid-template-columns: minmax(260px, 340px) minmax(300px, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+.bsu-portal-node-picker {
+  padding: 12px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.bsu-portal-node-list {
+  max-height: 310px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.bsu-portal-node-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 6px 9px;
+  border-radius: var(--r-sm);
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  color: var(--text);
+  cursor: pointer;
+  font-size: 12.5px;
+}
+.bsu-portal-node-item:hover,
+.bsu-portal-node-item.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.bsu-portal-econ-badges {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+@media (max-width: 920px) {
+  .bsu-portal-compare,
+  .bsu-portal-seeds-split {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Compact density additions for UI-3B */
+body.bs-compact .bsu-inline-prot,
+body.bs-compact .bsu-state-panel,
+body.bs-compact .bsu-backup-tile,
+body.bs-compact .bsu-sched-field,
+body.bs-compact .bsu-death-preview-box,
+body.bs-compact .bsu-pob-bar,
+body.bs-compact .bsu-stash-pane,
+body.bs-compact .bsu-affinity-card,
+body.bs-compact .bsu-flows-section,
+body.bs-compact .bsu-rates-section,
+body.bs-compact .bsu-portal-variant-card,
+body.bs-compact .bsu-portal-node-picker {
+  padding: 9px 10px;
+  gap: 6px;
+}

@@ -97,6 +97,10 @@ const DEATH_RECAP_I18N = {
     v1424LangRu: 'Русский',
     v1424LangEn: 'Английский',
     v1424More: 'Пример',
+    v1424PrivacyBadge: 'Лично в чат · скрыто на :7076',
+    v1424SampleLangRu: 'Язык сообщения: Русский',
+    v1424SampleLangEn: 'Язык сообщения: Английский',
+    v1424LangMismatch: msgLang => `Язык примера (${msgLang}) отличается от языка интерфейса`,
     v1424PreviewLine: 'Последний удар — Kitava · Урон за окно 5420 · Потеря опыта 12500',
     rarities: { Normal: 'Обычный', Magic: 'Магический', Rare: 'Редкий', Unique: 'Уникальный' },
   },
@@ -181,6 +185,10 @@ const DEATH_RECAP_I18N = {
     v1424LangRu: 'Russian',
     v1424LangEn: 'English',
     v1424More: 'Example',
+    v1424PrivacyBadge: 'Private whisper · hidden on :7076',
+    v1424SampleLangRu: 'Message language: Russian',
+    v1424SampleLangEn: 'Message language: English',
+    v1424LangMismatch: msgLang => `Sample language (${msgLang}) differs from UI language`,
     v1424PreviewLine: 'Last hit — Kitava · Window damage 5420 · XP lost 12500',
     rarities: { Normal: 'Normal', Magic: 'Magic', Rare: 'Rare', Unique: 'Unique' },
   },
@@ -579,6 +587,29 @@ function getV1424PreviewText(chatLang) {
   return DEATH_RECAP_I18N[key].v1424PreviewLine;
 }
 
+function updateV1424PreviewDom(chatLang, t) {
+  const norm = String(chatLang || 'ru').toLowerCase() === 'en' ? 'en' : 'ru';
+  const uiLang = (typeof lang === 'string' && lang === 'en') ? 'en' : 'ru';
+  const trDict = t || drT();
+  const prevEl = $('v1424Preview');
+  if (prevEl) {
+    prevEl.textContent = getV1424PreviewText(norm);
+    prevEl.setAttribute('lang', norm);
+    prevEl.setAttribute('data-v1424-sample-lang', norm);
+  }
+  const langBadge = $('v1424LangBadge');
+  if (langBadge) {
+    langBadge.textContent = norm === 'en' ? trDict.v1424SampleLangEn : trDict.v1424SampleLangRu;
+  }
+  const mismatch = $('v1424LangMismatch');
+  if (mismatch) {
+    const differs = norm !== uiLang;
+    mismatch.hidden = !differs;
+    const langLabel = norm === 'en' ? trDict.v1424LangEn : trDict.v1424LangRu;
+    mismatch.textContent = differs ? trDict.v1424LangMismatch(langLabel) : '';
+  }
+}
+
 function mountV1424ChatSummaryBlock(host, cfg, t) {
   if (!host) return;
   const chatLang = String(cfg?.chatLanguage || 'ru').toLowerCase() === 'en' ? 'en' : 'ru';
@@ -588,17 +619,32 @@ function mountV1424ChatSummaryBlock(host, cfg, t) {
   card.setAttribute('aria-labelledby', 'v1424Title');
   card.style.marginTop = '12px';
 
+  const hdr = document.createElement('div');
+  hdr.className = 'v14-tools';
+  hdr.style.justifyContent = 'space-between';
+  hdr.style.marginBottom = '10px';
+
   const title = document.createElement('h2');
   title.id = 'v1424Title';
   title.tabIndex = -1;
-  title.style.margin = '0 0 8px';
+  title.style.margin = '0';
   title.style.fontSize = '14px';
   title.style.color = 'var(--accent)';
   title.textContent = t.v1424Title;
-  card.append(title);
 
-  const row = document.createElement('div');
-  row.className = 'v14-row';
+  const privBadge = document.createElement('span');
+  privBadge.id = 'v1424PrivacyBadge';
+  privBadge.className = 'badge';
+  privBadge.textContent = t.v1424PrivacyBadge;
+
+  hdr.append(title, privBadge);
+  card.append(hdr);
+
+  const split = document.createElement('div');
+  split.className = 'bsu-death-split';
+
+  const left = document.createElement('div');
+  left.className = 'bsu-death-controls';
 
   const chkLbl = document.createElement('label');
   chkLbl.className = 'chk-label';
@@ -617,6 +663,7 @@ function mountV1424ChatSummaryBlock(host, cfg, t) {
 
   const langLbl = document.createElement('label');
   langLbl.setAttribute('for', 'drChatLang');
+  langLbl.className = 'field-lbl';
   const secSpan = document.createElement('span');
   secSpan.id = 'v1424Second';
   secSpan.textContent = t.v1424Second;
@@ -635,34 +682,42 @@ function mountV1424ChatSummaryBlock(host, cfg, t) {
   sel.value = chatLang;
   langLbl.append(secSpan, sel);
 
-  row.append(chkLbl, langLbl);
-  card.append(row);
-
   const hint = document.createElement('div');
   hint.id = 'v1424MainHint';
   hint.className = 'field-hint';
-  hint.style.marginTop = '6px';
   hint.textContent = t.v1424MainHint;
-  card.append(hint);
 
-  const det = document.createElement('details');
-  det.id = 'v1424MoreDetails';
-  det.style.marginTop = '8px';
-  const sum = document.createElement('summary');
-  sum.id = 'v1424More';
-  sum.style.cursor = 'pointer';
-  sum.style.fontWeight = '600';
-  sum.textContent = t.v1424More;
+  left.append(chkLbl, langLbl, hint);
+
+  const right = document.createElement('div');
+  right.className = 'bsu-death-preview-box';
+  right.id = 'v1424PreviewBox';
+
+  const prevHdr = document.createElement('div');
+  prevHdr.className = 'bsu-death-preview-hdr';
+  const moreLbl = document.createElement('strong');
+  moreLbl.id = 'v1424More';
+  moreLbl.textContent = t.v1424More;
+  const langBadge = document.createElement('span');
+  langBadge.id = 'v1424LangBadge';
+  langBadge.className = 'badge';
+  prevHdr.append(moreLbl, langBadge);
+
+  const mismatch = document.createElement('div');
+  mismatch.id = 'v1424LangMismatch';
+  mismatch.className = 'bsu-lang-mismatch';
+  mismatch.setAttribute('role', 'note');
+
   const preview = document.createElement('div');
   preview.id = 'v1424Preview';
-  preview.className = 'studio-explainer';
-  preview.style.marginTop = '6px';
-  preview.style.fontFamily = 'var(--mono, monospace)';
-  preview.textContent = getV1424PreviewText(chatLang);
-  det.append(sum, preview);
-  card.append(det);
+  preview.className = 'bsu-death-preview-line';
+
+  right.append(prevHdr, mismatch, preview);
+  split.append(left, right);
+  card.append(split);
 
   host.replaceChildren(card);
+  updateV1424PreviewDom(chatLang, t);
 }
 
 function readDeathRecapFormConfig() {
@@ -701,8 +756,7 @@ function wireDeathRecapAdminEvents() {
   const chatLangSel = $('drChatLang');
   if (chatLangSel) {
     chatLangSel.onchange = () => {
-      const prevEl = $('v1424Preview');
-      if (prevEl) prevEl.textContent = getV1424PreviewText(chatLangSel.value);
+      updateV1424PreviewDom(chatLangSel.value);
       markDeathRecapDirty();
     };
   }
