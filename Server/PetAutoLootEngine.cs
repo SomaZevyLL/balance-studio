@@ -32,16 +32,24 @@ public sealed record EffectivePetProfile(
     HashSet<string> DisabledCategories,
     HashSet<string> ThematicSources,
     string TierReasonKind = "none",
-    int TierMinOwnedPets = 0)
+    bool AutoDepositOptIn = false)
 {
     public bool HasPet => OwnTier.HasValue;
     public PetLootProfile TierConfig => EffectiveProfile;
 }
 
+public sealed record AutoDepositTelemetrySnapshot(
+    long DepositedItems,
+    long DepositedUnits,
+    long FallbackInventory,
+    long FallbackGround,
+    Dictionary<string, long> ByCategory);
+
 /// <summary>
-/// Module B: Smart Pet Auto-Loot Engine with unified CosmeticRarityTier (T0..T6) synergy.
-/// Separates equipped pet OwnTier (0..6, null if no pet — ready for future P3.2 auto-deposit)
-/// from EffectiveProfile (auto-loot profile after optional collection bonus).
+/// Module B: Smart Pet Auto-Loot &amp; Transactional Auto-Deposit Engine.
+/// Uses independent configurable pet price thresholds (T0..T6) with manual overrides,
+/// strictly determined by the equipped pet's tier (no collection bonus), and supports
+/// per-tier auto-deposit directly into the player's personal stash via PersonalStashRouter.
 /// Never encodes "no pet" as 0 (0 always means T0).
 /// </summary>
 public sealed class PetAutoLootEngine : IDisposable
@@ -50,6 +58,11 @@ public sealed class PetAutoLootEngine : IDisposable
     [
         "gold", "basic_currency", "splinters", "essences", "divination_cards",
         "scarabs", "fragments", "special_currency", "maps", "uniques", "rare_jewels",
+    ];
+
+    public static readonly string[] AutoDepositCategoryKeys =
+    [
+        "currency", "essences", "divination_cards", "scarabs", "fragments", "maps", "uniques", "rares",
     ];
 
     static readonly HashSet<string> BasicCurrencyNames = new(StringComparer.OrdinalIgnoreCase)
@@ -77,9 +90,9 @@ public sealed class PetAutoLootEngine : IDisposable
         PropertyNameCaseInsensitive = true,
     };
 
-    sealed record PetTask(uint ItemId, double Started, double Multiplier, SpawnedPet Pet);
+    internal sealed record PetTask(uint ItemId, double Started, double Multiplier, SpawnedPet Pet);
 
-    sealed class RunState
+    internal sealed class RunState
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
         public readonly ConcurrentDictionary<uint, PetTask> PetTasks = new(concurrencyLevel: 1, capacity: 2);
@@ -88,6 +101,7 @@ public sealed class PetAutoLootEngine : IDisposable
         public readonly List<GroundCandidate> Instant = [];
         public readonly List<uint> LivePets = [];
         public readonly HashSet<uint> Claimed = [];
+        public readonly HashSet<uint> ReportedGroundFallbacks = [];
         public readonly List<KeyValuePair<uint, PetTask>> Previous = new(2);
         public EffectivePetProfile? ScannedProfile;
         public int InstantIndex;
@@ -96,11 +110,42 @@ public sealed class PetAutoLootEngine : IDisposable
         public long CachedPrefsVersion;
     }
 
-    sealed record GroundCandidate(uint Id, WorldItemObject Item, ItemCatalog.BaseType Type, string Category, bool IsThematic);
+    internal sealed record GroundCandidate(uint Id, WorldItemObject Item, ItemCatalog.BaseType Type, string Category, bool IsThematic);
+
+    internal enum AutoDepositOutcome
+    {
+        Skipped,
+        Deposited,
+        FallbackToInventory,
+        LeftOnGround,
+        NotClaimableOrFailed,
+    }
+
+    internal sealed class AutoDepositHooks
+    {
+        public Func<Player, uint, bool>? CanClaim { get; init; }
+        public Func<Player, uint, bool>? IsPublished { get; init; }
+        public Func<Player, AccountStash>? PersonalStash { get; init; }
+        public Func<Item, PlayerInventories.Shape?>? ShapeOf { get; init; }
+        public Action<AccountStash, int>? BeforeCommitInTx { get; init; }
+        public Func<AccountStash, int, (byte X, byte Y)?>? ForcePlaceCell { get; init; }
+        public Func<Player, uint, WorldItemObject, Task>? SendRest { get; init; }
+        public Func<Player, uint, Task>? SendRemoval { get; init; }
+        public Func<Player, AccountStash, int, IReadOnlyList<uint>, IReadOnlyList<InventoryItem>, Task>? SendTabChange { get; init; }
+    }
+
+    sealed record CommitDepositResult(
+        int DestTab,
+        IReadOnlyList<InventoryItem> Changed,
+        IReadOnlyList<InventoryItem> Added,
+        int Left,
+        int Moved);
+
+    readonly record struct PrefetchedTab(int ParentTab, int PrefetchedPhysTab, AccountStash.StackLimits? Limits);
 
     readonly BalanceStudioState _state;
     readonly CosmeticsDropsEngine _drops;
-    readonly IModuleLifetime _lifetime;
+    readonly IModuleLifetime? _lifetime;
     readonly Action<string> _log;
     readonly string _prefsFolder;
     readonly ConcurrentDictionary<string, AccountPetPrefs> _prefs = new(StringComparer.OrdinalIgnoreCase);
@@ -108,12 +153,36 @@ public sealed class PetAutoLootEngine : IDisposable
     readonly ConditionalWeakTable<Player, RunState> _states = new();
     long _prefsVersion = 1;
 
-    public PetAutoLootEngine(BalanceStudioState state, CosmeticsDropsEngine drops, IModuleLifetime lifetime, Action<string> log)
+    // Lock-free zero-allocation auto-deposit telemetry
+    long _adDepositedItems;
+    long _adDepositedUnits;
+    long _adFallbackInventory;
+    long _adFallbackGround;
+    readonly long[] _adByCategory = new long[8];
+
+    internal DepositEngine? DepositEngine { get; set; }
+
+    public PetAutoLootEngine(
+        BalanceStudioState state,
+        CosmeticsDropsEngine drops,
+        IModuleLifetime? lifetime,
+        Action<string> log)
+        : this(state, drops, lifetime, log, null)
+    {
+    }
+
+    internal PetAutoLootEngine(
+        BalanceStudioState state,
+        CosmeticsDropsEngine drops,
+        IModuleLifetime? lifetime,
+        Action<string> log,
+        DepositEngine? depositEngine)
     {
         _state = state;
         _drops = drops;
         _lifetime = lifetime;
         _log = log;
+        DepositEngine = depositEngine;
         _prefsFolder = Path.GetFullPath(Path.Combine("data", "mods", "balance-studio-cosmetics", "pet-prefs"));
         Directory.CreateDirectory(_prefsFolder);
         _drops.AccountCollectionChanged += OnAccountCollectionChanged;
@@ -179,6 +248,52 @@ public sealed class PetAutoLootEngine : IDisposable
         return null;
     }
 
+    // ---- Auto-Deposit Telemetry ---------------------------------------------------------------
+
+    static int AutoDepositCategoryIndex(string? key) => key switch
+    {
+        "currency" => 0,
+        "essences" => 1,
+        "divination_cards" => 2,
+        "scarabs" => 3,
+        "fragments" => 4,
+        "maps" => 5,
+        "uniques" => 6,
+        "rares" => 7,
+        _ => -1,
+    };
+
+    void RecordAutoDepositCommit(string lootCategory, int movedUnits)
+    {
+        Interlocked.Increment(ref _adDepositedItems);
+        Interlocked.Add(ref _adDepositedUnits, Math.Max(1, movedUnits));
+        int idx = AutoDepositCategoryIndex(MapLootCategoryToAutoDepositKey(lootCategory));
+        if (idx >= 0) Interlocked.Increment(ref _adByCategory[idx]);
+    }
+
+    public AutoDepositTelemetrySnapshot GetAutoDepositTelemetry()
+    {
+        var byCat = new Dictionary<string, long>(AutoDepositCategoryKeys.Length, StringComparer.Ordinal);
+        for (int i = 0; i < AutoDepositCategoryKeys.Length; i++)
+            byCat[AutoDepositCategoryKeys[i]] = Interlocked.Read(ref _adByCategory[i]);
+        return new AutoDepositTelemetrySnapshot(
+            Interlocked.Read(ref _adDepositedItems),
+            Interlocked.Read(ref _adDepositedUnits),
+            Interlocked.Read(ref _adFallbackInventory),
+            Interlocked.Read(ref _adFallbackGround),
+            byCat);
+    }
+
+    internal void ResetAutoDepositTelemetry()
+    {
+        Interlocked.Exchange(ref _adDepositedItems, 0);
+        Interlocked.Exchange(ref _adDepositedUnits, 0);
+        Interlocked.Exchange(ref _adFallbackInventory, 0);
+        Interlocked.Exchange(ref _adFallbackGround, 0);
+        for (int i = 0; i < _adByCategory.Length; i++)
+            Interlocked.Exchange(ref _adByCategory[i], 0);
+    }
+
     // ---- Player Preferences -------------------------------------------------------------------
 
     string PrefsFile(string account) => Path.Combine(_prefsFolder, CosmeticsDropsEngine.SanitizeAccount(account) + ".json");
@@ -233,51 +348,23 @@ public sealed class PetAutoLootEngine : IDisposable
     static IReadOnlyList<PetLootProfile> SafeProfiles(PetAutoLootConfig cfg) =>
         cfg.Profiles is { Count: CosmeticTierUtil.TierCount } ? cfg.Profiles : PetAutoLootConfig.DefaultProfiles();
 
-    public static (int? EffectiveTier, PetLootProfile Profile, string ReasonKind, int MinOwnedPets) ResolveEffectiveProfile(
+    /// <summary>
+    /// Resolves the active pet profile strictly from the equipped pet's own tier (T0..T6) or NoPet.
+    /// Collection bonus has been removed completely — owned pet count never elevates the tier.
+    /// </summary>
+    public static (int? EffectiveTier, PetLootProfile Profile, string ReasonKind) ResolveEffectiveProfile(
         int? ownTier,
-        int ownedPets,
         PetAutoLootConfig cfg)
     {
         if (ownTier is not int petTier)
-            return (null, cfg.NoPet ?? PetAutoLootConfig.DefaultNoPet(), "none", 0);
+            return (null, cfg.NoPet ?? PetAutoLootConfig.DefaultNoPet(), "none");
 
         int clampedOwn = Math.Clamp(petTier, CosmeticTierUtil.MinTier, CosmeticTierUtil.MaxTier);
         if (string.Equals(cfg.ProgressionMode, "free", StringComparison.OrdinalIgnoreCase))
-            return (clampedOwn, cfg.FreeMode ?? PetAutoLootConfig.DefaultFreeMode(), "free", 0);
+            return (clampedOwn, cfg.FreeMode ?? PetAutoLootConfig.DefaultFreeMode(), "free");
 
         var profiles = SafeProfiles(cfg);
-        int effectiveTier = clampedOwn;
-        string reasonKind = "own_tier";
-        int minOwned = 0;
-
-        if (cfg.CollectionBonusEnabled && ownedPets > 0)
-        {
-            int? collectionBest = null;
-            for (int t = CosmeticTierUtil.MinTier; t <= CosmeticTierUtil.MaxTier; t++)
-            {
-                if (profiles[t].MinOwnedPets > 0 && ownedPets >= profiles[t].MinOwnedPets)
-                {
-                    collectionBest = t;
-                    break; // 0 is highest tier, so first match is the best
-                }
-            }
-            if (collectionBest is int cb)
-            {
-                if (cb < clampedOwn)
-                {
-                    effectiveTier = cb;
-                    reasonKind = "collection";
-                    minOwned = profiles[cb].MinOwnedPets;
-                }
-                else if (cb == clampedOwn)
-                {
-                    reasonKind = "both";
-                    minOwned = profiles[cb].MinOwnedPets;
-                }
-            }
-        }
-
-        return (effectiveTier, profiles[effectiveTier], reasonKind, minOwned);
+        return (clampedOwn, profiles[clampedOwn], "own_tier");
     }
 
     EffectivePetProfile ComputeProfile(Player player, long stateVersion)
@@ -298,12 +385,12 @@ public sealed class PetAutoLootEngine : IDisposable
                 {
                     string? src = _drops.SourceOf(c, dropsCfg);
                     string? srcLabel = _drops.SourceById(src)?.Label;
-                    int ownTier = _drops.ResolveCosmeticTier(c, dropsCfg).Tier ?? CosmeticTierUtil.MaxTier;
+                    int ownTier = _drops.ResolveCosmeticTier(c, dropsCfg, cfg).Tier ?? CosmeticTierUtil.MaxTier;
                     wornPets.Add(new WornPetInfo(w.Slot, w.MtxTypeHash, c.Name, c.Value, src, srcLabel, ownTier));
                 }
                 else
                 {
-                    int fallbackTier = _drops.ResolvePriceTierValue(100, dropsCfg);
+                    int fallbackTier = CosmeticsDropsEngine.ResolvePetPriceTier(100, cfg);
                     wornPets.Add(new WornPetInfo(w.Slot, w.MtxTypeHash, $"Pet #{w.MtxTypeHash:x}", 100, null, null, fallbackTier));
                 }
             }
@@ -314,8 +401,7 @@ public sealed class PetAutoLootEngine : IDisposable
         int? bestWornOwnTier = wornPets.Count > 0 ? wornPets.Min(p => p.OwnTier) : null;
         int ownedPets = dropsCfg.Enabled ? _drops.CountOwnedPets(account) : 0;
 
-        var (effectiveTier, effectiveProfile, tierReasonKind, tierMinOwnedPets) =
-            ResolveEffectiveProfile(bestWornOwnTier, ownedPets, cfg);
+        var (effectiveTier, effectiveProfile, tierReasonKind) = ResolveEffectiveProfile(bestWornOwnTier, cfg);
 
         int range = effectiveProfile.Range;
         if (prefs.MaxRange is int cap && cap >= 5)
@@ -327,10 +413,12 @@ public sealed class PetAutoLootEngine : IDisposable
 
         HashSet<string> disabled;
         bool playerEnabled;
+        bool adOptIn;
         lock (prefs)
         {
             disabled = new HashSet<string>(prefs.DisabledCategories, StringComparer.OrdinalIgnoreCase);
             playerEnabled = prefs.Enabled;
+            adOptIn = prefs.AutoDepositOptIn;
         }
 
         var thematicSources = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -354,24 +442,15 @@ public sealed class PetAutoLootEngine : IDisposable
             disabled,
             thematicSources,
             tierReasonKind,
-            tierMinOwnedPets);
+            adOptIn);
     }
 
-    public int ResolvePetOwnTier(CosmeticEntry pet, CosmeticDropsConfig? dropsCfg = null) =>
-        _drops.ResolveCosmeticTier(pet, dropsCfg ?? _state.Current.Cosmetics.Drops).Tier ?? CosmeticTierUtil.MaxTier;
+    public int ResolvePetOwnTier(CosmeticEntry pet, CosmeticDropsConfig? dropsCfg = null, PetAutoLootConfig? petsCfg = null) =>
+        _drops.ResolveCosmeticTier(pet, dropsCfg ?? _state.Current.Cosmetics.Drops, petsCfg ?? Cfg).Tier ?? CosmeticTierUtil.MaxTier;
 
-    /// <summary>Computes the unified T0..T6 tier for a shop Value using the configured CosmeticTierSystemConfig.</summary>
-    public static int ComputeTierForPrice(int petValue, CosmeticTierSystemConfig? tierSystem = null)
-    {
-        var tiers = tierSystem?.Tiers is { Count: CosmeticTierUtil.TierCount }
-            ? tierSystem.Tiers
-            : CosmeticTierSystemConfig.DefaultTiers();
-        if (petValue <= 0)
-            return Math.Clamp(tierSystem?.PricelessFallbackTier ?? 4, CosmeticTierUtil.MinTier, CosmeticTierUtil.MaxTier);
-        for (int i = 0; i < CosmeticTierUtil.TierCount; i++)
-            if (petValue >= tiers[i].MinValue) return i;
-        return CosmeticTierUtil.MaxTier;
-    }
+    /// <summary>Computes the independent T0..T6 tier for a pet shop Value using PetAutoLootConfig.Profiles[i].MinPrice.</summary>
+    public static int ComputeTierForPrice(int petValue, PetAutoLootConfig? petsCfg = null) =>
+        CosmeticsDropsEngine.ResolvePetPriceTier(petValue, petsCfg);
 
     public static string PetTierName(int? tier, bool russian = true) =>
         CosmeticTierUtil.TierDisplayName(tier, russian);
@@ -393,25 +472,43 @@ public sealed class PetAutoLootEngine : IDisposable
         return list.Count == 0 ? (russian ? "нет" : "none") : string.Join(", ", list);
     }
 
-    public int[] ComputeCatalogPetTierCounts(CosmeticDropsConfig? dropsCfg = null)
+    public static string FormatAutoDepositCategories(PetLootProfile profile, bool russian = true)
+    {
+        var cats = ListEffectiveAutoDepositCategories(profile);
+        if (cats.Count == 0) return russian ? "нет" : "none";
+        return string.Join(", ", cats.Select(c => c switch
+        {
+            "currency" => russian ? "валюта" : "currency",
+            "essences" => russian ? "эссенции" : "essences",
+            "divination_cards" => russian ? "гад. карты" : "div cards",
+            "scarabs" => russian ? "скарабеи" : "scarabs",
+            "fragments" => russian ? "фрагменты" : "fragments",
+            "maps" => russian ? "карты" : "maps",
+            "uniques" => russian ? "уники" : "uniques",
+            "rares" => russian ? "редкие" : "rares",
+            _ => c,
+        }));
+    }
+
+    public int[] ComputeCatalogPetTierCounts(CosmeticDropsConfig? dropsCfg = null, PetAutoLootConfig? petsCfg = null)
     {
         var d = dropsCfg ?? _state.Current.Cosmetics.Drops;
+        var p = petsCfg ?? Cfg;
         var counts = new int[CosmeticTierUtil.TierCount];
         foreach (var c in _drops.Pets)
         {
             if (CosmeticsDropsEngine.IsExpiredPet(c) && !d.AllowExpiredPets) continue;
-            var res = _drops.ResolveCosmeticTier(c, d);
+            var res = _drops.ResolveCosmeticTier(c, d, p);
             if (!res.Excluded && res.Tier is int t and >= CosmeticTierUtil.MinTier and <= CosmeticTierUtil.MaxTier)
                 counts[t]++;
         }
         return counts;
     }
 
-    /// <summary>Returns detailed tier summary for an account (live worn pets if online, else best owned pet + collection bonus).</summary>
+    /// <summary>Returns detailed tier summary for an account (live worn pets if online, else best owned pet).</summary>
     public (int? OwnTier, int? EffectiveTier, bool IsOnline, PetLootProfile EffectiveProfile, IReadOnlyList<string> WornPetNames, List<string> UnlockedCategories)
         GetAccountTierSummary(string account, AccountCosmeticSave? snapshot = null)
     {
-        var cfg = Cfg;
         if (snapshot == null && TryGetOnlinePlayer(account) is { } livePlayer)
         {
             var prof = GetProfile(livePlayer);
@@ -451,7 +548,35 @@ public sealed class PetAutoLootEngine : IDisposable
         return list;
     }
 
-    /// <summary>Computes account's theoretical ownTier &amp; effectiveTier based solely on owned pets (null = no pet).</summary>
+    /// <summary>
+    /// Computes the effective auto-deposit categories for a profile: strictly the intersection
+    /// of categories enabled in regular auto-loot and in this profile's AutoDeposit config.
+    /// </summary>
+    public static List<string> ListEffectiveAutoDepositCategories(PetLootProfile profile)
+    {
+        var ad = profile.EffectiveAutoDeposit;
+        if (!ad.Enabled || !ad.AnyCategoryEnabled) return [];
+        var list = new List<string>(8);
+        if (ad.Currency && (profile.BasicCurrency || profile.Splinters || profile.SpecialCurrency))
+            list.Add("currency");
+        if (ad.Essences && profile.Essences)
+            list.Add("essences");
+        if (ad.DivinationCards && profile.DivinationCards)
+            list.Add("divination_cards");
+        if (ad.Scarabs && profile.Scarabs)
+            list.Add("scarabs");
+        if (ad.Fragments && profile.Fragments)
+            list.Add("fragments");
+        if (ad.Maps && profile.Maps)
+            list.Add("maps");
+        if (ad.Uniques && profile.Uniques)
+            list.Add("uniques");
+        if (ad.Rares && profile.RareJewels)
+            list.Add("rares");
+        return list;
+    }
+
+    /// <summary>Computes account's theoretical tier based solely on best owned pet (null = no pet).</summary>
     public (int? OwnTier, int? EffectiveTier, PetLootProfile Profile) EstimateTiersForAccount(string account, AccountCosmeticSave? snapshot = null)
     {
         var cfg = Cfg;
@@ -470,7 +595,7 @@ public sealed class PetAutoLootEngine : IDisposable
             foreach (var c in _drops.Pets)
             {
                 if (!save.Cosmetics.Contains(c.Hash)) continue;
-                var res = _drops.ResolveCosmeticTier(c, dropsCfg);
+                var res = _drops.ResolveCosmeticTier(c, dropsCfg, cfg);
                 if (res.Excluded || res.Tier is not int t) continue;
                 if (bestOwnedTier is null || t < bestOwnedTier.Value)
                     bestOwnedTier = t;
@@ -478,7 +603,7 @@ public sealed class PetAutoLootEngine : IDisposable
         }
 
         if (bestOwnedTier is null) return (null, null, noPet);
-        var (effTier, effProfile, _, _) = ResolveEffectiveProfile(bestOwnedTier, ownedPets, cfg);
+        var (effTier, effProfile, _) = ResolveEffectiveProfile(bestOwnedTier, cfg);
         return (bestOwnedTier, effTier, effProfile);
     }
 
@@ -490,7 +615,7 @@ public sealed class PetAutoLootEngine : IDisposable
 
     double OnMovementSpeed(Player player, uint entityId, double speed)
     {
-        if (!Cfg.Enabled || !_lifetime.IsActive || !_states.TryGetValue(player, out var state)
+        if (!Cfg.Enabled || (_lifetime is not null && !_lifetime.IsActive) || !_states.TryGetValue(player, out var state)
             || !state.PetTasks.TryGetValue(entityId, out var task)) return speed;
         lock (player.Pets)
         {
@@ -575,7 +700,7 @@ public sealed class PetAutoLootEngine : IDisposable
         return false;
     }
 
-    // ---- Item Categorization ------------------------------------------------------------------
+    // ---- Item Categorization & Auto-Deposit Intersection --------------------------------------
 
     static bool IsScroll(ItemCatalog.BaseType type) =>
         type.Id.Equals("Metadata/Items/Currency/CurrencyIdentification", StringComparison.OrdinalIgnoreCase)
@@ -631,7 +756,7 @@ public sealed class PetAutoLootEngine : IDisposable
         return null;
     }
 
-    static bool IsCategoryAllowed(string category, EffectivePetProfile profile)
+    internal static bool IsCategoryAllowed(string category, EffectivePetProfile profile)
     {
         if (profile.DisabledCategories.Contains(category)) return false;
         var t = profile.EffectiveProfile;
@@ -652,10 +777,56 @@ public sealed class PetAutoLootEngine : IDisposable
         };
     }
 
+    internal static string? MapLootCategoryToAutoDepositKey(string lootCategory) => lootCategory switch
+    {
+        "basic_currency" or "splinters" or "special_currency" => "currency",
+        "essences" => "essences",
+        "divination_cards" => "divination_cards",
+        "scarabs" => "scarabs",
+        "fragments" => "fragments",
+        "maps" => "maps",
+        "uniques" => "uniques",
+        "rare_jewels" => "rares",
+        _ => null, // gold always goes through core AccountStash.AddGold
+    };
+
+    internal static bool IsAutoDepositCategoryAllowed(string lootCategory, PetAutoDepositProfile ad)
+    {
+        if (!ad.Enabled) return false;
+        return MapLootCategoryToAutoDepositKey(lootCategory) switch
+        {
+            "currency" => ad.Currency,
+            "essences" => ad.Essences,
+            "divination_cards" => ad.DivinationCards,
+            "scarabs" => ad.Scarabs,
+            "fragments" => ad.Fragments,
+            "maps" => ad.Maps,
+            "uniques" => ad.Uniques,
+            "rares" => ad.Rares,
+            _ => false,
+        };
+    }
+
+    /// <summary>
+    /// Strict O(1) fast-path gate before any allocation or AccountStash lookup.
+    /// </summary>
+    internal static bool ShouldAttemptAutoDeposit(Player player, PetAutoLootConfig cfg, EffectivePetProfile profile, string lootCategory)
+    {
+        if (!cfg.AutoDepositEnabled) return false;
+        if (!profile.HasPet) return false; // NoPet can NEVER auto-deposit
+        var ad = profile.EffectiveProfile.EffectiveAutoDeposit;
+        if (!ad.Enabled) return false;
+        if (!IsCategoryAllowed(lootCategory, profile)) return false;
+        if (!IsAutoDepositCategoryAllowed(lootCategory, ad)) return false;
+        if (player.Character.Ssf && !cfg.AutoDepositAllowInSsf) return false;
+        if (cfg.AutoDepositRequirePlayerOptIn && !profile.AutoDepositOptIn) return false;
+        return true;
+    }
+
     // ---- Area Tick Loop -----------------------------------------------------------------------
 
     bool IsPlayerActive(Player player) =>
-        _lifetime.IsActive
+        (_lifetime is null || _lifetime.IsActive)
         && Game.CurrentGameRules
         && !player.Closed
         && !player.LeavingArea
@@ -749,7 +920,7 @@ public sealed class PetAutoLootEngine : IDisposable
                 {
                     var drop = state.Instant[state.InstantIndex++];
                     if (state.RetryAfter.ContainsKey(drop.Id)) continue;
-                    bool ok = await TryPickupItemAsync(player, drop);
+                    bool ok = await TryPickupItemAsync(player, drop, state);
                     if (ok) picked++;
                     else state.RetryAfter[drop.Id] = state.Seconds + 3.0;
                 }
@@ -800,7 +971,7 @@ public sealed class PetAutoLootEngine : IDisposable
                 state.PetTasks.TryRemove(petId, out _);
                 if (order == OrderState.Reached && drop is not null)
                 {
-                    if (await TryPickupItemAsync(player, drop)) nearbyById.Remove(drop.Id);
+                    if (await TryPickupItemAsync(player, drop, state)) nearbyById.Remove(drop.Id);
                     else state.RetryAfter[drop.Id] = state.Seconds + 2.5;
                 }
                 else
@@ -836,7 +1007,7 @@ public sealed class PetAutoLootEngine : IDisposable
                 claimedItems.Add(best.Id);
                 if (bestDist <= 2.5)
                 {
-                    if (await TryPickupItemAsync(player, best)) nearbyById.Remove(best.Id);
+                    if (await TryPickupItemAsync(player, best, state)) nearbyById.Remove(best.Id);
                     else state.RetryAfter[best.Id] = state.Seconds + 2.5;
                     continue;
                 }
@@ -878,22 +1049,285 @@ public sealed class PetAutoLootEngine : IDisposable
         }
     }
 
-    // ---- Atomic Stackable & Non-Stackable Pickup ----------------------------------------------
+    // ---- Transactional Anti-Dupe Auto-Deposit + Standard Pickup -------------------------------
 
     internal Action<Player, WorldItemObject, long>? PickedUp;
 
-    async Task<bool> TryPickupItemAsync(Player player, GroundCandidate drop)
+    AutoDepositOutcome HandleFullStashFallback(PetAutoLootConfig cfg, uint groundId, RunState? runState)
+    {
+        if (string.Equals(cfg.AutoDepositFallback, "ground", StringComparison.OrdinalIgnoreCase))
+        {
+            if (runState is null || runState.ReportedGroundFallbacks.Add(groundId))
+                Interlocked.Increment(ref _adFallbackGround);
+            return AutoDepositOutcome.LeftOnGround;
+        }
+        return AutoDepositOutcome.FallbackToInventory;
+    }
+
+    internal async Task<AutoDepositOutcome> TryAutoDepositGroundItemAsync(
+        Player player,
+        uint groundId,
+        WorldItemObject expectedItem,
+        ItemCatalog.BaseType type,
+        string lootCategory,
+        PetAutoLootConfig cfg,
+        EffectivePetProfile profile,
+        RunState? runState = null,
+        AutoDepositHooks? hooks = null)
+    {
+        // 1. O(1) early exit — zero allocations, zero AccountStash lookups when off or ineligible
+        if (Game.IsGold(expectedItem) || !ShouldAttemptAutoDeposit(player, cfg, profile, lootCategory))
+            return AutoDepositOutcome.Skipped;
+
+        if (hooks is null && !IsPlayerActive(player))
+            return AutoDepositOutcome.NotClaimableOrFailed;
+        if (player.Closed || player.LeavingArea || player.PlayerLife <= 0 || Game.HardcoreProgressBlocked(player))
+            return AutoDepositOutcome.NotClaimableOrFailed;
+
+        var canClaim = hooks?.CanClaim ?? Game.CanClaimGroundItem;
+        var isPublished = hooks?.IsPublished ?? Game.IsGroundItemPublishedTo;
+        var personalStash = hooks?.PersonalStash ?? Game.PersonalStashOf;
+        var shapeOf = hooks?.ShapeOf ?? Game.ShapeOf;
+
+        // 2. Pre-claim ownership, publication, and personal-stash isolation checks
+        if (!canClaim(player, groundId) || !isPublished(player, groundId))
+            return AutoDepositOutcome.NotClaimableOrFailed;
+
+        var expectedInstance = player.Instance;
+        if (!ReferenceEquals(expectedInstance.Ground.Get(groundId), expectedItem))
+            return AutoDepositOutcome.NotClaimableOrFailed;
+
+        string expectedAccount = PersonalStashRouter.PlayerAccount(player);
+        string expectedLeague = PersonalStashRouter.PlayerLeague(player);
+        var stash = personalStash(player);
+        if (hooks is null)
+        {
+            if (!PersonalStashRouter.ValidatePlayerPersonalStash(player, stash, cfg.AutoDepositAllowInSsf))
+                return AutoDepositOutcome.FallbackToInventory;
+        }
+        else
+        {
+            if (!PersonalStashRouter.IsPersonalStash(stash) || (player.Character.Ssf && !cfg.AutoDepositAllowInSsf))
+                return AutoDepositOutcome.FallbackToInventory;
+        }
+
+        if (shapeOf(expectedItem.Item) is not { } shape)
+            return HandleFullStashFallback(cfg, groundId, runState);
+
+        bool isStackable = shape.MaxStack > 1 || expectedItem.Item.Components.Contains("Stack");
+
+        // Pre-resolve candidate tabs & stack limits BEFORE taking the ground item or AccountStash lock
+        var candidateParents = PersonalStashRouter.EnumerateCandidateTabs(
+            player, stash, expectedItem.Item, shapeOf, DepositEngine, cfg.AutoDepositNormalTabFallback, Game.ItemsFor(player));
+        if (candidateParents.Count == 0)
+            return HandleFullStashFallback(cfg, groundId, runState);
+
+        var prefetched = new List<PrefetchedTab>(candidateParents.Count);
+        foreach (int parentTab in candidateParents)
+        {
+            int physTab = PersonalStashRouter.ResolvePhysicalTab(stash, parentTab, expectedItem.Item, shapeOf);
+            if (physTab < 0) continue;
+            if (isStackable)
+            {
+                var limits = stash.ResolveStackLimits(physTab, expectedItem.Item, shapeOf);
+                if (limits is null) continue;
+                prefetched.Add(new PrefetchedTab(parentTab, physTab, limits));
+            }
+            else
+            {
+                if (hooks?.ForcePlaceCell is null && stash.CellFor(physTab, expectedItem.Item, shapeOf) is null)
+                    continue;
+                prefetched.Add(new PrefetchedTab(parentTab, physTab, null));
+            }
+        }
+        if (prefetched.Count == 0)
+            return HandleFullStashFallback(cfg, groundId, runState);
+
+        // 3. Atomic ground capture under InstanceGround lock (eliminates dual-pet & manual pickup races)
+        var ground = expectedInstance.Ground;
+        (object? By, bool Shared) origin = (null, true);
+        GroundAllocation? held = null;
+        var taken = ground.Take(groundId, expectedItem, () =>
+        {
+            if (hooks is null && !IsPlayerActive(player)) return false;
+            if (player.Closed || player.LeavingArea || player.PlayerLife <= 0 || Game.HardcoreProgressBlocked(player)) return false;
+            if (!ReferenceEquals(player.Instance, expectedInstance)) return false;
+            if (!string.Equals(PersonalStashRouter.PlayerLeague(player), expectedLeague, StringComparison.Ordinal)) return false;
+            if (!canClaim(player, groundId) || !isPublished(player, groundId)) return false;
+            origin = ground.Origin(groundId);
+            held = ground.AllocationOf(groundId);
+            return true;
+        });
+        if (taken is null) return AutoDepositOutcome.NotClaimableOrFailed;
+
+        // 4. Transactional SQLite save via Saves.Atomically (with strict anti-displacement guard)
+        CommitDepositResult? committed;
+        bool abortedByStateChange = false;
+        try
+        {
+            committed = Saves.Atomically(() =>
+            {
+                if (player.Closed || player.LeavingArea || player.PlayerLife <= 0 || Game.HardcoreProgressBlocked(player)
+                    || !ReferenceEquals(player.Instance, expectedInstance)
+                    || !string.Equals(PersonalStashRouter.PlayerLeague(player), expectedLeague, StringComparison.Ordinal)
+                    || !string.Equals(PersonalStashRouter.PlayerAccount(player), expectedAccount, StringComparison.Ordinal)
+                    || (player.Character.Ssf && !cfg.AutoDepositAllowInSsf)
+                    || !PersonalStashRouter.IsPersonalStash(stash)
+                    || !ReferenceEquals(stash, personalStash(player)))
+                {
+                    abortedByStateChange = true;
+                    return (CommitDepositResult?)null;
+                }
+
+                foreach (var cand in prefetched)
+                {
+                    int destTab = PersonalStashRouter.ResolvePhysicalTab(stash, cand.ParentTab, taken.Item, shapeOf);
+                    if (destTab < 0) continue;
+
+                    if (isStackable)
+                    {
+                        if (cand.Limits is not { } resolved
+                            || destTab != cand.PrefetchedPhysTab
+                            || resolved.TabType != stash.TabType(destTab))
+                            continue;
+
+                        var stacked = stash.AddStacked(destTab, taken.Item, shapeOf, out _, resolved);
+                        if (stacked is null || stacked.Left >= taken.Item.StackSize) continue;
+
+                        int moved = taken.Item.StackSize - stacked.Left;
+                        hooks?.BeforeCommitInTx?.Invoke(stash, destTab);
+                        return new CommitDepositResult(destTab, stacked.Changed, stacked.Added, stacked.Left, moved);
+                    }
+                    else
+                    {
+                        var cell = hooks?.ForcePlaceCell?.Invoke(stash, destTab)
+                            ?? stash.CellFor(destTab, taken.Item, shapeOf);
+                        if (cell is not { } spot) continue;
+
+                        var placedRes = stash.Place(destTab, spot.X, spot.Y, new InventoryItem(0, spot.X, spot.Y, taken.Item), shapeOf, out _);
+                        if (placedRes is null) continue;
+                        if (placedRes.Value.Displaced is not null)
+                            throw new InvalidOperationException($"Auto-deposit refused to displace an existing item in tab {destTab} at ({spot.X},{spot.Y})");
+
+                        hooks?.BeforeCommitInTx?.Invoke(stash, destTab);
+                        return new CommitDepositResult(destTab, [], [placedRes.Value.Placed], 0, Math.Max(1, (int)taken.Item.StackSize));
+                    }
+                }
+                return null;
+            });
+        }
+        catch (Exception ex)
+        {
+            // 5a. Rollback on transaction failure/exception: restore original ground object with exact allocation & 0 DropFeed duplicates
+            using (DropFeedService.Suppress())
+                ground.Restore(groundId, taken, origin.By, origin.Shared, held);
+            _log($"[pets] auto-deposit save rolled back for {type.Name}: {ex.Message}");
+            return AutoDepositOutcome.NotClaimableOrFailed;
+        }
+
+        if (committed is null)
+        {
+            // 5b. Stash full or player state changed mid-flight (no SQLite mutation): restore untouched original ground object
+            using (DropFeedService.Suppress())
+                ground.Restore(groundId, taken, origin.By, origin.Shared, held);
+            if (abortedByStateChange) return AutoDepositOutcome.NotClaimableOrFailed;
+            return HandleFullStashFallback(cfg, groundId, runState);
+        }
+
+        // === POINT OF NO RETURN: SQLite transaction committed. NEVER call ground.Restore beyond this point! ===
+
+        // 5c. Partial stack remainder (Stacking.Left > 0): restore ONLY remainder with original allocation & 0 DropFeed duplicates
+        WorldItemObject? rest = null;
+        uint restId = 0;
+        if (committed.Left > 0)
+        {
+            rest = taken with { Item = taken.Item with { StackSize = (ushort)committed.Left } };
+            using (DropFeedService.Suppress())
+            {
+                restId = ground.Add(rest, origin.By, shared: origin.Shared, justDropped: false);
+                ground.Allocate(restId, held);
+            }
+        }
+
+        // 7. Telemetry strictly once per committed item
+        RecordAutoDepositCommit(lootCategory, committed.Moved);
+        PickedUp?.Invoke(player, taken, committed.Moved);
+
+        // 6. Client sync strictly AFTER commit — network errors NEVER trigger Ground.Restore (anti-dupe!)
+        try
+        {
+            if (rest is not null && restId != 0)
+            {
+                if (hooks?.SendRest is not null)
+                    await hooks.SendRest(player, restId, rest).ConfigureAwait(false);
+                else
+                    await Game.SendGroundItem(player, restId, rest,
+                        $"0x02bb pet auto-deposit remainder 0x{restId:x} from 0x{groundId:x}", justDropped: false).ConfigureAwait(false);
+            }
+
+            if (hooks?.SendRemoval is not null)
+                await hooks.SendRemoval(player, groundId).ConfigureAwait(false);
+            else
+                await Game.SendWorldRemoval(player, groundId, $"0x02bd pet auto-deposit 0x{groundId:x}").ConfigureAwait(false);
+
+            uint[] gone = committed.Changed.Count == 0 ? [] : [.. committed.Changed.Select(i => i.Id)];
+            IReadOnlyList<InventoryItem> now = committed.Changed.Count == 0
+                ? committed.Added
+                : [.. committed.Changed, .. committed.Added];
+
+            if (hooks?.SendTabChange is not null)
+                await hooks.SendTabChange(player, stash, committed.DestTab, gone, now).ConfigureAwait(false);
+            else
+                await Game.SendTabChange(player, stash, committed.DestTab, gone, now,
+                    $"0x00bf pet auto-deposit {type.Name} -> tab {committed.DestTab}").ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _log($"[pets] auto-deposit client sync failed after commit for {type.Name}: {ex.Message}");
+        }
+
+        return AutoDepositOutcome.Deposited;
+    }
+
+    async Task<bool> TryPickupItemAsync(Player player, GroundCandidate drop, RunState? runState = null)
     {
         if (!IsPlayerActive(player) || !IsVisibleAndAllowed(player, drop.Id)) return false;
         if (!ReferenceEquals(player.Instance.Ground.Get(drop.Id), drop.Item)) return false;
         var pos = player.Walk.Position(Game.AreaTime(player));
+        var cfg = Cfg;
         var profile = GetProfile(player);
         var range = drop.IsThematic
-            ? Math.Clamp((int)Math.Ceiling(profile.EffectiveRange * (1 + Cfg.ThematicRangeBonusPct / 100.0)), 5, 160)
+            ? Math.Clamp((int)Math.Ceiling(profile.EffectiveRange * (1 + cfg.ThematicRangeBonusPct / 100.0)), 5, 160)
             : profile.EffectiveRange;
-        if (!Cfg.Enabled || !profile.PlayerEnabled || !IsCategoryAllowed(drop.Category, profile)
+        if (!cfg.Enabled || !profile.PlayerEnabled || !IsCategoryAllowed(drop.Category, profile)
             || Distance(pos.X, pos.Y, drop.Item.GridX, drop.Item.GridY) > range) return false;
 
+        // Try transactional auto-deposit first (O(1) instant skip when disabled / NoPet / Gold / ineligible)
+        bool wasAutoDepositFallback = false;
+        if (cfg.AutoDepositEnabled && !Game.IsGold(drop.Item))
+        {
+            var adOutcome = await TryAutoDepositGroundItemAsync(player, drop.Id, drop.Item, drop.Type, drop.Category, cfg, profile, runState);
+            switch (adOutcome)
+            {
+                case AutoDepositOutcome.Deposited:
+                    return true;
+                case AutoDepositOutcome.LeftOnGround:
+                case AutoDepositOutcome.NotClaimableOrFailed:
+                    return false;
+                case AutoDepositOutcome.FallbackToInventory:
+                    wasAutoDepositFallback = true;
+                    break;
+            }
+        }
+
+        bool picked = await TryPickupToInventoryAsync(player, drop);
+        if (picked && wasAutoDepositFallback)
+            Interlocked.Increment(ref _adFallbackInventory);
+        return picked;
+    }
+
+    internal async Task<bool> TryPickupToInventoryAsync(Player player, GroundCandidate drop)
+    {
         if (Game.IsGold(drop.Item) || drop.Type.MaxStack > 1)
         {
             var pickup = Game.TakeGroundStack(player, drop.Id, drop.Item);
@@ -947,10 +1381,16 @@ public sealed class PetAutoLootEngine : IDisposable
     internal static InventoryItem? TakeAndSave(Player player, uint id, WorldItemObject item, Func<InventoryItem> save)
     {
         var ground = player.Instance.Ground;
-        var origin = ground.Origin(id);
-        if ((!origin.Shared && !ReferenceEquals(origin.By, player)) || ground.AllocatedToOther(id, player)) return null;
-        var held = ground.AllocationOf(id);
-        if (ground.Take(id, item) is null) return null;
+        (object? By, bool Shared) origin = (null, true);
+        GroundAllocation? held = null;
+        if (ground.Take(id, item, () =>
+        {
+            var o = ground.Origin(id);
+            if ((!o.Shared && !ReferenceEquals(o.By, player)) || ground.AllocatedToOther(id, player)) return false;
+            origin = o;
+            held = ground.AllocationOf(id);
+            return true;
+        }) is null) return null;
         return Game.KeepOnGroundIfNotSaved(player, item, save, id, origin, held);
     }
 
@@ -961,7 +1401,84 @@ public sealed class PetAutoLootEngine : IDisposable
         return Math.Sqrt(dx * dx + dy * dy);
     }
 
-    // ---- Chat Summary Helper ------------------------------------------------------------------
+    // ---- Chat Commands & Summaries ------------------------------------------------------------
+
+    public string HandleDepositCommand(Player player, string[] args)
+    {
+        bool ru = InGameText.IsRu;
+        var cfg = Cfg;
+        var prefs = PrefsOf(player);
+        string sub = args.Length >= 2 ? args[1].Trim().ToLowerInvariant() : "";
+
+        if (sub is "on" or "off")
+        {
+            bool enable = sub == "on";
+            lock (prefs) prefs.AutoDepositOptIn = enable;
+            SavePrefs(player, prefs);
+            var profAfter = GetProfile(player);
+            string baseMsg = enable
+                ? InGameText.L(ru, "Авто-депозит питомцем: ВКЛ для вашего аккаунта.", "Pet auto-deposit: ON for your account.")
+                : InGameText.L(ru, "Авто-депозит питомцем: ВЫКЛ для вашего аккаунта.", "Pet auto-deposit: OFF for your account.");
+            if (enable && !cfg.AutoDepositEnabled)
+                baseMsg += " " + InGameText.L(ru, "(На сервере авто-депозит сейчас отключён.)", "(Server auto-deposit is currently OFF.)");
+            else if (enable && (!profAfter.HasPet || !profAfter.EffectiveProfile.EffectiveAutoDeposit.Enabled))
+                baseMsg += " " + InGameText.L(ru, "(Для текущего тира питомца авто-депозит недоступен.)", "(Auto-deposit is not enabled for your current pet tier.)");
+            else if (enable && player.Character.Ssf && !cfg.AutoDepositAllowInSsf)
+                baseMsg += " " + InGameText.L(ru, "(В лиге SSF авто-депозит отключён сервером.)", "(Auto-deposit is disabled in SSF by server rules.)");
+            return baseMsg;
+        }
+
+        if (sub.Length == 0 || sub == "status")
+        {
+            var prof = GetProfile(player);
+            return BuildPetDepositStatusText(prof, cfg, player.Character.Ssf);
+        }
+
+        return InGameText.L(ru,
+            "Использование: /pet deposit [on | off]",
+            "Usage: /pet deposit [on | off]");
+    }
+
+    public static string BuildPetDepositStatusText(EffectivePetProfile prof, PetAutoLootConfig cfg, bool isSsf)
+    {
+        bool ru = InGameText.IsRu;
+        string tierLabel = prof.OwnTier is int ot
+            ? InGameText.L(ru, $"T{ot} ({PetTierName(ot, true)})", $"T{ot} ({PetTierName(ot, false)})")
+            : InGameText.L(ru, "Без питомца", "No pet");
+
+        bool tierEnabled = prof.HasPet && prof.EffectiveProfile.EffectiveAutoDeposit.Enabled;
+        bool ssfBlocked = isSsf && !cfg.AutoDepositAllowInSsf;
+        bool optInReady = !cfg.AutoDepositRequirePlayerOptIn || prof.AutoDepositOptIn;
+        bool effectiveActive = cfg.Enabled && cfg.AutoDepositEnabled && tierEnabled && !ssfBlocked && optInReady;
+
+        string stateStr = effectiveActive
+            ? InGameText.L(ru, "АКТИВЕН", "ACTIVE")
+            : !cfg.Enabled || !cfg.AutoDepositEnabled
+                ? InGameText.L(ru, "выкл. на сервере", "disabled on server")
+                : !prof.HasPet
+                    ? InGameText.L(ru, "недоступен без питомца", "unavailable without a pet")
+                    : !tierEnabled
+                        ? InGameText.L(ru, $"недоступен на тире T{prof.OwnTier}", $"not enabled on tier T{prof.OwnTier}")
+                        : ssfBlocked
+                            ? InGameText.L(ru, "отключён в SSF", "disabled in SSF")
+                            : InGameText.L(ru, "выкл. игроком (/pet deposit on)", "opted out (/pet deposit on)");
+
+        string catsStr = tierEnabled
+            ? FormatAutoDepositCategories(prof.EffectiveProfile, ru)
+            : InGameText.L(ru, "нет", "none");
+
+        string fbStr = string.Equals(cfg.AutoDepositFallback, "ground", StringComparison.OrdinalIgnoreCase)
+            ? InGameText.L(ru, "оставлять на земле", "leave on ground")
+            : InGameText.L(ru, "в инвентарь (иначе на земле)", "inventory (else ground)");
+
+        string playerFlag = cfg.AutoDepositRequirePlayerOptIn
+            ? (prof.AutoDepositOptIn ? InGameText.L(ru, "ВКЛ", "ON") : InGameText.L(ru, "ВЫКЛ", "OFF"))
+            : InGameText.L(ru, "авто (по правилам сервера)", "auto (server policy)");
+
+        return InGameText.L(ru,
+            $"Авто-депозит: {stateStr} | Тир пета: {tierLabel} | Ваш статус: {playerFlag}\nКатегории: {catsStr} | При полном сундуке: {fbStr}\nУправление: /pet deposit on | off",
+            $"Auto-Deposit: {stateStr} | Pet tier: {tierLabel} | Your status: {playerFlag}\nCategories: {catsStr} | Full stash fallback: {fbStr}\nToggle: /pet deposit on | off");
+    }
 
     public string BuildAdminSummary()
     {
@@ -969,7 +1486,7 @@ public sealed class PetAutoLootEngine : IDisposable
         var p = Cfg;
         string roll = d.TierSystem?.RollMode ?? "tiered";
         return $"[balance-studio] Cosmetics Drops: {(d.Enabled ? $"ON ({d.Mode}/{roll}, boxes={(d.AllowMysteryBoxes ? "ON" : "OFF")}, FirstPetBoost={(d.FirstPetBoost.Enabled ? "ON" : "OFF")})" : "OFF")} | "
-             + $"Pet Auto-Loot: {(p.Enabled ? $"ON ({p.ProgressionMode}, {p.PickupMode}, 2-slots={(p.ParallelDualPets ? "parallel" : "single")}, collectionBonus={(p.CollectionBonusEnabled ? "ON" : "OFF")}, thematic={(p.ThematicBonusEnabled ? $"+{p.ThematicRangeBonusPct}%R/+{p.ThematicSpeedBonusPct}%S" : "OFF")})" : "OFF")}";
+             + $"Pet Auto-Loot: {(p.Enabled ? $"ON ({p.ProgressionMode}, {p.PickupMode}, 2-slots={(p.ParallelDualPets ? "parallel" : "single")}, autoDeposit={(p.AutoDepositEnabled ? $"ON/{p.AutoDepositFallback}" : "OFF")}, thematic={(p.ThematicBonusEnabled ? $"+{p.ThematicRangeBonusPct}%R/+{p.ThematicSpeedBonusPct}%S" : "OFF")})" : "OFF")}";
     }
 
     public static string BuildPetUnlockChatSuffix(CosmeticEntry pet, int ownTier, PetAutoLootConfig petsCfg, int ownedPetsCount, string? sourceLabel)
@@ -977,31 +1494,22 @@ public sealed class PetAutoLootEngine : IDisposable
         bool ru = InGameText.IsRu;
         int clamped = Math.Clamp(ownTier, CosmeticTierUtil.MinTier, CosmeticTierUtil.MaxTier);
         string tierName = PetTierName(clamped, russian: ru);
-        var (_, profile, _, _) = ResolveEffectiveProfile(clamped, ownedPetsCount, petsCfg);
+        var (_, profile, _) = ResolveEffectiveProfile(clamped, petsCfg);
         string cats = FormatTierCategories(profile, russian: ru);
         string srcPart = string.IsNullOrWhiteSpace(sourceLabel) ? "" : $" · {sourceLabel}";
-        string nextMilestone = "";
-        if (!string.Equals(petsCfg.ProgressionMode, "free", StringComparison.OrdinalIgnoreCase) && petsCfg.CollectionBonusEnabled)
-        {
-            var profiles = SafeProfiles(petsCfg);
-            var nextBetter = profiles
-                .Where(p => p.Tier is int pt && pt < clamped && p.MinOwnedPets > ownedPetsCount)
-                .OrderByDescending(p => p.Tier)
-                .FirstOrDefault();
-            if (nextBetter?.Tier is int nt)
-                nextMilestone = InGameText.L(ru,
-                    $" (до T{nt} по коллекции: {ownedPetsCount}/{nextBetter.MinOwnedPets})",
-                    $" (to T{nt} by collection: {ownedPetsCount}/{nextBetter.MinOwnedPets})");
-        }
+        string adPart = petsCfg.AutoDepositEnabled && profile.EffectiveAutoDeposit.Enabled
+            ? InGameText.L(ru, " · Авто-депозит: доступен", " · Auto-deposit: available")
+            : "";
         return InGameText.L(ru,
-            $"[T{clamped} · {tierName} · цена {pet.Value}{srcPart}] · Автосбор: {cats} · Петов: {ownedPetsCount}{nextMilestone}",
-            $"[T{clamped} · {tierName} · price {pet.Value}{srcPart}] · Auto-loot: {cats} · Pets: {ownedPetsCount}{nextMilestone}");
+            $"[T{clamped} · {tierName} · цена {pet.Value}{srcPart}] · Автосбор: {cats}{adPart} · Петов: {ownedPetsCount}",
+            $"[T{clamped} · {tierName} · price {pet.Value}{srcPart}] · Auto-loot: {cats}{adPart} · Pets: {ownedPetsCount}");
     }
 
     public static string BuildPetStatusText(
         EffectivePetProfile prof,
         PetAutoLootConfig cfg,
-        IReadOnlyList<(string Name, int Value, int Tier, string? SourceLabel, bool Equipped)>? ownedPets = null)
+        IReadOnlyList<(string Name, int Value, int Tier, string? SourceLabel, bool Equipped)>? ownedPets = null,
+        bool isSsf = false)
     {
         bool ru = InGameText.IsRu;
         string petsStr = prof.WornPets.Count == 0
@@ -1011,35 +1519,16 @@ public sealed class PetAutoLootEngine : IDisposable
                     $"[T{p.OwnTier}] {p.Name} (цена {p.Value}{(p.SourceLabel is not null ? $", {p.SourceLabel}" : "")})",
                     $"[T{p.OwnTier}] {p.Name} (price {p.Value}{(p.SourceLabel is not null ? $", {p.SourceLabel}" : "")})")));
 
-        string ownTierLabel = prof.OwnTier is int ot
+        string tierLabel = prof.OwnTier is int ot
             ? InGameText.L(ru, $"T{ot} ({PetTierName(ot, true)})", $"T{ot} ({PetTierName(ot, false)})")
-            : InGameText.L(ru, "Без питомца", "No pet");
-
-        string effTierLabel = prof.EffectiveTier is int et
-            ? InGameText.L(ru, $"T{et} ({PetTierName(et, true)})", $"T{et} ({PetTierName(et, false)})")
             : InGameText.L(ru, "Без питомца", "No pet");
 
         string reasonStr = prof.TierReasonKind switch
         {
             "none" => InGameText.L(ru, "питомец не надет", "no pet equipped"),
             "free" => InGameText.L(ru, "свободный режим (любой надетый пет)", "free mode (any equipped pet)"),
-            "collection" => InGameText.L(ru, $"бонус коллекции ({prof.OwnedPetsCount}/{prof.TierMinOwnedPets} петов, свой тир {ownTierLabel})", $"collection bonus ({prof.OwnedPetsCount}/{prof.TierMinOwnedPets} pets, own tier {ownTierLabel})"),
-            "both" => InGameText.L(ru, $"собственный тир пета и коллекция ({prof.OwnedPetsCount}/{prof.TierMinOwnedPets})", $"own pet tier and collection ({prof.OwnedPetsCount}/{prof.TierMinOwnedPets})"),
-            _ => InGameText.L(ru, "собственный тир надетого пета", "equipped pet own tier"),
+            _ => InGameText.L(ru, "тир надетого питомца", "equipped pet tier"),
         };
-
-        string nextHint = "";
-        if (!string.Equals(cfg.ProgressionMode, "free", StringComparison.OrdinalIgnoreCase)
-            && cfg.CollectionBonusEnabled
-            && prof.EffectiveTier is int curEff and > CosmeticTierUtil.MinTier)
-        {
-            var profiles = SafeProfiles(cfg);
-            var next = profiles[curEff - 1];
-            if (next.MinOwnedPets > prof.OwnedPetsCount)
-                nextHint = InGameText.L(ru,
-                    $" | До T{curEff - 1} по коллекции: ≥ {next.MinOwnedPets} петов (сейчас {prof.OwnedPetsCount})",
-                    $" | To T{curEff - 1} by collection: ≥ {next.MinOwnedPets} pets (now {prof.OwnedPetsCount})");
-        }
 
         var activeCats = new List<string>();
         var t = prof.EffectiveProfile;
@@ -1064,10 +1553,22 @@ public sealed class PetAutoLootEngine : IDisposable
             ? $"+{cfg.ThematicRangeBonusPct}% range / +{cfg.ThematicSpeedBonusPct}% speed ({string.Join(", ", prof.ThematicSources)})"
             : "none";
 
+        bool tierDepositOn = prof.HasPet && prof.EffectiveProfile.EffectiveAutoDeposit.Enabled;
+        string adState = !cfg.AutoDepositEnabled
+            ? InGameText.L(ru, "выкл. сервером", "OFF (server)")
+            : !tierDepositOn
+                ? InGameText.L(ru, "недоступен на этом тире", "unavailable on this tier")
+                : isSsf && !cfg.AutoDepositAllowInSsf
+                    ? InGameText.L(ru, "выкл. в SSF", "OFF (SSF)")
+                    : cfg.AutoDepositRequirePlayerOptIn && !prof.AutoDepositOptIn
+                        ? InGameText.L(ru, "выкл. (/pet deposit on)", "OFF (/pet deposit on)")
+                        : InGameText.L(ru, $"ВКЛ ({FormatAutoDepositCategories(prof.EffectiveProfile, true)})", $"ON ({FormatAutoDepositCategories(prof.EffectiveProfile, false)})");
+
         var sb = new System.Text.StringBuilder();
         sb.AppendLine($"Pet Auto-Loot: server={(cfg.Enabled ? "ON" : "OFF")}, yours={(prof.PlayerEnabled ? "ON" : "PAUSED")}");
         sb.AppendLine(InGameText.L(ru, $"Надеты: {petsStr}", $"Equipped: {petsStr}"));
-        sb.AppendLine(InGameText.L(ru, $"Свой тир пета: {ownTierLabel} | Автосбор: {effTierLabel} — {reasonStr}{nextHint}", $"Own pet tier: {ownTierLabel} | Auto-loot: {effTierLabel} — {reasonStr}{nextHint}"));
+        sb.AppendLine(InGameText.L(ru, $"Тир питомца: {tierLabel} — {reasonStr}", $"Pet tier: {tierLabel} — {reasonStr}"));
+        sb.AppendLine(InGameText.L(ru, $"Авто-депозит: {adState} (/pet deposit)", $"Auto-Deposit: {adState} (/pet deposit)"));
         sb.AppendLine($"Range: {prof.EffectiveRange} | Loot speed setting: x{prof.EffectiveSpeed:0.##} | Mode: {(prof.InstantPickup ? "instant" : "walk")} | Scrolls: {(prof.IgnoreScrolls ? "ignored" : "pickup")} | Thematic: {thematic}");
         sb.Append($"Categories: {(activeCats.Count == 0 ? "none" : string.Join(", ", activeCats))}");
 

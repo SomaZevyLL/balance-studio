@@ -7,7 +7,8 @@ public sealed partial class WebEditorServer
     object BuildCosmeticsCatalogMeta(CosmeticsPetsConfig cfg)
     {
         var d = cfg.Drops ?? new CosmeticDropsConfig();
-        var summary = _cosmeticsDrops.ComputeCatalogTierSummary(d);
+        var p = cfg.Pets ?? new PetAutoLootConfig();
+        var summary = _cosmeticsDrops.ComputeCatalogTierSummary(d, p);
         var sources = _cosmeticsDrops.Sources.Select(s => new
         {
             s.Id,
@@ -90,7 +91,7 @@ public sealed partial class WebEditorServer
             {
                 var entry = _cosmeticsDrops.ByHash.GetValueOrDefault(mb.Hash);
                 var res = entry is not null
-                    ? _cosmeticsDrops.ResolveCosmeticTier(entry, d)
+                    ? _cosmeticsDrops.ResolveCosmeticTier(entry, d, p)
                     : new ResolvedCosmeticTier(d.MysteryBoxes?.DefaultBoxTier ?? 2, false, "box_default", "MysteryBoxes", false, false);
                 string key = "c" + mb.Hash;
                 string ov = d.TierSystem?.ItemOverrides?.GetValueOrDefault(key, "") ?? "";
@@ -110,6 +111,10 @@ public sealed partial class WebEditorServer
             .OrderBy(b => b.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
+        int[] petMinPrices = p.Profiles is { Count: CosmeticTierUtil.TierCount }
+            ? [.. p.Profiles.Select(pr => pr.MinPrice >= 0 ? pr.MinPrice : PetAutoLootConfig.DefaultPetMinPrices[pr.Tier ?? 6])]
+            : [.. PetAutoLootConfig.DefaultPetMinPrices];
+
         return new
         {
             summary.TotalCatalog,
@@ -120,7 +125,9 @@ public sealed partial class WebEditorServer
             summary.TotalPriceless,
             summary.BoughtUniformHideoutCount,
             PetValues = petValues,
+            PetMinPrices = petMinPrices,
             PetTierCounts = summary.PetTierCounts,
+            AutoDepositTelemetry = _petAutoLoot?.GetAutoDepositTelemetry(),
             TierSummary = new
             {
                 summary.AllTierCounts,
@@ -192,6 +199,7 @@ public sealed partial class WebEditorServer
             TryParseTierFilter(tierRaw, out int? tierFilter, out bool onlyExcluded);
 
             var d = _state.Current.Cosmetics.Drops;
+            var p = _state.Current.Cosmetics.Pets;
             var ts = d.TierSystem ?? new CosmeticTierSystemConfig();
             var matched = new List<object>();
 
@@ -229,7 +237,7 @@ public sealed partial class WebEditorServer
                         continue;
                     if (!MatchesShopTag(c.ShopTagId, c.ShopTagGroup)) continue;
 
-                    var res = _cosmeticsDrops.ResolveCosmeticTier(c, d);
+                    var res = _cosmeticsDrops.ResolveCosmeticTier(c, d, p);
                     if (!MatchesTier(res)) continue;
 
                     string? srcId = _cosmeticsDrops.SourceOf(c, d);
@@ -266,7 +274,7 @@ public sealed partial class WebEditorServer
                         ManualOverride = manualOv,
                         IsMysteryBox = isBox,
                         IsPet = isPet,
-                        Droppable = isBox ? !res.Excluded : _cosmeticsDrops.Droppable(c, d),
+                        Droppable = isBox ? !res.Excluded : _cosmeticsDrops.Droppable(c, d, p),
                     });
                 }
             }
@@ -426,7 +434,7 @@ public sealed partial class WebEditorServer
                         if (filter == "pets" && !isPet) continue;
                         if (filter == "boxes" && !isBox) continue;
 
-                        var resTier = _cosmeticsDrops.ResolveCosmeticTier(c, d);
+                        var resTier = _cosmeticsDrops.ResolveCosmeticTier(c, d, p);
                         if (onlyExcluded && !resTier.Excluded) continue;
                         if (tierFilter is int wantTier && (resTier.Excluded || resTier.Tier != wantTier)) continue;
 
@@ -663,15 +671,34 @@ public sealed partial class WebEditorServer
 
     // ---- Public Read-Only Portal Cosmetics APIs (GET only, safe for isolated port 7076) -------
 
-    static object ProjectPetProfilePublic(PetLootProfile t) => new
+    static object ProjectPetProfilePublic(PetLootProfile t)
     {
-        t.Tier,
-        TierLabel = t.Tier is int ti ? CosmeticTierUtil.Label(ti) : "none",
-        t.MinOwnedPets,
-        t.Range,
-        t.SpeedMultiplier,
-        t.AllowInstant,
-        Categories = PetAutoLootEngine.ListEnabledCategories(t),
+        var ad = t.EffectiveAutoDeposit;
+        return new
+        {
+            t.Tier,
+            TierLabel = t.Tier is int ti ? CosmeticTierUtil.Label(ti) : "none",
+            t.MinPrice,
+            t.Range,
+            t.SpeedMultiplier,
+            t.AllowInstant,
+            Categories = PetAutoLootEngine.ListEnabledCategories(t),
+            AutoDeposit = new
+            {
+                Enabled = t.Tier.HasValue && ad.Enabled,
+                Categories = t.Tier.HasValue ? PetAutoLootEngine.ListEffectiveAutoDepositCategories(t) : [],
+                RawCategories = t.Tier.HasValue ? ad.ListEnabledCategories() : [],
+            },
+        };
+    }
+
+    static object ProjectAutoDepositGlobalPublic(PetAutoLootConfig p) => new
+    {
+        Enabled = p.AutoDepositEnabled,
+        AllowInSsf = p.AutoDepositAllowInSsf,
+        RequirePlayerOptIn = p.AutoDepositRequirePlayerOptIn,
+        Fallback = p.AutoDepositFallback,
+        NormalTabFallback = p.AutoDepositNormalTabFallback,
     };
 
     object BuildPortalCosmeticsAccountsPayload()
@@ -727,12 +754,12 @@ public sealed partial class WebEditorServer
                 PetsEnabled = p.Enabled,
                 ProgressionMode = p.ProgressionMode,
                 PickupMode = p.PickupMode,
-                CollectionBonusEnabled = p.CollectionBonusEnabled,
                 ParallelDualPets = p.ParallelDualPets,
                 IgnoreScrollsByDefault = p.IgnoreScrollsByDefault,
                 ThematicBonusEnabled = p.ThematicBonusEnabled,
                 ThematicRangeBonusPct = p.ThematicRangeBonusPct,
                 ThematicSpeedBonusPct = p.ThematicSpeedBonusPct,
+                AutoDeposit = ProjectAutoDepositGlobalPublic(p),
                 NoPet = ProjectPetProfilePublic(p.NoPet ?? PetAutoLootConfig.DefaultNoPet()),
                 FreeMode = ProjectPetProfilePublic(p.FreeMode ?? PetAutoLootConfig.DefaultFreeMode()),
                 Profiles = profiles,
@@ -769,7 +796,7 @@ public sealed partial class WebEditorServer
             {
                 bool isBox = _cosmeticsDrops.IsMysteryBox(c);
                 bool isPet = CosmeticsDropsEngine.IsPet(c);
-                var resTier = _cosmeticsDrops.ResolveCosmeticTier(c, dCfg);
+                var resTier = _cosmeticsDrops.ResolveCosmeticTier(c, dCfg, pCfg);
                 string? srcId = _cosmeticsDrops.SourceOf(c, dCfg);
                 var srcObj = _cosmeticsDrops.SourceById(srcId);
                 string srcLabel = isBox ? "Mystery Box" : (srcObj?.Label ?? (srcId ?? ""));
@@ -882,7 +909,7 @@ public sealed partial class WebEditorServer
                 AllowMysteryBoxes = dCfg.AllowMysteryBoxes,
                 PetsEnabled = pCfg.Enabled,
                 ProgressionMode = pCfg.ProgressionMode,
-                CollectionBonusEnabled = pCfg.CollectionBonusEnabled,
+                AutoDeposit = ProjectAutoDepositGlobalPublic(pCfg),
                 OwnTier = tierSummary.Item1,
                 EffectiveTier = tierSummary.Item2,
                 TierRules = tierRules,
@@ -930,7 +957,7 @@ public sealed partial class WebEditorServer
                 bool owned = free || (hasAccount && save.Cosmetics.Contains(c.Hash));
                 string? srcId = _cosmeticsDrops.SourceOf(c, d);
 
-                if (_cosmeticsDrops.Droppable(c, d) && !string.IsNullOrWhiteSpace(srcId))
+                if (_cosmeticsDrops.Droppable(c, d, p) && !string.IsNullOrWhiteSpace(srcId))
                 {
                     srcTotal[srcId] = srcTotal.GetValueOrDefault(srcId) + 1;
                     if (owned) srcOwned[srcId] = srcOwned.GetValueOrDefault(srcId) + 1;
@@ -946,7 +973,7 @@ public sealed partial class WebEditorServer
                 if (!string.IsNullOrEmpty(sourceFilter) && !string.Equals(srcId, sourceFilter, StringComparison.OrdinalIgnoreCase))
                     continue;
 
-                var resTier = _cosmeticsDrops.ResolveCosmeticTier(c, d);
+                var resTier = _cosmeticsDrops.ResolveCosmeticTier(c, d, p);
                 if (onlyExcluded && !resTier.Excluded) continue;
                 if (tierFilter is int wantTier && (resTier.Excluded || resTier.Tier != wantTier)) continue;
 

@@ -186,7 +186,7 @@ public sealed class CosmeticsDropsEngine : IDisposable
         BuildShopTagCatalog();
         Pets = _cosmetics.Where(IsPet).ToArray();
         _petHashes = Pets.Where(c => !IsExpiredPet(c)).Select(c => c.Hash).ToHashSet();
-        _index = BuildIndex(Cfg);
+        _index = BuildIndex(Cfg, PetsCfg);
         if (ClientTables.TableOrNull("WorldAreas") is { } areas)
             foreach (var a in areas)
                 if (a.TextOrNull("Id") is { } aid && a.TextOrNull("Name") is { } aname)
@@ -194,6 +194,7 @@ public sealed class CosmeticsDropsEngine : IDisposable
     }
 
     public CosmeticDropsConfig Cfg => _state.Current.Cosmetics.Drops;
+    public PetAutoLootConfig PetsCfg => _state.Current.Cosmetics.Pets;
     public IReadOnlyList<CosmeticSource> Sources => _sources;
     public IReadOnlyList<CosmeticEntry> Cosmetics => _cosmetics;
     internal IReadOnlyList<CosmeticEntry> Pets { get; }
@@ -590,6 +591,24 @@ public sealed class CosmeticsDropsEngine : IDisposable
         return CosmeticTierUtil.MaxTier;
     }
 
+    /// <summary>
+    /// Independent T0..T6 price resolution for pets using PetAutoLootConfig.Profiles[i].MinPrice.
+    /// Completely decoupled from general CosmeticTierSystemConfig.Tiers thresholds.
+    /// </summary>
+    public static int ResolvePetPriceTier(int value, PetAutoLootConfig? petsCfg = null)
+    {
+        var profiles = petsCfg?.Profiles;
+        for (int i = 0; i < CosmeticTierUtil.TierCount; i++)
+        {
+            int minPrice = profiles is { Count: CosmeticTierUtil.TierCount } && profiles[i].MinPrice >= 0
+                ? profiles[i].MinPrice
+                : PetAutoLootConfig.DefaultPetMinPrices[i];
+            if (value >= minPrice)
+                return i;
+        }
+        return CosmeticTierUtil.MaxTier;
+    }
+
     static bool TryResolveOverride(string? raw, string origin, string detail, out ResolvedCosmeticTier resolved)
     {
         resolved = default;
@@ -607,12 +626,13 @@ public sealed class CosmeticsDropsEngine : IDisposable
         return false;
     }
 
-    public ResolvedCosmeticTier ResolveCosmeticTier(CosmeticEntry c, CosmeticDropsConfig? cfg = null)
+    public ResolvedCosmeticTier ResolveCosmeticTier(CosmeticEntry c, CosmeticDropsConfig? cfg = null, PetAutoLootConfig? petsCfg = null)
     {
         var d = cfg ?? Cfg;
+        var p = petsCfg ?? PetsCfg;
         var ts = d.TierSystem ?? new CosmeticTierSystemConfig();
 
-        // 1. Manual item override (highest priority)
+        // 1. Manual item override (highest priority — applies to pets and cosmetics alike)
         string itemKey = "c" + c.Hash;
         if (ts.ItemOverrides is not null && ts.ItemOverrides.TryGetValue(itemKey, out var itemOv)
             && TryResolveOverride(itemOv, "manual_item", "manual", out var ovItem))
@@ -668,7 +688,13 @@ public sealed class CosmeticsDropsEngine : IDisposable
             return new ResolvedCosmeticTier(fbTier, false, "fallback", "unknown", true, false);
         }
 
-        // 7. Price thresholds (value > 0)
+        // 7. Price thresholds (value > 0): pets use independent pet price thresholds, other cosmetics use general thresholds
+        if (IsPet(c))
+        {
+            int petTier = ResolvePetPriceTier(c.Value, p);
+            return new ResolvedCosmeticTier(petTier, false, "price", $"pet_price:{c.Value}", false, false);
+        }
+
         int priceTier = ResolvePriceTier(c.Value, ts);
         return new ResolvedCosmeticTier(priceTier, false, "price", $"price:{c.Value}", false, false);
     }
@@ -704,9 +730,10 @@ public sealed class CosmeticsDropsEngine : IDisposable
     public int ResolvePriceTierValue(int value, CosmeticDropsConfig? cfg = null) =>
         ResolvePriceTier(value, (cfg ?? Cfg).TierSystem ?? new CosmeticTierSystemConfig());
 
-    public CatalogTierSummary ComputeCatalogTierSummary(CosmeticDropsConfig? cfg = null)
+    public CatalogTierSummary ComputeCatalogTierSummary(CosmeticDropsConfig? cfg = null, PetAutoLootConfig? petsCfg = null)
     {
         var d = cfg ?? Cfg;
+        var p = petsCfg ?? PetsCfg;
         var ts = d.TierSystem ?? new CosmeticTierSystemConfig();
         var allCounts = new int[CosmeticTierUtil.TierCount];
         var dropCounts = new int[CosmeticTierUtil.TierCount];
@@ -728,7 +755,7 @@ public sealed class CosmeticsDropsEngine : IDisposable
                 if (groupCounts.ContainsKey(grp)) groupCounts[grp]++;
             }
 
-            var res = ResolveCosmeticTier(c, d);
+            var res = ResolveCosmeticTier(c, d, p);
             if (isBox)
             {
                 if (res.Excluded) excluded++;
@@ -747,7 +774,7 @@ public sealed class CosmeticsDropsEngine : IDisposable
             }
 
             allCounts[t]++;
-            if (Droppable(c, d)) dropCounts[t]++;
+            if (Droppable(c, d, p)) dropCounts[t]++;
             if (IsPet(c) && !IsExpiredPet(c))
             {
                 totalPets++;
@@ -769,7 +796,7 @@ public sealed class CosmeticsDropsEngine : IDisposable
             if (Locked(h, d)) dropCounts[t]++;
         }
 
-        var pcts = ComputeTierDropChancesPct(dropCounts, d);
+        var pcts = ComputeTierDropChancesPct(dropCounts, d, p);
         return new CatalogTierSummary(
             TotalCatalog: _cosmetics.Count + _hideouts.Count,
             TotalCosmetics: _cosmetics.Count,
@@ -788,9 +815,10 @@ public sealed class CosmeticsDropsEngine : IDisposable
             BoughtUniformHideoutCount: uniformHo);
     }
 
-    public double[] ComputeTierDropChancesPct(int[] droppableTierCounts, CosmeticDropsConfig? cfg = null)
+    public double[] ComputeTierDropChancesPct(int[] droppableTierCounts, CosmeticDropsConfig? cfg = null, PetAutoLootConfig? petsCfg = null)
     {
         var d = cfg ?? Cfg;
+        var p = petsCfg ?? PetsCfg;
         var ts = d.TierSystem ?? new CosmeticTierSystemConfig();
         var pcts = new double[CosmeticTierUtil.TierCount];
         if (string.Equals(ts.RollMode, "tiered", StringComparison.OrdinalIgnoreCase))
@@ -812,8 +840,8 @@ public sealed class CosmeticsDropsEngine : IDisposable
             double total = 0;
             foreach (var c in _cosmetics)
             {
-                if (!Droppable(c, d)) continue;
-                var res = ResolveCosmeticTier(c, d);
+                if (!Droppable(c, d, p)) continue;
+                var res = ResolveCosmeticTier(c, d, p);
                 if (res.Excluded || res.Tier is not int t) continue;
                 double w = Weigh(c.Weight, c.Value, true, c.Kind, d);
                 legacySums[t] += w;
@@ -876,12 +904,13 @@ public sealed class CosmeticsDropsEngine : IDisposable
             || (!d.LockDecorations && c.Kind == "Hideout Item");
     }
 
-    public bool Droppable(CosmeticEntry c, CosmeticDropsConfig? cfg = null)
+    public bool Droppable(CosmeticEntry c, CosmeticDropsConfig? cfg = null, PetAutoLootConfig? petsCfg = null)
     {
         var d = cfg ?? Cfg;
+        var p = petsCfg ?? PetsCfg;
         if (IsMysteryBox(c) || c.IsFakeMysteryBox) return false;
         if (Free(c, d)) return false;
-        if (ResolveCosmeticTier(c, d).Excluded) return false;
+        if (ResolveCosmeticTier(c, d, p).Excluded) return false;
         return (d.AllowUpgradeScrolls || !IsUpgradeScroll(c))
             && (d.AllowShopConsumables || !IsShopConsumable(c))
             && (d.AllowFireworks || !IsFirework(c))
@@ -2183,9 +2212,10 @@ public sealed class CosmeticsDropsEngine : IDisposable
         }
     }
 
-    sealed class DropIndex(CosmeticDropsConfig config)
+    sealed class DropIndex(CosmeticDropsConfig config, PetAutoLootConfig petsConfig)
     {
         public readonly CosmeticDropsConfig Config = config;
+        public readonly PetAutoLootConfig PetsConfig = petsConfig;
         public readonly DropPool Global = new();
         public readonly Dictionary<string, DropPool> Sources = new(StringComparer.Ordinal);
         public readonly List<Choice>[] MysteryBoxesByTier = CreateBoxBuckets();
@@ -2215,34 +2245,37 @@ public sealed class CosmeticsDropsEngine : IDisposable
     DropIndex EnsureIndex(out CosmeticDropsConfig d)
     {
         d = Cfg;
+        var p = PetsCfg;
         var index = _index;
-        if (!ReferenceEquals(index.Config, d))
+        if (!ReferenceEquals(index.Config, d) || !ReferenceEquals(index.PetsConfig, p))
         {
             lock (_poolGate)
             {
                 d = Cfg;
-                if (!ReferenceEquals(_index.Config, d)) _index = BuildIndex(d);
+                p = PetsCfg;
+                if (!ReferenceEquals(_index.Config, d) || !ReferenceEquals(_index.PetsConfig, p))
+                    _index = BuildIndex(d, p);
                 index = _index;
             }
         }
         return index;
     }
 
-    DropIndex BuildIndex(CosmeticDropsConfig d)
+    DropIndex BuildIndex(CosmeticDropsConfig d, PetAutoLootConfig p)
     {
-        var index = new DropIndex(d);
+        var index = new DropIndex(d, p);
         var ts = d.TierSystem ?? new CosmeticTierSystemConfig();
         foreach (var c in _cosmetics)
         {
             if (IsMysteryBox(c))
             {
-                var boxRes = ResolveCosmeticTier(c, d);
+                var boxRes = ResolveCosmeticTier(c, d, p);
                 if (!boxRes.Excluded && boxRes.Tier is int bt)
                     index.AddMysteryBox(new(c.Index + 1, bt, Math.Max(1, c.Weight) * 100, Math.Max(1, c.Weight) * 100, Math.Max(1, c.Weight) * 100, c.Hash, false, false));
                 continue;
             }
-            if (!Droppable(c, d)) continue;
-            var res = ResolveCosmeticTier(c, d);
+            if (!Droppable(c, d, p)) continue;
+            var res = ResolveCosmeticTier(c, d, p);
             if (res.Excluded || res.Tier is not int tier) continue;
             int baseW = Weigh(c.Weight, c.Value, false, c.Kind, d);
             int legacyPricedW = Weigh(c.Weight, c.Value, true, c.Kind, d);

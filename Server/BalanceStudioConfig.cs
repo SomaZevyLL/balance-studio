@@ -1640,14 +1640,39 @@ public sealed class BalanceStudioState
         var p = cfg.Pets ?? new PetAutoLootConfig();
         string progMode = string.Equals(p.ProgressionMode, "free", StringComparison.OrdinalIgnoreCase) ? "free" : "tiered";
         string pickupMode = string.Equals(p.PickupMode, "instant", StringComparison.OrdinalIgnoreCase) ? "instant" : "walk";
+        string adFallback = string.Equals(p.AutoDepositFallback, "ground", StringComparison.OrdinalIgnoreCase) ? "ground" : "inventory";
 
-        static PetLootProfile CleanProfile(PetLootProfile? src, int? tier, PetLootProfile fallback)
+        static PetAutoDepositProfile CleanAutoDeposit(PetAutoDepositProfile? src, int? tier, bool forceDisabled)
+        {
+            if (forceDisabled) return PetAutoDepositProfile.Disabled();
+            if (src is null) return PetAutoDepositProfile.DefaultForTier(tier);
+            return new PetAutoDepositProfile
+            {
+                Enabled = src.Enabled,
+                Currency = src.Currency,
+                Essences = src.Essences,
+                DivinationCards = src.DivinationCards,
+                Scarabs = src.Scarabs,
+                Fragments = src.Fragments,
+                Maps = src.Maps,
+                Uniques = src.Uniques,
+                Rares = src.Rares,
+            };
+        }
+
+        static PetLootProfile CleanProfile(PetLootProfile? src, int? tier, PetLootProfile fallback, bool isNoPet = false)
         {
             src ??= fallback;
+            int minPrice = tier is int t
+                ? Math.Clamp(
+                    src.MinPrice >= 0 ? src.MinPrice : PetAutoLootConfig.DefaultPetMinPrices[Math.Clamp(t, CosmeticTierUtil.MinTier, CosmeticTierUtil.MaxTier)],
+                    t == CosmeticTierUtil.MaxTier ? 1 : 0,
+                    100_000)
+                : 0;
             return new PetLootProfile
             {
                 Tier = tier,
-                MinOwnedPets = tier.HasValue ? Math.Clamp(src.MinOwnedPets, 0, 1000) : 0,
+                MinPrice = minPrice,
                 Range = Math.Clamp(src.Range, 5, 120),
                 SpeedMultiplier = CleanFinite(src.SpeedMultiplier, fallback.SpeedMultiplier, 0.25, 10.0, 2),
                 AllowInstant = src.AllowInstant,
@@ -1662,13 +1687,14 @@ public sealed class BalanceStudioState
                 Maps = src.Maps,
                 Uniques = src.Uniques,
                 RareJewels = src.RareJewels,
+                AutoDeposit = CleanAutoDeposit(src.AutoDeposit, tier, forceDisabled: isNoPet),
             };
         }
 
         static PetLootProfile FromLegacy(PetTierConfig src, int? tier) => new()
         {
             Tier = tier,
-            MinOwnedPets = tier.HasValue ? Math.Clamp(src.MinOwnedPets, 0, 1000) : 0,
+            MinPrice = tier is int t ? PetAutoLootConfig.DefaultPetMinPrices[Math.Clamp(t, CosmeticTierUtil.MinTier, CosmeticTierUtil.MaxTier)] : 0,
             Range = Math.Clamp(src.Range, 5, 120),
             SpeedMultiplier = CleanFinite(src.SpeedMultiplier, 1.5, 0.25, 10.0, 2),
             AllowInstant = src.AllowInstant,
@@ -1683,12 +1709,13 @@ public sealed class BalanceStudioState
             Maps = src.Maps,
             Uniques = src.Uniques,
             RareJewels = src.RareJewels,
+            AutoDeposit = tier.HasValue ? PetAutoDepositProfile.DefaultForTier(tier) : PetAutoDepositProfile.Disabled(),
         };
 
         static PetLootProfile InterpolateBetween(int tier, PetLootProfile higher, PetLootProfile lower, bool carryMidCaps) => new()
         {
             Tier = tier,
-            MinOwnedPets = Math.Clamp((higher.MinOwnedPets + lower.MinOwnedPets) / 2, 0, 1000),
+            MinPrice = PetAutoLootConfig.DefaultPetMinPrices[Math.Clamp(tier, CosmeticTierUtil.MinTier, CosmeticTierUtil.MaxTier)],
             Range = Math.Clamp((higher.Range + lower.Range) / 2, 5, 120),
             SpeedMultiplier = Math.Round(Math.Clamp((higher.SpeedMultiplier + lower.SpeedMultiplier) / 2.0, 0.25, 10.0), 2),
             AllowInstant = lower.AllowInstant && higher.AllowInstant,
@@ -1703,6 +1730,7 @@ public sealed class BalanceStudioState
             Maps = lower.Maps,
             Uniques = lower.Uniques,
             RareJewels = lower.RareJewels,
+            AutoDeposit = PetAutoDepositProfile.DefaultForTier(tier),
         };
 
         var defNoPet = PetAutoLootConfig.DefaultNoPet();
@@ -1725,7 +1753,7 @@ public sealed class BalanceStudioState
             var old3 = PickLegacy(3); // old T3 (rare)   -> T2
             var old4 = PickLegacy(4); // old T4 (uber)   -> T0
 
-            cleanNoPet = CleanProfile(FromLegacy(old0, null), null, defNoPet);
+            cleanNoPet = CleanProfile(FromLegacy(old0, null), null, defNoPet, isNoPet: true);
             var t6 = CleanProfile(FromLegacy(old1, 6), 6, defProfiles[6]);
             var t4 = CleanProfile(FromLegacy(old2, 4), 4, defProfiles[4]);
             var t2 = CleanProfile(FromLegacy(old3, 2), 2, defProfiles[2]);
@@ -1737,7 +1765,7 @@ public sealed class BalanceStudioState
         }
         else
         {
-            cleanNoPet = CleanProfile(p.NoPet, null, defNoPet);
+            cleanNoPet = CleanProfile(p.NoPet, null, defNoPet, isNoPet: true);
             var rawProfiles = p.Profiles ?? [];
             cleanProfiles = new List<PetLootProfile>(CosmeticTierUtil.TierCount);
             for (int i = 0; i < CosmeticTierUtil.TierCount; i++)
@@ -1748,7 +1776,21 @@ public sealed class BalanceStudioState
             }
         }
 
-        var cleanFree = CleanProfile(p.FreeMode, null, defFree);
+        // Enforce monotonic non-increasing independent pet price thresholds from T0 (highest) down to T6 (lowest, >= 1)
+        for (int i = 1; i < cleanProfiles.Count; i++)
+        {
+            if (cleanProfiles[i].MinPrice > cleanProfiles[i - 1].MinPrice)
+                cleanProfiles[i] = cleanProfiles[i] with { MinPrice = cleanProfiles[i - 1].MinPrice };
+        }
+        if (cleanProfiles[CosmeticTierUtil.MaxTier].MinPrice < 1)
+        {
+            cleanProfiles[CosmeticTierUtil.MaxTier] = cleanProfiles[CosmeticTierUtil.MaxTier] with { MinPrice = 1 };
+            for (int i = CosmeticTierUtil.MaxTier - 1; i >= 0; i--)
+                if (cleanProfiles[i].MinPrice < cleanProfiles[i + 1].MinPrice)
+                    cleanProfiles[i] = cleanProfiles[i] with { MinPrice = cleanProfiles[i + 1].MinPrice };
+        }
+
+        var cleanFree = CleanProfile(p.FreeMode, null, defFree, isNoPet: false);
 
         var cleanPets = new PetAutoLootConfig
         {
@@ -1758,7 +1800,12 @@ public sealed class BalanceStudioState
             AllowPlayerInstantToggle = p.AllowPlayerInstantToggle,
             ParallelDualPets = p.ParallelDualPets,
             IgnoreScrollsByDefault = p.IgnoreScrollsByDefault,
-            CollectionBonusEnabled = p.CollectionBonusEnabled,
+            // Never auto-enable Auto-Deposit during legacy v1 -> v2 migration.
+            AutoDepositEnabled = isLegacy ? false : p.AutoDepositEnabled,
+            AutoDepositAllowInSsf = isLegacy ? false : p.AutoDepositAllowInSsf,
+            AutoDepositRequirePlayerOptIn = isLegacy ? true : p.AutoDepositRequirePlayerOptIn,
+            AutoDepositFallback = isLegacy ? "inventory" : adFallback,
+            AutoDepositNormalTabFallback = isLegacy ? true : p.AutoDepositNormalTabFallback,
             ThematicBonusEnabled = p.ThematicBonusEnabled,
             ThematicRangeBonusPct = CleanFinite(p.ThematicRangeBonusPct, 25.0, 0, 200, 1),
             ThematicSpeedBonusPct = CleanFinite(p.ThematicSpeedBonusPct, 35.0, 0, 300, 1),

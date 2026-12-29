@@ -2213,6 +2213,9 @@ internal static class StudioChecks
                 beforeWave = _count;
                 P31CosmeticsTiersAndMysteryBoxesChecks(args[0]).GetAwaiter().GetResult();
                 Console.WriteLine($"[OK] {_count - beforeWave} P3.1 Cosmetics Tiers & Mystery Boxes checks passed.");
+                beforeWave = _count;
+                P32PetTiersAndAutoDepositChecks(args[0]).GetAwaiter().GetResult();
+                Console.WriteLine($"[OK] {_count - beforeWave} P3.2 Independent Pet Tiers & Transactional Auto-Deposit checks passed.");
                 return 0;
             }
             if (Directory.Exists("data")) throw new InvalidOperationException("Unsafe verification folder.");
@@ -2950,73 +2953,72 @@ internal static class StudioChecks
             && !PetAutoLootEngine.UsesInstantPickup(def with { AllowPlayerInstantToggle = true }, def.Profiles[0], false),
             "Instant mode and T0..T6 profile preferences bypass loot walks");
 
-        var defTs = new CosmeticTierSystemConfig();
-        Check(PetAutoLootEngine.ComputeTierForPrice(1000, defTs) == 0
-            && PetAutoLootEngine.ComputeTierForPrice(999, defTs) == 1
-            && PetAutoLootEngine.ComputeTierForPrice(600, defTs) == 1
-            && PetAutoLootEngine.ComputeTierForPrice(599, defTs) == 2
-            && PetAutoLootEngine.ComputeTierForPrice(400, defTs) == 2
-            && PetAutoLootEngine.ComputeTierForPrice(399, defTs) == 3
-            && PetAutoLootEngine.ComputeTierForPrice(280, defTs) == 3
-            && PetAutoLootEngine.ComputeTierForPrice(279, defTs) == 4
-            && PetAutoLootEngine.ComputeTierForPrice(160, defTs) == 4
-            && PetAutoLootEngine.ComputeTierForPrice(159, defTs) == 5
-            && PetAutoLootEngine.ComputeTierForPrice(80, defTs) == 5
-            && PetAutoLootEngine.ComputeTierForPrice(79, defTs) == 6
-            && PetAutoLootEngine.ComputeTierForPrice(1, defTs) == 6,
-            "Unified cosmetic tier thresholds T0..T6 by price");
+        Check(PetAutoLootEngine.ComputeTierForPrice(550, def) == 0
+            && PetAutoLootEngine.ComputeTierForPrice(549, def) == 1
+            && PetAutoLootEngine.ComputeTierForPrice(400, def) == 1
+            && PetAutoLootEngine.ComputeTierForPrice(399, def) == 2
+            && PetAutoLootEngine.ComputeTierForPrice(280, def) == 2
+            && PetAutoLootEngine.ComputeTierForPrice(279, def) == 3
+            && PetAutoLootEngine.ComputeTierForPrice(200, def) == 3
+            && PetAutoLootEngine.ComputeTierForPrice(199, def) == 4
+            && PetAutoLootEngine.ComputeTierForPrice(150, def) == 4
+            && PetAutoLootEngine.ComputeTierForPrice(149, def) == 5
+            && PetAutoLootEngine.ComputeTierForPrice(100, def) == 5
+            && PetAutoLootEngine.ComputeTierForPrice(99, def) == 6
+            && PetAutoLootEngine.ComputeTierForPrice(1, def) == 6,
+            "Independent pet price tier thresholds T0..T6 by price");
 
-        // T0 (0) must NEVER be confused with NoPet (null)
-        var (noPetEff, noPetProf, noPetReason, _) = PetAutoLootEngine.ResolveEffectiveProfile(null, 50, def);
-        var (t0Eff, t0Prof, t0Reason, _) = PetAutoLootEngine.ResolveEffectiveProfile(0, 0, def);
-        var (colEff, colProf, colReason, _) = PetAutoLootEngine.ResolveEffectiveProfile(6, 14, def);
-        var (colOffEff, _, colOffReason, _) = PetAutoLootEngine.ResolveEffectiveProfile(6, 50, def with { CollectionBonusEnabled = false });
-        Check(noPetEff is null && noPetReason == "none" && !noPetProf.AnyCategoryEnabled,
-            "NoPet (null) stays strictly separate from T0 and uses NoPet profile");
-        Check(t0Eff == 0 && t0Reason == "own_tier" && t0Prof.Range == def.Profiles[0].Range && t0Prof.Uniques,
-            "T0 (0) resolves to top Mythic profile even with 0 collection bonus");
-        Check(colEff == 2 && colReason == "collection" && colProf.Maps,
-            "Collection bonus upgrades T6 pet to T2 effective auto-loot profile while preserving ownTier=6");
-        Check(colOffEff == 6 && colOffReason == "own_tier",
-            "Disabling CollectionBonusEnabled keeps effective tier equal to ownTier");
+        // T0 (0) must NEVER be confused with NoPet (null); collection bonus is removed completely
+        var (noPetEff, noPetProf, noPetReason) = PetAutoLootEngine.ResolveEffectiveProfile(null, def);
+        var (t0Eff, t0Prof, t0Reason) = PetAutoLootEngine.ResolveEffectiveProfile(0, def);
+        var (t6Eff, t6Prof, t6Reason) = PetAutoLootEngine.ResolveEffectiveProfile(6, def);
+        Check(noPetEff is null && noPetReason == "none" && !noPetProf.AnyCategoryEnabled && !noPetProf.EffectiveAutoDeposit.Enabled,
+            "NoPet (null) stays strictly separate from T0 and never enables auto-deposit");
+        Check(t0Eff == 0 && t0Reason == "own_tier" && t0Prof.Range == def.Profiles[0].Range && t0Prof.Uniques && t0Prof.EffectiveAutoDeposit.Enabled,
+            "T0 (0) resolves to top Mythic profile with default per-tier auto-deposit enabled");
+        Check(t6Eff == 6 && t6Reason == "own_tier" && !t6Prof.Maps && !t6Prof.EffectiveAutoDeposit.Enabled,
+            "T6 resolves strictly to T6 without any collection bonus elevation");
 
         var petEntry = new CosmeticEntry { Name = "Breachlord Pet", Kind = "Pet", Value = 320 };
-        string unlockSuffix = PetAutoLootEngine.BuildPetUnlockChatSuffix(petEntry, 3, def, 4, "Breach");
-        Check(unlockSuffix.Contains("T3", StringComparison.Ordinal)
-            && unlockSuffix.Contains("Rare", StringComparison.Ordinal)
+        string unlockSuffix = PetAutoLootEngine.BuildPetUnlockChatSuffix(petEntry, 2, def, 18, "Breach");
+        Check(unlockSuffix.Contains("T2", StringComparison.Ordinal)
+            && unlockSuffix.Contains("Very Rare", StringComparison.Ordinal)
             && unlockSuffix.Contains("320", StringComparison.Ordinal)
-            && unlockSuffix.Contains("Pets: 4", StringComparison.Ordinal)
+            && unlockSuffix.Contains("Pets: 18", StringComparison.Ordinal)
+            && !unlockSuffix.Contains("collection", StringComparison.OrdinalIgnoreCase)
             && !HasCyrillic(unlockSuffix),
-            "Pet unlock chat suffix defaults to English with T0..T6 tier, rarity, price, and count");
+            "Pet unlock chat suffix defaults to English with T0..T6 tier and zero collection bonus mentions");
 
         var profByOwn = new EffectivePetProfile(
-            1, 3, 2, def.Profiles[2],
-            [new WornPetInfo(18, 123, "Breachlord Pet", 320, "breach", "Breach", 3)],
-            320, 14, 65, 3.0, false, true, true, [], ["breach"],
-            TierReasonKind: "collection", TierMinOwnedPets: 14);
+            1, 2, 2, def.Profiles[2],
+            [new WornPetInfo(18, 123, "Breachlord Pet", 320, "breach", "Breach", 2)],
+            320, 18, 65, 3.0, false, true, true, [], ["breach"],
+            TierReasonKind: "own_tier", AutoDepositOptIn: false);
         var ownedSample = new List<(string Name, int Value, int Tier, string? SourceLabel, bool Equipped)>
         {
             ("Mythic Dragon", 1200, 0, "Uber", false),
-            ("Breachlord Pet", 320, 3, "Breach", true),
+            ("Breachlord Pet", 320, 2, "Breach", true),
             ("Starter Cat", 50, 6, null, false),
         };
         string statusText = PetAutoLootEngine.BuildPetStatusText(profByOwn, def, ownedSample);
-        Check(statusText.Contains("[T3] Breachlord Pet", StringComparison.Ordinal)
-            && statusText.Contains("Own pet tier: T3 (Rare)", StringComparison.Ordinal)
-            && statusText.Contains("Auto-loot: T2 (Very Rare)", StringComparison.Ordinal)
+        Check(statusText.Contains("[T2] Breachlord Pet", StringComparison.Ordinal)
+            && statusText.Contains("Pet tier: T2 (Very Rare)", StringComparison.Ordinal)
+            && statusText.Contains("Auto-Deposit:", StringComparison.Ordinal)
             && statusText.Contains("[T0] Mythic Dragon", StringComparison.Ordinal)
+            && !statusText.Contains("collection", StringComparison.OrdinalIgnoreCase)
             && !HasCyrillic(statusText),
-            "Pet status output defaults to English with separated ownTier vs effectiveTier and T0..T6");
+            "Pet status output defaults to English with equipped pet tier, auto-deposit status, and zero collection bonus");
 
         using (InGameText.BindProvider(() => "ru"))
         {
-            string unlockRu = PetAutoLootEngine.BuildPetUnlockChatSuffix(petEntry, 3, def, 4, "Breach");
+            string unlockRu = PetAutoLootEngine.BuildPetUnlockChatSuffix(petEntry, 2, def, 18, "Breach");
             string statusRu = PetAutoLootEngine.BuildPetStatusText(profByOwn, def, ownedSample);
-            Check(unlockRu.Contains("[T3", StringComparison.Ordinal)
-                && unlockRu.Contains("Редкий", StringComparison.Ordinal)
-                && unlockRu.Contains("Петов: 4", StringComparison.Ordinal)
-                && statusRu.Contains("Свой тир пета: T3 (Редкий)", StringComparison.Ordinal)
-                && statusRu.Contains("Автосбор: T2 (Очень редкий)", StringComparison.Ordinal),
+            Check(unlockRu.Contains("[T2", StringComparison.Ordinal)
+                && unlockRu.Contains("Очень редкий", StringComparison.Ordinal)
+                && unlockRu.Contains("Петов: 18", StringComparison.Ordinal)
+                && statusRu.Contains("Тир питомца: T2 (Очень редкий)", StringComparison.Ordinal)
+                && statusRu.Contains("Авто-депозит:", StringComparison.Ordinal)
+                && !statusRu.Contains("коллекции", StringComparison.OrdinalIgnoreCase),
                 "Pet chat messages switch cleanly to Russian when inGameLanguage=ru");
         }
 
@@ -30864,6 +30866,554 @@ internal static class StudioChecks
         Check(true, "Double Dispose on CosmeticsDropsEngine and PetAutoLootEngine is idempotent");
         _ = saveWasCommittedBeforePacket;
         _ = sentPackets;
+    }
+
+    static async Task P32PetTiersAndAutoDepositChecks(string repo)
+    {
+        const string owner = "studio-checks.p32-autodeposit";
+        string modDir = Path.Combine(repo, "Mods", "Binaries", "balance-studio");
+        var jsonOpts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+
+        var state = new BalanceStudioState(_ => { });
+        state.SetCosmeticsConfig(new CosmeticsPetsConfig
+        {
+            Drops = new CosmeticDropsConfig { Enabled = true, NoticeChat = false, NoticeInGame = false },
+            Pets = new PetAutoLootConfig { Enabled = true },
+        });
+        using var dropsEng = new CosmeticsDropsEngine(state, modDir, _ => { });
+        using var depositEng = new DepositEngine(owner);
+        using var petEng = new PetAutoLootEngine(state, dropsEng, null, _ => { }, depositEng);
+
+        // 1. Independent pet price thresholds T0..T6 + non-empty T0 & T1 + manual override priority
+        var summary = dropsEng.ComputeCatalogTierSummary();
+        Console.WriteLine("[P3.2] Independent Pet Tiers T0..T6: " + string.Join(", ", Enumerable.Range(0, 7).Select(i => $"T{i}={summary.PetTierCounts[i]}")));
+        Check(summary.TotalPets == 480
+            && summary.PetTierCounts.Sum() == 480
+            && summary.PetTierCounts[0] == 6
+            && summary.PetTierCounts[1] == 226
+            && summary.PetTierCounts.All(c => c > 0),
+            $"Independent pet price thresholds populate all 7 tiers T0..T6 without empty tiers (T0={summary.PetTierCounts[0]}, T1={summary.PetTierCounts[1]})");
+
+        var pet550 = dropsEng.Pets.First(p => !CosmeticsDropsEngine.IsExpiredPet(p) && p.Value == 550);
+        var pet400 = dropsEng.Pets.First(p => !CosmeticsDropsEngine.IsExpiredPet(p) && p.Value == 400);
+        var nonPet550 = dropsEng.Cosmetics.First(c => !CosmeticsDropsEngine.IsPet(c) && !c.IsMysteryBox && !c.IsFakeMysteryBox && c.Value >= 400 && c.Value < 600);
+        var boughtHo = dropsEng.Hideouts.First(h => h.Kind == "bought" && h.Value == 600);
+
+        // Default: pet550 -> T0 (>=550), pet400 -> T1 (400..549), nonPet550 -> T2 (400..599), boughtHo -> T1 (600..999)
+        Check(dropsEng.ResolveCosmeticTier(pet550).Tier == 0
+            && dropsEng.ResolveCosmeticTier(pet400).Tier == 1
+            && dropsEng.ResolveCosmeticTier(nonPet550).Tier == 2
+            && dropsEng.ResolveHideoutTier(boughtHo).Tier == 1,
+            "Pets use independent pet thresholds while non-pet cosmetics & hideouts use general thresholds");
+
+        // Changing general cosmetic thresholds does NOT change pet tiers
+        var shiftedGeneralDrops = state.Current.Cosmetics.Drops with
+        {
+            TierSystem = state.Current.Cosmetics.Drops.TierSystem with
+            {
+                Tiers =
+                [
+                    new CosmeticTierRule { Tier = 0, MinValue = 5000, Weight = 1 },
+                    new CosmeticTierRule { Tier = 1, MinValue = 3000, Weight = 3 },
+                    new CosmeticTierRule { Tier = 2, MinValue = 2000, Weight = 10 },
+                    new CosmeticTierRule { Tier = 3, MinValue = 1500, Weight = 30 },
+                    new CosmeticTierRule { Tier = 4, MinValue = 1000, Weight = 100 },
+                    new CosmeticTierRule { Tier = 5, MinValue = 800,  Weight = 300 },
+                    new CosmeticTierRule { Tier = 6, MinValue = 1,    Weight = 1000 },
+                ],
+            },
+        };
+        Check(dropsEng.ResolveCosmeticTier(pet550, shiftedGeneralDrops).Tier == 0
+            && dropsEng.ResolveCosmeticTier(pet400, shiftedGeneralDrops).Tier == 1
+            && dropsEng.ResolveCosmeticTier(nonPet550, shiftedGeneralDrops).Tier == 6
+            && dropsEng.ResolveHideoutTier(boughtHo, shiftedGeneralDrops).Tier == 6,
+            "Editing general cosmetic price thresholds changes non-pet cosmetics/HO without altering pet tiers");
+
+        // Changing pet price thresholds does NOT change non-pet cosmetic/HO tiers
+        var shiftedPetProfiles = PetAutoLootConfig.DefaultProfiles();
+        shiftedPetProfiles[0] = shiftedPetProfiles[0] with { MinPrice = 1000 };
+        shiftedPetProfiles[1] = shiftedPetProfiles[1] with { MinPrice = 500 };
+        var shiftedPetsCfg = state.Current.Cosmetics.Pets with { Profiles = shiftedPetProfiles };
+        Check(dropsEng.ResolveCosmeticTier(pet550, state.Current.Cosmetics.Drops, shiftedPetsCfg).Tier == 1
+            && dropsEng.ResolveCosmeticTier(pet400, state.Current.Cosmetics.Drops, shiftedPetsCfg).Tier == 2
+            && dropsEng.ResolveCosmeticTier(nonPet550, state.Current.Cosmetics.Drops, shiftedPetsCfg).Tier == 2
+            && dropsEng.ResolveHideoutTier(boughtHo, state.Current.Cosmetics.Drops).Tier == 1,
+            "Editing pet price thresholds updates pet tiers without altering non-pet cosmetics or hideouts");
+
+        // Manual per-pet override still wins over independent pet thresholds
+        var petOvDrops = state.Current.Cosmetics.Drops with
+        {
+            TierSystem = state.Current.Cosmetics.Drops.TierSystem with
+            {
+                ItemOverrides = new(StringComparer.OrdinalIgnoreCase) { ["c" + pet400.Hash] = "T0" },
+            },
+        };
+        var pet400Ov = dropsEng.ResolveCosmeticTier(pet400, petOvDrops, shiftedPetsCfg);
+        Check(pet400Ov.Tier == 0 && pet400Ov.Origin == "manual_item",
+            "Manual per-pet override retains highest priority over independent pet price thresholds");
+
+        // 2. Complete removal of collection bonus + tolerant deserialization of old JSON with collection fields
+        string oldP31Json = """
+        {
+          "schemaVersion": 2,
+          "drops": { "enabled": true },
+          "pets": {
+            "enabled": true,
+            "collectionBonusEnabled": true,
+            "noPet": { "tier": null, "minOwnedPets": 0, "range": 20, "speedMultiplier": 1.0, "autoDeposit": { "enabled": true, "currency": true } },
+            "profiles": [
+              { "tier": 0, "minOwnedPets": 35, "range": 90, "speedMultiplier": 4.5, "gold": true, "basicCurrency": true },
+              { "tier": 1, "minOwnedPets": 24, "range": 78, "speedMultiplier": 3.8, "gold": true, "basicCurrency": true },
+              { "tier": 2, "minOwnedPets": 14, "range": 65, "speedMultiplier": 3.0, "gold": true, "basicCurrency": true },
+              { "tier": 3, "minOwnedPets": 8,  "range": 58, "speedMultiplier": 2.6, "gold": true, "basicCurrency": true },
+              { "tier": 4, "minOwnedPets": 4,  "range": 50, "speedMultiplier": 2.2, "gold": true, "basicCurrency": true },
+              { "tier": 5, "minOwnedPets": 2,  "range": 42, "speedMultiplier": 1.85, "gold": true, "basicCurrency": true },
+              { "tier": 6, "minOwnedPets": 0,  "range": 35, "speedMultiplier": 1.5, "gold": true, "basicCurrency": true }
+            ]
+          }
+        }
+        """;
+        var parsedOld = BalanceStudioState.NormalizeCosmetics(JsonSerializer.Deserialize<CosmeticsPetsConfig>(oldP31Json, jsonOpts));
+        Check(!parsedOld.Pets.AutoDepositEnabled
+            && !parsedOld.Pets.AutoDepositAllowInSsf
+            && parsedOld.Pets.AutoDepositRequirePlayerOptIn
+            && parsedOld.Pets.AutoDepositFallback == "inventory"
+            && !parsedOld.Pets.NoPet.EffectiveAutoDeposit.Enabled
+            && parsedOld.Pets.Profiles[0].MinPrice == 550
+            && parsedOld.Pets.Profiles[1].MinPrice == 400
+            && parsedOld.Pets.Profiles[6].MinPrice == 1
+            && parsedOld.Pets.Profiles[0].EffectiveAutoDeposit.Enabled
+            && !parsedOld.Pets.Profiles[1].EffectiveAutoDeposit.Enabled,
+            "Legacy JSON with collectionBonusEnabled/minOwnedPets deserializes cleanly, forces NoPet auto-deposit off, and populates starter pet MinPrice");
+
+        // 18 cheap T6 pets in collection NEVER elevate a T6 pet's auto-loot or auto-deposit tier
+        const string colAcc = "P32NoColBonusAcc";
+        dropsEng.AdminResetAccount(colAcc);
+        var cheapPets = dropsEng.Pets.Where(p => !CosmeticsDropsEngine.IsExpiredPet(p) && p.Value < 100).Take(18).ToList();
+        Check(cheapPets.Count >= 18, $"Catalog has at least 18 T6 cheap pets (found {cheapPets.Count})");
+        foreach (var cp in cheapPets) dropsEng.AdminGrantCosmetic(colAcc, cp.Hash);
+        var (estOwn, estEff, estProf) = petEng.EstimateTiersForAccount(colAcc);
+        Check(dropsEng.CountOwnedPets(colAcc) >= 18 && estOwn == 6 && estEff == 6 && !estProf.EffectiveAutoDeposit.Enabled && !estProf.Maps,
+            "18 cheap T6 pets in collection do NOT elevate tier for auto-loot or auto-deposit");
+
+        // Helper to build an isolated real Player + Personal Stash + ground environment
+        var layout = new AreaLayout(1, "1_1_1", 50, 50, 1, 1, (_, _) => true, []);
+        Player MakePlayer(string accName, string heroName, string leagueName = "Standard", bool ssf = false)
+        {
+            var p = new Player(layout, 10, 10)
+            {
+                Instance = new(),
+                PlayerLife = 100,
+                LeagueModule = new LeagueRuntime(new GameServer.Core.Accounts.League(leagueName, leagueName, false, ssf),
+                    new HashSet<string> { owner }),
+            };
+            p.Character.Account = accName;
+            p.Character.Name = heroName;
+            p.Character.League = leagueName;
+            p.Character.Ssf = ssf;
+            p.Character.Id = Guid.NewGuid();
+            return p;
+        }
+
+        EffectivePetProfile MakeProfile(int? tier, PetAutoLootConfig cfg, bool optIn = true)
+        {
+            var (effTier, prof, reason) = PetAutoLootEngine.ResolveEffectiveProfile(tier, cfg);
+            return new EffectivePetProfile(
+                state.Version, tier, effTier, prof,
+                tier is int t ? [new WornPetInfo(18, pet550.Hash, pet550.Name, pet550.Value, null, null, t)] : [],
+                tier is null ? 0 : pet550.Value, 0, prof.Range, prof.SpeedMultiplier,
+                false, true, true, [], [], reason, optIn);
+        }
+
+        var chaosType = Program.Items.All.First(b => b.Name.Equals("Chaos Orb", StringComparison.OrdinalIgnoreCase));
+        var mapType = Program.Items.All.First(b => Program.Items.Stash.MapTier(b.Hash) is not null && (b.Components.Contains("Map") || b.Components.Contains("MapKey")));
+        var uniqueCatalog = new UniqueCatalogBridge(StatDescriptionFormatter.Load());
+        Item? collectionUniqueItem = null;
+        ItemCatalog.BaseType? collectionUniqueType = null;
+        foreach (var u in uniqueCatalog.All)
+        {
+            if (uniqueCatalog.CreateUniqueItem(u, new Random(7)) is { } created
+                && Program.Items.Stash.Uniques.Find(created) is not null
+                && Program.Items.ByHash(created.TypeHash) is { } ut)
+            {
+                collectionUniqueItem = created;
+                collectionUniqueType = ut;
+                break;
+            }
+        }
+        Check(collectionUniqueItem is not null && collectionUniqueType is not null,
+            "Resolved real collection Unique item for UniqueDestination test");
+
+        // 3. O(1) early exit when AutoDepositEnabled = false (0 PersonalStash calls!)
+        int stashLookupsWhenOff = 0;
+        var offCfg = new PetAutoLootConfig { Enabled = true, AutoDepositEnabled = false };
+        var pOff = MakePlayer("P32OffAcc_" + Guid.NewGuid().ToString("N")[..8], "P32OffHero");
+        var chaosDropOff = new WorldItemObject(10, 10, ItemCatalog.Create(chaosType) with { StackSize = 3 });
+        uint dropOffId = pOff.Instance.Ground.Add(chaosDropOff, pOff, shared: true, justDropped: false);
+        var offHooks = new PetAutoLootEngine.AutoDepositHooks
+        {
+            CanClaim = (_, _) => true,
+            IsPublished = (_, _) => true,
+            PersonalStash = pl => { stashLookupsWhenOff++; return Game.PersonalStashOf(pl); },
+            SendRemoval = (_, _) => Task.CompletedTask,
+            SendTabChange = (_, _, _, _, _) => Task.CompletedTask,
+        };
+        var offRes = await petEng.TryAutoDepositGroundItemAsync(pOff, dropOffId, chaosDropOff, chaosType, "basic_currency", offCfg, MakeProfile(0, offCfg, true), hooks: offHooks);
+        Check(offRes == PetAutoLootEngine.AutoDepositOutcome.Skipped && stashLookupsWhenOff == 0,
+            "O(1) early exit performs 0 AccountStash lookups when AutoDepositEnabled=false");
+
+        // 4. Per-tier Auto-Deposit T0..T6, category intersection, NoPet, OptIn, SSF
+        var onCfg = new PetAutoLootConfig
+        {
+            Enabled = true,
+            AutoDepositEnabled = true,
+            AutoDepositAllowInSsf = false,
+            AutoDepositRequirePlayerOptIn = true,
+            AutoDepositFallback = "inventory",
+            AutoDepositNormalTabFallback = true,
+        };
+        // NoPet NEVER auto-deposits
+        var noPetRes = await petEng.TryAutoDepositGroundItemAsync(pOff, dropOffId, chaosDropOff, chaosType, "basic_currency", onCfg, MakeProfile(null, onCfg, true), hooks: offHooks);
+        // T1 has AutoDeposit.Enabled=false by default -> skipped in O(1)
+        var t1Res = await petEng.TryAutoDepositGroundItemAsync(pOff, dropOffId, chaosDropOff, chaosType, "basic_currency", onCfg, MakeProfile(1, onCfg, true), hooks: offHooks);
+        // T0 with optIn=false while RequirePlayerOptIn=true -> skipped in O(1)
+        var optOutRes = await petEng.TryAutoDepositGroundItemAsync(pOff, dropOffId, chaosDropOff, chaosType, "basic_currency", onCfg, MakeProfile(0, onCfg, false), hooks: offHooks);
+        // Category intersection: T0 with ad.Maps=true but loot.Maps=false -> skipped!
+        var interProfiles = PetAutoLootConfig.DefaultProfiles();
+        interProfiles[0] = interProfiles[0] with { Maps = false };
+        var interCfg = onCfg with { Profiles = interProfiles };
+        var mapObj = new WorldItemObject(10, 10, ItemCatalog.Create(mapType));
+        uint mapDropId = pOff.Instance.Ground.Add(mapObj, pOff, shared: true, justDropped: false);
+        var interRes = await petEng.TryAutoDepositGroundItemAsync(pOff, mapDropId, mapObj, mapType, "maps", interCfg, MakeProfile(0, interCfg, true), hooks: offHooks);
+        Check(noPetRes == PetAutoLootEngine.AutoDepositOutcome.Skipped
+            && t1Res == PetAutoLootEngine.AutoDepositOutcome.Skipped
+            && optOutRes == PetAutoLootEngine.AutoDepositOutcome.Skipped
+            && interRes == PetAutoLootEngine.AutoDepositOutcome.Skipped
+            && stashLookupsWhenOff == 0,
+            "NoPet, disabled tier T1, opted-out player, and category intersection mismatch all exit in O(1) with 0 stash lookups");
+
+        // 5. Concurrency race: two pets + manual pickup racing on the same ground item -> strictly 1 transfer, 0 dupes
+        petEng.ResetAutoDepositTelemetry();
+        var pRace = MakePlayer("P32RaceAcc_" + Guid.NewGuid().ToString("N")[..8], "P32RaceHero");
+        var raceStash = Game.PersonalStashOf(pRace);
+        var raceDrop = new WorldItemObject(10, 10, ItemCatalog.Create(chaosType) with { StackSize = 5 });
+        uint raceId = pRace.Instance.Ground.Add(raceDrop, pRace, shared: true, justDropped: false);
+        var raceHooks = new PetAutoLootEngine.AutoDepositHooks
+        {
+            CanClaim = Game.CanClaimGroundItem,
+            IsPublished = (_, _) => true,
+            SendRemoval = (_, _) => Task.CompletedTask,
+            SendTabChange = (_, _, _, _, _) => Task.CompletedTask,
+        };
+        var gateStart = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var r1 = Task.Run(async () => { await gateStart.Task; return await petEng.TryAutoDepositGroundItemAsync(pRace, raceId, raceDrop, chaosType, "basic_currency", onCfg, MakeProfile(0, onCfg, true), hooks: raceHooks); });
+        var r2 = Task.Run(async () => { await gateStart.Task; return await petEng.TryAutoDepositGroundItemAsync(pRace, raceId, raceDrop, chaosType, "basic_currency", onCfg, MakeProfile(0, onCfg, true), hooks: raceHooks); });
+        gateStart.SetResult();
+        var raceOutcomes = await Task.WhenAll(r1, r2);
+        int raceWins = raceOutcomes.Count(o => o == PetAutoLootEngine.AutoDepositOutcome.Deposited);
+        var telAfterRace = petEng.GetAutoDepositTelemetry();
+        Check(raceWins == 1
+            && raceStash.CountOf(chaosType.Hash) == 5
+            && pRace.Instance.Ground.Get(raceId) is null
+            && telAfterRace.DepositedItems == 1 && telAfterRace.DepositedUnits == 5 && telAfterRace.ByCategory["currency"] == 1,
+            $"Dual-pet race transfers strictly once with 0 dupes (wins={raceWins}, stashCount={raceStash.CountOf(chaosType.Hash)}, telItems={telAfterRace.DepositedItems})");
+
+        // Manual pickup race: manual Take grabs item first -> pet auto-deposit gets NotClaimableOrFailed and 0 stash change
+        var raceDrop2 = new WorldItemObject(10, 10, ItemCatalog.Create(chaosType) with { StackSize = 4 });
+        uint raceId2 = pRace.Instance.Ground.Add(raceDrop2, pRace, shared: true, justDropped: false);
+        var manualTaken = pRace.Instance.Ground.Take(raceId2, raceDrop2);
+        var petAfterManual = await petEng.TryAutoDepositGroundItemAsync(pRace, raceId2, raceDrop2, chaosType, "basic_currency", onCfg, MakeProfile(0, onCfg, true), hooks: raceHooks);
+        Check(manualTaken is not null
+            && petAfterManual == PetAutoLootEngine.AutoDepositOutcome.NotClaimableOrFailed
+            && raceStash.CountOf(chaosType.Hash) == 5,
+            "Simultaneous manual pickup wins cleanly; pet auto-deposit never duplicates taken item");
+
+        // 6. Partial stack (Stacking.Left > 0) -> partial into stash, ONLY remainder on ground with SAME allocation & 0 DropFeed dupes
+        var pPart = MakePlayer("P32PartAcc_" + Guid.NewGuid().ToString("N")[..8], "P32PartHero");
+        var partStash = Game.PersonalStashOf(pPart);
+        // Hide all tabs except tab 0, fill tab 0 completely except leaving one Chaos stack of 18/20
+        for (int i = 1; i < partStash.Count; i++) partStash.RemoveTab(i);
+        var fillType = Program.Items.All.First(b => b.Width == 1 && b.Height == 1 && b.MaxStack == 1 && !b.Class.Contains("Quest") && b.Supported && !ItemDrops.IsRetired(b.Id));
+        var (_, partItems0) = partStash.Inventory(0);
+        // Tab 0 is 12x12; fill 143 cells with 1x1 non-stackable items and cell (0,0) with 18 Chaos Orbs (max stack 20)
+        partStash.Place(0, 0, 0, new InventoryItem(0, 0, 0, ItemCatalog.Create(chaosType) with { StackSize = 18 }), Game.ShapeOf, out _);
+        for (int y = 0; y < 12; y++)
+            for (int x = 0; x < 12; x++)
+            {
+                if (x == 0 && y == 0) continue;
+                partStash.Place(0, x, y, new InventoryItem(0, (byte)x, (byte)y, ItemCatalog.Create(fillType)), Game.ShapeOf, out _);
+            }
+        // Subscribe DropFeedService to prove returned remainder NEVER triggers DropFeed!
+        state.SetDropFeedConfig(new DropFeedConfig { Enabled = true, IncludeCurrencyAllowlist = ["Chaos Orb"], AnnounceInChat = false, PublishToWebFeed = true });
+        var dfFmt = StatDescriptionFormatter.Load();
+        var dfUnique = new UniqueCatalogBridge(dfFmt);
+        var dfLoot = new LootCatalogBridge(dfUnique);
+        var dfGem = new GemCatalogBridge();
+        using var dfCheck = new DropFeedService(state, dfLoot, dfUnique, dfGem, null, _ => { },
+            historyFilePath: Path.Combine("data", "mods", "p32-dropfeed-check.json"));
+        dfCheck.Register(owner + ".df");
+        int dfBefore = dfCheck.QueryAdmin().TotalCount;
+
+        var heldAlloc = new GroundAllocation(pPart, Environment.TickCount64 + 60_000);
+        var stack10 = new WorldItemObject(10, 10, ItemCatalog.Create(chaosType) with { StackSize = 10 });
+        uint partDropId = pPart.Instance.Ground.Add(stack10, pPart, shared: true, justDropped: false);
+        pPart.Instance.Ground.Allocate(partDropId, heldAlloc);
+        uint sentRestId = 0;
+        WorldItemObject? sentRestObj = null;
+        var partHooks = new PetAutoLootEngine.AutoDepositHooks
+        {
+            CanClaim = Game.CanClaimGroundItem,
+            IsPublished = (_, _) => true,
+            SendRest = (_, rid, robj) => { sentRestId = rid; sentRestObj = robj; return Task.CompletedTask; },
+            SendRemoval = (_, _) => Task.CompletedTask,
+            SendTabChange = (_, _, _, _, _) => Task.CompletedTask,
+        };
+        var partOutcome = await petEng.TryAutoDepositGroundItemAsync(pPart, partDropId, stack10, chaosType, "basic_currency", onCfg, MakeProfile(0, onCfg, true), hooks: partHooks);
+        int dfAfter = dfCheck.QueryAdmin().TotalCount;
+        var remOnGround = sentRestId != 0 ? pPart.Instance.Ground.Get(sentRestId) : null;
+        var remAlloc = sentRestId != 0 ? pPart.Instance.Ground.AllocationOf(sentRestId) : null;
+        Check(partOutcome == PetAutoLootEngine.AutoDepositOutcome.Deposited
+            && partStash.CountOf(chaosType.Hash) == 20
+            && pPart.Instance.Ground.Get(partDropId) is null
+            && sentRestObj is not null && remOnGround is not null && remOnGround.Item.StackSize == 8
+            && remAlloc == heldAlloc
+            && dfAfter == dfBefore,
+            $"Partial stack deposits 2 (18->20), leaves 8 on ground with identical allocation and 0 DropFeed duplicates (stash={partStash.CountOf(chaosType.Hash)}, rem={remOnGround?.Item.StackSize}, dfDelta={dfAfter - dfBefore})");
+        dfCheck.Dispose();
+
+        // 7. Full stash -> fallback="inventory" -> when inventory full stays on ground; fallback="ground" leaves directly on ground
+        // Now tab 0 of pPart is 100% FULL (20/20 Chaos + 143 1x1 items)!
+        var extraItem = new WorldItemObject(10, 10, ItemCatalog.Create(fillType));
+        uint extraId = pPart.Instance.Ground.Add(extraItem, pPart, shared: true, justDropped: false);
+        var fullInvFallback = await petEng.TryAutoDepositGroundItemAsync(pPart, extraId, extraItem, fillType, "uniques", onCfg, MakeProfile(0, onCfg, true), hooks: partHooks);
+        var fullGroundCfg = onCfg with { AutoDepositFallback = "ground" };
+        var fullGroundFallback = await petEng.TryAutoDepositGroundItemAsync(pPart, extraId, extraItem, fillType, "uniques", fullGroundCfg, MakeProfile(0, fullGroundCfg, true), hooks: partHooks);
+        Check(fullInvFallback == PetAutoLootEngine.AutoDepositOutcome.FallbackToInventory
+            && fullGroundFallback == PetAutoLootEngine.AutoDepositOutcome.LeftOnGround
+            && ReferenceEquals(pPart.Instance.Ground.Get(extraId), extraItem),
+            "Full stash returns FallbackToInventory in inventory mode and LeftOnGround in ground mode without losing ground item");
+
+        // 8. Transaction failure rollback -> Ground.Restore; post-commit packet send failure -> NO Ground.Restore (0 dupes)
+        var pTx = MakePlayer("P32TxAcc_" + Guid.NewGuid().ToString("N")[..8], "P32TxHero");
+        var txStash = Game.PersonalStashOf(pTx);
+        var txAlloc = new GroundAllocation(pTx, Environment.TickCount64 + 60_000);
+        var txDrop = new WorldItemObject(10, 10, ItemCatalog.Create(chaosType) with { StackSize = 7 });
+        uint txId = pTx.Instance.Ground.Add(txDrop, pTx, shared: true, justDropped: false);
+        pTx.Instance.Ground.Allocate(txId, txAlloc);
+        var txFailHooks = new PetAutoLootEngine.AutoDepositHooks
+        {
+            CanClaim = Game.CanClaimGroundItem,
+            IsPublished = (_, _) => true,
+            BeforeCommitInTx = (_, _) => throw new IOException("simulated disk full"),
+            SendRemoval = (_, _) => Task.CompletedTask,
+            SendTabChange = (_, _, _, _, _) => Task.CompletedTask,
+        };
+        var txFailRes = await petEng.TryAutoDepositGroundItemAsync(pTx, txId, txDrop, chaosType, "basic_currency", onCfg, MakeProfile(0, onCfg, true), hooks: txFailHooks);
+        var reloadedAfterFail = Game.PersonalStashOf(pTx);
+        Check(txFailRes == PetAutoLootEngine.AutoDepositOutcome.NotClaimableOrFailed
+            && reloadedAfterFail.CountOf(chaosType.Hash) == 0
+            && ReferenceEquals(pTx.Instance.Ground.Get(txId), txDrop)
+            && pTx.Instance.Ground.AllocationOf(txId) == txAlloc,
+            "Transaction exception rolls back SQLite and calls Ground.Restore preserving exact item & allocation");
+
+        // Post-commit network send failure must NEVER restore ground item!
+        var sendFailHooks = new PetAutoLootEngine.AutoDepositHooks
+        {
+            CanClaim = Game.CanClaimGroundItem,
+            IsPublished = (_, _) => true,
+            SendRemoval = (_, _) => Task.CompletedTask,
+            SendTabChange = (_, _, _, _, _) => throw new IOException("simulated client disconnect"),
+        };
+        var sendFailRes = await petEng.TryAutoDepositGroundItemAsync(pTx, txId, txDrop, chaosType, "basic_currency", onCfg, MakeProfile(0, onCfg, true), hooks: sendFailHooks);
+        Check(sendFailRes == PetAutoLootEngine.AutoDepositOutcome.Deposited
+            && Game.PersonalStashOf(pTx).CountOf(chaosType.Hash) == 7
+            && pTx.Instance.Ground.Get(txId) is null,
+            "Network packet failure AFTER SQLite commit NEVER calls Ground.Restore (0 dupes)");
+
+        // 9. Strict anti-displacement guard: Place onto occupied cell rolls back transaction & preserves existing item
+        var pDisp = MakePlayer("P32DispAcc_" + Guid.NewGuid().ToString("N")[..8], "P32DispHero");
+        var dispStash = Game.PersonalStashOf(pDisp);
+        for (int i = 1; i < dispStash.Count; i++) dispStash.RemoveTab(i);
+        var existingItem = ItemCatalog.Create(fillType);
+        dispStash.Place(0, 0, 0, new InventoryItem(0, 0, 0, existingItem), Game.ShapeOf, out _);
+        var incomingDrop = new WorldItemObject(10, 10, ItemCatalog.Create(collectionUniqueType!));
+        uint incomingId = pDisp.Instance.Ground.Add(incomingDrop, pDisp, shared: true, justDropped: false);
+        var dispHooks = new PetAutoLootEngine.AutoDepositHooks
+        {
+            CanClaim = Game.CanClaimGroundItem,
+            IsPublished = (_, _) => true,
+            ForcePlaceCell = (_, _) => ((byte)0, (byte)0), // force collision with existingItem at (0,0)!
+            SendRemoval = (_, _) => Task.CompletedTask,
+            SendTabChange = (_, _, _, _, _) => Task.CompletedTask,
+        };
+        var dispRes = await petEng.TryAutoDepositGroundItemAsync(pDisp, incomingId, incomingDrop, collectionUniqueType!, "uniques", onCfg, MakeProfile(0, onCfg, true), hooks: dispHooks);
+        var freshDispStash = Game.PersonalStashOf(pDisp);
+        Check(dispRes == PetAutoLootEngine.AutoDepositOutcome.NotClaimableOrFailed
+            && freshDispStash.CountOf(fillType.Hash) == 1
+            && freshDispStash.CountOf(collectionUniqueType!.Hash) == 0
+            && ReferenceEquals(pDisp.Instance.Ground.Get(incomingId), incomingDrop),
+            "Anti-displacement guard rolls back transaction when Place would displace an existing item");
+
+        // 10. Isolation: guild / trade / public / priced / hidden / folder excluded; SSF gated; confirmed DepositEngine priority works with stash closed & web session expired
+        var pIso = MakePlayer("P32IsoAcc_" + Guid.NewGuid().ToString("N")[..8], "P32IsoHero");
+        var guildStash = Game.GuildStashOf(pIso);
+        var tradeStash = Game.TradeStashOf(pIso);
+        Check(!PersonalStashRouter.IsPersonalStash(guildStash)
+            && !PersonalStashRouter.IsPersonalStash(tradeStash)
+            && !PersonalStashRouter.ValidatePlayerPersonalStash(pIso, guildStash, allowInSsf: true)
+            && !PersonalStashRouter.ValidatePlayerPersonalStash(pIso, tradeStash, allowInSsf: true),
+            "PersonalStashRouter strictly forbids guild and trade stashes");
+
+        var isoStash = Game.PersonalStashOf(pIso);
+        // Mark premium tab 4 public, premium tab 5 priced (~price 5 chaos), tab 2 hidden, create a real Folder via MoveToFolder(3, 3)
+        Check(isoStash.SetPublic(4, true) && isoStash.Rename(5, "~price 5 chaos"),
+            "Setup marked premium tab 4 public and premium tab 5 priced");
+        isoStash.RemoveTab(2);
+        int? folderTab = isoStash.MoveToFolder(3, 3);
+        var isoCandidates = PersonalStashRouter.EnumerateCandidateTabs(pIso, isoStash, ItemCatalog.Create(chaosType), Game.ShapeOf, depositEng, allowNormalTabFallback: true);
+        Check(folderTab is int ft && isoStash.TabType(ft) == StashRules.Folder
+            && !isoCandidates.Contains(4) && !isoCandidates.Contains(5) && !isoCandidates.Contains(2) && !isoCandidates.Contains(ft)
+            && !PersonalStashRouter.IsEligibleTab(0, true, false, StashRules.Trade)
+            && !PersonalStashRouter.IsEligibleTab(0, true, false, StashRules.Folder)
+            && isoCandidates.All(t => isoStash.TabType(t) != StashRules.Folder && !isoStash.IsPublic(t) && isoStash.IsShownTab(t) && !PersonalStashRouter.IsPricedTabName(isoStash.NameOf(t))),
+            "PersonalStashRouter strictly excludes public, ~price, hidden, folder, and trade tabs");
+
+        // SSF gating
+        var pSsf = MakePlayer("P32SsfAcc_" + Guid.NewGuid().ToString("N")[..8], "P32SsfHero", "SSF Standard", ssf: true);
+        var ssfDrop = new WorldItemObject(10, 10, ItemCatalog.Create(chaosType) with { StackSize = 2 });
+        uint ssfId = pSsf.Instance.Ground.Add(ssfDrop, pSsf, shared: true, justDropped: false);
+        var ssfBlocked = await petEng.TryAutoDepositGroundItemAsync(pSsf, ssfId, ssfDrop, chaosType, "basic_currency", onCfg, MakeProfile(0, onCfg, true), hooks: raceHooks);
+        var ssfAllowedCfg = onCfg with { AutoDepositAllowInSsf = true };
+        var ssfAllowed = await petEng.TryAutoDepositGroundItemAsync(pSsf, ssfId, ssfDrop, chaosType, "basic_currency", ssfAllowedCfg, MakeProfile(0, ssfAllowedCfg, true), hooks: raceHooks);
+        Check(ssfBlocked == PetAutoLootEngine.AutoDepositOutcome.Skipped
+            && ssfAllowed == PetAutoLootEngine.AutoDepositOutcome.Deposited
+            && Game.PersonalStashOf(pSsf).CountOf(chaosType.Hash) == 2,
+            "SSF auto-deposit is blocked when AutoDepositAllowInSsf=false and succeeds when true");
+
+        // Confirmed DepositEngine priority works in combat (StashOpen=false + expired web session), and rejects league/disconnect
+        var pPrio = MakePlayer("P32PrioAcc_" + Guid.NewGuid().ToString("N")[..8], "P32PrioHero");
+        pPrio.StashOpen = true;
+        var prioStash = Game.PersonalStashOf(pPrio);
+        prioStash.SetAffinities(0, [(3, true)]);
+        prioStash.SetAffinities(1, [(3, true)]);
+        bool webSessionValid = true;
+        string prioCode = "";
+        var prioSession = new InspectEngine.Session("p32-sess", () => webSessionValid);
+        var prioTarget = new InspectEngine.Target(pPrio.Character.Account!, pPrio.Character.League!, AccountStash.Key(pPrio.Character.Account!, pPrio.Character.League!));
+        using var combatDep = new DepositEngine(owner + ".dep", _ => pPrio, (_, c) => { prioCode = c; return Task.CompletedTask; });
+        await combatDep.Request(prioSession, prioTarget);
+        var prioBind = JsonSerializer.SerializeToElement(combatDep.Confirm(prioSession, prioCode), jsonOpts);
+        string[] prioTabIds = prioBind.GetProperty("eligible").EnumerateArray().Select(x => x.GetProperty("id").GetString()!).Take(2).ToArray();
+        string prioVer = prioBind.GetProperty("version").GetString()!;
+        // Prioritize tab 1 BEFORE tab 0!
+        _ = combatDep.ReadOrSet(prioSession, prioVer, true, [new DepositEngine.Priority(3, prioTabIds.Reverse().ToArray())]);
+        // Close stash window and EXPIRE web session (simulating live combat!)
+        pPrio.StashOpen = false;
+        webSessionValid = false;
+        var combatOrder = PersonalStashRouter.EnumerateCandidateTabs(pPrio, prioStash, ItemCatalog.Create(chaosType), Game.ShapeOf, combatDep, allowNormalTabFallback: true);
+        Check(combatOrder.Count >= 2 && combatOrder[0] == 1 && combatOrder[1] == 0,
+            "Confirmed DepositEngine priority routes to tab 1 before tab 0 in combat with closed stash and expired web session");
+        // Changing league or closing player invalidates routing / capture
+        pPrio.Character.League = "Hardcore";
+        var wrongLeagueConfirmed = combatDep.GetConfirmedTabsForCombat(pPrio, prioStash, ItemCatalog.Create(chaosType), Game.ShapeOf);
+        pPrio.Character.League = "Standard";
+        pPrio.Closed = true;
+        var closedDrop = new WorldItemObject(10, 10, ItemCatalog.Create(chaosType));
+        uint closedId = pPrio.Instance.Ground.Add(closedDrop, pPrio, shared: true, justDropped: false);
+        var closedRes = await petEng.TryAutoDepositGroundItemAsync(pPrio, closedId, closedDrop, chaosType, "basic_currency", onCfg, MakeProfile(0, onCfg, true), hooks: raceHooks);
+        Check(wrongLeagueConfirmed is null && closedRes == PetAutoLootEngine.AutoDepositOutcome.NotClaimableOrFailed,
+            "League switch invalidates confirmed priority and disconnected player aborts auto-deposit safely");
+
+        // 11. Special tabs: FindAffinityTab (Currency), MapDestination (Map), UniqueDestination (Unique)
+        var pSpec = MakePlayer("P32SpecAcc_" + Guid.NewGuid().ToString("N")[..8], "P32SpecHero");
+        var specStash = Game.PersonalStashOf(pSpec);
+        specStash.EnsureMapChildren();
+        int curTabIdx = Enumerable.Range(0, specStash.Count).First(i => specStash.IsShownTab(i) && specStash.TabType(i) == StashRules.Currency);
+        int mapTabIdx = Enumerable.Range(0, specStash.Count).First(i => specStash.IsShownTab(i) && specStash.TabType(i) == StashRules.Map);
+        int uniqTabIdx = Enumerable.Range(0, specStash.Count).First(i => specStash.IsShownTab(i) && specStash.TabType(i) == StashRules.Unique);
+        specStash.SetAffinities(curTabIdx, [(3, true)]);
+        specStash.SetAffinities(mapTabIdx, [(5, true)]);
+        specStash.SetAffinities(uniqTabIdx, [(StashRules.Unique, true)]);
+
+        int? affCur = specStash.FindAffinityTab(ItemCatalog.Create(chaosType), Game.ShapeOf);
+        int physMap = PersonalStashRouter.ResolvePhysicalTab(specStash, mapTabIdx, ItemCatalog.Create(mapType), Game.ShapeOf);
+        int physUniq = PersonalStashRouter.ResolvePhysicalTab(specStash, uniqTabIdx, collectionUniqueItem!, Game.ShapeOf);
+        Check(affCur == curTabIdx
+            && physMap >= 0 && physMap != mapTabIdx && specStash.PageKeyOf(physMap) != 0
+            && physUniq >= 0 && physUniq != uniqTabIdx && specStash.PageKeyOf(physUniq) != 0,
+            $"Special tab routing verified: FindAffinityTab->{affCur}, MapDestination->{physMap} (pageKey={specStash.PageKeyOf(physMap)}), UniqueDestination->{physUniq} (pageKey={specStash.PageKeyOf(physUniq)})");
+
+        // Deposit a real Map and a real collection Unique through TryAutoDepositGroundItemAsync
+        var mapGround = new WorldItemObject(10, 10, ItemCatalog.Create(mapType));
+        uint mapGid = pSpec.Instance.Ground.Add(mapGround, pSpec, shared: true, justDropped: false);
+        int depositedMapDestTab = -1;
+        var specHooks = new PetAutoLootEngine.AutoDepositHooks
+        {
+            CanClaim = Game.CanClaimGroundItem,
+            IsPublished = (_, _) => true,
+            SendRemoval = (_, _) => Task.CompletedTask,
+            SendTabChange = (_, _, tab, _, _) => { depositedMapDestTab = tab; return Task.CompletedTask; },
+        };
+        var mapDepositRes = await petEng.TryAutoDepositGroundItemAsync(pSpec, mapGid, mapGround, mapType, "maps", onCfg, MakeProfile(0, onCfg, true), hooks: specHooks);
+        Check(mapDepositRes == PetAutoLootEngine.AutoDepositOutcome.Deposited
+            && depositedMapDestTab == physMap
+            && specStash.CountOf(mapType.Hash) == 1,
+            $"Map auto-deposit lands inside MapDestination sub-page {depositedMapDestTab}");
+
+        var uniqGround = new WorldItemObject(10, 10, collectionUniqueItem!);
+        uint uniqGid = pSpec.Instance.Ground.Add(uniqGround, pSpec, shared: true, justDropped: false);
+        int depositedUniqDestTab = -1;
+        var uniqHooks = new PetAutoLootEngine.AutoDepositHooks
+        {
+            CanClaim = Game.CanClaimGroundItem,
+            IsPublished = (_, _) => true,
+            SendRemoval = (_, _) => Task.CompletedTask,
+            SendTabChange = (_, _, tab, _, _) => { depositedUniqDestTab = tab; return Task.CompletedTask; },
+        };
+        var uniqDepositRes = await petEng.TryAutoDepositGroundItemAsync(pSpec, uniqGid, uniqGround, collectionUniqueType!, "uniques", onCfg, MakeProfile(0, onCfg, true), hooks: uniqHooks);
+        Check(uniqDepositRes == PetAutoLootEngine.AutoDepositOutcome.Deposited
+            && depositedUniqDestTab == physUniq
+            && specStash.CountOf(collectionUniqueItem!.TypeHash) == 1,
+            $"Unique auto-deposit lands inside UniqueDestination sub-page {depositedUniqDestTab}");
+
+        // 12. Chat commands /pet deposit, /pet deposit on, /pet deposit off (RU & EN) + PatchNotes RU/EN
+        var pCmd = MakePlayer("P32CmdAcc_" + Guid.NewGuid().ToString("N")[..8], "P32CmdHero");
+        state.SetCosmeticsConfig(new CosmeticsPetsConfig { Drops = new CosmeticDropsConfig { Enabled = true }, Pets = onCfg });
+        using (InGameText.BindProvider(() => "en"))
+        {
+            string s0 = petEng.HandleDepositCommand(pCmd, ["deposit"]);
+            string sOn = petEng.HandleDepositCommand(pCmd, ["deposit", "on"]);
+            string sOff = petEng.HandleDepositCommand(pCmd, ["deposit", "off"]);
+            Check(!HasCyrillic(s0) && !HasCyrillic(sOn) && !HasCyrillic(sOff)
+                && sOn.Contains("ON", StringComparison.Ordinal)
+                && sOff.Contains("OFF", StringComparison.Ordinal)
+                && !petEng.PrefsOf(pCmd).AutoDepositOptIn,
+                "/pet deposit [on|off] toggles player opt-in cleanly in EN with 0 Cyrillic");
+        }
+        using (InGameText.BindProvider(() => "ru"))
+        {
+            string sOnRu = petEng.HandleDepositCommand(pCmd, ["deposit", "on"]);
+            string sStatRu = petEng.HandleDepositCommand(pCmd, ["deposit"]);
+            Check(sOnRu.Contains("ВКЛ", StringComparison.Ordinal)
+                && sStatRu.Contains("Авто-депозит:", StringComparison.Ordinal)
+                && petEng.PrefsOf(pCmd).AutoDepositOptIn,
+                "/pet deposit on persists opt-in and renders localized Russian status");
+        }
+
+        // PatchNotes RU/EN for active P3.2 settings (0 Cyrillic in EN)
+        string webDir = Path.Combine(modDir, "Web");
+        var pnEn = new PatchNotes(false, "Standard", 2, webDir);
+        pnEn.Build(state.Current, new AccessConfig());
+        var pnRu = new PatchNotes(true, "Standard", 2, webDir);
+        pnRu.Build(state.Current, new AccessConfig());
+        var p32En = pnEn.Sections.FirstOrDefault(s => s.Id == "cosmetics");
+        var p32Ru = pnRu.Sections.FirstOrDefault(s => s.Id == "cosmetics");
+        Check(p32En is { Entries.Count: > 0 } && p32Ru is { Entries.Count: > 0 }
+            && p32En.Entries.All(e => !HasCyrillic(e.Label) && !HasCyrillic(e.After) && !HasCyrillic(e.Entity ?? ""))
+            && p32Ru.Entries.Any(e => e.Label.Contains("Авто-депозит", StringComparison.OrdinalIgnoreCase)),
+            "PatchNotes renders active P3.2 Auto-Deposit changes in RU and EN with 0 Cyrillic in EN");
+
+        _ = partItems0;
     }
 
     sealed class FixedIntRandom(int value) : Random

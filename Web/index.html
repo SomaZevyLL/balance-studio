@@ -4917,11 +4917,42 @@
 
           <div class="cosm-flag-row">
             <label class="chk-label"><input type="checkbox" class="bs-toggle" id="cParallelDual"><span id="lblCParallelDual"></span></label>
-            <label class="chk-label"><input type="checkbox" class="bs-toggle" id="cCollectionBonusOn"><span id="lblCCollectionBonusOn"></span></label>
             <label class="chk-label"><input type="checkbox" class="bs-toggle" id="cThematicOn"><span id="lblCThematicOn"></span></label>
             <label class="chk-label"><input type="checkbox" class="bs-toggle" id="cIgnoreScrolls"><span id="lblCIgnoreScrolls"></span></label>
             <label class="chk-label"><input type="checkbox" class="bs-toggle" id="cAllowPlayerInstant"><span id="lblCAllowPlayerInstant"></span></label>
           </div>
+        </div>
+      </div>
+
+      <!-- Auto-Deposit to Personal Stash Card -->
+      <div class="card cosm-ctrl-body" id="cAutoDepositCard">
+        <div class="cosm-card-head cosm-card-head-tight">
+          <div>
+            <h3 id="lblCAutoDepTitle" class="cosm-card-title"></h3>
+            <div id="hlpCAutoDepDesc" class="cosm-card-desc"></div>
+          </div>
+          <label class="chk-label cosm-master-toggle">
+            <input type="checkbox" class="bs-toggle" id="cAutoDepEnabled">
+            <span id="lblCAutoDepEnabled"></span>
+          </label>
+        </div>
+
+        <div id="cAutoDepBody" class="cosm-ctrl-body">
+          <div class="cosm-ad-grid">
+            <div class="field">
+              <label id="lblCAutoDepFallback" for="cAutoDepFallback"></label>
+              <select id="cAutoDepFallback">
+                <option value="inventory" id="optCAutoDepFbInv"></option>
+                <option value="ground" id="optCAutoDepFbGround"></option>
+              </select>
+            </div>
+            <div class="cosm-ad-flags">
+              <label class="chk-label"><input type="checkbox" class="bs-toggle" id="cAutoDepAllowSsf"><span id="lblCAutoDepAllowSsf"></span></label>
+              <label class="chk-label"><input type="checkbox" class="bs-toggle" id="cAutoDepRequireOptIn"><span id="lblCAutoDepRequireOptIn"></span></label>
+              <label class="chk-label"><input type="checkbox" class="bs-toggle" id="cAutoDepNormalTab"><span id="lblCAutoDepNormalTab"></span></label>
+            </div>
+          </div>
+          <div id="cAutoDepTelemetry" class="cosm-ad-telemetry" aria-live="polite"></div>
         </div>
       </div>
 
@@ -4934,6 +4965,7 @@
           </div>
           <span class="cosm-tier-badge is-nopet" id="badgeCNoPet"></span>
         </div>
+        <div id="hlpCNoPetAutoDep" class="cosm-nopet-ad-note"></div>
         <div class="cosm-nopet-grid">
           <div class="field"><label id="lblCNoPetRange" for="cNoPetRange"></label><input type="number" min="5" max="120" id="cNoPetRange" value="20"></div>
           <div class="field"><label id="lblCNoPetSpeed" for="cNoPetSpeed"></label><input type="number" min="0.25" max="10" step="0.01" id="cNoPetSpeed" value="1"></div>
@@ -4949,19 +4981,18 @@
       <div class="card cosm-ctrl-body" id="cTiersCard">
         <h3 id="lblCTiersTitle" class="cosm-card-title cosm-card-title-mb"></h3>
         <div id="hlpCTiers" class="cosm-card-desc cosm-card-desc-mb"></div>
-        <div id="hlpCOwnVsCollection" class="cosm-pet-note"></div>
         <div id="cPetTierDist" class="pet-tier-dist" aria-live="polite"></div>
         <div class="cosm-table-wrap">
           <table class="loot-table cosm-tiers-table">
             <thead>
               <tr>
-                <th id="thCTier"></th>
-                <th id="thCMinVal"></th>
-                <th id="thCMinPets"></th>
-                <th id="thCRange"></th>
-                <th id="thCSpeed"></th>
-                <th id="thCInst"></th>
-                <th id="thCCats"></th>
+                <th id="thCTier" class="col-tier"></th>
+                <th id="thCMinVal" class="col-val"></th>
+                <th id="thCRange" class="col-rng"></th>
+                <th id="thCSpeed" class="col-spd"></th>
+                <th id="thCInst" class="col-inst"></th>
+                <th id="thCCats" class="col-cats"></th>
+                <th id="thCAutoDep" class="col-ad"></th>
               </tr>
             </thead>
             <tbody id="cTiersBody"></tbody>
@@ -4981,6 +5012,14 @@
         </div>
         <div class="cosm-sub-label" id="lblCFreeCats"></div>
         <div id="cFreeCatsGrid" class="cosm-free-cats"></div>
+        <div id="cFreeAutoDepWrap" class="cosm-free-ad-wrap">
+          <div class="cosm-sub-label" id="lblCFreeAutoDep"></div>
+          <label class="chk-label cosm-ad-tier-toggle">
+            <input type="checkbox" class="bs-toggle" id="cFreeAutoDepOn">
+            <span id="lblCFreeAutoDepOn"></span>
+          </label>
+          <div id="cFreeAutoDepCatsGrid" class="cosm-free-cats cosm-ad-cats"></div>
+        </div>
       </div>
     </div>
 

@@ -30,10 +30,25 @@ internal sealed class DepositEngine(string owner, Func<InspectEngine.Target,Play
         internal bool Valid => Session.Valid() && Saves.IsOpen && Target.Matches(Player);
     }
 
+    sealed class ConfirmedPriority(
+        InspectEngine.Target target,
+        AccountStash stash,
+        int tabCount,
+        Tab[] snapshot,
+        (int Tab, byte Affinity)[] order)
+    {
+        internal readonly InspectEngine.Target Target = target;
+        internal readonly AccountStash Stash = stash;
+        internal readonly int TabCount = tabCount;
+        internal readonly Tab[] Snapshot = snapshot;
+        internal readonly (int Tab, byte Affinity)[] Order = order;
+    }
+
     readonly object gate = new();
     readonly Dictionary<string, Challenge> challenges = [];
     readonly Dictionary<string, DateTimeOffset> throttle = [];
     readonly Dictionary<string, Binding> bindings = [];
+    readonly Dictionary<string, ConfirmedPriority> confirmedByKey = new(StringComparer.Ordinal);
     IDisposable? subscription;
     Timer? cleanup;
     bool stopped;
@@ -42,10 +57,9 @@ internal sealed class DepositEngine(string owner, Func<InspectEngine.Target,Play
     internal static bool Personal(bool open, bool trade, bool guild) => open && !trade && !guild;
     static bool Open(Player p) => Personal(p.StashOpen, p.TradeStashOpen, p.GuildStashOpen);
     internal static bool Eligible(int index, bool shown, bool isPublic, byte? type) =>
-        index is >= 0 and < ushort.MaxValue && shown && !isPublic && type is byte t &&
-        t != StashRules.Folder && t != StashRules.Trade && AccountStash.Types.ContainsKey(t);
+        PersonalStashRouter.IsEligibleTab(index, shown, isPublic, type);
 
-    internal static bool Has(uint mask, int affinity) => affinity is > 0 and < 32 && !InstanceStash.IsLockerAffinity((byte)affinity) && (mask & (1u << affinity)) != 0;
+    internal static bool Has(uint mask, int affinity) => PersonalStashRouter.HasAffinity(mask, affinity);
 
     static Tab[] Snapshot(AccountStash stash)
     {
@@ -165,6 +179,7 @@ internal sealed class DepositEngine(string owner, Func<InspectEngine.Target,Play
             if (version != null && !enabled)
             {
                 b.Order = []; b.Rows = []; b.Version = InspectEngine.RandomId();
+                confirmedByKey.Remove(b.Target.Key);
                 Maintain();
                 return View(b);
             }
@@ -194,6 +209,12 @@ internal sealed class DepositEngine(string owner, Func<InspectEngine.Target,Play
             b.Rows = rows!;
             b.Order = order;
             b.Version = InspectEngine.RandomId();
+            confirmedByKey[b.Target.Key] = new ConfirmedPriority(
+                b.Target,
+                stash,
+                b.TabCount,
+                b.Snapshot.Select(o => o.Tab).ToArray(),
+                order);
             active = true;
             return View(b);
         }
@@ -209,31 +230,43 @@ internal sealed class DepositEngine(string owner, Func<InspectEngine.Target,Play
     {
         lock (gate)
         {
-            if (stopped || !Open(player) || stash.IsTrade || stash.IsGuild) return null;
+            if (stopped || !Open(player) || !PersonalStashRouter.IsPersonalStash(stash)) return null;
             foreach (var b in bindings.Values)
             {
-                if (!ReferenceEquals(player,b.Player) || !b.Valid || b.Order.Length == 0 ||
-                    stash.Count != b.TabCount || !ReferenceEquals(stash,b.Stash) ||
-                    !ReferenceEquals(stash,Game.PersonalStashOf(player))) continue;
-                foreach (var option in b.Snapshot)
-                {
-                    var t = option.Tab;
-                    if (!Eligible(t.Index, stash.IsShownTab(t.Index), stash.IsPublic(t.Index), stash.TabType(t.Index)) ||
-                        stash.TabType(t.Index) != t.Type || stash.NameOf(t.Index) != t.Name ||
-                        stash.AffinitiesOfTab(t.Index) != t.RawMask) return null;
-                }
-                if (Program.Items.ByHash(item.TypeHash) is not { Supported: true } type || ItemDrops.IsRetired(type.Id)) return null;
-                var affinities = Program.Items.Stash.AffinitiesOf(item.TypeHash);
-                List<(int Tab, byte Affinity)>? result = null;
-                foreach (var pair in b.Order)
-                {
-                    if (!affinities.Contains(pair.Affinity) || !Has(stash.AffinitiesOfTab(pair.Tab), pair.Affinity) ||
-                        !stash.Holds(pair.Tab, item.TypeHash) || result?.Exists(r => r.Tab == pair.Tab) == true) continue;
-                    (result ??= []).Add(pair);
-                }
-                return result;
+                if (!ReferenceEquals(player, b.Player) || !b.Valid || b.Order.Length == 0 ||
+                    stash.Count != b.TabCount || !ReferenceEquals(stash, b.Stash) ||
+                    !ReferenceEquals(stash, Game.PersonalStashOf(player))) continue;
+                return PersonalStashRouter.MatchConfirmedTabs(stash, b.Snapshot.Select(o => o.Tab).ToArray(), b.Order, item);
             }
             return null;
+        }
+    }
+
+    /// <summary>
+    /// Returns the player's confirmed personal-stash tab priority for combat auto-deposit.
+    /// Does NOT require an open stash panel or active 2-minute web session, while strictly verifying
+    /// account, league, stash identity, and tab metadata integrity via PersonalStashRouter.
+    /// </summary>
+    internal IReadOnlyList<(int Tab, byte Affinity)>? GetConfirmedTabsForCombat(
+        Player player,
+        AccountStash stash,
+        Item item,
+        Func<Item, PlayerInventories.Shape?> shapeOf)
+    {
+        lock (gate)
+        {
+            if (stopped || !PersonalStashRouter.IsPersonalStash(stash)) return null;
+            if (!ReferenceEquals(stash, Game.PersonalStashOf(player))) return null;
+            string account = PersonalStashRouter.PlayerAccount(player);
+            string league = PersonalStashRouter.PlayerLeague(player);
+            string key = AccountStash.Key(account, league);
+            if (!confirmedByKey.TryGetValue(key, out var saved)) return null;
+            if (!string.Equals(saved.Target.Account, account, StringComparison.Ordinal)
+                || !string.Equals(saved.Target.League, league, StringComparison.Ordinal)
+                || !string.Equals(saved.Target.Key, key, StringComparison.Ordinal))
+                return null;
+            if (stash.Count != saved.TabCount || !ReferenceEquals(stash, saved.Stash)) return null;
+            return PersonalStashRouter.MatchConfirmedTabs(stash, saved.Snapshot, saved.Order, item, shapeOf);
         }
     }
 
@@ -271,7 +304,7 @@ internal sealed class DepositEngine(string owner, Func<InspectEngine.Target,Play
         lock (gate)
         {
             stopped = true;
-            bindings.Clear(); challenges.Clear(); throttle.Clear();
+            bindings.Clear(); challenges.Clear(); throttle.Clear(); confirmedByKey.Clear();
             Maintain();
         }
     }

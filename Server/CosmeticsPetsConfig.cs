@@ -307,8 +307,57 @@ public sealed record FirstPetBoostConfig
     public int StrongboxChanceOneIn { get; init; } = 20;
 }
 
+public sealed record PetAutoDepositProfile
+{
+    public bool Enabled { get; init; }
+    public bool Currency { get; init; }
+    public bool Essences { get; init; }
+    public bool DivinationCards { get; init; }
+    public bool Scarabs { get; init; }
+    public bool Fragments { get; init; }
+    public bool Maps { get; init; }
+    public bool Uniques { get; init; }
+    public bool Rares { get; init; }
+
+    [JsonIgnore]
+    public bool AnyCategoryEnabled =>
+        Currency || Essences || DivinationCards || Scarabs || Fragments || Maps || Uniques || Rares;
+
+    public static PetAutoDepositProfile Disabled() => new();
+
+    public static PetAutoDepositProfile DefaultForTier(int? tier) => new()
+    {
+        Enabled = tier == 0,
+        Currency = true,
+        Essences = true,
+        DivinationCards = true,
+        Scarabs = true,
+        Fragments = true,
+        Maps = true,
+        Uniques = true,
+        Rares = false,
+    };
+
+    public List<string> ListEnabledCategories()
+    {
+        var list = new List<string>(8);
+        if (Currency) list.Add("currency");
+        if (Essences) list.Add("essences");
+        if (DivinationCards) list.Add("divination_cards");
+        if (Scarabs) list.Add("scarabs");
+        if (Fragments) list.Add("fragments");
+        if (Maps) list.Add("maps");
+        if (Uniques) list.Add("uniques");
+        if (Rares) list.Add("rares");
+        return list;
+    }
+}
+
 public sealed record PetAutoLootConfig
 {
+    /// <summary>Independent starter price thresholds (Value) for active catalog pets across T0..T6.</summary>
+    public static readonly int[] DefaultPetMinPrices = [550, 400, 280, 200, 150, 100, 1];
+
     public bool Enabled { get; init; } = false;
     /// <summary>"tiered" | "free"</summary>
     public string ProgressionMode { get; init; } = "tiered";
@@ -317,21 +366,28 @@ public sealed record PetAutoLootConfig
     public bool AllowPlayerInstantToggle { get; init; } = false;
     public bool ParallelDualPets { get; init; } = true;
     public bool IgnoreScrollsByDefault { get; init; } = true;
-    /// <summary>When enabled, total owned pets can upgrade the effective auto-loot profile above the equipped pet's own tier.</summary>
-    public bool CollectionBonusEnabled { get; init; } = true;
+
+    // Global Pet Auto-Deposit settings (safe defaults: OFF until admin enables)
+    public bool AutoDepositEnabled { get; init; } = false;
+    public bool AutoDepositAllowInSsf { get; init; } = false;
+    public bool AutoDepositRequirePlayerOptIn { get; init; } = true;
+    /// <summary>"inventory" (fallback to normal inventory pickup, else ground) | "ground" (leave directly on ground).</summary>
+    public string AutoDepositFallback { get; init; } = "inventory";
+    /// <summary>When enabled, falls back to the first eligible ordinary personal stash tab if no priority/affinity tab fits.</summary>
+    public bool AutoDepositNormalTabFallback { get; init; } = true;
 
     // Thematic league bonus when equipped pet belongs to a league/boss source in cosmetics.json
     public bool ThematicBonusEnabled { get; init; } = true;
     public double ThematicRangeBonusPct { get; init; } = 25.0;
     public double ThematicSpeedBonusPct { get; init; } = 35.0;
 
-    /// <summary>Explicit profile used when NO pet is equipped (never encoded as tier 0!).</summary>
+    /// <summary>Explicit profile used when NO pet is equipped (never encoded as tier 0! Auto-deposit is always unavailable).</summary>
     public PetLootProfile NoPet { get; init; } = DefaultNoPet();
 
     /// <summary>Free mode settings (used when ProgressionMode == "free" and at least 1 pet is equipped).</summary>
     public PetLootProfile FreeMode { get; init; } = DefaultFreeMode();
 
-    /// <summary>7 configurable pet auto-loot profiles indexed by CosmeticRarityTier T0 (index 0, best) .. T6 (index 6, base).</summary>
+    /// <summary>7 configurable pet profiles indexed by T0 (index 0, best) .. T6 (index 6, base), with independent pet price thresholds and per-tier auto-deposit settings.</summary>
     public List<PetLootProfile> Profiles { get; init; } = DefaultProfiles();
 
     /// <summary>Legacy v1 Tiers (0..4) read-only slot for automatic v1 -> v2 migration. Always null in normalized v2 configs.</summary>
@@ -341,16 +397,17 @@ public sealed record PetAutoLootConfig
     public static PetLootProfile DefaultNoPet() => new()
     {
         Tier = null,
-        MinOwnedPets = 0,
+        MinPrice = 0,
         Range = 20,
         SpeedMultiplier = 1.0,
         AllowInstant = false,
+        AutoDeposit = PetAutoDepositProfile.Disabled(),
     };
 
     public static PetLootProfile DefaultFreeMode() => new()
     {
         Tier = null,
-        MinOwnedPets = 0,
+        MinPrice = 0,
         Range = 60,
         SpeedMultiplier = 2.5,
         AllowInstant = false,
@@ -365,58 +422,66 @@ public sealed record PetAutoLootConfig
         Maps = true,
         Uniques = false,
         RareJewels = false,
+        AutoDeposit = PetAutoDepositProfile.DefaultForTier(null),
     };
 
     public static List<PetLootProfile> DefaultProfiles() =>
     [
-        // T0 (Mythic / Top — maps from legacy T4 Uber)
+        // T0 (Mythic / Top — starter default: >= 550, auto-deposit enabled)
         new PetLootProfile
         {
-            Tier = 0, MinOwnedPets = 35, Range = 90, SpeedMultiplier = 4.5, AllowInstant = true,
+            Tier = 0, MinPrice = DefaultPetMinPrices[0], Range = 90, SpeedMultiplier = 4.5, AllowInstant = true,
             Gold = true, BasicCurrency = true, Splinters = true, Essences = true, DivinationCards = true,
             Scarabs = true, Fragments = true, SpecialCurrency = true, Maps = true, Uniques = true, RareJewels = false,
+            AutoDeposit = PetAutoDepositProfile.DefaultForTier(0),
         },
-        // T1 (Uber — interpolated between T0 and T2)
+        // T1 (Uber — starter default: 400..549)
         new PetLootProfile
         {
-            Tier = 1, MinOwnedPets = 24, Range = 78, SpeedMultiplier = 3.8, AllowInstant = false,
+            Tier = 1, MinPrice = DefaultPetMinPrices[1], Range = 78, SpeedMultiplier = 3.8, AllowInstant = false,
             Gold = true, BasicCurrency = true, Splinters = true, Essences = true, DivinationCards = true,
             Scarabs = true, Fragments = true, SpecialCurrency = true, Maps = true, Uniques = false, RareJewels = false,
+            AutoDeposit = PetAutoDepositProfile.DefaultForTier(1),
         },
-        // T2 (Very Rare — maps from legacy T3 Rare)
+        // T2 (Very Rare — starter default: 280..399)
         new PetLootProfile
         {
-            Tier = 2, MinOwnedPets = 14, Range = 65, SpeedMultiplier = 3.0, AllowInstant = false,
+            Tier = 2, MinPrice = DefaultPetMinPrices[2], Range = 65, SpeedMultiplier = 3.0, AllowInstant = false,
             Gold = true, BasicCurrency = true, Splinters = true, Essences = true, DivinationCards = true,
             Scarabs = true, Fragments = true, SpecialCurrency = true, Maps = true, Uniques = false, RareJewels = false,
+            AutoDeposit = PetAutoDepositProfile.DefaultForTier(2),
         },
-        // T3 (Rare — interpolated between T2 and T4)
+        // T3 (Rare — starter default: 200..279)
         new PetLootProfile
         {
-            Tier = 3, MinOwnedPets = 8, Range = 58, SpeedMultiplier = 2.6, AllowInstant = false,
+            Tier = 3, MinPrice = DefaultPetMinPrices[3], Range = 58, SpeedMultiplier = 2.6, AllowInstant = false,
             Gold = true, BasicCurrency = true, Splinters = true, Essences = true, DivinationCards = true,
             Scarabs = true, Fragments = true, SpecialCurrency = false, Maps = false, Uniques = false, RareJewels = false,
+            AutoDeposit = PetAutoDepositProfile.DefaultForTier(3),
         },
-        // T4 (Uncommon — maps from legacy T2 Medium)
+        // T4 (Uncommon — starter default: 150..199)
         new PetLootProfile
         {
-            Tier = 4, MinOwnedPets = 4, Range = 50, SpeedMultiplier = 2.2, AllowInstant = false,
+            Tier = 4, MinPrice = DefaultPetMinPrices[4], Range = 50, SpeedMultiplier = 2.2, AllowInstant = false,
             Gold = true, BasicCurrency = true, Splinters = true, Essences = true, DivinationCards = true,
             Scarabs = false, Fragments = false, SpecialCurrency = false, Maps = false, Uniques = false, RareJewels = false,
+            AutoDeposit = PetAutoDepositProfile.DefaultForTier(4),
         },
-        // T5 (Common — interpolated between T4 and T6)
+        // T5 (Common — starter default: 100..149)
         new PetLootProfile
         {
-            Tier = 5, MinOwnedPets = 2, Range = 42, SpeedMultiplier = 1.85, AllowInstant = false,
+            Tier = 5, MinPrice = DefaultPetMinPrices[5], Range = 42, SpeedMultiplier = 1.85, AllowInstant = false,
             Gold = true, BasicCurrency = true, Splinters = true, Essences = true, DivinationCards = false,
             Scarabs = false, Fragments = false, SpecialCurrency = false, Maps = false, Uniques = false, RareJewels = false,
+            AutoDeposit = PetAutoDepositProfile.DefaultForTier(5),
         },
-        // T6 (Base — maps from legacy T1 Common)
+        // T6 (Base — starter default: 1..99)
         new PetLootProfile
         {
-            Tier = 6, MinOwnedPets = 0, Range = 35, SpeedMultiplier = 1.5, AllowInstant = false,
+            Tier = 6, MinPrice = DefaultPetMinPrices[6], Range = 35, SpeedMultiplier = 1.5, AllowInstant = false,
             Gold = true, BasicCurrency = true, Splinters = false, Essences = false, DivinationCards = false,
             Scarabs = false, Fragments = false, SpecialCurrency = false, Maps = false, Uniques = false, RareJewels = false,
+            AutoDeposit = PetAutoDepositProfile.DefaultForTier(6),
         },
     ];
 
@@ -431,15 +496,14 @@ public sealed record PetAutoLootConfig
 }
 
 /// <summary>
-/// Auto-loot profile for a specific CosmeticRarityTier (T0..T6) or explicit NoPet / FreeMode (Tier == null).
-/// Structured cleanly so future P3.2 (pet auto-deposit) can extend this profile without breaking schema v2.
+/// Auto-loot and auto-deposit profile for a specific pet tier (T0..T6) or explicit NoPet / FreeMode (Tier == null).
 /// </summary>
 public sealed record PetLootProfile
 {
     /// <summary>0..6 for T0..T6, or null for NoPet / FreeMode. Never uses 0 for NoPet.</summary>
     public int? Tier { get; init; }
-    /// <summary>Optional collection milestone: minimum owned pets to unlock this profile via collection bonus (0 = disabled).</summary>
-    public int MinOwnedPets { get; init; }
+    /// <summary>Independent minimum pet price (Value) for this tier (T0..T6). Sentinel -1 when omitted in older JSON.</summary>
+    public int MinPrice { get; init; } = -1;
     public int Range { get; init; } = 35;
     public double SpeedMultiplier { get; init; } = 1.5;
     public bool AllowInstant { get; init; } = false;
@@ -457,6 +521,12 @@ public sealed record PetLootProfile
     public bool Maps { get; init; }
     public bool Uniques { get; init; }
     public bool RareJewels { get; init; }
+
+    /// <summary>Per-tier auto-deposit settings (null when omitted in older JSON, normalized to tier defaults).</summary>
+    public PetAutoDepositProfile? AutoDeposit { get; init; }
+
+    [JsonIgnore]
+    public PetAutoDepositProfile EffectiveAutoDeposit => AutoDeposit ?? PetAutoDepositProfile.Disabled();
 
     [JsonIgnore]
     public bool AnyCategoryEnabled =>
@@ -497,10 +567,11 @@ public sealed class AccountCosmeticSave
     public Dictionary<uint, int> Counts { get; set; } = [];
 }
 
-/// <summary>Per-account personal pet loot filter preferences (stored separately from cosmetic unlocks).</summary>
+/// <summary>Per-account personal pet loot filter and auto-deposit preferences (stored separately from cosmetic unlocks).</summary>
 public sealed class AccountPetPrefs
 {
     public bool Enabled { get; set; } = true;
+    public bool AutoDepositOptIn { get; set; } = false;
     public bool? PickupScrolls { get; set; } = null; // null = follow server IgnoreScrollsByDefault
     public bool? PreferInstant { get; set; } = null; // null = follow server/tier default
     public int? MaxRange { get; set; } = null; // optional player cap within tier range

@@ -163,7 +163,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         mod.Lifetime.Own(_antiClutter);
         _antiClutter.Register(id);
 
-        _petAutoLoot = new PetAutoLootEngine(state, _cosmeticsDrops, mod.Lifetime, mod.Log);
+        _petAutoLoot = new PetAutoLootEngine(state, _cosmeticsDrops, mod.Lifetime, mod.Log, _v14Engine.Deposit);
         mod.Lifetime.Own(_petAutoLoot);
         _petAutoLoot.Register(id);
 
@@ -937,7 +937,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
             });
 
         GameEvents.Command(ownerId, "pet",
-            "/pet [status | list [T0-T6] | on | off | toggle <category> | scrolls on|off | instant on|off|auto | range <N> | help]",
+            "/pet [status | list [T0-T6] | deposit [on|off] | on | off | toggle <category> | scrolls on|off | instant on|off|auto | range <N> | help]",
             async (player, args) =>
             {
                 var who = Program.PlayerOf(player);
@@ -960,7 +960,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
                             if (!owned) continue;
                             string? src = cosmeticsDrops.SourceOf(c, dropsCfg);
                             string? srcLabel = cosmeticsDrops.SourceById(src)?.Label;
-                            int tier = petAutoLoot.ResolvePetOwnTier(c, dropsCfg);
+                            int tier = petAutoLoot.ResolvePetOwnTier(c, dropsCfg, cfg);
                             list.Add((c.Name, c.Value, tier, srcLabel, wornHashes.Contains(c.Hash)));
                         }
                     }
@@ -969,8 +969,9 @@ public sealed class BalanceStudioMod : IMod, IDisposable
 
                 if (action == "help")
                 {
-                    await who.Tell("/pet status — own pet tier, effective auto-loot tier & active categories\n"
+                    await who.Tell("/pet status — equipped pet tier, auto-deposit status & active categories\n"
                         + "/pet list [T0-T6] — list your unlocked pets with [T0]..[T6] tiers\n"
+                        + "/pet deposit [on|off] — inspect or toggle personal-stash auto-deposit for your account\n"
                         + "/pet on | off — pause or resume your pet auto-loot\n"
                         + "/pet toggle <category> — toggle category (gold, basic_currency, splinters, essences, divination_cards, scarabs, fragments, special_currency, maps, uniques, rare_jewels)\n"
                         + "/pet scrolls on|off — toggle Scroll of Wisdom & Portal Scroll pickup\n"
@@ -979,11 +980,17 @@ public sealed class BalanceStudioMod : IMod, IDisposable
                     return;
                 }
 
+                if (action == "deposit")
+                {
+                    await who.Tell(petAutoLoot.HandleDepositCommand(player, args));
+                    return;
+                }
+
                 if (action == "status")
                 {
                     var prof = petAutoLoot.GetProfile(player);
                     var owned = GatherOwnedPets(prof);
-                    await who.Tell(PetAutoLootEngine.BuildPetStatusText(prof, cfg, owned));
+                    await who.Tell(PetAutoLootEngine.BuildPetStatusText(prof, cfg, owned, player.Character.Ssf));
                     return;
                 }
 
@@ -1068,7 +1075,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
                     return;
                 }
 
-                await who.Tell("Usage: /pet [status | list [1-4] | on | off | toggle <category> | scrolls on|off | instant on|off|auto | range <N> | help]");
+                await who.Tell("Usage: /pet [status | list [T0-T6] | deposit [on|off] | on | off | toggle <category> | scrolls on|off | instant on|off|auto | range <N> | help]");
             });
 
         GameEvents.Command(ownerId, "synth_reroll", "/synth_reroll — reroll Synthesis implicits on the Synthesised item held on your cursor (costs configured currency)", async (player, _) =>

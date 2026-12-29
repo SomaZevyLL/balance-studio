@@ -4051,26 +4051,145 @@ td .bs-ico.sm, .bs-ico-row .bs-ico.sm { --ico: 22px; }
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
+#panelCosmetics .cosm-tiers-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+#panelCosmetics .cosm-tiers-table th,
+#panelCosmetics .cosm-tiers-table td {
+  padding: 6px 6px;
+  vertical-align: top;
+}
+#panelCosmetics .cosm-tiers-table .col-tier { width: 132px; }
+#panelCosmetics .cosm-tiers-table .col-val { width: 82px; }
+#panelCosmetics .cosm-tiers-table .col-rng { width: 64px; }
+#panelCosmetics .cosm-tiers-table .col-spd { width: 64px; }
+#panelCosmetics .cosm-tiers-table .col-inst { width: 50px; text-align: center; }
+#panelCosmetics .cosm-tiers-table .col-cats { width: 32%; }
+#panelCosmetics .cosm-tiers-table .col-ad { width: auto; }
 #panelCosmetics .cosm-tiers-table .cosm-tier-name {
   white-space: nowrap;
 }
 #panelCosmetics .cosm-tiers-table .cosm-tier-num {
   text-align: center;
   font-variant-numeric: tabular-nums;
+  padding: 3px 4px;
 }
-#panelCosmetics .cosm-tiers-table .cosm-tier-num.w-val { width: 78px; }
-#panelCosmetics .cosm-tiers-table .cosm-tier-num.w-pets { width: 68px; }
-#panelCosmetics .cosm-tiers-table .cosm-tier-num.w-rng { width: 68px; }
-#panelCosmetics .cosm-tiers-table .cosm-tier-num.w-spd { width: 68px; }
+#panelCosmetics .cosm-tiers-table .cosm-tier-num.w-val { width: 68px; }
+#panelCosmetics .cosm-tiers-table .cosm-tier-num.w-rng { width: 54px; }
+#panelCosmetics .cosm-tiers-table .cosm-tier-num.w-spd { width: 54px; }
 #panelCosmetics .cosm-tiers-table .cosm-tier-inst { text-align: center; }
-#panelCosmetics .cosm-tiers-table .cosm-tier-cats {
+#panelCosmetics .cosm-pet-price-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+#panelCosmetics .cosm-pet-range-sub {
+  font-size: 10.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#panelCosmetics .cosm-tiers-table .cosm-tier-cats,
+#panelCosmetics .cosm-tiers-table .cosm-ad-cats {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 10px;
+  gap: 3px 8px;
 }
-#panelCosmetics .cosm-tiers-table .cosm-tier-cats .chk-label {
-  font-size: 11.5px;
+#panelCosmetics .cosm-tiers-table .cosm-tier-cats .chk-label,
+#panelCosmetics .cosm-tiers-table .cosm-ad-cats .chk-label {
+  font-size: 11px;
   margin: 0;
+  gap: 4px;
+}
+#panelCosmetics .cosm-ad-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+#panelCosmetics .cosm-ad-tier-toggle {
+  font-size: 11.5px;
+  font-weight: 600;
+  margin: 0;
+}
+#panelCosmetics .cosm-ad-cats .chk-label.is-loot-off {
+  opacity: 0.48;
+  text-decoration: line-through;
+  text-decoration-color: var(--muted);
+}
+#panelCosmetics .cosm-ad-grid {
+  display: grid;
+  grid-template-columns: minmax(200px, 260px) minmax(0, 1fr);
+  gap: 10px 16px;
+  align-items: center;
+}
+@media (max-width: 980px) {
+  #panelCosmetics .cosm-ad-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+#panelCosmetics .cosm-ad-flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+}
+#panelCosmetics .cosm-ad-telemetry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-top: 10px;
+  padding: 7px 10px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+#panelCosmetics .cosm-ad-tel-lbl {
+  color: var(--muted);
+  font-weight: 600;
+}
+#panelCosmetics .cosm-ad-stat-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border);
+  background: var(--surface-1);
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+#panelCosmetics .cosm-ad-stat-chip.is-ok {
+  color: var(--ok);
+  border-color: var(--ok-border);
+  background: var(--ok-soft);
+}
+#panelCosmetics .cosm-ad-stat-chip.is-cat {
+  color: var(--info-hi);
+  border-color: var(--info-border);
+  background: var(--info-soft);
+}
+#panelCosmetics .cosm-nopet-ad-note {
+  margin-bottom: 10px;
+  padding: 6px 10px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 12px;
+}
+#panelCosmetics .cosm-free-ad-wrap {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 #panelCosmetics .cosm-center-field {
   justify-content: center;
@@ -10086,21 +10205,41 @@ body:has(#bsUnsavedBar:not(.hidden)) .bs-toast-stack {
     grid-template-columns: minmax(0, 1fr);
   }
 }
-#panelCosmetics .cosm-pet-note {
-  padding: 8px 12px;
+.mtx-ad-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 7px 10px;
   margin-bottom: 10px;
   border-radius: var(--r-md);
-  border-left: 3px solid var(--info);
-  background: var(--info-soft);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
   font-size: 12px;
-  color: var(--text-secondary);
-  line-height: 1.45;
 }
-#panelCosmetics .cosm-tier-price-mirror {
-  font-size: 12px;
+.mtx-ad-banner-part {
+  color: var(--text-secondary);
+}
+.mtx-ad-banner-cmd {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--accent);
+}
+.mtx-pet-legend-ad {
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px dashed var(--border);
+  font-size: 11.5px;
+  color: var(--ok);
+  line-height: 1.4;
+}
+.mtx-pet-legend-ad-off {
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px dashed var(--border);
+  font-size: 11px;
   color: var(--muted);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 .mtx-card-badges {
   display: flex;

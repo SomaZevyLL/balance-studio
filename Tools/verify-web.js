@@ -6930,16 +6930,23 @@ function runP15ContractChecks() {
     && stylesCss.includes('#pageCampaign[data-route-path="campaign/campaign"]'),
     'P1.5-9: QoL isolates Progression and Fast Acts subtabs and separates duplicate Acts XP controls');
 
-  // P3.1 Unified T0-T6 cosmetic tiers, ShopTags, Mystery Boxes, NoPet separation, pure DOM
+  // P3.1 + P3.2 Unified T0-T6 tiers, independent pet thresholds, no collection bonus, per-tier auto-deposit, pure DOM
   check(!/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test(cosmJs),
-    'P3.1 tab-cosmetics.js must use 100% pure DOM (0 innerHTML/outerHTML/insertAdjacentHTML)');
+    'P3.1/P3.2 tab-cosmetics.js must use 100% pure DOM (0 innerHTML/outerHTML/insertAdjacentHTML)');
   check(!dictionaries.COSM_I18N.ru.priceStrengthHlp.includes('0 = равные шансы')
     && !dictionaries.COSM_I18N.en.priceStrengthHlp.includes('0 = equal odds'),
     'P3.1 tab-cosmetics.js must replace misleading 0=equal odds tooltip with honest description');
   check(ids.has('cRollMode') && ids.has('cTierSystemCard') && ids.has('cPricelessCard')
     && ids.has('cMysteryBoxCard') && ids.has('cTierBrowserCard') && ids.has('cNoPetCard')
-    && ids.has('cAllowBoxes') && ids.has('cCollectionBonusOn'),
-    'P3.1 index.html must expose RollMode, T0-T6 TierSystem, Priceless, MysteryBoxes, Catalog Browser, and NoPet cards');
+    && ids.has('cAllowBoxes') && ids.has('cAutoDepositCard') && ids.has('cAutoDepEnabled')
+    && ids.has('cAutoDepAllowSsf') && ids.has('cAutoDepRequireOptIn') && ids.has('cAutoDepFallback')
+    && ids.has('cAutoDepNormalTab') && ids.has('cAutoDepTelemetry') && ids.has('thCAutoDep')
+    && ids.has('hlpCNoPetAutoDep'),
+    'P3.1/P3.2 index.html must expose RollMode, TierSystem, Priceless, MysteryBoxes, Catalog Browser, NoPet, and Auto-Deposit controls');
+  check(!ids.has('cCollectionBonusOn') && !ids.has('thCMinPets') && !ids.has('hlpCOwnVsCollection')
+    && !html.includes('(P3.2)') && !cosmJs.includes('(P3.2)')
+    && !tracker.includes('cPetLegendOwned') && !tracker.includes('minOwnedPets'),
+    'P3.2 must remove collection bonus toggle/column and internal (P3.2) notes from Admin and Portal UI');
   for (let i = 0; i <= 6; i++) {
     check(stylesCss.includes(`--cosm-t${i}:`) && stylesCss.includes(`.cosm-tier-badge.is-t${i}`),
       `P3.1 styles.css must define :root token --cosm-t${i} and .cosm-tier-badge.is-t${i}`);
@@ -6947,9 +6954,11 @@ function runP15ContractChecks() {
       `P3.1 tab-cosmetics.js and portal.js tracker must include unified tier T${i}`);
   }
   check(cosmJs.includes('schemaVersion: 2') && cosmJs.includes('recalcLiveTiers') && cosmJs.includes('/api/cosmetics/catalog')
+    && cosmJs.includes('petMinPrice') && cosmJs.includes('autoDepositEnabled')
     && cosmJs.includes('noPet') && tracker.includes("activeTier === 'all'") && tracker.includes("activeCat === 'all'")
+    && tracker.includes('mtx-ad-banner') && tracker.includes('cAdBannerCmd') && pJs.includes('/pet deposit')
     && !tracker.includes('activePetTier = 0'),
-    'P3.1 tab-cosmetics.js and portal.js must use schemaVersion 2, live recalculation, and explicit all/none states without 0 collision');
+    'P3.1/P3.2 tab-cosmetics.js and portal.js must use schemaVersion 2, editable pet min prices, per-tier auto-deposit, and explicit all/none states');
 
   // 10) Portal PatchNotes <-> Rules cached DOM switch
   check(pJs.includes('changesCache') && pJs.includes('mountCachedChangesView') && pJs.includes('invalidateChangesCache'),

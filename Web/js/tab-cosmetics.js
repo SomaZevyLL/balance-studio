@@ -183,7 +183,7 @@ const COSM_I18N = {
     alwaysOwnedPh: 'Например: Invisible Buff Effect, Wrangler Pet',
     alwaysOwnedHlp: 'Точные названия из каталога, которые будут доступны всем игрокам сразу.',
     petsTitle: 'Умный автосбор питомцем',
-    petsDesc: 'Подбор золота, валюты, скарабов, карт, уников и др. с поддержкой 2 слотов и единой шкалой тиров T0–T6. Команда /pet.',
+    petsDesc: 'Подбор золота, валюты, скарабов, карт, уников и др. с поддержкой 2 слотов, независимыми порогами тиров T0–T6 и авто-депозитом в личный сундук. Команда /pet.',
     petsEnabled: 'Включить автосбор питомцем',
     progMode: 'Режим прогрессии',
     progTiered: 'Прогрессия по тирам T0–T6 (синергия)',
@@ -198,26 +198,40 @@ const COSM_I18N = {
     themSpeedTitle: 'Бонус к скорости передвижения (%)',
     thematicBonusHlp: 'Действует, когда питомец соответствует лиге или боссу, откуда получена добыча.',
     parallelDual: 'Два питомца собирают параллельно (слоты 18 и 19)',
-    collectionBonusOn: 'Бонус коллекции (открытые петы могут повышать тир автосбора)',
     thematicOn: 'Тематический бонус лиги',
     ignoreScrolls: 'По умолчанию пропускать свитки мудрости и портала',
     allowPlayerInstant: 'Разрешить игрокам выбирать режим через /pet instant',
+    autoDepTitle: 'Авто-депозит в личный сундук',
+    autoDepDesc: 'Отправляет подобранные питомцем предметы напрямую в личный сундук (приоритеты игрока → affinity → обычная личная вкладка). Золото всегда идёт в баланс аккаунта.',
+    autoDepEnabled: 'Включить авто-депозит',
+    autoDepAllowSsf: 'Разрешить в SSF',
+    autoDepRequireOptIn: 'Требовать согласие игрока (/pet deposit)',
+    autoDepNormalTab: 'Резерв: обычная личная вкладка (если нет affinity)',
+    autoDepFallback: 'При полном сундуке',
+    autoDepFbInv: 'В инвентарь (иначе на земле)',
+    autoDepFbGround: 'Оставлять на земле',
+    autoDepTelTitle: 'Телеметрия сессии:',
+    autoDepTelDeposited: (items, units) => `В сундук: ${items} (${units} шт.)`,
+    autoDepTelFbInv: n => `В инвентарь: ${n}`,
+    autoDepTelFbGround: n => `На земле: ${n}`,
+    autoDepTierToggle: 'Вкл. на тире',
+    autoDepLootOffTip: 'Выключено в основном автосборе этого тира — не будет депонироваться',
     noPetTitle: 'Профиль «Без питомца»',
     noPetDesc: 'Отдельный профиль, когда на персонаже не надет ни один питомец (не пересекается с тиром T0!).',
+    noPetAutoDepNote: 'Авто-депозит в личный сундук недоступен без надетого питомца.',
     noPetBadge: 'Без питомца',
     noPetRange: 'Радиус (5–120)',
     noPetSpeed: 'Скорость (×)',
     noPetInstant: 'Мгновенный подбор',
     tiersTitle: 'Профили питомцев T0 (лучший) → T6 (базовый)',
-    tiersHlp: 'Тир надетого питомца берётся из единой шкалы T0–T6. При включённом бонусе коллекции число открытых петов может поднять профиль автосбора выше собственного тира пета.',
-    ownVsCollectionNote: 'Разделение ролей: собственный тир надетого питомца (T0–T6) определяет статус пета и будущий авто-депозит (P3.2), а эффективный профиль автосбора учитывает также бонус коллекции.',
+    tiersHlp: 'Пороги цены питомцев настраиваются независимо от остальной косметики (ручные оверрайды отдельных питомцев сохраняют высший приоритет). Автосбор и авто-депозит определяются строго тиром надетого питомца.',
     thTier: 'Тир',
-    thMinVal: 'Порог цены (единый)',
-    thMinPets: 'Бонус коллекции (петов)',
+    thMinVal: 'Порог цены (петы)',
     thRange: 'Радиус',
     thSpeed: 'Скорость (×)',
     thInst: 'Мгнов.',
     thCats: 'Категории автосбора',
+    thAutoDep: 'Авто-депозит',
     tierNames: [
       'T0 · Мифический',
       'T1 · Убер',
@@ -229,12 +243,14 @@ const COSM_I18N = {
     ],
     tierShort: ['T0', 'T1', 'T2', 'T3', 'T4', 'T5', 'T6'],
     petTierAll: 'Все тиры (T0–T6)',
-    petTierDistTitle: 'Питомцев в каталоге по единой шкале T0–T6:',
+    petTierDistTitle: 'Питомцев в каталоге по пет-шкале T0–T6:',
     petTierCollects: 'Собирает:',
     freeTitle: 'Настройки свободного режима (любой надетый питомец)',
     freeRange: 'Радиус подбора (5–120)',
     freeSpeed: 'Скорость питомца (×)',
     freeInstant: 'Мгновенный подбор',
+    freeAutoDep: 'Авто-депозит (свободный режим)',
+    freeAutoDepOn: 'Включить авто-депозит в свободном режиме',
     cats: {
       gold: 'Золото',
       basicCurrency: 'Баз. валюта',
@@ -248,6 +264,16 @@ const COSM_I18N = {
       uniques: 'Уники',
       rareJewels: 'Редк. самоцветы'
     },
+    adCats: {
+      currency: 'Валюта',
+      essences: 'Эссенции',
+      divinationCards: 'Гад. карты',
+      scarabs: 'Скарабеи',
+      fragments: 'Фрагменты',
+      maps: 'Карты',
+      uniques: 'Уники',
+      rares: 'Редкие'
+    },
     accSelect: 'Аккаунт:',
     refreshAccs: 'Обновить',
     grantAll: 'Выдать всё',
@@ -256,8 +282,8 @@ const COSM_I18N = {
     kpiHo: 'Убежища',
     kpiPets: 'Питомцы',
     kpiBoxes: 'Коробки',
-    kpiTier: 'Тир автосбора',
-    kpiOwnEffFmt: (own, eff) => own === null ? 'Без питомца' : (eff !== null && eff !== own ? `Свой T${own} → Эфф. T${eff}` : `T${own}`),
+    kpiTier: 'Тир питомца',
+    kpiTierFmt: tier => tier === null ? 'Без питомца' : `T${tier}`,
     colSearchPh: 'Поиск «где выбить» по названию, типу или источнику...',
     filtAll: 'Всё',
     filtPets: 'Только питомцы',
@@ -472,7 +498,7 @@ const COSM_I18N = {
     alwaysOwnedPh: 'e.g. Invisible Buff Effect, Wrangler Pet',
     alwaysOwnedHlp: 'Exact catalog names that remain unlocked for all players.',
     petsTitle: 'Smart Pet Auto-Loot',
-    petsDesc: 'Auto-pickup for gold, currency, scarabs, maps, uniques & more with dual-slot support and unified T0–T6 progression. Use /pet in game.',
+    petsDesc: 'Auto-pickup for gold, currency, scarabs, maps, uniques & more with dual-slot support, independent T0–T6 pet thresholds, and personal-stash auto-deposit. Use /pet in game.',
     petsEnabled: 'Enable Pet Auto-Loot',
     progMode: 'Progression Mode',
     progTiered: 'Tiered Progression T0–T6 (Synergy)',
@@ -487,26 +513,40 @@ const COSM_I18N = {
     themSpeedTitle: 'Movement speed bonus (%)',
     thematicBonusHlp: 'Applied when equipped pet matches the league/boss source of the area or item.',
     parallelDual: 'Dual pets collect in parallel (slots 18 & 19)',
-    collectionBonusOn: 'Collection bonus (owned pets can upgrade auto-loot profile)',
     thematicOn: 'Thematic league bonus',
     ignoreScrolls: 'Ignore Wisdom & Portal Scrolls by default',
     allowPlayerInstant: 'Allow players to choose pickup mode with /pet instant',
+    autoDepTitle: 'Auto-Deposit to Personal Stash',
+    autoDepDesc: 'Sends eligible pet pickups straight to personal stash (confirmed priorities → affinity → ordinary personal tab). Gold always goes to account balance.',
+    autoDepEnabled: 'Enable Auto-Deposit',
+    autoDepAllowSsf: 'Allow in SSF',
+    autoDepRequireOptIn: 'Require player opt-in (/pet deposit)',
+    autoDepNormalTab: 'Fallback to ordinary personal tab when no affinity tab fits',
+    autoDepFallback: 'When stash is full',
+    autoDepFbInv: 'To inventory (else ground)',
+    autoDepFbGround: 'Leave on ground',
+    autoDepTelTitle: 'Session telemetry:',
+    autoDepTelDeposited: (items, units) => `Deposited: ${items} (${units} pcs)`,
+    autoDepTelFbInv: n => `To inventory: ${n}`,
+    autoDepTelFbGround: n => `Left on ground: ${n}`,
+    autoDepTierToggle: 'Enable tier',
+    autoDepLootOffTip: 'Disabled in this tier base auto-loot — will not auto-deposit',
     noPetTitle: 'No-Pet Profile',
     noPetDesc: 'Explicit profile used when no pet is equipped (strictly separate from T0!).',
+    noPetAutoDepNote: 'Auto-deposit to personal stash is unavailable without an equipped pet.',
     noPetBadge: 'No pet',
     noPetRange: 'Range (5–120)',
     noPetSpeed: 'Speed (×)',
     noPetInstant: 'Instant pickup',
     tiersTitle: 'Pet Profiles T0 (Best) → T6 (Base)',
-    tiersHlp: 'Equipped pet tier comes from the unified T0–T6 cosmetic scale. When collection bonus is enabled, owned pet milestones can upgrade the effective auto-loot profile.',
-    ownVsCollectionNote: 'Role separation: equipped pet own tier (T0–T6) identifies the pet and prepares future auto-deposit (P3.2), while effective auto-loot profile also applies any collection bonus.',
+    tiersHlp: 'Pet price thresholds are configured independently from other cosmetics (manual per-pet overrides retain highest priority). Auto-loot and auto-deposit follow strictly the equipped pet tier.',
     thTier: 'Tier',
-    thMinVal: 'Price Threshold (Unified)',
-    thMinPets: 'Collection Bonus (Pets)',
+    thMinVal: 'Pet Min Price',
     thRange: 'Range',
     thSpeed: 'Speed (×)',
     thInst: 'Instant',
     thCats: 'Loot Categories',
+    thAutoDep: 'Auto-Deposit',
     tierNames: [
       'T0 · Mythic',
       'T1 · Uber',
@@ -518,12 +558,14 @@ const COSM_I18N = {
     ],
     tierShort: ['T0', 'T1', 'T2', 'T3', 'T4', 'T5', 'T6'],
     petTierAll: 'All Tiers (T0–T6)',
-    petTierDistTitle: 'Catalog pets across unified T0–T6 scale:',
+    petTierDistTitle: 'Catalog pets across independent T0–T6 pet scale:',
     petTierCollects: 'Collects:',
     freeTitle: 'Free Mode Settings (any equipped pet)',
     freeRange: 'Pickup Range (5–120)',
     freeSpeed: 'Pet Speed (×)',
     freeInstant: 'Instant pickup',
+    freeAutoDep: 'Auto-Deposit (Free Mode)',
+    freeAutoDepOn: 'Enable auto-deposit in Free Mode',
     cats: {
       gold: 'Gold',
       basicCurrency: 'Basic Currency',
@@ -537,6 +579,16 @@ const COSM_I18N = {
       uniques: 'Uniques',
       rareJewels: 'Rare Jewels'
     },
+    adCats: {
+      currency: 'Currency',
+      essences: 'Essences',
+      divinationCards: 'Div. Cards',
+      scarabs: 'Scarabs',
+      fragments: 'Fragments',
+      maps: 'Maps',
+      uniques: 'Uniques',
+      rares: 'Rares'
+    },
     accSelect: 'Account:',
     refreshAccs: 'Refresh',
     grantAll: 'Grant All',
@@ -545,8 +597,8 @@ const COSM_I18N = {
     kpiHo: 'Hideouts',
     kpiPets: 'Pets',
     kpiBoxes: 'Boxes',
-    kpiTier: 'Auto-Loot Tier',
-    kpiOwnEffFmt: (own, eff) => own === null ? 'No pet' : (eff !== null && eff !== own ? `Own T${own} → Eff. T${eff}` : `T${own}`),
+    kpiTier: 'Pet Tier',
+    kpiTierFmt: tier => tier === null ? 'No pet' : `T${tier}`,
     colSearchPh: 'Search "where to farm" by name, kind, or source...',
     filtAll: 'All',
     filtPets: 'Pets only',
@@ -608,6 +660,24 @@ const CAT_FIELDS = [
   'gold', 'basicCurrency', 'splinters', 'essences', 'divinationCards',
   'scarabs', 'fragments', 'specialCurrency', 'maps', 'uniques', 'rareJewels'
 ];
+
+const AUTO_DEPOSIT_FIELDS = [
+  'currency', 'essences', 'divinationCards', 'scarabs',
+  'fragments', 'maps', 'uniques', 'rares'
+];
+
+const AUTO_DEPOSIT_LOOT_DEPS = {
+  currency: ['basicCurrency', 'splinters', 'specialCurrency'],
+  essences: ['essences'],
+  divinationCards: ['divinationCards'],
+  scarabs: ['scarabs'],
+  fragments: ['fragments'],
+  maps: ['maps'],
+  uniques: ['uniques'],
+  rares: ['rareJewels']
+};
+
+const DEFAULT_PET_MIN_PRICES = [550, 400, 280, 200, 150, 100, 1];
 
 const PRICELESS_GROUP_KEYS = [
   'race', 'challenge', 'supporter_prestige', 'kirac_vault', 'core_supporter',
@@ -761,14 +831,19 @@ function applyLangCosmetics() {
     lblCProgMode: ct.progMode, optCProgTiered: ct.progTiered, optCProgFree: ct.progFree,
     lblCPickupMode: ct.pickupMode, optCPickupWalk: ct.pickupWalk, optCPickupInstant: ct.pickupInstant,
     lblCThematicBonus: ct.thematicBonus, lblCThemRangeShort: ct.themRangeShort, lblCThemSpeedShort: ct.themSpeedShort, hlpCThematicBonus: ct.thematicBonusHlp,
-    lblCParallelDual: ct.parallelDual, lblCCollectionBonusOn: ct.collectionBonusOn, lblCThematicOn: ct.thematicOn,
+    lblCParallelDual: ct.parallelDual, lblCThematicOn: ct.thematicOn,
     lblCIgnoreScrolls: ct.ignoreScrolls, lblCAllowPlayerInstant: ct.allowPlayerInstant,
-    lblCNoPetTitle: ct.noPetTitle, hlpCNoPetDesc: ct.noPetDesc, badgeCNoPet: ct.noPetBadge,
+    lblCAutoDepTitle: ct.autoDepTitle, hlpCAutoDepDesc: ct.autoDepDesc, lblCAutoDepEnabled: ct.autoDepEnabled,
+    lblCAutoDepAllowSsf: ct.autoDepAllowSsf, lblCAutoDepRequireOptIn: ct.autoDepRequireOptIn,
+    lblCAutoDepNormalTab: ct.autoDepNormalTab, lblCAutoDepFallback: ct.autoDepFallback,
+    optCAutoDepFbInv: ct.autoDepFbInv, optCAutoDepFbGround: ct.autoDepFbGround,
+    lblCNoPetTitle: ct.noPetTitle, hlpCNoPetDesc: ct.noPetDesc, hlpCNoPetAutoDep: ct.noPetAutoDepNote, badgeCNoPet: ct.noPetBadge,
     lblCNoPetRange: ct.noPetRange, lblCNoPetSpeed: ct.noPetSpeed, lblCNoPetInstant: ct.noPetInstant, lblCNoPetCats: ct.thCats,
-    lblCTiersTitle: ct.tiersTitle, hlpCTiers: ct.tiersHlp, hlpCOwnVsCollection: ct.ownVsCollectionNote,
-    thCTier: ct.thTier, thCMinVal: ct.thMinVal, thCMinPets: ct.thMinPets,
-    thCRange: ct.thRange, thCSpeed: ct.thSpeed, thCInst: ct.thInst, thCCats: ct.thCats,
+    lblCTiersTitle: ct.tiersTitle, hlpCTiers: ct.tiersHlp,
+    thCTier: ct.thTier, thCMinVal: ct.thMinVal,
+    thCRange: ct.thRange, thCSpeed: ct.thSpeed, thCInst: ct.thInst, thCCats: ct.thCats, thCAutoDep: ct.thAutoDep,
     lblCFreeTitle: ct.freeTitle, lblCFreeRange: ct.freeRange, lblCFreeSpeed: ct.freeSpeed, lblCFreeInstant: ct.freeInstant, lblCFreeCats: ct.thCats,
+    lblCFreeAutoDep: ct.freeAutoDep, lblCFreeAutoDepOn: ct.freeAutoDepOn,
     lblCAccSelect: ct.accSelect, btnCRefreshAccs: ct.refreshAccs, btnCGrantAll: ct.grantAll, btnCResetAcc: ct.resetAcc,
     optCFiltAll: ct.filtAll, optCFiltPets: ct.filtPets, optCFiltOwned: ct.filtOwned,
     optCFiltMissing: ct.filtMissing, optCFiltHideouts: ct.filtHideouts, optCFiltBoxes: ct.filtBoxes,
@@ -822,6 +897,8 @@ function applyLangCosmetics() {
     renderCosmNoPetCats();
     renderCosmTiersTable();
     renderCosmFreeCats();
+    renderCosmFreeAutoDepCats();
+    renderAutoDepositTelemetry();
     recalcLiveTiers();
     if (catLastData) renderCatalogBrowserRows(catLastData);
   }
@@ -921,10 +998,15 @@ function populateCosmeticsForm() {
   $('cThemRangePct').value = p.thematicRangeBonusPct ?? 25;
   $('cThemSpeedPct').value = p.thematicSpeedBonusPct ?? 35;
   $('cParallelDual').checked = p.parallelDualPets !== false;
-  $('cCollectionBonusOn').checked = p.collectionBonusEnabled !== false;
   $('cThematicOn').checked = p.thematicBonusEnabled !== false;
   $('cIgnoreScrolls').checked = p.ignoreScrollsByDefault !== false;
   $('cAllowPlayerInstant').checked = !!p.allowPlayerInstantToggle;
+
+  $('cAutoDepEnabled').checked = !!p.autoDepositEnabled;
+  $('cAutoDepAllowSsf').checked = !!p.autoDepositAllowInSsf;
+  $('cAutoDepRequireOptIn').checked = p.autoDepositRequirePlayerOptIn !== false;
+  $('cAutoDepNormalTab').checked = p.autoDepositNormalTabFallback !== false;
+  $('cAutoDepFallback').value = p.autoDepositFallback === 'ground' ? 'ground' : 'inventory';
 
   $('cNoPetRange').value = np.range ?? 20;
   $('cNoPetSpeed').value = np.speedMultiplier ?? 1.0;
@@ -933,6 +1015,7 @@ function populateCosmeticsForm() {
   $('cFreeRange').value = fm.range ?? 60;
   $('cFreeSpeed').value = fm.speedMultiplier ?? 2.5;
   $('cFreeInstant').checked = !!fm.allowInstant;
+  $('cFreeAutoDepOn').checked = !!fm.autoDeposit?.enabled;
 
   updateProgModeVisibility();
   renderTierRulesTable();
@@ -946,6 +1029,8 @@ function populateCosmeticsForm() {
   renderCosmNoPetCats();
   renderCosmTiersTable();
   renderCosmFreeCats();
+  renderCosmFreeAutoDepCats();
+  renderAutoDepositTelemetry();
   recalcLiveTiers();
   syncCosmDisabledStates();
 }
@@ -1045,17 +1130,45 @@ function syncCosmDisabledStates() {
   if (petsEl) {
     const petsOn = !!petsEl.checked;
     const themOn = $('cThematicOn') ? !!$('cThematicOn').checked : true;
+    const adOn = $('cAutoDepEnabled') ? !!$('cAutoDepEnabled').checked : false;
 
     setContainerControlsEnabled($('cPetsCardBody'), petsOn);
+    setContainerControlsEnabled($('cAutoDepositCard'), petsOn);
     setContainerControlsEnabled($('cNoPetCard'), petsOn);
     setContainerControlsEnabled($('cTiersCard'), petsOn);
     setContainerControlsEnabled($('cFreeModeCard'), petsOn);
 
     if (petsOn) {
       setContainerControlsEnabled($('cThemBonusField'), themOn);
+      if ($('cAutoDepEnabled')) $('cAutoDepEnabled').disabled = false;
+      setContainerControlsEnabled($('cAutoDepBody'), adOn);
+
+      document.querySelectorAll('#cTiersBody .cosm-ad-cell').forEach(cell => {
+        const tierToggle = cell.querySelector('[data-ad-en]');
+        const tierAdOn = adOn && !!tierToggle?.checked;
+        cell.classList.toggle('cosm-is-off', !adOn);
+        if (tierToggle) tierToggle.disabled = !adOn;
+        cell.querySelectorAll('[data-ad-cat]').forEach(cb => {
+          cb.disabled = !tierAdOn;
+        });
+        cell.querySelector('.cosm-ad-cats')?.classList.toggle('cosm-is-off', adOn && !tierAdOn);
+      });
+
+      const freeAdWrap = $('cFreeAutoDepWrap');
+      if (freeAdWrap) {
+        const freeAdOn = adOn && !!$('cFreeAutoDepOn')?.checked;
+        freeAdWrap.classList.toggle('cosm-is-off', !adOn);
+        if ($('cFreeAutoDepOn')) $('cFreeAutoDepOn').disabled = !adOn;
+        freeAdWrap.querySelectorAll('[data-freeadcat]').forEach(cb => {
+          cb.disabled = !freeAdOn;
+        });
+      }
     } else {
       $('cThemBonusField')?.classList.remove('cosm-is-off');
+      $('cAutoDepBody')?.classList.remove('cosm-is-off');
+      document.querySelectorAll('#cTiersBody .cosm-ad-cell').forEach(c => c.classList.remove('cosm-is-off'));
     }
+    syncAutoDepositRowIntersections();
   }
 
   syncAccountActions();
@@ -1132,7 +1245,23 @@ function currentPricelessTiersDraft() {
   return out;
 }
 
-function resolveTierLocal(value, kind, shopTagId, shopTagGroup, isBox, isServiceExcluded, rules, pricelessMap, defaultBoxTier, itemOverrideVal) {
+function currentPetMinPricesDraft() {
+  const saved = cosmConfig?.pets?.profiles || [];
+  const prices = [];
+  for (let i = 0; i < 7; i++) {
+    const el = document.querySelector(`#cTiersBody [data-pet-min-price="${i}"]`);
+    const fallback = (saved[i] && typeof saved[i].minPrice === 'number' && saved[i].minPrice >= 0)
+      ? saved[i].minPrice
+      : DEFAULT_PET_MIN_PRICES[i];
+    const val = el && Number.isFinite(el.valueAsNumber)
+      ? Math.max(i === 6 ? 1 : 0, Math.round(el.valueAsNumber))
+      : fallback;
+    prices.push(val);
+  }
+  return prices;
+}
+
+function resolveTierLocal(value, kind, shopTagId, shopTagGroup, isBox, isServiceExcluded, rules, pricelessMap, defaultBoxTier, itemOverrideVal, isPet = false, petMinPrices = null) {
   if (itemOverrideVal) {
     if (itemOverrideVal === 'exclude') return { tier: null, excluded: true, origin: 'manual_item' };
     const t = parseTierNum(itemOverrideVal);
@@ -1158,6 +1287,13 @@ function resolveTierLocal(value, kind, shopTagId, shopTagGroup, isBox, isService
     if (raw === 'exclude') return { tier: null, excluded: true, origin: 'excluded' };
     const t = parseTierNum(raw);
     return { tier: t !== null ? t : 4, excluded: false, origin: grp === 'unknown' ? 'fallback' : 'shoptag' };
+  }
+  if (isPet || String(kind || '').toLowerCase() === 'pet') {
+    const pp = petMinPrices || currentPetMinPricesDraft();
+    for (let i = 0; i < 7; i++) {
+      if (value >= pp[i]) return { tier: i, excluded: false, origin: 'price' };
+    }
+    return { tier: 6, excluded: false, origin: 'price' };
   }
   for (let i = 0; i < 7; i++) {
     if (value >= rules[i].minValue) return { tier: i, excluded: false, origin: 'price' };
@@ -1238,6 +1374,7 @@ function recalcLiveTiers() {
   if (!cosmConfig || !cosmCatalog) return;
   const ct = COSM_T();
   const rules = currentTierRulesDraft();
+  const petMinPrices = currentPetMinPricesDraft();
   const pricelessMap = currentPricelessTiersDraft();
   const rollMode = $('cRollMode')?.value === 'legacy' ? 'legacy' : 'tiered';
   const defaultBoxTier = parseTierNum($('cMbDefaultTier')?.value) ?? 2;
@@ -1263,7 +1400,7 @@ function recalcLiveTiers() {
     const isBox = (flags & 4) !== 0;
     const dropBase = (flags & 8) !== 0;
     const isService = (flags & 16) !== 0;
-    const res = resolveTierLocal(val, kind, tagId, grp, isBox, isService, rules, pricelessMap, defaultBoxTier, '');
+    const res = resolveTierLocal(val, kind, tagId, grp, isBox, isService, rules, pricelessMap, defaultBoxTier, '', isPet, petMinPrices);
     if (res.excluded || res.tier === null) {
       excludedCount += cnt;
     } else {
@@ -1286,8 +1423,8 @@ function recalcLiveTiers() {
     const isBox = (meta.flags & 4) !== 0;
     const dropBase = (meta.flags & 8) !== 0;
     const isService = (meta.flags & 16) !== 0;
-    const baseRes = resolveTierLocal(meta.value, meta.kind, meta.shopTagId, meta.shopTagGroup, isBox, isService, rules, pricelessMap, defaultBoxTier, '');
-    const ovRes = resolveTierLocal(meta.value, meta.kind, meta.shopTagId, meta.shopTagGroup, isBox, isService, rules, pricelessMap, defaultBoxTier, ovVal);
+    const baseRes = resolveTierLocal(meta.value, meta.kind, meta.shopTagId, meta.shopTagGroup, isBox, isService, rules, pricelessMap, defaultBoxTier, '', isPet, petMinPrices);
+    const ovRes = resolveTierLocal(meta.value, meta.kind, meta.shopTagId, meta.shopTagGroup, isBox, isService, rules, pricelessMap, defaultBoxTier, ovVal, isPet, petMinPrices);
     if (baseRes.tier === ovRes.tier && baseRes.excluded === ovRes.excluded) continue;
 
     if (baseRes.excluded || baseRes.tier === null) excludedCount = Math.max(0, excludedCount - 1);
@@ -1331,11 +1468,10 @@ function recalcLiveTiers() {
     const barEl = document.querySelector(`#cTierRulesBody [data-tsys-bar="${i}"]`);
     if (barEl) barEl.style.width = `${Math.min(100, Math.max(pcts[i] > 0 ? 2 : 0, pcts[i])).toFixed(1)}%`;
 
-    // Mirror unified price thresholds in the Pets & Auto-Loot 7-tier table
-    const mirrorEl = document.querySelector(`#cTiersBody [data-pet-price-mirror="${i}"]`);
-    if (mirrorEl) {
-      const hi = i > 0 ? rules[i - 1].minValue - 1 : null;
-      mirrorEl.textContent = i === 0 ? `≥ ${rules[0].minValue}` : `${rules[i].minValue}–${Math.max(rules[i].minValue, hi)}`;
+    const rangeSub = document.querySelector(`#cTiersBody [data-pet-range-lbl="${i}"]`);
+    if (rangeSub) {
+      const hi = i > 0 ? petMinPrices[i - 1] - 1 : null;
+      rangeSub.textContent = i === 0 ? `≥ ${petMinPrices[0]}` : `${petMinPrices[i]}–${Math.max(petMinPrices[i], hi)}`;
     }
   }
 
@@ -1548,6 +1684,7 @@ function renderCatalogBrowserRows(data) {
   const ct = COSM_T();
   const catalogRu = lang === 'ru' ? COSM_CATALOG_RU : null;
   const rules = currentTierRulesDraft();
+  const petMinPrices = currentPetMinPricesDraft();
   const pricelessMap = currentPricelessTiersDraft();
   const defaultBoxTier = parseTierNum($('cMbDefaultTier')?.value) ?? 2;
 
@@ -1566,7 +1703,7 @@ function renderCatalogBrowserRows(data) {
     const isServiceExcl = it.origin === 'excluded' && !manualVal && !draftKindOverrides[it.kind] && !draftShopTagOverrides[it.shopTagId];
     const resolved = resolveTierLocal(
       it.value, it.kind, it.shopTagId, it.shopTagGroup,
-      it.isMysteryBox, isServiceExcl, rules, pricelessMap, defaultBoxTier, manualVal
+      it.isMysteryBox, isServiceExcl, rules, pricelessMap, defaultBoxTier, manualVal, !!it.isPet, petMinPrices
     );
     const kindText = catalogRu?.itemKindMap?.[it.kind] || it.kind;
 
@@ -1695,18 +1832,76 @@ function renderCosmNoPetCats() {
   ));
 }
 
+function renderAutoDepositTelemetry() {
+  const host = $('cAutoDepTelemetry');
+  if (!host) return;
+  const ct = COSM_T();
+  const tel = cosmCatalog?.autoDepositTelemetry || { depositedItems: 0, depositedUnits: 0, fallbackInventory: 0, fallbackGround: 0, byCategory: {} };
+  const chips = [
+    mkEl('span', { className: 'cosm-ad-stat-chip is-ok', text: ct.autoDepTelDeposited(tel.depositedItems || 0, tel.depositedUnits || 0) }),
+    mkEl('span', { className: 'cosm-ad-stat-chip', text: ct.autoDepTelFbInv(tel.fallbackInventory || 0) }),
+    mkEl('span', { className: 'cosm-ad-stat-chip', text: ct.autoDepTelFbGround(tel.fallbackGround || 0) })
+  ];
+  const byCat = tel.byCategory || {};
+  const catMap = [
+    ['currency', 'currency'], ['essences', 'essences'], ['divination_cards', 'divinationCards'],
+    ['scarabs', 'scarabs'], ['fragments', 'fragments'], ['maps', 'maps'], ['uniques', 'uniques'], ['rares', 'rares']
+  ];
+  for (const [apiKey, uiKey] of catMap) {
+    const cnt = byCat[apiKey] || 0;
+    if (cnt > 0) {
+      chips.push(mkEl('span', { className: 'cosm-ad-stat-chip is-cat', text: `${ct.adCats[uiKey]}: ${cnt}` }));
+    }
+  }
+  host.replaceChildren(
+    mkEl('span', { className: 'cosm-ad-tel-lbl', text: ct.autoDepTelTitle }),
+    ...chips
+  );
+}
+
+function syncAutoDepositRowIntersections() {
+  const ct = COSM_T();
+  for (let i = 0; i < 7; i++) {
+    const row = document.querySelector(`#cTiersBody tr[data-pet-row="${i}"]`);
+    if (!row) continue;
+    const lootMap = {};
+    row.querySelectorAll('[data-tcat]').forEach(cb => { lootMap[cb.dataset.tcat] = !!cb.checked; });
+    row.querySelectorAll('[data-ad-cat]').forEach(cb => {
+      const adKey = cb.dataset.adCat;
+      const deps = AUTO_DEPOSIT_LOOT_DEPS[adKey] || [];
+      const baseLootOn = deps.some(k => !!lootMap[k]);
+      const lbl = cb.closest('.chk-label');
+      if (lbl) {
+        lbl.classList.toggle('is-loot-off', !baseLootOn);
+        lbl.title = baseLootOn ? '' : ct.autoDepLootOffTip;
+      }
+    });
+  }
+  const freeLoot = {};
+  document.querySelectorAll('#cFreeCatsGrid [data-freecat]').forEach(cb => { freeLoot[cb.dataset.freecat] = !!cb.checked; });
+  document.querySelectorAll('#cFreeAutoDepCatsGrid [data-freeadcat]').forEach(cb => {
+    const deps = AUTO_DEPOSIT_LOOT_DEPS[cb.dataset.freeadcat] || [];
+    const baseLootOn = deps.some(k => !!freeLoot[k]);
+    const lbl = cb.closest('.chk-label');
+    if (lbl) {
+      lbl.classList.toggle('is-loot-off', !baseLootOn);
+      lbl.title = baseLootOn ? '' : ct.autoDepLootOffTip;
+    }
+  });
+}
+
 function renderCosmTiersTable() {
   const body = $('cTiersBody');
   if (!body || !cosmConfig) return;
   const ct = COSM_T();
   const profiles = cosmConfig?.pets?.profiles || [];
-  const rules = currentTierRulesDraft();
 
   const rows = [];
   for (let i = 0; i < 7; i++) {
     const t = profiles[i] || {};
-    const hi = i > 0 ? rules[i - 1].minValue - 1 : null;
-    const priceRangeTxt = i === 0 ? `≥ ${rules[0].minValue}` : `${rules[i].minValue}–${Math.max(rules[i].minValue, hi)}`;
+    const minPriceVal = (typeof t.minPrice === 'number' && t.minPrice >= 0) ? t.minPrice : DEFAULT_PET_MIN_PRICES[i];
+    const ad = t.autoDeposit || { enabled: i === 0, currency: true, essences: true, divinationCards: true, scarabs: true, fragments: true, maps: true, uniques: true, rares: false };
+
     const catsWrap = mkEl('div', { className: 'cosm-tier-cats' },
       ...CAT_FIELDS.map(cf =>
         mkEl('label', { className: 'chk-label' },
@@ -1715,18 +1910,47 @@ function renderCosmTiersTable() {
         )
       )
     );
-    const minPetsDis = i === 6 ? { disabled: true, dataset: { tier: i, tfield: 'minOwnedPets', alwaysDisabled: '1' } } : { dataset: { tier: i, tfield: 'minOwnedPets' } };
-    rows.push(mkEl('tr', null,
+
+    const adToggle = mkEl('label', { className: 'chk-label cosm-ad-tier-toggle' },
+      mkEl('input', { type: 'checkbox', className: 'bs-toggle', checked: !!ad.enabled, dataset: { tier: i, adEn: '1' } }),
+      mkEl('span', { text: ct.autoDepTierToggle })
+    );
+    const adCatsWrap = mkEl('div', { className: 'cosm-ad-cats' },
+      ...AUTO_DEPOSIT_FIELDS.map(af =>
+        mkEl('label', { className: 'chk-label' },
+          mkEl('input', { type: 'checkbox', checked: !!ad[af], dataset: { tier: i, adCat: af } }),
+          mkEl('span', { text: ct.adCats[af] })
+        )
+      )
+    );
+    const adCell = mkEl('td', null, mkEl('div', { className: 'cosm-ad-cell' }, adToggle, adCatsWrap));
+
+    const priceInp = mkEl('input', {
+      type: 'number',
+      className: 'input-sm cosm-tier-num w-val',
+      value: minPriceVal,
+      attrs: { min: i === 6 ? '1' : '0', max: '100000', 'aria-label': `${ct.tierNames[i]} — ${ct.thMinVal}` },
+      dataset: { tier: i, petMinPrice: i }
+    });
+    const priceCell = mkEl('td', null,
+      mkEl('div', { className: 'cosm-pet-price-cell' },
+        priceInp,
+        mkEl('span', { className: 'cosm-pet-range-sub', dataset: { petRangeLbl: i }, text: '' })
+      )
+    );
+
+    rows.push(mkEl('tr', { dataset: { petRow: i } },
       mkEl('td', { className: 'cosm-tier-name' }, mkTierBadge(i, false, true)),
-      mkEl('td', { className: 'cosm-tier-price-mirror', dataset: { petPriceMirror: i }, text: priceRangeTxt }),
-      mkEl('td', null, mkEl('input', { type: 'number', className: 'input-sm cosm-tier-num w-pets', value: t.minOwnedPets ?? 0, attrs: { min: '0', max: '1000' }, ...minPetsDis })),
-      mkEl('td', null, mkEl('input', { type: 'number', className: 'input-sm cosm-tier-num w-rng', value: t.range ?? 35, attrs: { min: '5', max: '120' }, dataset: { tier: i, tfield: 'range' } })),
-      mkEl('td', null, mkEl('input', { type: 'number', className: 'input-sm cosm-tier-num w-spd', value: t.speedMultiplier ?? 1.5, attrs: { step: '0.01', min: '0.25', max: '10' }, dataset: { tier: i, tfield: 'speedMultiplier' } })),
-      mkEl('td', { className: 'cosm-tier-inst' }, mkEl('input', { type: 'checkbox', checked: !!t.allowInstant, dataset: { tier: i, tfield: 'allowInstant' } })),
-      mkEl('td', null, catsWrap)
+      priceCell,
+      mkEl('td', null, mkEl('input', { type: 'number', className: 'input-sm cosm-tier-num w-rng', value: t.range ?? 35, attrs: { min: '5', max: '120', 'aria-label': `${ct.tierNames[i]} — ${ct.thRange}` }, dataset: { tier: i, tfield: 'range' } })),
+      mkEl('td', null, mkEl('input', { type: 'number', className: 'input-sm cosm-tier-num w-spd', value: t.speedMultiplier ?? 1.5, attrs: { step: '0.01', min: '0.25', max: '10', 'aria-label': `${ct.tierNames[i]} — ${ct.thSpeed}` }, dataset: { tier: i, tfield: 'speedMultiplier' } })),
+      mkEl('td', { className: 'cosm-tier-inst' }, mkEl('input', { type: 'checkbox', checked: !!t.allowInstant, attrs: { 'aria-label': `${ct.tierNames[i]} — ${ct.thInst}` }, dataset: { tier: i, tfield: 'allowInstant' } })),
+      mkEl('td', null, catsWrap),
+      adCell
     ));
   }
   body.replaceChildren(...rows);
+  syncAutoDepositRowIntersections();
 }
 
 function renderCosmFreeCats() {
@@ -1738,6 +1962,19 @@ function renderCosmFreeCats() {
     mkEl('label', { className: 'chk-label' },
       mkEl('input', { type: 'checkbox', checked: !!fm[cf], dataset: { freecat: cf } }),
       mkEl('span', { text: ct.cats[cf] })
+    )
+  ));
+}
+
+function renderCosmFreeAutoDepCats() {
+  const host = $('cFreeAutoDepCatsGrid');
+  if (!host || !cosmConfig) return;
+  const ct = COSM_T();
+  const ad = cosmConfig?.pets?.freeMode?.autoDeposit || {};
+  host.replaceChildren(...AUTO_DEPOSIT_FIELDS.map(af =>
+    mkEl('label', { className: 'chk-label' },
+      mkEl('input', { type: 'checkbox', checked: !!ad[af], dataset: { freeadcat: af } }),
+      mkEl('span', { text: ct.adCats[af] })
     )
   ));
 }
@@ -1820,32 +2057,54 @@ function readCosmeticsFromForm() {
   const noPet = {
     ...(prev.pets?.noPet || {}),
     tier: null,
-    minOwnedPets: 0,
+    minPrice: 0,
     range: $('cNoPetRange').valueAsNumber,
     speedMultiplier: $('cNoPetSpeed').valueAsNumber,
-    allowInstant: $('cNoPetInstant').checked
+    allowInstant: $('cNoPetInstant').checked,
+    autoDeposit: { enabled: false, currency: false, essences: false, divinationCards: false, scarabs: false, fragments: false, maps: false, uniques: false, rares: false }
   };
   document.querySelectorAll('#cNoPetCatsGrid [data-nopetcat]').forEach(el => {
     noPet[el.dataset.nopetcat] = el.checked;
   });
 
-  const profiles = Array.from({ length: 7 }, (_, idx) => ({ ...(prev.pets?.profiles?.[idx] || {}), tier: idx }));
+  const petPrices = currentPetMinPricesDraft();
+  const profiles = Array.from({ length: 7 }, (_, idx) => ({
+    ...(prev.pets?.profiles?.[idx] || {}),
+    tier: idx,
+    minPrice: petPrices[idx],
+    autoDeposit: {
+      ...(prev.pets?.profiles?.[idx]?.autoDeposit || {}),
+      enabled: idx === 0,
+      currency: true, essences: true, divinationCards: true, scarabs: true, fragments: true, maps: true, uniques: true, rares: false
+    }
+  }));
   document.querySelectorAll('#cTiersBody [data-tier]').forEach(el => {
     const idx = parseInt(el.dataset.tier, 10);
     if (!profiles[idx]) return;
     if (el.dataset.tcat) profiles[idx][el.dataset.tcat] = el.checked;
+    else if (el.dataset.petMinPrice !== undefined) profiles[idx].minPrice = el.valueAsNumber;
+    else if (el.dataset.adEn !== undefined) profiles[idx].autoDeposit.enabled = el.checked;
+    else if (el.dataset.adCat) profiles[idx].autoDeposit[el.dataset.adCat] = el.checked;
     else if (el.dataset.tfield === 'allowInstant') profiles[idx].allowInstant = el.checked;
     else if (el.dataset.tfield === 'speedMultiplier') profiles[idx].speedMultiplier = el.valueAsNumber;
     else if (el.dataset.tfield) profiles[idx][el.dataset.tfield] = el.valueAsNumber;
   });
 
+  const freeAutoDep = {
+    enabled: !!$('cFreeAutoDepOn')?.checked,
+    currency: false, essences: false, divinationCards: false, scarabs: false, fragments: false, maps: false, uniques: false, rares: false
+  };
+  document.querySelectorAll('#cFreeAutoDepCatsGrid [data-freeadcat]').forEach(el => {
+    freeAutoDep[el.dataset.freeadcat] = el.checked;
+  });
   const freeMode = {
     ...(prev.pets?.freeMode || {}),
     tier: null,
-    minOwnedPets: 0,
+    minPrice: 0,
     range: $('cFreeRange').valueAsNumber,
     speedMultiplier: $('cFreeSpeed').valueAsNumber,
-    allowInstant: $('cFreeInstant').checked
+    allowInstant: $('cFreeInstant').checked,
+    autoDeposit: freeAutoDep
   };
   document.querySelectorAll('#cFreeCatsGrid [data-freecat]').forEach(el => {
     freeMode[el.dataset.freecat] = el.checked;
@@ -1858,7 +2117,11 @@ function readCosmeticsFromForm() {
     allowPlayerInstantToggle: $('cAllowPlayerInstant').checked,
     parallelDualPets: $('cParallelDual').checked,
     ignoreScrollsByDefault: $('cIgnoreScrolls').checked,
-    collectionBonusEnabled: $('cCollectionBonusOn').checked,
+    autoDepositEnabled: $('cAutoDepEnabled').checked,
+    autoDepositAllowInSsf: $('cAutoDepAllowSsf').checked,
+    autoDepositRequirePlayerOptIn: $('cAutoDepRequireOptIn').checked,
+    autoDepositFallback: $('cAutoDepFallback').value === 'ground' ? 'ground' : 'inventory',
+    autoDepositNormalTabFallback: $('cAutoDepNormalTab').checked,
     thematicBonusEnabled: $('cThematicOn').checked,
     thematicRangeBonusPct: $('cThemRangePct').valueAsNumber,
     thematicSpeedBonusPct: $('cThemSpeedPct').valueAsNumber,
@@ -2028,10 +2291,9 @@ function renderAccountStats(st) {
   if (!st) return;
   const ct = COSM_T();
   const ownTier = st.ownTier === undefined ? null : st.ownTier;
-  const effTier = st.effectiveTier === undefined ? null : st.effectiveTier;
   const tierText = st.autoLootEnabled === false ? ct.disabled
     : st.isOnline === false && !dropsEnabled() ? ct.noTier
-    : ct.kpiOwnEffFmt(ownTier, effTier);
+    : ct.kpiTierFmt(ownTier);
   const cards = [
     [ct.progress + ' · ' + ct.kpiCosm, `${st.ownedCosmetics} / ${st.totalCosmetics}`],
     [ct.progress + ' · ' + ct.kpiHo, `${st.ownedHideouts} / ${st.totalHideouts}`],
@@ -2153,8 +2415,26 @@ function wireCosmeticsEvents() {
   $('cMbDefaultTier').onchange = () => { renderMbTable(); recalcLiveTiers(); if (catLastData) renderCatalogBrowserRows(catLastData); };
   $('cFpbEnabled').onchange = syncCosmDisabledStates;
   $('cPetsEnabled').onchange = syncCosmDisabledStates;
+  $('cAutoDepEnabled').onchange = syncCosmDisabledStates;
+  $('cFreeAutoDepOn').onchange = syncCosmDisabledStates;
   $('cThematicOn').onchange = syncCosmDisabledStates;
   $('cProgMode').onchange = updateProgModeVisibility;
+
+  $('cTiersBody')?.addEventListener('input', e => {
+    if (e.target.matches('[data-pet-min-price]')) {
+      recalcLiveTiers();
+      if (catLastData) renderCatalogBrowserRows(catLastData);
+    }
+  });
+  $('cTiersBody')?.addEventListener('change', e => {
+    if (e.target.matches('[data-ad-en]')) {
+      syncCosmDisabledStates();
+    } else if (e.target.matches('[data-tcat], [data-ad-cat]')) {
+      syncAutoDepositRowIntersections();
+    }
+  });
+  $('cFreeCatsGrid')?.addEventListener('change', syncAutoDepositRowIntersections);
+  $('cFreeAutoDepCatsGrid')?.addEventListener('change', syncAutoDepositRowIntersections);
 
   $('cTierRulesBody')?.addEventListener('input', () => {
     recalcLiveTiers();

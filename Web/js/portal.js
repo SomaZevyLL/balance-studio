@@ -251,12 +251,26 @@
       cPetTierAll: 'Все тиры',
       cPetTierShort: ['T0', 'T1', 'T2', 'T3', 'T4', 'T5', 'T6'],
       cPetTierFull: ['T0 · Мифический', 'T1 · Убер', 'T2 · Очень редкий', 'T3 · Редкий', 'T4 · Необычный', 'T5 · Обычный', 'T6 · Базовый'],
-      cPetLegendTitle: 'Единые тиры питомцев T0–T6 и автосбор',
+      cPetLegendTitle: 'Тиры питомцев T0–T6, автосбор и авто-депозит',
       cPetLegendAny: 'Любой пет',
-      cPetLegendPrice: v => `цена ≥ ${v}`,
-      cPetLegendOwned: n => `или ${n} петов`,
+      cPetLegendPrice: v => `цена пета ≥ ${v}`,
       cPetLegendFree: 'Свободный режим: любой надетый питомец собирает все выбранные категории',
       cPetRangeSpeed: (r, s, inst) => `Радиус ${r} · ×${s}${inst ? ' · мгнов.' : ''}`,
+      cAdCats: {
+        currency: 'Валюта', essences: 'Эссенции', divination_cards: 'Гад. карты',
+        scarabs: 'Скарабеи', fragments: 'Фрагменты', maps: 'Карты', uniques: 'Уники', rares: 'Редкие'
+      },
+      cAdOn: 'Авто-депозит: ВКЛ',
+      cAdOff: 'Авто-депозит: ВЫКЛ',
+      cAdTierBadge: 'В сундук:',
+      cAdNoPet: 'Авто-депозит недоступен без питомца',
+      cAdBannerTiers: list => `Активен на тирах: ${list}`,
+      cAdBannerNone: 'Не включён ни на одном тире',
+      cAdBannerSsfOn: 'SSF: разрешён',
+      cAdBannerSsfOff: 'SSF: выкл.',
+      cAdBannerFbInv: 'Полный сундук → инвентарь',
+      cAdBannerFbGround: 'Полный сундук → на земле',
+      cAdBannerCmd: 'Управление в игре: /pet deposit on | off',
       cOriginLabels: {
         price: 'Цена',
         race: 'Гонки',
@@ -604,12 +618,26 @@
       cPetTierAll: 'All tiers',
       cPetTierShort: ['T0', 'T1', 'T2', 'T3', 'T4', 'T5', 'T6'],
       cPetTierFull: ['T0 · Mythic', 'T1 · Uber', 'T2 · Very Rare', 'T3 · Rare', 'T4 · Uncommon', 'T5 · Common', 'T6 · Base'],
-      cPetLegendTitle: 'Unified Pet Tiers T0–T6 & Auto-Loot',
+      cPetLegendTitle: 'Pet Tiers T0–T6, Auto-Loot & Auto-Deposit',
       cPetLegendAny: 'Any pet',
-      cPetLegendPrice: v => `value ≥ ${v}`,
-      cPetLegendOwned: n => `or ${n} pets`,
+      cPetLegendPrice: v => `pet price ≥ ${v}`,
       cPetLegendFree: 'Free mode: any equipped pet collects all configured categories',
       cPetRangeSpeed: (r, s, inst) => `Range ${r} · ×${s}${inst ? ' · instant' : ''}`,
+      cAdCats: {
+        currency: 'Currency', essences: 'Essences', divination_cards: 'Div. Cards',
+        scarabs: 'Scarabs', fragments: 'Fragments', maps: 'Maps', uniques: 'Uniques', rares: 'Rares'
+      },
+      cAdOn: 'Auto-Deposit: ON',
+      cAdOff: 'Auto-Deposit: OFF',
+      cAdTierBadge: 'To stash:',
+      cAdNoPet: 'Auto-deposit unavailable without a pet',
+      cAdBannerTiers: list => `Active tiers: ${list}`,
+      cAdBannerNone: 'Not enabled on any tier',
+      cAdBannerSsfOn: 'SSF: allowed',
+      cAdBannerSsfOff: 'SSF: off',
+      cAdBannerFbInv: 'Full stash → inventory',
+      cAdBannerFbGround: 'Full stash → ground',
+      cAdBannerCmd: 'In-game toggle: /pet deposit on | off',
       cOriginLabels: {
         price: 'Price',
         race: 'Race',
@@ -1521,7 +1549,7 @@
       }
     }
 
-    function render({ items, dropsEnabled, rollMode, allowMysteryBoxes, petsEnabled, petProfiles, petTiers, noPet, tierRules, progressionMode, freeMode, ownTier, effectiveTier }) {
+    function render({ items, dropsEnabled, rollMode, allowMysteryBoxes, petsEnabled, autoDeposit, petProfiles, petTiers, noPet, tierRules, progressionMode, freeMode, ownTier, effectiveTier }) {
       const profiles = petProfiles || petTiers || [];
       let boxesTotal = 0;
       let boxesSaved = 0;
@@ -1595,8 +1623,9 @@
       ];
 
       const tierInfoByNum = new Map(profiles.map(p => [p.tier, p]));
-      const priceRuleByNum = new Map((tierRules || []).map(r => [r.tier, r]));
       const tierCatsText = p => (p?.categories || []).map(k => d.cCats?.[k] || k).join(', ');
+      const adCatsText = p => (p?.autoDeposit?.categories || []).map(k => d.cAdCats?.[k] || k).join(', ');
+      const adGlobal = autoDeposit || { enabled: false, allowInSsf: false, requirePlayerOptIn: true, fallback: 'inventory' };
 
       const searchInput = dm('input', { type: 'search', className: 'mtx-search', placeholder: d.searchPh, attrs: { 'aria-label': d.cThName } });
       const searchIcon = mkSvg('0 0 24 24', [['circle', { cx: 11, cy: 11, r: 7 }], ['path', { d: 'M20 20l-3.5-3.5' }]], 'mtx-search-ico', '2');
@@ -1635,28 +1664,44 @@
       });
 
       const legendGrid = dm('div', { className: 'mtx-pet-legend-grid' });
+      const activeAdTiers = [];
       if (progressionMode === 'free' && freeMode) {
+        const freeAdRow = freeMode.autoDeposit?.enabled
+          ? dm('div', { className: 'mtx-pet-legend-ad' },
+              dm('strong', { text: d.cAdTierBadge + ' ' }),
+              dm('span', { text: adCatsText(freeMode) || '—' })
+            )
+          : null;
+        if (freeMode.autoDeposit?.enabled) activeAdTiers.push(d.cModeFree);
         legendGrid.append(dm('div', { className: 'mtx-pet-legend-item' },
           dm('div', { className: 'mtx-pet-legend-head' },
             dm('span', { className: 'cosm-tier-badge is-t0', text: d.cModeFree }),
             dm('span', { className: 'mtx-card-price', text: d.cPetRangeSpeed(freeMode.range, freeMode.speedMultiplier, freeMode.allowInstant) })
           ),
           dm('div', { className: 'mtx-pet-legend-req', text: d.cPetLegendFree }),
-          dm('div', { className: 'mtx-pet-legend-cats', text: tierCatsText(freeMode) })
+          dm('div', { className: 'mtx-pet-legend-cats', text: tierCatsText(freeMode) }),
+          freeAdRow
         ));
       } else {
         for (const p of profiles) {
-          const rule = priceRuleByNum.get(p.tier);
-          const reqParts = [];
-          if (rule && rule.minValue > 0) reqParts.push(d.cPetLegendPrice(rule.minValue));
-          if (p.minOwnedPets > 0) reqParts.push(d.cPetLegendOwned(p.minOwnedPets));
+          const minPrice = typeof p.minPrice === 'number' && p.minPrice > 0 ? p.minPrice : 0;
+          const reqText = minPrice > 0 ? d.cPetLegendPrice(minPrice) : d.cPetLegendAny;
+          const tierAdOn = Boolean(p.autoDeposit?.enabled);
+          if (tierAdOn) activeAdTiers.push(`T${p.tier}`);
+          const adRow = tierAdOn
+            ? dm('div', { className: 'mtx-pet-legend-ad' },
+                dm('strong', { text: d.cAdTierBadge + ' ' }),
+                dm('span', { text: adCatsText(p) || '—' })
+              )
+            : null;
           legendGrid.append(dm('div', { className: 'mtx-pet-legend-item' },
             dm('div', { className: 'mtx-pet-legend-head' },
               dm('span', { className: `cosm-tier-badge is-t${p.tier}`, text: d.cPetTierFull[p.tier] || `T${p.tier}` }),
               dm('span', { className: 'mtx-card-price', text: d.cPetRangeSpeed(p.range, p.speedMultiplier, p.allowInstant) })
             ),
-            dm('div', { className: 'mtx-pet-legend-req', text: reqParts.length ? reqParts.join(' · ') : d.cPetLegendAny }),
-            dm('div', { className: 'mtx-pet-legend-cats', text: tierCatsText(p) || '—' })
+            dm('div', { className: 'mtx-pet-legend-req', text: reqText }),
+            dm('div', { className: 'mtx-pet-legend-cats', text: tierCatsText(p) || '—' }),
+            adRow
           ));
         }
         if (noPet) {
@@ -1665,12 +1710,21 @@
               dm('span', { className: 'cosm-tier-badge is-nopet', text: d.cNoPetLabel }),
               dm('span', { className: 'mtx-card-price', text: d.cPetRangeSpeed(noPet.range, noPet.speedMultiplier, noPet.allowInstant) })
             ),
-            dm('div', { className: 'mtx-pet-legend-cats', text: tierCatsText(noPet) || '—' })
+            dm('div', { className: 'mtx-pet-legend-cats', text: tierCatsText(noPet) || '—' }),
+            dm('div', { className: 'mtx-pet-legend-ad-off', text: d.cAdNoPet })
           ));
         }
       }
+      const adBanner = dm('div', { className: 'mtx-ad-banner' },
+        dm('span', { className: `mtx-mode-pill ${adGlobal.enabled ? 'is-on' : 'is-off'}`, text: adGlobal.enabled ? d.cAdOn : d.cAdOff }),
+        dm('span', { className: 'mtx-ad-banner-part', text: activeAdTiers.length ? d.cAdBannerTiers(activeAdTiers.join(', ')) : d.cAdBannerNone }),
+        dm('span', { className: 'mtx-ad-banner-part', text: adGlobal.allowInSsf ? d.cAdBannerSsfOn : d.cAdBannerSsfOff }),
+        dm('span', { className: 'mtx-ad-banner-part', text: adGlobal.fallback === 'ground' ? d.cAdBannerFbGround : d.cAdBannerFbInv }),
+        dm('span', { className: 'mtx-ad-banner-cmd', text: d.cAdBannerCmd })
+      );
       const petLegend = dm('div', { className: 'mtx-pet-legend hidden' },
         dm('div', { className: 'mtx-pet-legend-title', text: d.cPetLegendTitle }),
+        adBanner,
         legendGrid
       );
 
