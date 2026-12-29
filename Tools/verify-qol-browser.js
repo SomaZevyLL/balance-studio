@@ -180,6 +180,7 @@ async function main() {
     const requestCounts = new Map();
     const treeCalls = [];
     let checkingTrees = true;
+    let inNavigationSuite = false;
     const hits = path => requestCounts.get(path) || 0;
     let useRealUniquesApi = false;
     let useRealDifficultyApi = false;
@@ -216,7 +217,7 @@ async function main() {
           url.hostname = '127.0.0.2';
           url.port = String(basePort + Number(url.port) - 7075);
           // The isolated navigation fixture has no live account database.
-          if (process.env.BS_NAV_BROWSER === '1' && !guest && p.request.method === 'GET' && url.pathname === '/api/access/stash/meta') {
+          if ((inNavigationSuite || process.env.BS_NAV_BROWSER === '1') && !guest && p.request.method === 'GET' && url.pathname === '/api/access/stash/meta') {
             await respondJson(p.requestId, { ok: true, accounts: [], knownLeagues: [], tabTypes: [], colorPresets: [] });
             return;
           }
@@ -855,8 +856,10 @@ async function main() {
       assert(ok, 'Second physical click lost: ' + first + ' -> ' + second);
       console.log('[UI-1]', first, second, ok);
     }
-    if (process.env.BS_NAV_BROWSER === '1' && process.env.BS_TOOLS_BROWSER !== '1') {
+    async function runNavigationSuite() {
+      inNavigationSuite = true;
       checkingTrees = false;
+      try {
       const ready = "typeof adminRouteActivated !== 'undefined' && adminRouteActivated && document.readyState === 'complete'";
       const paths = ["balance","combat","difficulty","loot","crafting","economy","leagues","content","campaign","cosmetics","players","server"];
       for (const width of [1366,1920]) for (const lang of ['ru','en']) for (const density of ['normal','compact']) {
@@ -897,6 +900,19 @@ async function main() {
         assert.deepEqual(row.keys, paths);
         assert(row.lang === lang && row.density === density && row.labels.every(t => t && (lang === 'ru' || !/[а-яё]/i.test(t))));
         assert(!row.wraps && !row.overflow && !row.clipped && !row.legacy && row.height <= 102);
+        if (density === 'normal') {
+          await click('#btnQuickGuide');
+          await until("document.querySelector('#guideModal')?.open === true && document.querySelectorAll('#guideModalBody [data-guide-tab]').length >= 12", 'Quick Start guide modal opens');
+          const guideMeta = await js(`(() => {
+            const dlg = document.querySelector('#guideModal');
+            const tabs = [...new Set([...dlg.querySelectorAll('[data-guide-tab]')].map(b => b.dataset.guideTab))];
+            return { tabs, cyr: /[А-Яа-яЁё]/.test(dlg.innerText || ''), legacy: /15 вкл|15 tab|Назад к настройкам|Back to settings/i.test(dlg.innerText || '') };
+          })()`);
+          assert(paths.every(p => guideMeta.tabs.includes(p)) && !guideMeta.legacy && (lang === 'ru' || !guideMeta.cyr),
+            'Quick Start guide must list all 12 tabs without legacy copy or EN Cyrillic: ' + JSON.stringify(guideMeta));
+          await click('#btnCloseGuideModal');
+          await until("!document.querySelector('#guideModal')?.open", 'Quick Start guide modal closes');
+        }
         const stress = await js(`(() => {
           const state = studioChangesState;
           try {
@@ -1001,7 +1017,13 @@ async function main() {
       await send('Page.navigate', {url:'http://localhost:7076/'});
       await until("document.querySelectorAll('[data-ptab]').length === 9 && document.readyState === 'complete'");
       assert(await js("typeof BS14 === 'undefined' && typeof studioRoutes === 'undefined' && !document.querySelector('[data-route], #bsUnsavedBar')"));
-      console.log('[Navigation] 23 sheets, history, F5, drafts, Ctrl+K');
+      console.log('[Navigation] 23 sheets, history, F5, drafts, guide, Ctrl+K');
+      } finally {
+        inNavigationSuite = false;
+      }
+    }
+    if (process.env.BS_NAV_BROWSER === '1' && process.env.BS_TOOLS_BROWSER !== '1') {
+      await runNavigationSuite();
       assert.deepEqual(errors, []);
       return;
     }
@@ -1625,8 +1647,8 @@ async function main() {
         for (const [cardId, innerId, waitSel] of [
           ['global_maps', 'modules', '#v1412Title'],
           ['settlers', 'native', '#v1413Title'],
-          ['wildwood', 'native', '.v14-card'],
-          ['shrine', 'evolution', '.v14-card'],
+          ['wildwood', 'native', '#v1413Second'],
+          ['shrine', 'evolution', '#v1413Third'],
           ['delirium', 'simulacrum', '#v1415Title'],
           ['sanctum', 'formulas', '#v1417Title'],
           ['heist', 'calculations', '#v1418Title'],
@@ -1687,8 +1709,9 @@ async function main() {
         assert.deepEqual(lifetimes, [[true,false,false,false],[false,true,true,true]], 'Only obsolete reads are cancelled');
         await rapidClicks('#tabBtnServer','#tabBtnBalance','#tabBtnBalance.active');
         await click('#tabBtnConsole');
-        await click('#tabBtnConsole');
-        await until("!!document.querySelector('.ib-qs-btn')");
+        await click('#conSubBtnBuilder');
+        await click('#conSubBtnBuilder');
+        await until("!document.querySelector('#panelBuilder').classList.contains('hidden') && !!document.querySelector('.ib-qs-btn')");
         assert.equal(hits('/api/builder/catalog') - catalogHits, 0, 'Builder reuses catalog');
         const builderMeta = await js(`(() => {
           const baseIco = document.querySelector('#panelBuilder .ib-base-btn .ib-ico-24')?.getBoundingClientRect();
@@ -3819,6 +3842,7 @@ async function main() {
       }
     }
 
+    await runNavigationSuite();
     assert.equal(errors.length, 0, 'Unexpected Chrome errors: ' + errors.join('; '));
     console.log('[Chrome QoL] ALL PASSED: 0 console errors, 0 HTTP errors, 0 external requests');
   } finally {

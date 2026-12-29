@@ -614,6 +614,9 @@ const v14Mercenaries = (() => {
     sheet.append(grid);
     host.append(sheet);
     updateSummary();
+    if (typeof BSUI !== 'undefined' && typeof BSUI.consumeFocusField === 'function') {
+      BSUI.consumeFocusField(host);
+    }
   }
 
   function renderTab(host, tokenCheck) {

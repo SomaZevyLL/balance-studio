@@ -819,6 +819,42 @@ check(stylesCss.includes('/* === PACKAGE 4: LOOT TAB REDESIGN (TOKEN-ONLY) === *
     && guideJs.includes("GUIDE_SEEN_KEY = 'bs_guide_seen'") && guideJs.includes('bsStorage.get(GUIDE_SEEN_KEY)')
     && guideJs.includes('openGuideModal') && guideJs.includes('closeGuideModal'),
     'Quick Start guide modal must be wired with GUIDE_I18N, bsStorage persistence, and header/banner controls');
+  for (const key of pages) {
+    check(guideJs.includes(`tab: '${key}'`), 'guide.js Quick Start map must link to top-level tab ' + key);
+  }
+  check(!/15 вкл|15 tab|Назад к настройкам|Back to settings|кнопк[уаи]\s+«?Ещё/i.test(guideJs + '\n' + overview),
+    'guide.js and README.md must not mention legacy 15-tab menu or More/Back to settings');
+  for (const titlePair of Object.values(routes.titles)) {
+    check(overview.includes(titlePair[0]), 'README.md must document top-level section ' + titlePair[0]);
+  }
+  check(overview.includes('#combat/guard') && overview.includes('#balance/trees/seeds') && overview.includes('#server/backups'),
+    'README.md must document canonical v1.4 routes and legacy alias transitions');
+  check(!/body\.bs-compact|html\[data-density="compact"\]/.test(stylesCss),
+    'styles.css must use body[data-density="compact"] (never dead body.bs-compact or html[data-density="compact"])');
+  {
+    const flCs = read('../Server/FormulaLabEngine.cs');
+    const anchorBlock = flCs.slice(flCs.indexOf('EditableFieldAnchors'), flCs.indexOf('sealed record CatalogMetaCache'));
+    const anchors = [...anchorBlock.matchAll(/\["([^"]+)"\]\s*=\s*"([^"]+)"/g)].map(m => [m[1], m[2]]);
+    const knownDomIds = new Set(ids);
+    for (const [fname, prefix] of [
+      ['js/v14-guard.js', 'v1406'], ['js/v14-ailments.js', 'v1407'], ['js/v14-recovery.js', 'v1408'],
+      ['js/v14-charges.js', 'v1409'], ['js/v14-flasks.js', 'v1410'], ['js/v14-skills.js', 'v1411'],
+      ['js/v14-party.js', 'v1422'], ['js/v14-sockets.js', 'v1420'], ['js/v14-sanctum.js', 'v1417'],
+      ['js/v14-encounters.js', 'v1418'], ['js/v14-mercenaries.js', 'v1439'],
+    ]) {
+      const txt = scripts.get(fname) || '';
+      for (const m of txt.matchAll(/i18n:\s*'([^']+)'/g)) {
+        knownDomIds.add(prefix + '_f_' + m[1]);
+        knownDomIds.add(prefix + '_' + m[1] + '_shift');
+        knownDomIds.add(prefix + '_' + m[1] + '_cap');
+      }
+      for (const m of txt.matchAll(/\b(?:id|inputId):\s*'([^']+)'/g)) knownDomIds.add(m[1]);
+      for (const m of txt.matchAll(/\.id\s*=\s*'([^']+)'/g)) knownDomIds.add(m[1]);
+    }
+    const brokenAnchors = anchors.filter(([, domId]) => !knownDomIds.has(domId));
+    check(anchors.length === 136 && brokenAnchors.length === 0,
+      'All 136 FormulaLabEngine EditableFieldAnchors must resolve to live Web DOM IDs (missing: ' + brokenAnchors.map(x => x.join('->')).join(', ') + ')');
+  }
 
   // Wave 2: bsSync bridge load order, guest portal isolation, and classic-script cleanliness
   const syncIdx = files.indexOf('js/sync-bridge.js');
@@ -4748,14 +4784,14 @@ async function runV14FrameworkVmTests() {
       && diffKeys.indexOf('guard') === 1
       && diffKeys.indexOf('ailments') === 2
       && diffKeys.indexOf('recovery') === 3,
-      'V14-06/07/08 register on real BS14 difficulty routes (#difficulty/guard, #difficulty/ailments, #difficulty/recovery) at exact More-menu positions 1, 2, 3');
+      'V14-06/07/08 register on real BS14 difficulty routes (#difficulty/guard, #difficulty/ailments, #difficulty/recovery) at exact Combat tab positions 1, 2, 3');
   }
 
   // 21) V14-09 (Charges), V14-10 (Flasks & tinctures), V14-11 (Skills & summons):
-  //     static DOM anchors in #panelDifficulty & #groupGems, exact RU/EN contract labels, pure DOM without
+  //     static DOM anchors in #pageCombat, exact RU/EN contract labels, pure DOM without
   //     innerHTML/fetch/bsView(..., true)/#hex, 0 guest portal exposure, Ctrl+K routes, and interactive VM tests
   //     (presets, previews, pair validation, tincture search auto-open + sync reset, Vaal sequential + mana warning,
-  //     category switch without value loss, RU->EN draft preservation, real BS14 route registration & More-menu positions).
+  //     category switch without value loss, RU->EN draft preservation, real BS14 route registration & Combat tab positions).
   {
     const diffSection = pageHtml('combat');
     const gemsSection = pageHtml('combat');
@@ -5963,8 +5999,8 @@ async function runV14FrameworkVmTests() {
       ['harbinger', 'crafting', '#v1433Title', 'v1433Btn'],
       ['соло', 'gamba', '#v1435Title', 'v1435Btn'],
       ['vendor recipe', 'gamba', '#v1435Title', 'v1435Btn'],
-      ['рекомбинатор', 'crafting', '#v1449Title', 'cSubSim'],
-      ['recombinator', 'crafting', '#v1449Title', 'cSubSim'],
+      ['рекомбинатор', 'crafting', '#v1449Title', 'routeCrafting3Recombinator'],
+      ['recombinator', 'crafting', '#v1449Title', 'routeCrafting3Recombinator'],
     ]) {
       searchContext.lang = /[а-яё]/i.test(q) ? 'ru' : 'en';
       const hits = jump.results(jump.build(), q);

@@ -1678,6 +1678,9 @@ const v14Encounters = (() => {
     host.append(sheet);
     updatePreviewBlock();
     renderAllTableRows();
+    if (typeof BSUI !== 'undefined' && typeof BSUI.consumeFocusField === 'function') {
+      BSUI.consumeFocusField(host);
+    }
   }
 
   function renderTab(host, leagueId, tokenCheck) {

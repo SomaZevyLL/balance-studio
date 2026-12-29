@@ -839,6 +839,9 @@ const v14Sanctum = (() => {
     host.append(sheet);
     updateSummaryAndCounts();
     renderAllTableRows();
+    if (typeof BSUI !== 'undefined' && typeof BSUI.consumeFocusField === 'function') {
+      BSUI.consumeFocusField(host);
+    }
   }
 
   function renderTab(host, tokenCheck) {

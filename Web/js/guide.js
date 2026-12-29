@@ -13,25 +13,18 @@ const GUIDE_I18N = {
     step1Title: 'Безопасный старт',
     step1Body: 'Сразу после установки действует 0 правок — игра остаётся полностью оригинальной (ванильной), пока вы сами не включите или не измените нужный параметр.',
     step2Title: 'Применение на лету',
-    step2Body: 'Перезапуск сервера не нужен: правки гемов, пассивного дерева, лута и крафта действуют сразу. Для изменений карт и лиговых механик достаточно открыть новую карту или пересоздать локацию.',
+    step2Body: 'Перезапуск сервера не нужен: правки баланса, боя, формул, лута и крафта действуют сразу. Для изменений карт и лиговых механик достаточно открыть новую карту или пересоздать локацию.',
     step3Title: 'Подсказки в игре и Гостевой портал',
-    step3Body: 'Клиент Path of Exile всегда рисует оригинальные тексты на предметах и камнях. Актуальные значения правок и автопатчноут для друзей доступны на Гостевом портале (:7076, только чтение).',
+    step3Body: 'Клиент Path of Exile всегда рисует оригинальные тексты на предметах и камнях. Актуальные значения правок, правила и автопатчноут для друзей доступны на Гостевом портале (:7076, только чтение).',
     step4Title: 'Отмена правок и профили',
     step4Body: 'Используйте «Профили лиги» в шапке для готовых наборов, «Сервер → История» для отката любого шага и кнопку сброса на каждой вкладке.',
-    step5Title: 'Быстрая навигация и карта вкладок',
+    step5Title: 'Быстрая навигация и карта 12 разделов',
     step5Body: 'Нажмите Ctrl+K (работает на русской и английской раскладке) для мгновенного поиска любой настройки или перейдите сразу в нужный раздел:',
-    grpBuilds: 'Билды и предметы',
-    grpLoot: 'Лут и экономика',
-    grpWorld: 'Мир и прогресс',
-    jumpGems: 'Гемы',
-    jumpUniques: 'Уники',
-    jumpTrees: 'Деревья',
-    jumpLoot: 'Лут',
-    jumpGamba: 'Экономика',
+    grpBuilds: 'Баланс и бой',
+    grpLoot: 'Лут, крафт и экономика',
+    grpWorld: 'Мир, игроки и сервер',
+    jumpFormulas: 'Формулы',
     jumpFilter: 'Filter Studio',
-    jumpLeagues: 'Лиги',
-    jumpDifficulty: 'Сложность',
-    jumpCampaign: 'QoL и кампания',
     jumpRevisions: 'История ревизий'
   },
   en: {
@@ -47,25 +40,18 @@ const GUIDE_I18N = {
     step1Title: 'Safe Vanilla Start',
     step1Body: 'Right after installation there are 0 active edits — the game stays completely vanilla until you explicitly enable or change a setting.',
     step2Title: 'Live Apply Without Restart',
-    step2Body: 'No server restart is needed: gem, passive tree, loot, and crafting edits apply immediately. For map or league mechanic changes, simply open a new map or recreate the zone.',
+    step2Body: 'No server restart is needed: balance, combat, formula, loot, and crafting edits apply immediately. For map or league mechanic changes, simply open a new map or recreate the zone.',
     step3Title: 'In-Game Tooltips & Guest Portal',
-    step3Body: 'The Path of Exile client always renders original item and gem text. Real server values and auto-generated patch notes for friends are available on the read-only Guest Portal (:7076).',
+    step3Body: 'The Path of Exile client always renders original item and gem text. Real server values, active rules, and auto-generated patch notes for friends are available on the read-only Guest Portal (:7076).',
     step4Title: 'Rollback & League Profiles',
     step4Body: 'Use "League Profiles" in the header for ready presets, "Server → History" to roll back any change, and the Reset button on every tab.',
-    step5Title: 'Quick Navigation & Tab Map',
-    step5Body: 'Press Ctrl+K anywhere to jump straight to any setting, or open a core area below:',
-    grpBuilds: 'Builds & Items',
-    grpLoot: 'Loot & Economy',
-    grpWorld: 'World & Progression',
-    jumpGems: 'Gems',
-    jumpUniques: 'Uniques',
-    jumpTrees: 'Passive Trees',
-    jumpLoot: 'Loot',
-    jumpGamba: 'Economy',
+    step5Title: 'Quick Navigation & 12-Section Map',
+    step5Body: 'Press Ctrl+K anywhere to jump straight to any setting, or open any of the 12 sections below:',
+    grpBuilds: 'Balance & Combat',
+    grpLoot: 'Loot, Crafting & Economy',
+    grpWorld: 'World, Players & Server',
+    jumpFormulas: 'Formulas',
     jumpFilter: 'Filter Studio',
-    jumpLeagues: 'Leagues',
-    jumpDifficulty: 'Difficulty',
-    jumpCampaign: 'QoL & Campaign',
     jumpRevisions: 'Revision History'
   }
 };
@@ -115,31 +101,37 @@ function renderGuideModalBody() {
     { num: '3', tone: 'info', title: g.step3Title, text: g.step3Body },
     { num: '4', tone: 'accent', title: g.step4Title, text: g.step4Body }
   ];
+  const idx = lang === 'en' ? 1 : 0;
+  const tabTitle = key => studioRoutes.titles[key][idx];
   const groups = [
     {
       label: g.grpBuilds,
       items: [
-        { tab: 'combat', view: '', label: studioRoutes.titles.combat[lang === 'en' ? 1 : 0] },
-        { tab: 'gems', view: 'gems', label: g.jumpGems },
-        { tab: 'uniques', view: '', label: g.jumpUniques },
-        { tab: 'trees', view: '', label: g.jumpTrees }
+        { tab: 'balance', view: '', label: tabTitle('balance') },
+        { tab: 'combat', view: '', label: tabTitle('combat') },
+        { tab: 'combat', view: 'formulas', label: g.jumpFormulas },
+        { tab: 'difficulty', view: '', label: tabTitle('difficulty') }
       ]
     },
     {
       label: g.grpLoot,
       items: [
-        { tab: 'loot', view: 'loot', label: g.jumpLoot },
-        { tab: 'gamba', view: '', label: g.jumpGamba },
-        { tab: 'loot', view: 'filter', label: g.jumpFilter }
+        { tab: 'loot', view: '', label: tabTitle('loot') },
+        { tab: 'loot', view: 'filter', label: g.jumpFilter },
+        { tab: 'crafting', view: '', label: tabTitle('crafting') },
+        { tab: 'economy', view: '', label: tabTitle('economy') }
       ]
     },
     {
       label: g.grpWorld,
       items: [
-        { tab: 'leagues', view: '', label: g.jumpLeagues },
-        { tab: 'difficulty', view: '', label: g.jumpDifficulty },
-        { tab: 'access', view: 'history', label: g.jumpRevisions },
-        { tab: 'campaign', view: 'qol', label: g.jumpCampaign }
+        { tab: 'leagues', view: '', label: tabTitle('leagues') },
+        { tab: 'content', view: '', label: tabTitle('content') },
+        { tab: 'campaign', view: '', label: tabTitle('campaign') },
+        { tab: 'cosmetics', view: '', label: tabTitle('cosmetics') },
+        { tab: 'players', view: '', label: tabTitle('players') },
+        { tab: 'server', view: '', label: tabTitle('server') },
+        { tab: 'server', view: 'history', label: g.jumpRevisions }
       ]
     }
   ];

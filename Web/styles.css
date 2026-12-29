@@ -7375,7 +7375,7 @@ body[data-density="compact"] #panelLeagues .lg-param {
 #bsClientTooltipNotice.is-collapsed .bs-client-notice-text {
   display: none;
 }
-html[data-density="compact"] #bsClientTooltipNotice.bs-client-notice:not(.is-collapsed) {
+body[data-density="compact"] #bsClientTooltipNotice.bs-client-notice:not(.is-collapsed) {
   padding: 4px 10px;
   margin-bottom: 8px;
   font-size: 11.5px;
@@ -12189,16 +12189,16 @@ main > section[data-page] > .route-nav {
 }
 
 /* Compact Density Mode Support */
-body.bs-compact #panelDifficulty .dc-card,
-body.bs-compact #panelDifficulty .dc-master-card {
+body[data-density="compact"] #panelDifficulty .dc-card,
+body[data-density="compact"] #panelDifficulty .dc-master-card {
   padding: 10px 12px;
   gap: 9px;
 }
-body.bs-compact #panelDifficulty .dc-slider-field {
+body[data-density="compact"] #panelDifficulty .dc-slider-field {
   padding: 6px 8px;
 }
-body.bs-compact #panelDifficulty .dc-lg-card,
-body.bs-compact #panelDifficulty .dc-boss-card {
+body[data-density="compact"] #panelDifficulty .dc-lg-card,
+body[data-density="compact"] #panelDifficulty .dc-boss-card {
   padding: 9px 11px;
   gap: 8px;
 }
@@ -12270,7 +12270,7 @@ body.bs-compact #panelDifficulty .dc-boss-card {
   gap: 6px;
   flex-shrink: 0;
 }
-html[data-density="compact"] #bsFirstVisitBanner.bs-first-visit {
+body[data-density="compact"] #bsFirstVisitBanner.bs-first-visit {
   padding: 5px 10px;
   margin-bottom: 8px;
   font-size: 12px;
@@ -13036,16 +13036,13 @@ dialog#guideModal.bs-guide-dialog::backdrop {
   color: var(--muted);
   font-size: 12.5px;
 }
-html[data-density="compact"] #panelLeagues .lg-tile,
 body[data-density="compact"] #panelLeagues .lg-tile {
   padding: 9px 10px;
   gap: 5px;
 }
-html[data-density="compact"] #panelLeagues .lg-tile-desc,
 body[data-density="compact"] #panelLeagues .lg-tile-desc {
   min-height: 26px;
 }
-html[data-density="compact"] #panelLeagues .lg-detail-header,
 body[data-density="compact"] #panelLeagues .lg-detail-header {
   padding: 9px 11px;
   gap: 7px;
@@ -14120,15 +14117,15 @@ body[data-density="compact"] #panelLeagues .lg-detail-header {
 }
 
 /* Compact Density Support */
-body.bs-compact .bsu-sheet { gap: 10px; }
-body.bs-compact .bsu-editor-hdr,
-body.bs-compact .bsu-group-card,
-body.bs-compact .bsu-table-card { padding: 12px; gap: 8px; }
-body.bs-compact .bsu-live-summary { padding: 10px 12px; gap: 8px; }
-body.bs-compact .bsu-card-grid { gap: 12px; }
-body.bs-compact .bsu-param-row { padding: 6px 8px; gap: 4px; }
-body.bs-compact .bsu-table th,
-body.bs-compact .bsu-table td { padding: 6px 10px; }
+body[data-density="compact"] .bsu-sheet { gap: 10px; }
+body[data-density="compact"] .bsu-editor-hdr,
+body[data-density="compact"] .bsu-group-card,
+body[data-density="compact"] .bsu-table-card { padding: 12px; gap: 8px; }
+body[data-density="compact"] .bsu-live-summary { padding: 10px 12px; gap: 8px; }
+body[data-density="compact"] .bsu-card-grid { gap: 12px; }
+body[data-density="compact"] .bsu-param-row { padding: 6px 8px; gap: 4px; }
+body[data-density="compact"] .bsu-table th,
+body[data-density="compact"] .bsu-table td { padding: 6px 10px; }
 
 /* ==========================================================================
    UI-3A Extended BSUI Patterns (Strictly token-only, zero #hex)
@@ -14203,8 +14200,7 @@ body.bs-compact .bsu-table td { padding: 6px 10px; }
   gap: 5px;
   min-width: 0;
 }
-.bsu-field > label,
-.bsu-field-lbl {
+.bsu-field > label {
   font-size: 12.5px;
   font-weight: 600;
   color: var(--text-secondary);
@@ -14240,10 +14236,6 @@ body.bs-compact .bsu-table td { padding: 6px 10px; }
   background: var(--surface-0);
   border: 1px solid var(--border);
   min-width: 0;
-}
-.bsu-kv-item.is-accent {
-  border-color: var(--accent-border);
-  background: var(--accent-bg);
 }
 .bsu-kv-lbl {
   font-size: 11.5px;
@@ -14360,17 +14352,12 @@ body.bs-compact .bsu-table td { padding: 6px 10px; }
   background: var(--surface-0);
   border: 1px solid var(--border);
 }
-.bsu-diff-card-head {
+.bsu-diff-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 6px 10px;
-}
-.bsu-diff-title {
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--text);
 }
 .bsu-diff-pair {
   display: grid;
@@ -14398,19 +14385,6 @@ body.bs-compact .bsu-table td { padding: 6px 10px; }
 .bsu-diff-col.is-new {
   border-left: 3px solid var(--ok-border);
 }
-.bsu-diff-col-lbl {
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  color: var(--muted);
-}
-.bsu-diff-col-val {
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--text);
-  overflow-wrap: anywhere;
-}
 
 /* 3-Column Vendor Recipe Flow: Give -> Receive -> Remaining (V14-35) */
 .bsu-recipe-flow {
@@ -14433,17 +14407,6 @@ body.bs-compact .bsu-table td { padding: 6px 10px; }
   background: var(--surface-0);
   border: 1px solid var(--border);
   min-width: 0;
-}
-.bsu-recipe-stage.is-result {
-  border-color: var(--accent-border);
-  background: var(--accent-bg);
-}
-.bsu-recipe-stage-title {
-  font-size: 12px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--muted);
 }
 
 /* Searchable Passive Tree Node Picker (V14-31) */
@@ -14486,15 +14449,6 @@ body.bs-compact .bsu-table td { padding: 6px 10px; }
   background: var(--accent-soft);
   border-color: var(--accent-border);
   color: var(--accent-hi);
-}
-.bsu-node-opt-meta {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11.5px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-  flex-shrink: 0;
 }
 
 /* Currency Group Count Button & Member Chips (V14-32 / V14-42) */
@@ -14622,39 +14576,6 @@ body.bs-compact .bsu-table td { padding: 6px 10px; }
   border: 1px solid var(--border);
   min-width: 0;
 }
-.bsu-recomb-pane-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.bsu-recomb-pane-title {
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--accent-hi);
-}
-.bsu-delta-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 8px;
-  border-radius: var(--r-pill);
-  font-size: 12px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  color: var(--text);
-}
-.bsu-delta-pill.is-up {
-  background: var(--ok-bg);
-  border-color: var(--ok-border);
-  color: var(--ok-hi);
-}
-.bsu-delta-pill.is-down {
-  background: var(--danger-bg);
-  border-color: var(--danger-border);
-  color: var(--danger-hi);
-}
 
 /* Selectable catalog row highlight (V14-42 Divination Cards) */
 .bsu-table tbody tr.is-selected {
@@ -14665,10 +14586,10 @@ body.bs-compact .bsu-table td { padding: 6px 10px; }
 }
 
 /* Compact density additions for UI-3A */
-body.bs-compact .bsu-diff-card,
-body.bs-compact .bsu-recipe-stage,
-body.bs-compact .bsu-recomb-pane,
-body.bs-compact .bsu-dw-toolbar {
+body[data-density="compact"] .bsu-diff-card,
+body[data-density="compact"] .bsu-recipe-stage,
+body[data-density="compact"] .bsu-recomb-pane,
+body[data-density="compact"] .bsu-dw-toolbar {
   padding: 10px;
   gap: 6px;
 }
@@ -15416,18 +15337,18 @@ body.bs-compact .bsu-dw-toolbar {
 }
 
 /* Compact density additions for UI-3B */
-body.bs-compact .bsu-inline-prot,
-body.bs-compact .bsu-state-panel,
-body.bs-compact .bsu-backup-tile,
-body.bs-compact .bsu-sched-field,
-body.bs-compact .bsu-death-preview-box,
-body.bs-compact .bsu-pob-bar,
-body.bs-compact .bsu-stash-pane,
-body.bs-compact .bsu-affinity-card,
-body.bs-compact .bsu-flows-section,
-body.bs-compact .bsu-rates-section,
-body.bs-compact .bsu-portal-variant-card,
-body.bs-compact .bsu-portal-node-picker {
+body[data-density="compact"] .bsu-inline-prot,
+body[data-density="compact"] .bsu-state-panel,
+body[data-density="compact"] .bsu-backup-tile,
+body[data-density="compact"] .bsu-sched-field,
+body[data-density="compact"] .bsu-death-preview-box,
+body[data-density="compact"] .bsu-pob-bar,
+body[data-density="compact"] .bsu-stash-pane,
+body[data-density="compact"] .bsu-affinity-card,
+body[data-density="compact"] .bsu-flows-section,
+body[data-density="compact"] .bsu-rates-section,
+body[data-density="compact"] .bsu-portal-variant-card,
+body[data-density="compact"] .bsu-portal-node-picker {
   padding: 9px 10px;
   gap: 6px;
 }

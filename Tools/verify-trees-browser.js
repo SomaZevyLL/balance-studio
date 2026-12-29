@@ -108,9 +108,10 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
         if (!document.documentElement?.classList.contains('bs-booting') &&
             (document.querySelector('#groupGems')?.offsetHeight || document.querySelector('[data-ptab="patchnotes"].active')?.offsetHeight))
           wrongFrames++;
-        if ((location.hash === '#trees/breach' || location.search.includes('sub=breach')) &&
+        if ((location.hash === '#trees/breach' || location.hash === '#balance/trees/breach' || location.search.includes('sub=breach')) &&
             !document.documentElement?.classList.contains('bs-booting') &&
-            document.querySelector('[data-tree].active:not([data-tree=breach])')?.offsetHeight) wrongFrames++;
+            (document.querySelector('[data-tree].active:not([data-tree=breach])')?.offsetHeight ||
+             document.querySelector('#routeBalance3Trees.active, #routeBalance3Atlas.active')?.offsetHeight)) wrongFrames++;
         if (document.querySelector('.tree-inspect h3')) observer.disconnect();
       });
     });
@@ -183,13 +184,13 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
         await save('.tree-actions button:last-child', 'node/reset');
       }
       assert.equal(await js('wrongFrames'), 0);
-      await click(guest ? '[data-ptab="trees"]' : '#tabBtnTrees');
+      await click(guest ? '[data-ptab="trees"]' : '#routeBalance3Atlas');
       await ready('atlas');
-      await click('[data-tree="character"]');
+      await click(guest ? '[data-tree="character"]' : '#routeBalance3Trees');
       await ready('character');
-      await click('[data-tree="atlas"]');
+      await click(guest ? '[data-tree="atlas"]' : '#routeBalance3Atlas');
       await ready('atlas');
-      await click('[data-tree="character"]');
+      await click(guest ? '[data-tree="character"]' : '#routeBalance3Trees');
       await ready('character');
       assert(await js("document.querySelectorAll('.tree-tools optgroup').length >= 2"));
       await checkIslands();
@@ -324,8 +325,8 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
         await save(primary, 'node/save');
         await until("document.querySelector('#tabBtnTrees .tab-mod-badge')?.innerText === '1'");
         await click('#hdrModified');
-        await until("document.querySelector('[data-chg-tab=trees]')");
-        await click('[data-chg-tab=trees]');
+        await until("document.querySelector('[data-chg-tab=balance]')");
+        await click('[data-chg-tab=balance]');
         await ready('character');
         await until("document.querySelector('.tree-diff')?.innerText.includes('42')");
       }
@@ -410,13 +411,13 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
       await click('.tree-semantic');
       assert.equal(await js(`bsStorage.get('bs_${scope}_trees_semantic')`), '1');
       assert.equal(await js("bsStorage.getSubtab('bs_" + scope + "_subtabs','trees')"), 'character');
-      await click('[data-sub="breach"][data-tree]');
+      await click(guest ? '[data-sub="breach"][data-tree]' : '#routeBalance3Breach');
       await ready('breach');
       assert.equal(await js("bsStorage.getSubtab('bs_" + scope + "_subtabs','trees')"), 'breach');
       const labels = await js('TREE_I18N.' + lang + '.branchNames.slice().sort()');
       await checkIslands(labels);
-      await js(`bsStorage.setSubtab('bs_${scope}_subtabs', 'trees', 'atlas');
-        history.replaceState(null, '', '${density === 'compact' ? '?tab=trees&sub=breach' : '#trees/breach'}')`);
+      await js(`bsStorage.setSubtab('bs_${scope}_subtabs', 'trees', 'atlas')`);
+      await js(`history.replaceState(null, '', '${density === 'compact' ? '?tab=trees&sub=breach' : '#trees/breach'}')`);
       await send('Page.reload', { ignoreCache: true });
       await wait(230);
       await ready('breach');

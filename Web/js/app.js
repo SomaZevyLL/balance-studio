@@ -2546,6 +2546,9 @@ function openAdminRoute(path, history = false) {
   try {
     restoreAdminSubtabs(route);
     activateResolvedRoute(route);
+    if (!history && route.tab === 'trees' && !route.v14 && adminTree) {
+      bsStorage.setSubtab(ADMIN_SUBTABS_KEY, 'trees', adminTree);
+    }
     syncAdminUrl(history, true);
   } finally {
     adminHistoryNavigating = false;

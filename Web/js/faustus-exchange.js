@@ -387,7 +387,7 @@ function renderFaustusItems() {
 async function loadFaustusExchange() {
   const current = faustusReq.begin();
   faustusLoading = true;
-  const sig = typeof bsView === 'function' ? bsView('faustus') : undefined;
+  const sig = typeof bsView === 'function' ? bsView('gamba') : undefined;
   const res = await apiRequest('/api/faustus/catalog', sig ? { signal: sig } : undefined, current);
   faustusLoading = false;
   if (!current() || !res.ok) return;
@@ -401,6 +401,9 @@ async function loadFaustusExchange() {
   renderFaustusPresets();
   fillFaustusForm(faustusConfig);
   renderFaustusItems();
+  if (typeof BSUI !== 'undefined' && typeof BSUI.consumeFocusField === 'function') {
+    BSUI.consumeFocusField($('gambaSubFaustus') || document);
+  }
 }
 
 function ensureFaustusExchangeLoaded() {
