@@ -506,9 +506,13 @@ for (const cssName of fs.readdirSync(web).filter(n => n.endsWith('.css'))) {
   check(!/Georgia|Times New Roman|(?<![-\w])serif\b/i.test(cssBody), 'Forbidden serif font in ' + cssName);
 }
 const stylesCss = read('styles.css');
+const stripThemeTokenBlocks = css => css.replace(/(?::root|html\[data-theme="[^"]+"\])\s*\{([^}]*)\}/g, (block, body) => {
+  const nonVarLines = body.split(/\r?\n/).filter(line => !/^\s*--[a-z0-9_-]+\s*:/i.test(line) && !/^\s*(?:\/\*|\*|$)/.test(line));
+  return nonVarLines.join('\n');
+});
 for (const name of fs.readdirSync(web).filter(f => f.endsWith('.css'))) {
-  const rules = read(name).replace(/:root\s*\{[^}]*\}/g, '');
-  check(!/#[0-9a-f]{3,8}\b/i.test(rules), 'Color outside :root in ' + name);
+  const rules = stripThemeTokenBlocks(read(name));
+  check(!/#[0-9a-f]{3,8}\b/i.test(rules), 'Color outside :root or html[data-theme] tokens in ' + name);
 }
 for (const token of ['--surface-0:', '--surface-1:', '--surface-2:', '--r-lg:', '--r-md:', '--r-sm:', '--highlight-top:', '--shadow-card:', '--poe-unique:', 'tabular-nums', 'text-wrap: balance']) {
   check(stylesCss.includes(token), 'styles.css missing design system token/rule: ' + token);
@@ -7104,7 +7108,7 @@ function runP15ContractChecks() {
     && !scripts.get('js/character-stats.js').includes('Проверить сборку'),
     'P4 BUG-26: character-stats.js unifies "Проверить билд" wording');
 
-  // 7) 0 Cyrillic in all EN dictionaries (including Economy/Chance and P4 additions)
+  // 7) 0 Cyrillic in all EN dictionaries (including Economy/Chance, P4, and P5 Theme additions)
   for (const [dictName, dictObj] of Object.entries(dictionaries)) {
     const enObj = dictObj?.en;
     if (!enObj || typeof enObj !== 'object') continue;
@@ -7114,6 +7118,68 @@ function runP15ContractChecks() {
       }
     }
   }
+
+  // P5: Balance L2 PoE icons + Theme Engine + Base Theme FX + New Year 2027 Theme
+  const themesCss = read('themes.css');
+  const themeJs = scripts.get('js/theme-manager.js') || '';
+  const rawAdminHtml5 = read('index.html');
+  const rawGuestHtml5 = read('portal.html');
+  const webServerCs5 = read('../Server/WebEditorServer.cs');
+
+  // 1) Local PoE icons for Balance L2 subtabs (gems, uniques, trees)
+  for (const iconName of ['gems', 'uniques', 'trees']) {
+    const iconPath = path.join(web, 'icons', 'nav', iconName + '.png');
+    check(fs.existsSync(iconPath), 'P5 missing local PoE icon icons/nav/' + iconName + '.png');
+    if (fs.existsSync(iconPath)) {
+      const buf = fs.readFileSync(iconPath);
+      const validPng = buf.length > 24 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47
+        && buf.readUInt32BE(16) > 0 && buf.readUInt32BE(20) > 0;
+      check(validPng, 'P5 invalid PNG header/dimensions for icons/nav/' + iconName + '.png');
+    }
+    check(aJs.includes(`'balance:${iconName}': '${iconName}'`), `P5 app.js NAV_ITEM_ART missing balance:${iconName}`);
+  }
+  check(aJs.includes("artMap = { gem: 'gems', unique: 'uniques', tree: 'trees' }") && aJs.includes('studio-empty-art'),
+    'P5 renderEditorEmpty uses local PoE art for Gems and Uniques empty states');
+
+  // 2) Theme CSS & JS wired on both :7075 and :7076, whitelisted in WebEditorServer.cs
+  check(rawAdminHtml5.includes('href="/themes.css"') && rawAdminHtml5.includes('src="/js/theme-manager.js"'),
+    'P5 index.html must include /themes.css and /js/theme-manager.js');
+  check(rawGuestHtml5.includes('href="/themes.css"') && rawGuestHtml5.includes('src="/js/theme-manager.js"'),
+    'P5 portal.html must include /themes.css and /js/theme-manager.js');
+  check(webServerCs5.includes('"/themes.css"') && webServerCs5.includes('"/js/theme-manager.js"'),
+    'P5 WebEditorServer.cs must whitelist /themes.css and /js/theme-manager.js for guest portal :7076');
+  check(rawAdminHtml5.includes('d.dataset.theme=') && rawAdminHtml5.includes('d.dataset.fx=')
+    && rawGuestHtml5.includes('d.dataset.theme=') && rawGuestHtml5.includes('d.dataset.fx='),
+    'P5 both index.html and portal.html head scripts must restore theme and fx before first paint');
+  check(ids.has('bsThemeWrap') && ids.has('bsThemeBtn') && ids.has('bsThemePopover')
+    && guestIds.includes('bsThemeWrap') && guestIds.includes('bsThemeBtn') && guestIds.includes('bsThemePopover'),
+    'P5 header theme button and popover mounted on both :7075 and :7076');
+  const tabsRowHtml = rawAdminHtml5.split('<div class="tabs"')[1]?.split('</div>')[0] || '';
+  check(!tabsRowHtml.includes('bsTheme'), 'P5 theme button must stay out of the 12-tab row');
+
+  // 3) Pure DOM, zero external URLs, zero raw hex in JS, RU/EN THEME_I18N
+  check(themeJs.length > 0 && !/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test(themeJs),
+    'P5 theme-manager.js must use 100% pure DOM (0 innerHTML/outerHTML/insertAdjacentHTML)');
+  check(!/https?:/i.test(themeJs.replace(/http:\/\/www\.w3\.org\/2000\/svg/g, '')) && !/https?:/i.test(themesCss),
+    'P5 themes.css and theme-manager.js must have 0 external URLs');
+  check(!/#[0-9a-f]{3,8}\b/i.test(themeJs),
+    'P5 theme-manager.js must not contain hardcoded hex colors');
+  check(Boolean(dictionaries.THEME_I18N), 'P5 THEME_I18N dictionary missing');
+  check(themeJs.includes("'bs_theme'") && themeJs.includes("'bs_theme_fx'")
+    && themeJs.includes("'newyear-2027'") && themeJs.includes("addEventListener('storage'")
+    && themeJs.includes('prefers-reduced-motion') && themeJs.includes('visibilitychange'),
+    'P5 theme-manager.js must persist bs_theme/bs_theme_fx, sync via storage, and respect reduced-motion/visibility');
+
+  // 4) themes.css contracts: New Year 2027 palette, Base FX, and pointer-events: none on decorative layers
+  check(themesCss.includes('html[data-theme="newyear-2027"]')
+    && themesCss.includes('--bs-mx') && themesCss.includes('--bs-my')
+    && themesCss.includes('.df-entry.df-tone-mirror') && themesCss.includes('.cosm-tier-badge.is-t0')
+    && themesCss.includes('#panelLeagues .lg-tile[data-lg-group="faridun"]')
+    && themesCss.includes('#bsUnsavedBar:not(.hidden) #btnUnsavedSave')
+    && /\.bs-ny-garland\s*\{[^}]*pointer-events:\s*none/i.test(themesCss)
+    && /\.bs-ny-badge\s*\{[^}]*pointer-events:\s*none/i.test(themesCss)
+    && /\.bs-snow-canvas\s*\{[^}]*pointer-events:\s*none/i.test(themesCss),
+    'P5 themes.css must define New Year 2027 palette, Base FX polish, and pointer-events:none on festive overlays');
 }
 
 runP1ContractChecks();

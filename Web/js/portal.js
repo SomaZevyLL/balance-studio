@@ -2460,6 +2460,7 @@
     $('pReadOnlyBadge').textContent = d.readOnly;
     $('pLangBtn').title = tr('Переключить на английский', 'Switch to Russian');
     $('pLangBtn').textContent = lang === 'ru' ? 'RU ⇄ EN' : 'EN ⇄ RU';
+    if (typeof bsTheme !== 'undefined' && typeof bsTheme.localize === 'function') bsTheme.localize();
     if (data?.portal) {
       $('pTitle').textContent = data.portal.title || 'LocalExile';
       document.title = `${data.portal.title || 'LocalExile'} — Balance Studio`;

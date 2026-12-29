@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<script>(function(){var d=document.documentElement;d.classList.add('bs-booting');try{var l=window.localStorage.getItem('bs_lang')||window.localStorage.getItem('bs_portal_lang');if(l==='ru'||l==='en')d.lang=l;}catch(e){}window.__bsBootTimer=setTimeout(function(){d.classList.remove('bs-booting');},1800);})();</script>
+<script>(function(){var d=document.documentElement;d.classList.add('bs-booting');try{var l=window.localStorage.getItem('bs_lang')||window.localStorage.getItem('bs_portal_lang');if(l==='ru'||l==='en')d.lang=l;var th=window.localStorage.getItem('bs_theme');d.dataset.theme=(th==='newyear-2027')?th:'default';var fx=window.localStorage.getItem('bs_theme_fx');var rm=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;d.dataset.fx=(fx==='off'||(fx!=='on'&&rm))?'off':'on';}catch(e){d.dataset.theme='default';d.dataset.fx='on';}window.__bsBootTimer=setTimeout(function(){d.classList.remove('bs-booting');},1800);})();</script>
 <title>Balance Studio — LocalExile</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/styles.css">
@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="/patchnotes.css">
 <link rel="stylesheet" href="/builder.css">
 <link rel="stylesheet" href="/trees.css">
+<link rel="stylesheet" href="/themes.css">
 </head>
 <body>
 <header id="studioHeader">
@@ -51,6 +52,10 @@
       <span class="bs-guide-dot hidden" id="guideUnseenDot" aria-hidden="true"></span>
     </button>
     <button class="btn danger hidden" id="btnLogoutHdr"></button>
+    <div class="bs-theme-wrap" id="bsThemeWrap">
+      <button type="button" class="btn bs-theme-btn" id="bsThemeBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="bsThemePopover"></button>
+      <div id="bsThemePopover" class="bs-theme-popover hidden" role="dialog" aria-labelledby="bsThemePopTitle"></div>
+    </div>
     <button class="lang-btn" id="langBtn">RU / EN</button>
   </div>
 </header>
@@ -6287,6 +6292,7 @@
 <div id="toast" class="toast"></div>
 
 <script src="/js/ui-polish.js"></script>
+<script src="/js/theme-manager.js"></script>
 <script src="/js/trees-canvas.js"></script>
 <script src="/js/filter.js"></script>
 <script src="/js/routes.js"></script>

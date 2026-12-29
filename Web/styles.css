@@ -4931,6 +4931,7 @@ main :is(.bs-page, .grid-2, .grid-3, .grid-4, .field) { min-width: 0; }
 .studio-editor-empty h3 { font-size: 16px; color: var(--text); margin: 0; }
 .studio-editor-empty p { color: var(--text-secondary); line-height: 1.65; margin: 0; }
 .studio-editor-empty svg { width: 38px; height: 38px; color: var(--accent); }
+.studio-editor-empty .studio-empty-art { width: 44px; height: 44px; object-fit: contain; display: block; opacity: .92; }
 #panelGems #colourFilters .pill { padding-inline: 8px; }
 
 .sim-empty svg { color: var(--accent); }
@@ -14800,17 +14801,11 @@ dialog#guideModal.bs-guide-dialog::backdrop {
   gap: 6px;
 }
 .route-nav .view-switch:not([data-branch]) .view-btn .tab-ico {
-  width: 14px;
-  height: 14px;
+  width: 18px;
+  height: 18px;
   flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  opacity: .82;
-}
-.route-nav .view-switch:not([data-branch]) .view-btn:hover .tab-ico,
-.route-nav .view-switch:not([data-branch]) .view-btn.active .tab-ico {
-  opacity: 1;
+  object-fit: contain;
+  display: block;
 }
 .route-nav .view-switch:not([data-branch]) .view-btn .tab-ico svg {
   width: 14px;

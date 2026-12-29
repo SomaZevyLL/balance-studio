@@ -882,7 +882,32 @@ function bsIconFail(img) {
   img.replaceWith(span);
 }
 function renderEditorEmpty(element, icon, title, message) {
-  element.innerHTML = `<span aria-hidden="true">${BS_ICO_SVG[icon]}</span><h3>${esc(title)}</h3><p>${esc(message)}</p>`;
+  if (!element) return;
+  const artMap = { gem: 'gems', unique: 'uniques', tree: 'trees' };
+  const art = artMap[icon];
+  const nodes = [];
+  if (art) {
+    const img = document.createElement('img');
+    img.className = 'studio-empty-art';
+    img.src = '/icons/nav/' + art + '.png';
+    img.width = 44;
+    img.height = 44;
+    img.alt = '';
+    img.decoding = 'async';
+    img.setAttribute('aria-hidden', 'true');
+    nodes.push(img);
+  } else if (BS_ICO_SVG[icon]) {
+    const holder = document.createElement('span');
+    holder.setAttribute('aria-hidden', 'true');
+    holder.innerHTML = BS_ICO_SVG[icon];
+    nodes.push(holder);
+  }
+  const h3 = document.createElement('h3');
+  h3.textContent = title ?? '';
+  const p = document.createElement('p');
+  p.textContent = message ?? '';
+  nodes.push(h3, p);
+  element.replaceChildren(...nodes);
 }
 
 function bsIco(art, kind = 'item', cls = '') {
@@ -1191,6 +1216,9 @@ const NAV_ITEM_ART = {
   cosmetics: 'cosmetics',
   players: 'players',
   server: 'server',
+  'balance:gems': 'gems',
+  'balance:uniques': 'uniques',
+  'balance:trees': 'trees',
   'econ:gamba/recipes': 'recipes',
   'econ:gamba/flows': 'flows',
   'econ:gamba/trade': 'trade',
@@ -1234,8 +1262,8 @@ function resolveNavIconSpec(btn) {
     return { key: btn.dataset.tab, cls: 'tab-ico', lblCls: 'tab-label', size: 20 };
   }
   const route = btn.dataset?.route;
-  if (route && btn.parentElement?.dataset?.level === '2' && NAV_SVG_SHAPES['balance:' + route]) {
-    return { key: 'balance:' + route, cls: 'tab-ico', lblCls: 'tab-label', size: 14 };
+  if (route && btn.parentElement?.dataset?.level === '2' && (NAV_ITEM_ART['balance:' + route] || NAV_SVG_SHAPES['balance:' + route])) {
+    return { key: 'balance:' + route, cls: 'tab-ico', lblCls: 'tab-label', size: 18 };
   }
   if (route && NAV_ITEM_ART['econ:' + route]) {
     return { key: 'econ:' + route, cls: 'gamba-sub-ico', lblCls: 'gamba-sub-lbl', size: 20 };
@@ -3163,6 +3191,7 @@ function applyLang() {
     corePanel($('panelCore'), lang, apiRequest, studioSignal);
   }
   if (typeof localizeUiPolish === 'function') localizeUiPolish();
+  if (typeof bsTheme !== 'undefined' && typeof bsTheme.localize === 'function') bsTheme.localize();
   $('btnCopyPatchHdr').textContent = t.copyPatch;
   $('btnLeagueProfiles').textContent = t.pLeagueBtn;
   if (typeof applyLangGuide === 'function') applyLangGuide();
