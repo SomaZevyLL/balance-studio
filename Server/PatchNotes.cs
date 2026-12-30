@@ -589,7 +589,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
 
             var rewardParts = new List<string>(6)
             {
-                L($"The Black Barya (Saresh): {Number(mr.BlackBaryaDropChancePct)}%", $"The Black Barya (Saresh): {Number(mr.BlackBaryaDropChancePct)}%"),
+                L($"The Black Barya (Saresh, /saresh): {Number(mr.BlackBaryaDropChancePct)}%", $"The Black Barya (Saresh, /saresh): {Number(mr.BlackBaryaDropChancePct)}%"),
                 L($"награды: ×{Number(mr.RewardMultiplier)}", $"rewards: ×{Number(mr.RewardMultiplier)}"),
                 L($"монеты желаний: ×{Number(mr.WishCoinsDropMultiplier)}", $"Wish Coins: ×{Number(mr.WishCoinsDropMultiplier)}"),
                 L($"Djinn Vaal Orb: ×{Number(mr.DjinnVaalOrbDropMultiplier)}", $"Djinn Vaal Orb: ×{Number(mr.DjinnVaalOrbDropMultiplier)}"),

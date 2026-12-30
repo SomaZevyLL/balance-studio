@@ -291,8 +291,8 @@ public sealed partial class WebEditorServer
                 spawnValRu,
                 spawnValEn));
 
-            string baryaValRu = $"The Black Barya (Saresh): {mirageCfg.BlackBaryaDropChancePct:0.#}% · награды ×{mirageCfg.RewardMultiplier:0.##}";
-            string baryaValEn = $"The Black Barya (Saresh): {mirageCfg.BlackBaryaDropChancePct:0.#}% · rewards ×{mirageCfg.RewardMultiplier:0.##}";
+            string baryaValRu = $"The Black Barya (Saresh, /saresh): {mirageCfg.BlackBaryaDropChancePct:0.#}% · награды ×{mirageCfg.RewardMultiplier:0.##}";
+            string baryaValEn = $"The Black Barya (Saresh, /saresh): {mirageCfg.BlackBaryaDropChancePct:0.#}% · rewards ×{mirageCfg.RewardMultiplier:0.##}";
             combinedRules.Add(new V14PublicRule(
                 "mirage",
                 "Мираж · Награды и ключ Saresh",

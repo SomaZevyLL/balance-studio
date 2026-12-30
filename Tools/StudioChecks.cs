@@ -32015,8 +32015,9 @@ internal static class StudioChecks
                 string rulesOnEnRaw = jRulesOnEn.GetRawText();
                 Check(stRulesOnEn == 200
                     && jRulesOnEn.GetProperty("rows").EnumerateArray().Any(r => r.GetProperty("slug").GetString() == "mirage")
+                    && rulesOnEnRaw.Contains("/saresh", StringComparison.Ordinal)
                     && !HasCyrillic(rulesOnEnRaw),
-                    "Portal 7076 rules show active Mirage in EN with 0 Cyrillic");
+                    "Portal 7076 rules show active Mirage with /saresh in EN with 0 Cyrillic");
 
                 var (stReset, jReset) = await SendAsync(HttpMethod.Post, "/api/restored/mirage/reset", guest: false);
                 Check(stReset == 200 && jReset.GetProperty("ok").GetBoolean()
@@ -32024,10 +32025,1252 @@ internal static class StudioChecks
                     "Admin POST /api/restored/mirage/reset restores neutral disabled defaults");
             }
 
-            // 9. Idempotent double Dispose()
-            engine.Dispose();
-            engine.Dispose();
-            Check(!engine.IsRegistered, "MirageRestoredEngine Dispose() is idempotent and clears subscriptions");
+            // 9. P5.1 Regression: Real Atlas map layout with disconnected FeatureAreas (Wildwood + Sacred Grove) & boss island,
+            //    end-to-end OnAreaPopulated with live config pickup, 1-line diagnostics, /bs_mirage status, and NO double HP scaling.
+            {
+                const int mapW = 1000, mapH = 420;
+                var walkBytes = new byte[mapW * mapH];
+                // Main reachable Atlas map area: (40..320, 40..260)
+                for (int y = 40; y < 260; y++)
+                    for (int x = 40; x < 320; x++)
+                        walkBytes[y * mapW + x] = 4;
+                // Disconnected Boss Arena island (NOT in FeatureAreas, walled off like Shrine's Piety arena): (40..150, 300..390)
+                for (int y = 300; y < 390; y++)
+                    for (int x = 40; x < 150; x++)
+                        walkBytes[y * mapW + x] = 4;
+                // Huge FeatureArea #1 (Wildwood Azmeri Woods): (400..760, 20..360)
+                for (int y = 20; y < 360; y++)
+                    for (int x = 400; x < 760; x++)
+                        walkBytes[y * mapW + x] = 4;
+                // Huge FeatureArea #2 (Harvest Sacred Grove): (800..980, 20..300)
+                for (int y = 20; y < 300; y++)
+                    for (int x = 800; x < 980; x++)
+                        walkBytes[y * mapW + x] = 4;
+
+                bool WalkFn(int x, int y) => (uint)x < mapW && (uint)y < mapH && walkBytes[y * mapW + x] >= 2;
+                bool ClearFn(int x, int y, int sz)
+                {
+                    if ((uint)(x - sz) >= mapW || (uint)(y - sz) >= mapH || x + sz >= mapW || y + sz >= mapH) return false;
+                    for (int oy = -sz; oy <= sz; oy++)
+                        for (int ox = -sz; ox <= sz; ox++)
+                            if (walkBytes[(y + oy) * mapW + (x + ox)] < 2) return false;
+                    return true;
+                }
+
+                var lvlCtor = typeof(ServerLevels.Level).GetConstructors().Single();
+                var lvlArgs = lvlCtor.GetParameters().Select(p =>
+                    p.Name == "Width" ? (object)mapW
+                    : p.Name == "Height" ? mapH
+                    : p.Name == "Walk" ? walkBytes
+                    : p.Name == "Heights" ? new short[mapW * mapH]
+                    : p.Name == "Projectile" ? Array.Empty<byte>()
+                    : Array.CreateInstance(p.ParameterType.GetGenericArguments()[0], 0)).ToArray();
+                var featureLevel = ((ServerLevels.Level)lvlCtor.Invoke(lvlArgs)) with
+                {
+                    FeatureAreas = [(400, 20, 760, 360), (800, 20, 980, 300)],
+                };
+                var harvestTransition = new AreaTransitionObject(180, 140, 3608, "HarvestPortal.ao");
+                var citySquareLayout = new AreaLayout(
+                    0xaeda, "MapWorldsCitySquare", mapW, mapH, 100, 180,
+                    WalkFn, [(0x2000u, harvestTransition)])
+                {
+                    Clearance = ClearFn,
+                    Level = featureLevel,
+                };
+                Check(citySquareLayout.InFeatureArea(500, 100) && citySquareLayout.InFeatureArea(850, 100)
+                    && !citySquareLayout.InFeatureArea(100, 180) && !citySquareLayout.InFeatureArea(80, 340),
+                    "FeatureAreas bounding boxes register Wildwood and Sacred Grove cleanly on AreaLayout");
+                var reach = MirageRestoredEngine.ComputeReachable(citySquareLayout, (100, 180));
+                Check(reach is not null
+                    && reach[180 * mapW + 100]
+                    && !reach[340 * mapW + 80]
+                    && !reach[100 * mapW + 850],
+                    "Reachable flood separates main map from disconnected boss arena and FeatureAreas");
+
+                // 200 seeds: 100% must land strictly on the reachable main map (never Sacred Grove, Wildwood, or boss island)
+                for (int seed = 1; seed <= 200; seed++)
+                {
+                    var rng = new Random(seed * 7919);
+                    var pSrc = MirageRestoredEngine.PickMainMapSpot(citySquareLayout, null, [(120, 180)], rng, preferNearSpawn: true, reach: reach);
+                    Check(pSrc is var (sx, sy)
+                        && sx >= 40 && sx < 320 && sy >= 40 && sy < 260
+                        && !citySquareLayout.InFeatureArea(sx, sy)
+                        && reach![sy * mapW + sx],
+                        $"P5.1 PickMainMapSpot(source, seed={seed}) landed on reachable main map ({pSrc})");
+
+                    var pWide = MirageRestoredEngine.PickMainMapSpot(citySquareLayout, null, [(120, 180)], rng, preferNearSpawn: false, reach: reach);
+                    Check(pWide is var (wx, wy)
+                        && wx >= 40 && wx < 320 && wy >= 40 && wy < 260
+                        && !citySquareLayout.InFeatureArea(wx, wy)
+                        && reach![wy * mapW + wx],
+                        $"P5.1 PickMainMapSpot(mirage, seed={seed}) landed on reachable main map ({pWide})");
+                }
+
+                // FindNearbyWalkable near main-map eastern border must never cross into Wildwood FeatureArea
+                var nearBorder = MirageRestoredEngine.FindNearbyWalkable(citySquareLayout, 318, 150, 10, 0, reach);
+                Check(nearBorder.X >= 40 && nearBorder.X < 320 && !citySquareLayout.InFeatureArea(nearBorder.X, nearBorder.Y)
+                    && reach![nearBorder.Y * mapW + nearBorder.X],
+                    $"P5.1 FindNearbyWalkable stays inside reachable main map at border ({nearBorder})");
+
+                // End-to-end OnAreaPopulated with live config toggle, 1-line logging, and /bs_mirage status RU/EN
+                var diagLogs = new List<string>();
+                using var diagEngine = new MirageRestoredEngine(state, msg => diagLogs.Add(msg));
+
+                state.SetMirageRestoredConfig(new MirageRestoredConfig { Enabled = false, GuaranteeOnMaps = true });
+                var offInst = new InstanceState();
+                var offPlayer = new Player(citySquareLayout, 10, 77100) { Instance = offInst, PlayerLife = 100 };
+                await diagEngine.OnAreaPopulated(new AreaPopulated(offPlayer, 83, 1680901244, [(120, 180)]));
+                Check(diagLogs.Count == 0 && !diagEngine.TryGetSourceState(offInst, out _),
+                    "P5.1 Disabled Mirage emits 0 logs and allocates 0 instance state");
+
+                // Toggle Enabled=true live without recreating engine (simulating Web UI POST /api/restored/mirage/config)
+                var liveMirageCfg = new MirageRestoredConfig
+                {
+                    Enabled = true,
+                    BaseChancePct = 12.0,
+                    MinAreaLevel = 68,
+                    GuaranteeOnMaps = true,
+                    WishChoicesCount = 3,
+                };
+                state.SetMirageRestoredConfig(liveMirageCfg);
+
+                var onInst = new InstanceState();
+                var onPlayer = new Player(citySquareLayout, 10, 77101) { Instance = onInst, PlayerLife = 100 };
+                await diagEngine.OnAreaPopulated(new AreaPopulated(onPlayer, 83, 1680901244, [(120, 180)]));
+                Check(diagEngine.TryGetSourceState(onInst, out var spawnedSt) && spawnedSt is { Spawned: true, SkipReason: null }
+                    && spawnedSt.InitiatorX >= 40 && spawnedSt.InitiatorX < 320
+                    && spawnedSt.InitiatorY >= 40 && spawnedSt.InitiatorY < 260
+                    && spawnedSt.VarashtaX >= 40 && spawnedSt.VarashtaX < 320
+                    && spawnedSt.PortalX >= 40 && spawnedSt.PortalX < 320
+                    && !citySquareLayout.InFeatureArea(spawnedSt.InitiatorX, spawnedSt.InitiatorY)
+                    && !citySquareLayout.InFeatureArea(spawnedSt.VarashtaX, spawnedSt.VarashtaY)
+                    && !citySquareLayout.InFeatureArea(spawnedSt.PortalX, spawnedSt.PortalY)
+                    && spawnedSt.OfferedWishes.Count == 3,
+                    "P5.1 End-to-end OnAreaPopulated spawns Initiator, Varashta, and DjinnPortal strictly on reachable main map");
+                Check(diagLogs.Count == 1 && diagLogs[0].Contains("MapWorldsCitySquare", StringComparison.Ordinal)
+                    && diagLogs[0].Contains("spawned at (", StringComparison.Ordinal),
+                    $"P5.1 OnAreaPopulated emits exactly 1 concise spawn diagnostic line (got {diagLogs.Count})");
+
+                string stRu = MirageRestoredEngine.FormatSourceStatus(spawnedSt!, liveMirageCfg, (100, 180), ru: true);
+                string stEn = MirageRestoredEngine.FormatSourceStatus(spawnedSt!, liveMirageCfg, (100, 180), ru: false);
+                Check(stRu.Contains($"({spawnedSt!.InitiatorX}, {spawnedSt.InitiatorY})", StringComparison.Ordinal)
+                    && stEn.Contains($"({spawnedSt.InitiatorX}, {spawnedSt.InitiatorY})", StringComparison.Ordinal)
+                    && !HasCyrillic(stEn),
+                    "P5.1 /bs_mirage status reports spawned coordinates & direction cleanly in RU and EN (0 Cyrillic in EN)");
+
+                // Skipped cases: area_level_too_low, excluded_area, chance_roll_missed -> 1 log line + status explanation
+                diagLogs.Clear();
+                var lowInst = new InstanceState();
+                var lowPlayer = new Player(citySquareLayout, 10, 77102) { Instance = lowInst, PlayerLife = 100 };
+                await diagEngine.OnAreaPopulated(new AreaPopulated(lowPlayer, 60, 12345, []));
+                Check(diagEngine.TryGetSourceState(lowInst, out var lowSt) && lowSt is { Spawned: false }
+                    && (lowSt.SkipReason?.StartsWith("area_level_too_low", StringComparison.Ordinal) ?? false)
+                    && diagLogs.Count == 1 && diagLogs[0].Contains("skipped: area_level_too_low", StringComparison.Ordinal),
+                    "P5.1 Low-level map logs 1 concise skipped line and records area_level_too_low");
+                string lowEn = MirageRestoredEngine.FormatSourceStatus(lowSt!, liveMirageCfg, (100, 180), ru: false);
+                Check(lowEn.Contains("area_level_too_low", StringComparison.Ordinal) && !HasCyrillic(lowEn),
+                    "P5.1 /bs_mirage status reports skip reason cleanly in EN with 0 Cyrillic");
+
+                diagLogs.Clear();
+                state.SetMirageRestoredConfig(liveMirageCfg with { GuaranteeOnMaps = false, BaseChancePct = 0.0 });
+                var missInst = new InstanceState();
+                var missPlayer = new Player(citySquareLayout, 10, 77103) { Instance = missInst, PlayerLife = 100 };
+                await diagEngine.OnAreaPopulated(new AreaPopulated(missPlayer, 83, 12345, []));
+                Check(diagEngine.TryGetSourceState(missInst, out var missSt) && missSt is { Spawned: false }
+                    && (missSt.SkipReason?.StartsWith("chance_roll_missed", StringComparison.Ordinal) ?? false)
+                    && diagLogs.Count == 1 && diagLogs[0].Contains("skipped: chance_roll_missed", StringComparison.Ordinal),
+                    "P5.1 Missed chance roll logs 1 concise skipped line and records chance_roll_missed");
+
+                // Regression: No double-scaling of Monster HP on T16 (ilvl 83) maps!
+                // 1) Mirage OnMonsterSpawnStats must return null on ordinary non-Mirage maps even for Faridun varieties
+                state.SetMirageRestoredConfig(liveMirageCfg);
+                Check(diagEngine.OnMonsterSpawnStats(onPlayer, "Metadata/Monsters/FaridunLeague/FaridunZombie/FaridunZombie", MonsterRarity.Normal) is null,
+                    "P5.1 Mirage OnMonsterSpawnStats returns null on ordinary (non-recreated) maps");
+                var mirageCopyInst = new InstanceState();
+                mirageCopyInst.AreaStats(() => new Dictionary<uint, int> { [Stat.MapIsDjinnRecreatedArea] = 1 });
+                var mirageCopyPlayer = new Player(citySquareLayout, 10, 77104) { Instance = mirageCopyInst, PlayerLife = 100 };
+                Check(diagEngine.OnMonsterSpawnStats(mirageCopyPlayer, "Metadata/Monsters/DeepwaterLeague/CoconutCrabEncounter", MonsterRarity.Normal) is null,
+                    "P5.1 Mirage OnMonsterSpawnStats returns null for non-Faridun varieties even inside Mirage");
+
+                // 2) MonsterDifficultyEngine with red_maps rule (hpPct=125) scales T16 (Level=83) mobs EXACTLY x1.25 once across repeated ticks
+                var prevDiff = state.Current.Difficulty;
+                var prevV14 = state.Current.V14;
+                try
+                {
+                    using var settingsCoord = new SystemSettingsCoordinator(_ => { });
+                    using var diffEngine = new MonsterDifficultyEngine(state, settingsCoord, _ => { }, (_, _, _) => { });
+                    var t16Area = new GameArea(83001);
+                    var mNorm = new SpawnedMonster("norm", new GameServer.Core.World.PlayerWalk(10, 10, 2), 1, 1, 32_016)
+                        { ObjectId = 0x8000101, Hostile = true, Level = 83, Life = 32_016, Rarity = MonsterRarity.Normal };
+                    var mMagic = new SpawnedMonster("magic", new GameServer.Core.World.PlayerWalk(12, 10, 2), 1, 1, 138_952)
+                        { ObjectId = 0x8000102, Hostile = true, Level = 83, Life = 138_952, Rarity = MonsterRarity.Magic };
+                    var mRare = new SpawnedMonster("rare", new GameServer.Core.World.PlayerWalk(14, 10, 2), 1, 1, 313_763)
+                        { ObjectId = 0x8000103, Hostile = true, Level = 83, Life = 313_763, Rarity = MonsterRarity.Rare };
+                    var mBoss = new SpawnedMonster("boss", new GameServer.Core.World.PlayerWalk(16, 10, 2), 1, 1, 7_602_455)
+                        { ObjectId = 0x8000104, Hostile = true, Level = 83, Life = 7_602_455, Rarity = MonsterRarity.Unique, BossBarShown = true };
+                    t16Area.Monsters.Add(mNorm.ObjectId, mNorm);
+                    t16Area.Monsters.Add(mMagic.ObjectId, mMagic);
+                    t16Area.Monsters.Add(mRare.ObjectId, mRare);
+                    t16Area.Monsters.Add(mBoss.ObjectId, mBoss);
+                    diffEngine.Attach(t16Area, onInst, null, uber: false, areaId: "MapWorldsCitySquare", areaHash: 0xaeda, layout: citySquareLayout);
+
+                    state.SetDifficultyConfig(new DifficultyCampaignConfig
+                    {
+                        Monsters = new MonsterDifficultyConfig
+                        {
+                            Enabled = true,
+                            GlobalHpMultiplier = 1.0,
+                            AreaLevelRules =
+                            [
+                                new AreaLevelDifficultyRule { Id = "red_t16", Label = "Red T11-T16", MinLevel = 78, MaxLevel = 83, HpPct = 125, DamagePct = 120 },
+                            ],
+                        },
+                    }, "difficulty");
+
+                    for (int tick = 0; tick < 5; tick++)
+                        t16Area.Systems.Run(t16Area);
+
+                    Check(mNorm.MaxLife == 40_020 && mMagic.MaxLife == 173_690
+                        && mRare.MaxLife == 392_204 && mBoss.MaxLife == 9_503_069,
+                        $"P5.1 T16 HP scaling applies exactly x1.25 once across repeated ticks (got {mNorm.MaxLife}/{mMagic.MaxLife}/{mRare.MaxLife}/{mBoss.MaxLife})");
+
+                    // 3) FormulaLabEngine with encounters enabled + empty values publishes 0 Quantities overrides (no P4.5 HP leak)
+                    using var p51V14 = new V14Engine(state, "studio-check-p51-v14", _ => { });
+                    p51V14.Start();
+                    using var p51Formulas = new FormulaLabEngine(p51V14.OwnerId, _ => { });
+                    p51Formulas.Register(p51V14);
+                    using (var encDoc = JsonDocument.Parse("{\"enabled\":true,\"values\":{}}"))
+                    {
+                        var sections = System.Collections.Immutable.ImmutableDictionary<string, JsonElement>.Empty
+                            .Add("encounters", encDoc.RootElement.Clone());
+                        state.SetV14Config(new V14Config(V14Config.CurrentSchema, sections));
+                    }
+                    Check(p51Formulas.ActiveOverrideCount == 0 && !p51Formulas.HasActiveScopedHandle,
+                        $"P5.1 FormulaLabEngine publishes 0 overrides when only encounters is enabled with empty values (got {p51Formulas.ActiveOverrideCount})");
+                }
+                finally
+                {
+                    state.SetDifficultyConfig(prevDiff, "difficulty");
+                    state.SetV14Config(prevV14);
+                }
+
+                // 10. Idempotent double Dispose() of initial engine before isolated P5.2 end-to-end click-flow test
+                engine.Dispose();
+                engine.Dispose();
+                Check(!engine.IsRegistered, "MirageRestoredEngine Dispose() is idempotent and clears subscriptions");
+
+                // 11. P5.2 Native FaridunChoicesWindow (Rulesets#168 0x02c9/0x02ca), safe spacing (>=18 cells),
+                //     and full 0-chat-command click flow (Free the Djinn -> Varashta -> Wish card -> DjinnPortal -> Mirage -> Return Portal)
+                {
+                    byte faridunRow = MirageRestoredEngine.ResolveFaridunRulesetRow();
+                    Check(faridunRow == MirageRestoredEngine.DefaultFaridunRulesetRow,
+                        $"P5.2 Rulesets.dat resolves FaridunRules to row 168 (got {faridunRow})");
+
+                    foreach (var wishDef in MirageRestoredEngine.WishCatalog)
+                    {
+                        Check(MirageRestoredEngine.TryGetFaridunWishRow(wishDef.Id, out ushort wishRow) && wishRow < 512,
+                            $"P5.2 WishCatalog entry {wishDef.Id} maps to valid FaridunWishes row {wishRow}");
+                    }
+
+                    // Wire encoder always emits exactly 3 distinct cards for FaridunChoicesWindow (counts 1..5 safe: no OOB crash, no Lorem Ipsum)
+                    for (int offeredCount = 1; offeredCount <= 5; offeredCount++)
+                    {
+                        var sampleWishes = MirageRestoredEngine.RollWishes(offeredCount, new Random(700 + offeredCount));
+                        var pkt = MirageRestoredEngine.TryBuildFaridunChoicesPacket(sampleWishes, out var displayed);
+                        Check(pkt is { Length: 12 }
+                            && pkt[0] == 0x02 && pkt[1] == 0xc9
+                            && pkt[2] == faridunRow
+                            && pkt[3] == 8
+                            && pkt[4] == MirageRestoredEngine.FaridunRulesSubIdShowWishes
+                            && pkt[5] == MirageRestoredEngine.NativeWishChoiceCount
+                            && displayed.Count == 3
+                            && displayed.Select(w => w.Id).Distinct(StringComparer.Ordinal).Count() == 3,
+                            $"P5.2 TryBuildFaridunChoicesPacket normalizes offeredCount={offeredCount} to exact 3-card 0x02c9 frame");
+                    }
+
+                    // Spacing check across 50 seeds: Free the Djinn, Varashta, and DjinnPortal must be >=18 cells apart and on main map
+                    for (int spSeed = 1; spSeed <= 50; spSeed++)
+                    {
+                        var rng = new Random(spSeed * 9973);
+                        var spot = MirageRestoredEngine.PickMainMapSpot(citySquareLayout, null, [(120, 180)], rng, preferNearSpawn: true, reach: reach);
+                        Check(spot is not null, $"P5.2 spacing seed {spSeed} found main-map spot");
+                        var (ix, iy) = spot!.Value;
+                        var vPos = MirageRestoredEngine.FindSpacedMainMapCell(
+                            citySquareLayout, ix, iy,
+                            MirageRestoredEngine.EncounterEntityMinSpacing, MirageRestoredEngine.EncounterEntityMaxSpacing,
+                            [(ix, iy)], MirageRestoredEngine.EncounterEntityMinSpacing, reach, rng.Next(360));
+                        var pPos = MirageRestoredEngine.FindSpacedMainMapCell(
+                            citySquareLayout, vPos.X, vPos.Y,
+                            MirageRestoredEngine.EncounterEntityMinSpacing, MirageRestoredEngine.EncounterEntityMaxSpacing,
+                            [(ix, iy), vPos], MirageRestoredEngine.EncounterEntityMinSpacing, reach, rng.Next(360));
+                        double dIv = double.Hypot(ix - vPos.X, iy - vPos.Y);
+                        double dIp = double.Hypot(ix - pPos.X, iy - pPos.Y);
+                        double dVp = double.Hypot(vPos.X - pPos.X, vPos.Y - pPos.Y);
+                        Check(dIv >= 18.0 && dIp >= 18.0 && dVp >= 18.0
+                            && !citySquareLayout.InFeatureArea(vPos.X, vPos.Y)
+                            && !citySquareLayout.InFeatureArea(pPos.X, pPos.Y)
+                            && reach![vPos.Y * mapW + vPos.X]
+                            && reach![pPos.Y * mapW + pPos.X],
+                            $"P5.2 seed={spSeed} spacing safe: I-V={dIv:0.1}, I-P={dIp:0.1}, V-P={dVp:0.1}");
+                    }
+
+                    // Full end-to-end 0-chat-command click workflow
+                    var p52Packets = new List<(byte[] Bytes, string? Log)>();
+                    var p52Tells = new List<string>();
+                    using var p52Engine = new MirageRestoredEngine(state, _ => { })
+                    {
+                        PacketSink = (_, bytes, log) => { p52Packets.Add((bytes, log)); return Task.CompletedTask; },
+                        TellSink = (_, msg) => { p52Tells.Add(msg); return Task.CompletedTask; },
+                    };
+                    p52Engine.Register("studio-check-mirage-p52");
+
+                    var p52League = new LeagueRuntime(
+                        new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+                        new HashSet<string> { "studio-check-mirage-p52" });
+
+                    var p52SrcInst = new InstanceState();
+                    p52SrcInst.AreaStats(() => new Dictionary<uint, int>
+                    {
+                        [Stat.MapItemDropQuantityPlusPct] = 40,
+                    });
+                    var p52Player = new Player(citySquareLayout, 10, 1680901244)
+                    {
+                        Instance = p52SrcInst,
+                        InstanceNumber = 88101,
+                        PlayerLife = 100,
+                        LeagueModule = p52League,
+                    };
+                    Program.DriveByServer(p52Player, "mirage-p52-source");
+                    p52Player.Character.Id = Guid.NewGuid();
+                    p52Player.Character.Name = "MirageClickTester";
+                    p52Player.Connection.WorldOutput.Begin(1);
+                    var prevP52Area = GameArea.Own(p52Player.Area);
+                    var prevP52Logic = Program.GameLogicOrNull;
+                    Program.SetGameLogic(null!);
+
+                    try
+                    {
+                        // Disabled neutrality: AreaRuleset emits nothing
+                        state.SetMirageRestoredConfig(new MirageRestoredConfig { Enabled = false, GuaranteeOnMaps = true });
+                        var rulesOff = GameEvents.AreaRulesets(p52Player);
+                        Check(!rulesOff.Rows.Contains(faridunRow) && !p52Engine.HasFaridunRulesAttached(p52Player),
+                            "P5.2 Disabled Mirage does not attach FaridunRules (row 168) in AreaRuleset");
+
+                        // Enable Mirage live: AreaRuleset attaches FaridunRules (168) in S->C 0x001d before 0x0021
+                        state.SetMirageRestoredConfig(liveMirageCfg);
+                        var rulesOn = GameEvents.AreaRulesets(p52Player);
+                        Check(rulesOn.Rows.Contains(faridunRow) && p52Engine.HasFaridunRulesAttached(p52Player),
+                            "P5.2 Enabled Mirage attaches FaridunRules (row 168) via AreaRuleset before 0x0021");
+
+                        // Phase A: OnAreaPopulated spawns ONLY Free the Djinn (NOT Varashta, NOT DjinnPortal)
+                        await GameEvents.RunAreaPopulated(new AreaPopulated(p52Player, 83, 1680901244, [(120, 180)]));
+                        uint initTypeHash = InstanceEntities.ObjectTypeHash(MirageRestoredEngine.InitiatorObjectId);
+                        uint portalTypeHash = InstanceEntities.ObjectTypeHash(MirageRestoredEngine.DjinnPortalObjectId);
+                        var createsAfterPhaseA = p52Player.Area.Objects.SnapshotCreates();
+                        Check(p52Engine.TryGetSourceState(p52SrcInst, out var p52St) && p52St is { Spawned: true }
+                            && p52St.InitiatorObjectId != 0
+                            && createsAfterPhaseA.Any(c => c.Id == p52St.InitiatorObjectId && c.TypeHash == initTypeHash)
+                            && createsAfterPhaseA.All(c => c.TypeHash != portalTypeHash)
+                            && !p52St.InitiatorActivated
+                            && !p52St.VarashtaSpawned
+                            && !p52St.PortalSpawned
+                            && p52St.PortalObjectId == 0
+                            && p52Player.Npcs.Count == 0,
+                            "P5.2 Phase A spawns Free the Djinn alone (Varashta & DjinnPortal deferred until activated)");
+
+                        double distInitVar = double.Hypot(p52St!.InitiatorX - p52St.VarashtaX, p52St.InitiatorY - p52St.VarashtaY);
+                        double distInitPort = double.Hypot(p52St.InitiatorX - p52St.PortalX, p52St.InitiatorY - p52St.PortalY);
+                        double distVarPort = double.Hypot(p52St.VarashtaX - p52St.PortalX, p52St.VarashtaY - p52St.PortalY);
+                        Check(distInitVar >= 18.0 && distInitPort >= 18.0 && distVarPort >= 18.0,
+                            $"P5.2 Encounter positions cleanly separated (I-V={distInitVar:0.1}, I-P={distInitPort:0.1}, V-P={distVarPort:0.1})");
+
+                        // Phase B: Click Free the Djinn -> frees Djinn (activated=3, warlock=4) + spawns Varashta at spaced cell; repeat click is debounced
+                        p52Tells.Clear();
+                        p52Player.Walk.Teleport(p52St.InitiatorX, p52St.InitiatorY, Game.AreaTime(p52Player));
+                        bool usedInit = await GameEvents.AnyObjectUse(
+                            p52Player,
+                            new InstanceTransfer.UseSkillOnObject(p52St.InitiatorObjectId, 0x0266, 1, InstanceTransfer.InitialPressFlag),
+                            Game.AreaTime(p52Player));
+                        // Simulate held mouse button repeat (InitialPress=false) and second click after activation
+                        bool usedInitRepeat = await GameEvents.AnyObjectUse(
+                            p52Player,
+                            new InstanceTransfer.UseSkillOnObject(p52St.InitiatorObjectId, 0x0266, 2, 0),
+                            Game.AreaTime(p52Player));
+                        bool usedInitAgain = await GameEvents.AnyObjectUse(
+                            p52Player,
+                            new InstanceTransfer.UseSkillOnObject(p52St.InitiatorObjectId, 0x0266, 3, InstanceTransfer.InitialPressFlag),
+                            Game.AreaTime(p52Player));
+
+                        var varashtaEntry = p52Player.Npcs.SingleOrDefault(kv => kv.Value.Npc.Id == MirageRestoredEngine.VarashtaNpcId);
+                        Check(usedInit && usedInitRepeat && usedInitAgain
+                            && p52St.InitiatorActivated && p52St.VarashtaSpawned && !p52St.PortalSpawned
+                            && varashtaEntry.Key != 0
+                            && varashtaEntry.Value.X == p52St.VarashtaX && varashtaEntry.Value.Y == p52St.VarashtaY
+                            && p52Tells.Count == 1
+                            && !p52Tells[0].Contains("/bs_mirage", StringComparison.OrdinalIgnoreCase),
+                            $"P5.2 Phase B click spawns Varashta cleanly with 0 duplicate/command spam (tells={p52Tells.Count})");
+
+                        // Phase C: Click Varashta -> returns true (no 0x0084 lock), sends valid S->C 0x02c9 ruleset 168 sub-id 1 with 3 real FaridunWishes rows, 0 chat spam
+                        p52Packets.Clear();
+                        p52Tells.Clear();
+                        bool talkedVarashta = await GameEvents.AnyNpcTalk(p52Player, varashtaEntry.Key, varashtaEntry.Value);
+                        Check(talkedVarashta && p52Packets.Count == 1 && p52Tells.Count == 0,
+                            $"P5.2 Phase C Varashta click opens native FaridunChoicesWindow (handled={talkedVarashta}, packets={p52Packets.Count}, tells={p52Tells.Count})");
+
+                        byte[] wishPkt = p52Packets[0].Bytes;
+                        ushort r0 = (ushort)(wishPkt[6] | (wishPkt[7] << 8));
+                        ushort r1 = (ushort)(wishPkt[8] | (wishPkt[9] << 8));
+                        ushort r2 = (ushort)(wishPkt[10] | (wishPkt[11] << 8));
+                        MirageRestoredEngine.TryGetFaridunWishRow(p52St.NativeChoices[0].Id, out ushort exp0);
+                        MirageRestoredEngine.TryGetFaridunWishRow(p52St.NativeChoices[1].Id, out ushort exp1);
+                        MirageRestoredEngine.TryGetFaridunWishRow(p52St.NativeChoices[2].Id, out ushort exp2);
+                        Check(wishPkt.Length == 12
+                            && wishPkt[0] == 0x02 && wishPkt[1] == 0xc9
+                            && wishPkt[2] == faridunRow && wishPkt[3] == 8
+                            && wishPkt[4] == MirageRestoredEngine.FaridunRulesSubIdShowWishes
+                            && wishPkt[5] == 3
+                            && r0 == exp0 && r1 == exp1 && r2 == exp2,
+                            $"P5.2 S->C 0x02c9 carries exact 3 FaridunWishes rows ({r0},{r1},{r2})");
+
+                        // Phase D: Client confirms Wish #2 via C->S 0x02ca ruleset 168 [0x00, 0x01] -> opens DjinnPortal (ready=1) at spaced cell
+                        p52Tells.Clear();
+                        bool choseWish = await GameEvents.RunRulesetAction(p52Player, faridunRow, new byte[] { MirageRestoredEngine.FaridunRulesActionChooseWish, 1 });
+                        bool duplicateChoice = await GameEvents.RunRulesetAction(p52Player, faridunRow, new byte[] { MirageRestoredEngine.FaridunRulesActionChooseWish, 2 });
+                        var portalCreates = p52Player.Area.Objects.SnapshotCreates().Where(c => c.TypeHash == portalTypeHash).ToList();
+                        Check(choseWish && duplicateChoice
+                            && p52St.PortalOpen && p52St.PortalSpawned && p52St.PortalObjectId != 0
+                            && p52St.SelectedWish?.Id == p52St.NativeChoices[1].Id
+                            && portalCreates.Count == 1 && portalCreates[0].Id == p52St.PortalObjectId
+                            && p52Tells.Count == 1
+                            && !p52Tells[0].Contains("/bs_mirage", StringComparison.OrdinalIgnoreCase),
+                            $"P5.2 Phase D C->S 0x02ca selects Wish #2, spawns DjinnPortal once, emits 1 clean confirmation (tells={p52Tells.Count})");
+
+                        // Phase E: Click DjinnPortal (1 click, no chat commands) -> transfers into recreated Mirage copy
+                        p52Tells.Clear();
+                        p52Player.Walk.Teleport(p52St.PortalX, p52St.PortalY, Game.AreaTime(p52Player));
+                        bool usedPortal = await GameEvents.AnyObjectUse(
+                            p52Player,
+                            new InstanceTransfer.UseSkillOnObject(p52St.PortalObjectId, 0x0266, 4, InstanceTransfer.InitialPressFlag),
+                            Game.AreaTime(p52Player));
+                        bool usedPortalRepeat = await GameEvents.AnyObjectUse(
+                            p52Player,
+                            new InstanceTransfer.UseSkillOnObject(p52St.PortalObjectId, 0x0266, 5, 0),
+                            Game.AreaTime(p52Player));
+                        var enterPt = p52Player.PendingTransfer;
+                        Check(usedPortal && usedPortalRepeat
+                            && p52Player.LeavingArea && enterPt is not null
+                            && enterPt.LoadingScreen == MirageRestoredEngine.MirageLoadingScreen
+                            && enterPt.HoldsPrevious
+                            && enterPt.CopyOf is { ExtraStats: var enterExtra }
+                            && enterExtra is not null && enterExtra[Stat.MapIsDjinnRecreatedArea] == 1
+                            && p52Tells.Count == 1
+                            && !p52Tells[0].Contains("/bs_mirage", StringComparison.OrdinalIgnoreCase),
+                            $"P5.2 Phase E DjinnPortal click starts recreated Mirage transfer with 0 duplicate chat (tells={p52Tells.Count})");
+
+                        // Phase F: Inside recreated Mirage -> Return DjinnPortal returns to exact source map in 1 click
+                        foreach (var onResolved in GameEvents.TransferResolved.For(p52Player))
+                            await onResolved(p52Player, enterPt!, new ControlResponse { Ok = true, Instance = 99202 });
+                        var p52MirageInst = new InstanceState();
+                        Check(p52MirageInst.CopyAreaFrom(p52SrcInst, enterPt!.CopyOf!.ExtraStats),
+                            "P5.2 Recreated Mirage instance copies source stats + MapIsDjinnRecreatedArea");
+
+                        var p52MiragePlayer = new Player(citySquareLayout, 10, 1680901244)
+                        {
+                            Instance = p52MirageInst,
+                            InstanceNumber = 99202,
+                            PlayerLife = 100,
+                            LeagueModule = p52League,
+                        };
+                        Program.DriveByServer(p52MiragePlayer, "mirage-p52-copy");
+                        p52MiragePlayer.Character.Id = p52Player.Character.Id;
+                        p52MiragePlayer.Character.Name = p52Player.Character.Name;
+                        p52MiragePlayer.Connection.WorldOutput.Begin(1);
+                        GameArea.Own(p52MiragePlayer.Area);
+                        try
+                        {
+                            p52Tells.Clear();
+                            await GameEvents.RunAreaPopulated(new AreaPopulated(p52MiragePlayer, 83, 1680901244, []));
+                            await GameEvents.RunPlayerEntered(p52MiragePlayer);
+                            Check(p52Engine.TryGetMirageRun(p52MirageInst, out var activeRun) && activeRun is not null
+                                && activeRun.ReturnPortalObjectId != 0
+                                && activeRun.ReturnAreaHash == citySquareLayout.Hash
+                                && activeRun.ReturnInstanceNumber == 88101
+                                && activeRun.ReturnX == p52St.PortalX && activeRun.ReturnY == p52St.PortalY
+                                && double.Hypot(activeRun.ReturnPortalX - citySquareLayout.SpawnX, activeRun.ReturnPortalY - citySquareLayout.SpawnY) >= 6.0
+                                && p52Tells.Count == 1
+                                && !p52Tells[0].Contains("/bs_mirage", StringComparison.OrdinalIgnoreCase),
+                                "P5.2 Phase F recreated Mirage spawns return DjinnPortal cleanly spaced from arrival without command nagging");
+
+                            p52Tells.Clear();
+                            p52MiragePlayer.Walk.Teleport(activeRun!.ReturnPortalX, activeRun.ReturnPortalY, Game.AreaTime(p52MiragePlayer));
+                            bool usedReturn = await GameEvents.AnyObjectUse(
+                                p52MiragePlayer,
+                                new InstanceTransfer.UseSkillOnObject(activeRun.ReturnPortalObjectId, 0x0266, 6, InstanceTransfer.InitialPressFlag),
+                                Game.AreaTime(p52MiragePlayer));
+                            bool usedReturnRepeat = await GameEvents.AnyObjectUse(
+                                p52MiragePlayer,
+                                new InstanceTransfer.UseSkillOnObject(activeRun.ReturnPortalObjectId, 0x0266, 7, 0),
+                                Game.AreaTime(p52MiragePlayer));
+                            var retPt = p52MiragePlayer.PendingTransfer;
+                            Check(usedReturn && usedReturnRepeat
+                                && p52MiragePlayer.LeavingArea && retPt is not null
+                                && !retPt.New && retPt.Area == citySquareLayout.Hash
+                                && retPt.Instance == 88101
+                                && retPt.ArriveAt == (p52St.PortalX, p52St.PortalY)
+                                && p52Tells.Count == 1,
+                                "P5.2 Phase F return DjinnPortal click transfers cleanly back to exact source instance & coordinates");
+                        }
+                        finally
+                        {
+                            p52MiragePlayer.Closed = true;
+                        }
+                    }
+                    finally
+                    {
+                        p52Player.Closed = true;
+                        Program.SetGameLogic(prevP52Logic!);
+                        GameArea.Own(prevP52Area);
+                    }
+
+                    // Verify Dispose removes AreaRuleset and RulesetAction(168) cleanly
+                    p52Engine.Dispose();
+                    p52Engine.Dispose();
+                    var postDisposePlayer = new Player(citySquareLayout, 10, 12345) { Instance = new(), PlayerLife = 100, LeagueModule = p52League };
+                    Check(!GameEvents.AreaRulesets(postDisposePlayer).Rows.Contains(faridunRow)
+                        && !await GameEvents.RunRulesetAction(postDisposePlayer, faridunRow, new byte[] { 0x00, 0x00 }),
+                        "P5.2 Dispose cleanly unsubscribes AreaRuleset and RulesetAction(168)");
+                }
+
+                // 12. P5.3 Regression: Full client-register metadata inventory audit (anti-Unknown-object-type guard)
+                //     + end-to-end inside-Mirage lifecycle (Chain 1/2 -> valid 0x02bb cache -> 0x01bd open & loot ->
+                //     Chain 2/2 -> final WishCache -> Fountain -> Zarokh -> Return Portal)
+                {
+                    // 12a. Build exact client GameObjectTypeRegister lookup tables from client.db
+                    var registeredMiscPaths = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (var row in GameServer.Core.ClientTables.Table("MiscObjects"))
+                        if (row.TextOrNull("EffectVirtualPath") is { Length: > 0 } p) registeredMiscPaths.Add(p);
+
+                    var registeredChestIds = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (var row in GameServer.Core.ClientTables.Table("Chests"))
+                        if (row.TextOrNull("Id") is { Length: > 0 } id) registeredChestIds.Add(id);
+
+                    var registeredNpcIds = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (var row in GameServer.Core.ClientTables.Table("NPCs"))
+                        if (row.TextOrNull("Id") is { Length: > 0 } id) registeredNpcIds.Add(id);
+
+                    var registeredMonsterIds = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (var row in GameServer.Core.ClientTables.Table("MonsterVarieties"))
+                        if (row.TextOrNull("Id") is { Length: > 0 } id) registeredMonsterIds.Add(id);
+
+                    var registeredWorldHashes = new HashSet<uint>();
+                    foreach (var p in registeredMiscPaths) registeredWorldHashes.Add(InstanceEntities.ObjectTypeHash(p));
+                    foreach (var id in registeredChestIds) registeredWorldHashes.Add(InstanceEntities.ObjectTypeHash(id));
+                    registeredWorldHashes.Add(InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath));
+                    registeredWorldHashes.Add(InstanceEntities.ObjectTypeHash(EffectObject.TypePath));
+
+                    // Negative guard: abstract .ot base templates that caused live "Unknown object type serialized by server"
+                    const string brokenSmallTemplate = "Metadata/Chests/FaridunChests/FaridunChestSmall";
+                    const string brokenRewardTemplate = "Metadata/Chests/FaridunChests/FaridunRewardCache";
+                    uint brokenSmallHash = InstanceEntities.ObjectTypeHash(brokenSmallTemplate);
+                    uint brokenRewardHash = InstanceEntities.ObjectTypeHash(brokenRewardTemplate);
+                    Check(!registeredChestIds.Contains(brokenSmallTemplate)
+                        && !registeredChestIds.Contains(brokenRewardTemplate)
+                        && !registeredMiscPaths.Contains(brokenSmallTemplate)
+                        && !registeredMiscPaths.Contains(brokenRewardTemplate)
+                        && MirageRestoredEngine.ResolveMirageChest(brokenSmallTemplate) is null
+                        && MirageRestoredEngine.ResolveMirageChest(brokenRewardTemplate) is null
+                        && !MirageRestoredEngine.IsClientRegisteredMiscObject(brokenSmallTemplate)
+                        && !MirageRestoredEngine.IsClientRegisteredMiscObject(brokenRewardTemplate),
+                        $"P5.3 Negative guard rejects abstract .ot chest templates (0x{brokenSmallHash:x8}, 0x{brokenRewardHash:x8})");
+
+                    // Audit EVERY MiscObject spawned by MirageRestoredEngine
+                    var sharedStates = ObjectTypes.SharedStates();
+                    var otRowsByType = ObjectTypes.All().ToDictionary(x => x.Type, x => x.Row, StringComparer.Ordinal);
+                    foreach (string miscId in MirageRestoredEngine.AllMirageMiscObjectIds)
+                    {
+                        var info = QuestObjectTypes.Find(miscId);
+                        bool hasOt = otRowsByType.TryGetValue(miscId, out var otRow);
+                        var sm = hasOt && info is not null && info.Components.Contains("StateMachine")
+                            ? ObjectTypes.StateMachine(otRow, sharedStates)
+                            : null;
+                        bool canSer = info is not null && QuestObject.CanSerialize(info.Components, haveStateMachine: sm is not null);
+                        byte[] blob = canSer
+                            ? new QuestObject(100, 100, info!.Components) { Model = info.OwnModel ? null : info.AnimatedModel, StateMachine = sm }.Blob()
+                            : [];
+                        Check(registeredMiscPaths.Contains(miscId)
+                            && MirageRestoredEngine.IsClientRegisteredMiscObject(miscId)
+                            && info is not null && canSer && blob.Length > 0,
+                            $"P5.3 MiscObject {miscId} is registered in MiscObjects and serializes cleanly ({blob.Length} B)");
+                    }
+
+                    // Audit Varashta NPC
+                    var varashtaNpc = Game.Npcs?.Find(MirageRestoredEngine.VarashtaNpcId);
+                    Check(registeredNpcIds.Contains(MirageRestoredEngine.VarashtaNpcId)
+                        && varashtaNpc is { Supported: true }
+                        && varashtaNpc.Components is not null && varashtaNpc.Components.Contains("StateMachine"),
+                        "P5.3 Varashta NPC is registered in NPCs.dat and supported by NpcCatalog");
+
+                    // Audit EVERY concrete Mirage Chest ID + every WishCatalog selection
+                    foreach (string chestId in MirageRestoredEngine.AllMirageChestIds)
+                    {
+                        var spec = MirageRestoredEngine.ResolveMirageChest(chestId);
+                        uint hash = InstanceEntities.ObjectTypeHash(chestId);
+                        byte[] blob = spec is not null ? MirageRestoredEngine.BuildMirageCacheObject(spec, 100, 100, opened: false).Blob() : [];
+                        Check(registeredChestIds.Contains(chestId)
+                            && MirageRestoredEngine.IsClientRegisteredChest(chestId)
+                            && spec is not null
+                            && spec.Info.Components.Contains("Chest")
+                            && !string.IsNullOrEmpty(spec.Model)
+                            && hash != brokenSmallHash && hash != brokenRewardHash
+                            && blob.Length > 0,
+                            $"P5.3 Chest {chestId} (0x{hash:x8}, inherits {spec?.InheritsFrom}, model {spec?.Model}) is registered in Chests.dat and serializes cleanly ({blob.Length} B)");
+                    }
+                    foreach (var wishDef in MirageRestoredEngine.WishCatalog)
+                    {
+                        string minorId = MirageRestoredEngine.SelectMirageCacheChestId(wishDef, isFinalCache: false);
+                        string finalId = MirageRestoredEngine.SelectMirageCacheChestId(wishDef, isFinalCache: true);
+                        Check(MirageRestoredEngine.IsClientRegisteredChest(minorId)
+                            && MirageRestoredEngine.IsClientRegisteredChest(finalId),
+                            $"P5.3 Wish {wishDef.Id} maps to registered chests ({minorId}, {finalId})");
+                    }
+
+                    // Audit EVERY Mirage Monster variety
+                    foreach (string monsterId in MirageRestoredEngine.AllMirageMonsterIds)
+                    {
+                        Check(registeredMonsterIds.Contains(monsterId) && Game.Monsters?.Find(monsterId) is not null,
+                            $"P5.3 Monster {monsterId} is registered in MonsterVarieties.dat and MonsterCatalog");
+                    }
+
+                    // Audit EVERY Mirage Item ID (Black Barya, 5 Wish Coins, Djinn Vaal, Harvest Seed, Essence, 11 Astrolabes, 5 Unique bases)
+                    var allMirageItemIds = new List<string>
+                    {
+                        MirageRestoredEngine.BlackBaryaId,
+                        MirageRestoredEngine.CoinRestoreId,
+                        MirageRestoredEngine.CoinDesecrateId,
+                        MirageRestoredEngine.CoinKnowledgeBlueId,
+                        MirageRestoredEngine.CoinPowerRedId,
+                        MirageRestoredEngine.CoinSkillGreenId,
+                        MirageRestoredEngine.DjinnVaalOrbId,
+                        MirageRestoredEngine.HarvestSeedFaridunId,
+                        MirageRestoredEngine.EssenceDesolationId,
+                    };
+                    allMirageItemIds.AddRange(MirageRestoredEngine.AstrolabeIds);
+                    allMirageItemIds.AddRange(MirageRestoredEngine.UniqueConversionPairs.Select(p => p.BaseTypeId));
+                    foreach (string itemId in allMirageItemIds)
+                    {
+                        Check(Program.Items.ById(itemId) is { Supported: true },
+                            $"P5.3 Item {itemId} is present and supported in ItemCatalog");
+                    }
+
+                    // 12b. Full end-to-end inside-Mirage lifecycle:
+                    //      Populate -> Break Chain 1/2 (kill warden) -> valid 0x02bb MinorCache -> 0x01bd open + drops + no dupe ->
+                    //      Break Chain 2/2 -> valid 0x02bb WishCacheRedCoin -> 0x01bd open + Coin of Power + Black Barya ->
+                    //      Fountain of Wealth -> Zarokh Spawner -> Return Portal
+                    var p53Cfg = new MirageRestoredConfig
+                    {
+                        Enabled = true,
+                        BaseChancePct = 100.0,
+                        MinAreaLevel = 68,
+                        GuaranteeOnMaps = true,
+                        WishChoicesCount = 3,
+                        EnableFaridunDaemon = true,
+                        AstralChainCount = 2,
+                        RewardMultiplier = 1.5,
+                        ApplyFaridunLeagueVariants = true,
+                        BlackBaryaDropChancePct = 100.0,
+                        WishCoinsDropMultiplier = 1.0,
+                        DjinnVaalOrbDropMultiplier = 1.0,
+                        HarvestSeedDropMultiplier = 1.0,
+                        AstrolabeDropMultiplier = 1.0,
+                        EnableWishCoins = true,
+                    };
+                    state.SetMirageRestoredConfig(p53Cfg);
+
+                    var p53Tells = new List<string>();
+                    using var p53Engine = new MirageRestoredEngine(state, _ => { })
+                    {
+                        TellSink = (_, msg) => { p53Tells.Add(msg); return Task.CompletedTask; },
+                    };
+                    p53Engine.Register("studio-check-mirage-p53");
+
+                    var prevP53Logic = Program.GameLogicOrNull;
+                    var prevP53Area = GameArea.Current;
+                    var p53League = new LeagueRuntime(
+                        new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+                        new HashSet<string> { "studio-check-mirage-p53" });
+                    var p53SrcInst = new InstanceState();
+                    p53SrcInst.AreaStats(() => new Dictionary<uint, int> { [Stat.MapItemDropQuantityPlusPct] = 40 });
+
+                    var redCoinWish = MirageRestoredEngine.WishCatalog.Single(w => w.Id == "CacheWishRedCoin");
+                    var p53ExtraStats = MirageRestoredEngine.BuildMirageExtraStats(p53Cfg, redCoinWish, p53SrcInst.KeptAreaStats);
+                    var p53MirageInst = new InstanceState();
+                    Check(p53MirageInst.CopyAreaFrom(p53SrcInst, p53ExtraStats),
+                        "P5.3 Recreated Mirage instance copies source stats cleanly");
+
+                    // Prepare handoff via TransferResolved so MirageRunState carries chosen Wish + exact return anchor
+                    var p53SrcPlayer = new Player(citySquareLayout, 10, 1680901244)
+                    {
+                        Instance = p53SrcInst,
+                        InstanceNumber = 99301,
+                        PlayerLife = 100,
+                        LeagueModule = p53League,
+                    };
+                    p53SrcPlayer.Character.Id = Guid.NewGuid();
+                    p53SrcPlayer.Character.Name = "MirageP53Tester";
+
+                    var p53MiragePlayer = new Player(citySquareLayout, 10, 1680901244)
+                    {
+                        Instance = p53MirageInst,
+                        InstanceNumber = 99302,
+                        PlayerLife = 100,
+                        LeagueModule = p53League,
+                    };
+                    p53MiragePlayer.Character.Id = p53SrcPlayer.Character.Id;
+                    p53MiragePlayer.Character.Name = p53SrcPlayer.Character.Name;
+
+                    Program.SetGameLogic(null!);
+                    Program.DriveByServer(p53MiragePlayer, "mirage-p53-copy");
+                    p53MiragePlayer.Connection.WorldOutput.Begin(1);
+                    GameArea.Own(p53MiragePlayer.Area);
+                    try
+                    {
+                        // Populate Mirage copy and bind chosen Wish + return coordinates
+                        await GameEvents.RunAreaPopulated(new AreaPopulated(p53MiragePlayer, 83, 1680901244, []));
+                        await GameEvents.RunPlayerEntered(p53MiragePlayer);
+                        Check(p53Engine.TryGetMirageRun(p53MirageInst, out var run) && run is not null
+                            && run.TotalChains == 2 && run.BrokenChains == 0
+                            && run.ReturnPortalObjectId != 0
+                            && run.FountainObjectId != 0
+                            && run.ZarokhObjectId != 0
+                            && run.ChainsById.Count == 2,
+                            "P5.3 Recreated Mirage populates Return Portal, 2 Astral Chains, Fountain, and ZarokhSpawner");
+
+                        lock (run!.Gate)
+                        {
+                            run.Wish = redCoinWish;
+                            run.ReturnAreaHash = citySquareLayout.Hash;
+                            run.ReturnInstanceNumber = 99301;
+                            run.ReturnX = 120;
+                            run.ReturnY = 170;
+                        }
+
+                        // Drain initial population delta before testing dynamic chain break & cache opening
+                        _ = p53MiragePlayer.Area.Delta.Take();
+
+                        var chains = run.ChainsById.Values.OrderBy(c => c.Index).ToList();
+                        var chain1 = chains[0];
+                        var chain2 = chains[1];
+
+                        // Step 1: Break Astral Chain 1/2 by killing Chain #1's Warden (the exact live crash path!)
+                        p53Tells.Clear();
+                        if (chain1.WardenMonsterId != 0)
+                        {
+                            var wardenInfo = new MonsterInfo(
+                                "Metadata/Monsters/FaridunLeague/FaridunWarlock/FaridunWarlockAstralChain",
+                                "Astral Warden", 83, MonsterRarity.Rare, chain1.X, chain1.Y)
+                            {
+                                ObjectId = chain1.WardenMonsterId,
+                            };
+                            await p53Engine.OnMonsterKilled(new MonsterKill(p53MiragePlayer, wardenInfo));
+                        }
+                        else
+                        {
+                            p53MiragePlayer.Walk.Teleport(chain1.X, chain1.Y, Game.AreaTime(p53MiragePlayer));
+                            await GameEvents.AnyObjectUse(
+                                p53MiragePlayer,
+                                new InstanceTransfer.UseSkillOnObject(chain1.ChainObjectId, 0x0266, 10, InstanceTransfer.InitialPressFlag),
+                                Game.AreaTime(p53MiragePlayer));
+                        }
+
+                        MirageRestoredEngine.MirageCacheNode cache1;
+                        lock (run.Gate)
+                        {
+                            Check(chain1.Broken && run.BrokenChains == 1 && !run.CompletionRewarded && run.CachesById.Count == 1,
+                                "P5.3 Breaking Chain 1/2 increments BrokenChains=1 and spawns Cache #1");
+                            cache1 = run.CachesById.Values.Single();
+                        }
+
+                        uint expectedCache1Hash = InstanceEntities.ObjectTypeHash(MirageRestoredEngine.SmallChestId);
+                        var cache1Creates = p53MiragePlayer.Area.Objects.SnapshotCreates().Where(c => c.Id == cache1.ObjectId).ToList();
+                        Check(cache1.ChestType == MirageRestoredEngine.SmallChestId
+                            && registeredChestIds.Contains(cache1.ChestType)
+                            && cache1Creates.Count == 1
+                            && cache1Creates[0].TypeHash == expectedCache1Hash
+                            && cache1Creates[0].TypeHash != brokenSmallHash
+                            && cache1Creates[0].TypeHash != brokenRewardHash
+                            && (cache1Creates[0].Blob[0] & 0x02) != 0
+                            && p53Tells.Count == 1,
+                            $"P5.3 Cache #1 emits valid 0x02bb for registered Chests.dat row {cache1.ChestType} (0x{cache1Creates[0].TypeHash:x8})");
+
+                        // Step 2: Click Cache #1 -> opens in place via S->C 0x01bd + StateMachine chest_opened=1, drops loot, no duplicate 0x02bb, no re-open!
+                        _ = p53MiragePlayer.Area.Delta.Take();
+                        int groundBefore1 = p53MirageInst.Ground.All().Count;
+                        p53MiragePlayer.Walk.Teleport(cache1.X, cache1.Y, Game.AreaTime(p53MiragePlayer));
+                        bool opened1 = await GameEvents.AnyObjectUse(
+                            p53MiragePlayer,
+                            new InstanceTransfer.UseSkillOnObject(cache1.ObjectId, 0x0266, 11, InstanceTransfer.InitialPressFlag),
+                            Game.AreaTime(p53MiragePlayer));
+                        var open1Delta = p53MiragePlayer.Area.Delta.Take();
+                        int groundAfter1 = p53MirageInst.Ground.All().Count;
+
+                        bool has01bdOpen1 = open1Delta.Any(r => r.Entity == cache1.ObjectId && r.Bytes.Length >= 17
+                            && System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(r.Bytes) == InstanceProtocol.ChestUpdateId
+                            && r.Bytes[12] == 1);
+                        bool hasSmOpen1 = open1Delta.Any(r => r.Entity == cache1.ObjectId && r.Bytes.Length >= 15
+                            && System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(r.Bytes) == InstanceEntities.ComponentUpdateId);
+                        bool hasDupCreate1 = open1Delta.Any(r => r.Entity == cache1.ObjectId && r.Kind == AreaDelta.Kind.Create);
+
+                        // Second click on already-opened Cache #1 must drop 0 extra items and send 0 new 0x01bd
+                        bool reopen1 = await GameEvents.AnyObjectUse(
+                            p53MiragePlayer,
+                            new InstanceTransfer.UseSkillOnObject(cache1.ObjectId, 0x0266, 12, InstanceTransfer.InitialPressFlag),
+                            Game.AreaTime(p53MiragePlayer));
+                        var reopen1Delta = p53MiragePlayer.Area.Delta.Take();
+                        bool dup01bd1 = reopen1Delta.Any(r => r.Entity == cache1.ObjectId && r.Bytes.Length >= 2
+                            && System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(r.Bytes) == InstanceProtocol.ChestUpdateId);
+
+                        Check(opened1 && reopen1 && cache1.Opened
+                            && has01bdOpen1 && hasSmOpen1 && !hasDupCreate1 && !dup01bd1
+                            && groundAfter1 > groundBefore1
+                            && p53MirageInst.Ground.All().Count == groundAfter1,
+                            $"P5.3 Cache #1 opens in place via 0x01bd + chest_opened=1 with 0 duplicate 0x02bb and drops {groundAfter1 - groundBefore1} item(s) once");
+
+                        // Step 3: Break Astral Chain 2/2 -> spawns final WishCacheRedCoin (valid 0x02bb)
+                        p53Tells.Clear();
+                        p53MiragePlayer.Walk.Teleport(chain2.X, chain2.Y, Game.AreaTime(p53MiragePlayer));
+                        bool brokeChain2 = await GameEvents.AnyObjectUse(
+                            p53MiragePlayer,
+                            new InstanceTransfer.UseSkillOnObject(chain2.ChainObjectId, 0x0266, 13, InstanceTransfer.InitialPressFlag),
+                            Game.AreaTime(p53MiragePlayer));
+
+                        MirageRestoredEngine.MirageCacheNode cache2;
+                        lock (run.Gate)
+                        {
+                            Check(brokeChain2 && chain2.Broken && run.BrokenChains == 2 && run.CompletionRewarded && run.CachesById.Count == 2,
+                                "P5.3 Breaking Chain 2/2 marks CompletionRewarded=true and spawns Final Cache #2");
+                            cache2 = run.CachesById.Values.Single(c => c.ObjectId != cache1.ObjectId);
+                        }
+
+                        uint expectedCache2Hash = InstanceEntities.ObjectTypeHash(MirageRestoredEngine.WishCacheRedCoinId);
+                        var cache2Creates = p53MiragePlayer.Area.Objects.SnapshotCreates().Where(c => c.Id == cache2.ObjectId).ToList();
+                        Check(cache2.IsFinalCache && cache2.ChestType == MirageRestoredEngine.WishCacheRedCoinId
+                            && registeredChestIds.Contains(cache2.ChestType)
+                            && cache2Creates.Count == 1
+                            && cache2Creates[0].TypeHash == expectedCache2Hash
+                            && cache2Creates[0].TypeHash != brokenRewardHash,
+                            $"P5.3 Final Cache #2 emits valid 0x02bb for registered WishCache {cache2.ChestType} (0x{cache2Creates[0].TypeHash:x8})");
+
+                        // Step 4: Open Final Cache #2 -> 0x01bd open, drops guaranteed Coin of Power + The Black Barya, no duplicate open
+                        _ = p53MiragePlayer.Area.Delta.Take();
+                        int groundBefore2 = p53MirageInst.Ground.All().Count;
+                        p53MiragePlayer.Walk.Teleport(cache2.X, cache2.Y, Game.AreaTime(p53MiragePlayer));
+                        bool opened2 = await GameEvents.AnyObjectUse(
+                            p53MiragePlayer,
+                            new InstanceTransfer.UseSkillOnObject(cache2.ObjectId, 0x0266, 14, InstanceTransfer.InitialPressFlag),
+                            Game.AreaTime(p53MiragePlayer));
+                        var open2Delta = p53MiragePlayer.Area.Delta.Take();
+                        int groundAfter2 = p53MirageInst.Ground.All().Count;
+                        bool has01bdOpen2 = open2Delta.Any(r => r.Entity == cache2.ObjectId && r.Bytes.Length >= 17
+                            && System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(r.Bytes) == InstanceProtocol.ChestUpdateId
+                            && r.Bytes[12] == 1);
+                        bool hasDupCreate2 = open2Delta.Any(r => r.Entity == cache2.ObjectId && r.Kind == AreaDelta.Kind.Create);
+                        uint powerCoinHash = Program.Items.ById(MirageRestoredEngine.CoinPowerRedId)!.Hash;
+                        uint blackBaryaHash = Program.Items.ById(MirageRestoredEngine.BlackBaryaId)!.Hash;
+                        var groundAfter2Items = p53MirageInst.Ground.All();
+                        bool droppedPowerCoin = groundAfter2Items.Any(g => g.Item.Item.TypeHash == powerCoinHash);
+                        bool droppedBlackBarya = groundAfter2Items.Any(g => g.Item.Item.TypeHash == blackBaryaHash);
+                        Check(opened2 && cache2.Opened && has01bdOpen2 && !hasDupCreate2
+                            && groundAfter2 > groundBefore2 && droppedPowerCoin && droppedBlackBarya,
+                            $"P5.3 Final Cache #2 opens cleanly via 0x01bd and drops Coin of Power + The Black Barya ({groundAfter2 - groundBefore2} item(s))");
+
+                        // Step 5: Fountain of Wealth & Zarokh Spawner interactions
+                        _ = p53MiragePlayer.Area.Delta.Take();
+                        int groundBeforeFountain = p53MirageInst.Ground.All().Count;
+                        p53MiragePlayer.Walk.Teleport(run.FountainX, run.FountainY, Game.AreaTime(p53MiragePlayer));
+                        bool usedFountain = await GameEvents.AnyObjectUse(
+                            p53MiragePlayer,
+                            new InstanceTransfer.UseSkillOnObject(run.FountainObjectId, 0x0266, 15, InstanceTransfer.InitialPressFlag),
+                            Game.AreaTime(p53MiragePlayer));
+                        var fountainDelta = p53MiragePlayer.Area.Delta.Take();
+                        bool fountainUpdated = fountainDelta.Any(r => r.Entity == run.FountainObjectId && r.Bytes.Length >= 15
+                            && System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(r.Bytes) == InstanceEntities.ComponentUpdateId);
+                        Check(usedFountain && run.FountainUsed && fountainUpdated
+                            && p53MirageInst.Ground.All().Count > groundBeforeFountain,
+                            "P5.3 Fountain of Wealth shatters via 0x02bc and drops gold piles cleanly");
+
+                        p53MiragePlayer.Walk.Teleport(run.ZarokhX, run.ZarokhY, Game.AreaTime(p53MiragePlayer));
+                        bool usedZarokh = await GameEvents.AnyObjectUse(
+                            p53MiragePlayer,
+                            new InstanceTransfer.UseSkillOnObject(run.ZarokhObjectId, 0x0266, 16, InstanceTransfer.InitialPressFlag),
+                            Game.AreaTime(p53MiragePlayer));
+                        var zarokhDelta = p53MiragePlayer.Area.Delta.Take();
+                        bool zarokhUpdated = zarokhDelta.Any(r => r.Entity == run.ZarokhObjectId && r.Bytes.Length >= 15
+                            && System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(r.Bytes) == InstanceEntities.ComponentUpdateId);
+                        Check(usedZarokh && run.ZarokhActivated && zarokhUpdated,
+                            "P5.3 ZarokhSpawner activates via 0x02bc cleanly");
+
+                        // Step 6: Global 0x02bb wire audit across ALL world objects created in the entire Mirage run
+                        var allMirageCreates = p53MiragePlayer.Area.Objects.SnapshotCreates();
+                        Check(allMirageCreates.Count >= 9
+                            && allMirageCreates.All(c => registeredWorldHashes.Contains(c.TypeHash)
+                                && c.TypeHash != brokenSmallHash && c.TypeHash != brokenRewardHash),
+                            $"P5.3 Global wire audit: all {allMirageCreates.Count} 0x02bb world creates in Mirage belong to client GameObjectTypeRegister");
+
+                        // Step 7: Return DjinnPortal returns cleanly to exact source map coordinates
+                        p53MiragePlayer.Walk.Teleport(run.ReturnPortalX, run.ReturnPortalY, Game.AreaTime(p53MiragePlayer));
+                        bool usedP53Return = await GameEvents.AnyObjectUse(
+                            p53MiragePlayer,
+                            new InstanceTransfer.UseSkillOnObject(run.ReturnPortalObjectId, 0x0266, 17, InstanceTransfer.InitialPressFlag),
+                            Game.AreaTime(p53MiragePlayer));
+                        Check(usedP53Return && p53MiragePlayer.LeavingArea
+                            && p53MiragePlayer.PendingTransfer is { New: false, Area: var retArea, Instance: 99301, ArriveAt: (120, 170) }
+                            && retArea == citySquareLayout.Hash,
+                            "P5.3 Return DjinnPortal exits Mirage back to exact source instance & coordinates");
+                    }
+                    finally
+                    {
+                        p53MiragePlayer.Closed = true;
+                        p53SrcPlayer.Closed = true;
+                        Program.SetGameLogic(prevP53Logic!);
+                        GameArea.Own(prevP53Area);
+                    }
+                }
+
+                // 13. P5.4 Saresh (/saresh, /barya) standard MapDevice activation + MapDeviceOpened auto-hint & debounce
+                {
+                    Check(MirageRestoredEngine.TryValidateBlackBaryaMapKey(Program.Items, Game.MapDevices, out var p54BaryaType, out var p54SareshOpening)
+                        && p54BaryaType is { Supported: true }
+                        && string.Equals(p54BaryaType.Name, MirageRestoredEngine.BlackBaryaName, StringComparison.Ordinal)
+                        && p54SareshOpening is { Area.Id: MirageRestoredEngine.SareshBossAreaId, PortalVariation: 285 },
+                        $"P5.4 CurrencyFaridunBossKey resolves to \"{p54BaryaType?.Name}\" -> {p54SareshOpening?.Area.Id} (PortalVariation={p54SareshOpening?.PortalVariation})");
+
+                    Check(AccessConfig.DefaultWhitelist.Contains(MirageRestoredEngine.SareshCommandName, StringComparer.OrdinalIgnoreCase)
+                        && AccessConfig.DefaultWhitelist.Contains(MirageRestoredEngine.BaryaCommandAlias, StringComparer.OrdinalIgnoreCase),
+                        "P5.4 DefaultWhitelist allows /saresh and /barya for regular players");
+
+                    // PatchNotes mentions /saresh only when enabled, with 0 Cyrillic in EN
+                    state.SetMirageRestoredConfig(new MirageRestoredConfig { Enabled = false, BlackBaryaDropChancePct = 100.0 });
+                    var p54PnOff = new PatchNotes(ru: false, "Test", 1, "");
+                    p54PnOff.Build(state.Current, new AccessConfig());
+                    Check(p54PnOff.Sections.All(s => s.Id != "mirage"),
+                        "P5.4 Disabled Mirage emits 0 PatchNotes entries");
+
+                    state.SetMirageRestoredConfig(new MirageRestoredConfig { Enabled = true, BlackBaryaDropChancePct = 25.0 });
+                    var p54PnEn = new PatchNotes(ru: false, "Test", 1, "");
+                    p54PnEn.Build(state.Current, new AccessConfig());
+                    var p54PnRu = new PatchNotes(ru: true, "Test", 1, "");
+                    p54PnRu.Build(state.Current, new AccessConfig());
+                    var p54SecEn = p54PnEn.Sections.FirstOrDefault(s => s.Id == "mirage");
+                    var p54SecRu = p54PnRu.Sections.FirstOrDefault(s => s.Id == "mirage");
+                    Check(p54SecEn is not null && p54SecRu is not null
+                        && p54SecEn.Entries.Any(e => e.After.Contains("/saresh", StringComparison.Ordinal))
+                        && p54SecRu.Entries.Any(e => e.After.Contains("/saresh", StringComparison.Ordinal))
+                        && p54SecEn.Entries.All(e => !HasCyrillic(e.Label) && !HasCyrillic(e.Before) && !HasCyrillic(e.After)),
+                        "P5.4 Active Mirage PatchNotes include /saresh in RU/EN with 0 Cyrillic in EN");
+
+                    const string p54Owner = "studio-check-mirage-p54";
+                    long p54NowMs = 1_000;
+                    var p54Packets = new List<(byte[] Bytes, string? Log)>();
+                    var p54Tells = new List<string>();
+                    var p54Replies = new List<string>();
+
+                    using var p54Engine = new MirageRestoredEngine(state, _ => { })
+                    {
+                        PacketSink = (_, bytes, log) => { p54Packets.Add((bytes, log)); return Task.CompletedTask; },
+                        TellSink = (_, msg) => { p54Tells.Add(msg); return Task.CompletedTask; },
+                        ClockMs = () => p54NowMs,
+                    };
+                    p54Engine.Register(p54Owner);
+                    Check(p54Engine.IsRegistered, "P5.4 MirageRestoredEngine registers CommandsBuilding and MapDeviceOpened");
+
+                    var p54League = new LeagueRuntime(
+                        new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+                        new HashSet<string> { p54Owner });
+                    string p54CharName = "MirageP54Tester_" + Guid.NewGuid().ToString("N")[..8];
+                    var p54Player = new Player(citySquareLayout, 10, 1680901244)
+                    {
+                        Instance = new InstanceState(),
+                        InstanceNumber = 99401,
+                        PlayerLife = 100,
+                        LeagueModule = p54League,
+                    };
+                    p54Player.Character.Id = Guid.NewGuid();
+                    p54Player.Character.Name = p54CharName;
+
+                    ChatCommands MakeCommands(List<string> sink) => new()
+                    {
+                        Send = (_, _) => Task.CompletedTask,
+                        Reply = msg => { sink.Add(msg); return Task.CompletedTask; },
+                    };
+
+                    try
+                    {
+                        // 13a. CommandsBuilding registers /saresh and /barya cleanly (both for live player and null CLI enumeration)
+                        var p54Cmds = GameEvents.RunCommandsBuilding(p54Player, MakeCommands(p54Replies));
+                        var p54ListCmds = GameEvents.RunCommandsBuilding(null!, MakeCommands([]));
+                        var sareshUsage = p54Cmds.Usages.FirstOrDefault(u => u.Name == MirageRestoredEngine.SareshCommandName);
+                        var baryaUsage = p54Cmds.Usages.FirstOrDefault(u => u.Name == MirageRestoredEngine.BaryaCommandAlias);
+                        Check(sareshUsage.Name == MirageRestoredEngine.SareshCommandName
+                            && baryaUsage.Name == MirageRestoredEngine.BaryaCommandAlias
+                            && !sareshUsage.Usage.Contains(": ", StringComparison.Ordinal)
+                            && !baryaUsage.Usage.Contains(": ", StringComparison.Ordinal)
+                            && p54ListCmds.Usages.Any(u => u.Name == MirageRestoredEngine.SareshCommandName)
+                            && p54ListCmds.Usages.Any(u => u.Name == MirageRestoredEngine.BaryaCommandAlias),
+                            "P5.4 CommandsBuilding registers /saresh and /barya with client-safe usages");
+
+                        var p54Inv = Game.ItemsOf(p54Player);
+                        int CountBarya(byte row) => p54Inv.Items(row).Count(it => it.Item.TypeHash == p54BaryaType!.Hash);
+                        var freeMain = p54Inv.FreeCell(PlayerInventories.MainInventory, 1, 1, Game.ShapeOf) ?? ((byte)11, (byte)4);
+                        _ = p54Inv.Add(PlayerInventories.MapDevice, 0, 0, ItemCatalog.Create(p54BaryaType!));
+                        _ = p54Inv.Add(PlayerInventories.MainInventory, freeMain.X, freeMain.Y, ItemCatalog.Create(p54BaryaType!));
+
+                        // 13b. Strict neutrality when Mirage.Enabled == false
+                        state.SetMirageRestoredConfig(new MirageRestoredConfig { Enabled = false, GuaranteeOnMaps = true });
+                        int labelProbeCount = 0;
+                        var activationCalls = new List<string[]>();
+                        using (GameEvents.MapDeviceOpenableLabel.Add(p54Owner, _ =>
+                        {
+                            labelProbeCount++;
+                            return MirageRestoredEngine.BlackBaryaOpenableLabel;
+                        }))
+                        using (GameEvents.ActivateMapDevice.Add(p54Owner, (_, args) =>
+                        {
+                            activationCalls.Add(args);
+                            return Task.CompletedTask;
+                        }))
+                        {
+                            p54Packets.Clear();
+                            p54Tells.Clear();
+                            p54Replies.Clear();
+                            await GameEvents.RunMapDeviceOpened(p54Player);
+                            Check(p54Packets.Count == 0 && p54Tells.Count == 0 && labelProbeCount == 0,
+                                "P5.4 Disabled Mirage MapDeviceOpened exits in O(1) without probing label or sending hints");
+
+                            using (InGameText.BindProvider(() => "en"))
+                            {
+                                await p54Cmds.RunAsync("/saresh");
+                                await p54Cmds.RunAsync("/barya");
+                            }
+                            Check(activationCalls.Count == 0
+                                && p54Replies.Count == 2
+                                && p54Replies.All(r => !HasCyrillic(r) && !r.Contains(": ", StringComparison.Ordinal))
+                                && CountBarya(PlayerInventories.MapDevice) == 1
+                                && CountBarya(PlayerInventories.MainInventory) == 1,
+                                $"P5.4 Disabled Mirage /saresh and /barya do not activate MapDevice, emit 1 clean EN line each, and keep keys intact (calls={activationCalls.Count}, replies={p54Replies.Count}, dev={CountBarya(PlayerInventories.MapDevice)}, main={CountBarya(PlayerInventories.MainInventory)})");
+
+                            p54Replies.Clear();
+                            using (InGameText.BindProvider(() => "ru"))
+                                await p54Cmds.RunAsync("/saresh");
+                            Check(activationCalls.Count == 0 && p54Replies.Count == 1
+                                && p54Replies[0].Contains("отключён", StringComparison.OrdinalIgnoreCase),
+                                "P5.4 Disabled Mirage /saresh emits 1 polite RU line when InGameLanguage=ru");
+                        }
+
+                        // 13c. Enabled == true: /saresh fallback when ActivateMapDevice has no subscriber (key untouched)
+                        state.SetMirageRestoredConfig(new MirageRestoredConfig { Enabled = true, BlackBaryaDropChancePct = 15.0 });
+                        p54Replies.Clear();
+                        using (InGameText.BindProvider(() => "en"))
+                            await p54Cmds.RunAsync("/saresh");
+                        Check(p54Replies.Count == 1
+                            && !HasCyrillic(p54Replies[0])
+                            && !p54Replies[0].Contains(": ", StringComparison.Ordinal)
+                            && CountBarya(PlayerInventories.MapDevice) == 1
+                            && CountBarya(PlayerInventories.MainInventory) == 1,
+                            "P5.4 /saresh reports a clear EN reason without consuming key when MapDevice activation is unavailable");
+
+                        // 13d. Enabled == true: /saresh and /barya invoke RequestMapDeviceActivation(["The Black Barya"])
+                        //      using the standard pipeline (MapDevice first, then MainInventory, MapOpening refusal preserves key)
+                        var pipelineArgs = new List<string[]>();
+                        var pipelineMessages = new List<string>();
+                        var pipelineOpenedAreas = new List<(string AreaId, ushort PortalVariation, byte SourceRow)>();
+                        using (GameEvents.ActivateMapDevice.Add(p54Owner, (pl, args) =>
+                        {
+                            pipelineArgs.Add(args);
+                            string q = string.Join(' ', args).Trim();
+                            var inv = Game.ItemsOf(pl);
+                            (byte Row, InventoryItem Item)? found = null;
+                            foreach (byte row in new[] { PlayerInventories.MapDevice, PlayerInventories.MainInventory })
+                            {
+                                var match = inv.Items(row).FirstOrDefault(it =>
+                                    Program.Items.ByHash(it.Item.TypeHash) is { } t
+                                    && string.Equals(t.Name, q, StringComparison.OrdinalIgnoreCase));
+                                if (match is not null) { found = (row, match); break; }
+                            }
+                            if (found is not var (srcRow, invItem))
+                            {
+                                pipelineMessages.Add($"No Map Device item matching \"{q}\" was found in your Map Device or inventory.");
+                                return Task.CompletedTask;
+                            }
+                            var bt = Program.Items.ByHash(invItem.Item.TypeHash)!;
+                            var slot = new MapDevice.Slot(bt.Hash, bt.Class, bt.Name, bt.Row, invItem.Item.Mods, invItem.Item.Quality)
+                            {
+                                BaseId = bt.Id,
+                                Components = bt.Components,
+                                SourceItem = invItem.Item,
+                            };
+                            var opening = Game.MapDevices.Check([slot], pl.Character.Name, Program.Items.Mods, out string why, campaign: false, player: pl);
+                            var req = new MapOpening(pl, [slot], false, opening, why);
+                            GameEvents.ResolveMapOpening(req);
+                            if (req.Opening is null)
+                            {
+                                pipelineMessages.Add(req.Reason);
+                                return Task.CompletedTask;
+                            }
+                            inv.ConsumeOne(srcRow, invItem.Id);
+                            pipelineOpenedAreas.Add((req.Opening.Area.Id, req.Opening.PortalVariation, srcRow));
+                            return Task.CompletedTask;
+                        }))
+                        {
+                            // MapOpening refusal -> reason reported, key NOT consumed
+                            using (GameEvents.MapOpening.Add(p54Owner, req =>
+                            {
+                                req.Opening = null;
+                                req.Reason = "Simulated MapOpening refusal";
+                            }))
+                            {
+                                await p54Cmds.RunAsync("/saresh");
+                            }
+                            Check(pipelineArgs.Count == 1
+                                && pipelineArgs[0].Length == 1
+                                && pipelineArgs[0][0] == MirageRestoredEngine.BlackBaryaName
+                                && pipelineMessages.Count == 1
+                                && pipelineMessages[0] == "Simulated MapOpening refusal"
+                                && pipelineOpenedAreas.Count == 0
+                                && CountBarya(PlayerInventories.MapDevice) == 1
+                                && CountBarya(PlayerInventories.MainInventory) == 1,
+                                "P5.4 /saresh passes [\"The Black Barya\"] and preserves key on MapOpening refusal");
+
+                            // Valid /saresh -> consumes MapDevice slot first and opens FaridunLeagueBoss (PortalVariation=285)
+                            pipelineMessages.Clear();
+                            await p54Cmds.RunAsync("/saresh");
+                            Check(pipelineArgs.Count == 2
+                                && pipelineArgs[1].Length == 1 && pipelineArgs[1][0] == MirageRestoredEngine.BlackBaryaName
+                                && pipelineOpenedAreas.Count == 1
+                                && pipelineOpenedAreas[0] == (MirageRestoredEngine.SareshBossAreaId, (ushort)285, PlayerInventories.MapDevice)
+                                && CountBarya(PlayerInventories.MapDevice) == 0
+                                && CountBarya(PlayerInventories.MainInventory) == 1,
+                                "P5.4 /saresh consumes The Black Barya from MapDevice first and opens FaridunLeagueBoss (PortalVariation=285)");
+
+                            // Valid /barya alias -> falls back to MainInventory and opens FaridunLeagueBoss
+                            await p54Cmds.RunAsync("/barya");
+                            Check(pipelineArgs.Count == 3
+                                && pipelineArgs[2].Length == 1 && pipelineArgs[2][0] == MirageRestoredEngine.BlackBaryaName
+                                && pipelineOpenedAreas.Count == 2
+                                && pipelineOpenedAreas[1] == (MirageRestoredEngine.SareshBossAreaId, (ushort)285, PlayerInventories.MainInventory)
+                                && CountBarya(PlayerInventories.MainInventory) == 0,
+                                "P5.4 /barya alias consumes The Black Barya from MainInventory and opens FaridunLeagueBoss");
+
+                            // Missing key -> clear reason, no crash
+                            pipelineMessages.Clear();
+                            await p54Cmds.RunAsync("/saresh");
+                            Check(pipelineMessages.Count == 1
+                                && pipelineMessages[0].Contains("The Black Barya", StringComparison.Ordinal)
+                                && pipelineOpenedAreas.Count == 2,
+                                "P5.4 /saresh reports clear missing-key reason when no The Black Barya is present");
+                        }
+
+                        // 13e. MapDeviceOpened auto-hint: no key -> 0 hints; label / MapDevice / MainInventory -> 1 hint + debounce + 0 Cyrillic in EN
+                        p54Packets.Clear();
+                        p54Tells.Clear();
+                        await GameEvents.RunMapDeviceOpened(p54Player);
+                        Check(p54Packets.Count == 0 && p54Tells.Count == 0,
+                            "P5.4 MapDeviceOpened emits 0 hints when player has no The Black Barya");
+
+                        // Via ResolveMapDeviceOpenableLabel ("Open: The Black Barya") in EN
+                        using (GameEvents.MapDeviceOpenableLabel.Add(p54Owner, _ => MirageRestoredEngine.BlackBaryaOpenableLabel))
+                        using (InGameText.BindProvider(() => "en"))
+                        {
+                            p54NowMs = 10_000;
+                            await GameEvents.RunMapDeviceOpened(p54Player);
+                            Check(p54Packets.Count == 1
+                                && p54Packets[0].Bytes.Length >= 2
+                                && System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(p54Packets[0].Bytes) == InstanceChat.ChatLineId
+                                && p54Tells.Count == 1
+                                && p54Tells[0].Contains("/saresh", StringComparison.Ordinal)
+                                && p54Tells[0].Contains("The Black Barya", StringComparison.Ordinal)
+                                && p54Tells[0].Contains("3.29", StringComparison.Ordinal)
+                                && !HasCyrillic(p54Tells[0])
+                                && !p54Tells[0].Contains(": ", StringComparison.Ordinal),
+                                "P5.4 MapDeviceOpened emits 1 InstanceChat.ChatLine EN hint (0 Cyrillic) when OpenableLabel matches The Black Barya");
+
+                            // Reopen within debounce window -> 0 spam
+                            p54Packets.Clear();
+                            p54Tells.Clear();
+                            p54NowMs = 10_000 + 5_000;
+                            await GameEvents.RunMapDeviceOpened(p54Player);
+                            p54NowMs = 10_000 + MirageRestoredEngine.MapDeviceSareshHintCooldownMs - 1;
+                            await GameEvents.RunMapDeviceOpened(p54Player);
+                            Check(p54Packets.Count == 0 && p54Tells.Count == 0,
+                                "P5.4 MapDeviceOpened debounces repeated opens inside cooldown window (0 spam)");
+                        }
+
+                        // After cooldown expires: detect The Black Barya in MapDevice slot directly (no label subscriber), RU locale
+                        var baryaDev2 = p54Inv.Add(PlayerInventories.MapDevice, 0, 0, ItemCatalog.Create(p54BaryaType!));
+                        using (InGameText.BindProvider(() => "ru"))
+                        {
+                            p54Packets.Clear();
+                            p54Tells.Clear();
+                            p54NowMs = 10_000 + MirageRestoredEngine.MapDeviceSareshHintCooldownMs;
+                            await GameEvents.RunMapDeviceOpened(p54Player);
+                            Check(p54Packets.Count == 1
+                                && p54Tells.Count == 1
+                                && p54Tells[0].Contains("/saresh", StringComparison.Ordinal)
+                                && p54Tells[0].Contains("Saresh", StringComparison.Ordinal)
+                                && p54Tells[0].Contains("3.29", StringComparison.Ordinal)
+                                && !p54Tells[0].Contains(": ", StringComparison.Ordinal),
+                                "P5.4 MapDeviceOpened emits 1 RU hint after cooldown when The Black Barya is in MapDevice slots");
+                        }
+                        p54Inv.Remove(PlayerInventories.MapDevice, baryaDev2.Id);
+
+                        // After next cooldown: detect The Black Barya in MainInventory only, EN locale + debounce
+                        var baryaMain2 = p54Inv.Add(PlayerInventories.MainInventory, freeMain.X, freeMain.Y, ItemCatalog.Create(p54BaryaType!));
+                        using (InGameText.BindProvider(() => "en"))
+                        {
+                            p54Packets.Clear();
+                            p54Tells.Clear();
+                            p54NowMs += MirageRestoredEngine.MapDeviceSareshHintCooldownMs;
+                            await GameEvents.RunMapDeviceOpened(p54Player);
+                            Check(p54Packets.Count == 1
+                                && p54Tells.Count == 1
+                                && p54Tells[0].Contains("/saresh", StringComparison.Ordinal)
+                                && !HasCyrillic(p54Tells[0]),
+                                "P5.4 MapDeviceOpened emits 1 EN hint (0 Cyrillic) when The Black Barya is only in MainInventory");
+
+                            p54Packets.Clear();
+                            p54Tells.Clear();
+                            p54NowMs += 2_000;
+                            await GameEvents.RunMapDeviceOpened(p54Player);
+                            Check(p54Packets.Count == 0 && p54Tells.Count == 0,
+                                "P5.4 MapDeviceOpened suppresses spam on immediate reopen with key in MainInventory");
+                        }
+                        p54Inv.Remove(PlayerInventories.MainInventory, baryaMain2.Id);
+
+                        // 13f. Clean Dispose unsubscribes CommandsBuilding and MapDeviceOpened
+                        p54Engine.Dispose();
+                        p54Engine.Dispose();
+                        Check(!p54Engine.IsRegistered, "P5.4 MirageRestoredEngine Dispose() is idempotent");
+
+                        var postDisposeCmds = GameEvents.RunCommandsBuilding(p54Player, MakeCommands([]));
+                        Check(!postDisposeCmds.Usages.Any(u => u.Name == MirageRestoredEngine.SareshCommandName)
+                            && !postDisposeCmds.Usages.Any(u => u.Name == MirageRestoredEngine.BaryaCommandAlias),
+                            "P5.4 Dispose() cleanly unsubscribes /saresh and /barya from CommandsBuilding");
+
+                        p54Inv.Add(PlayerInventories.MainInventory, freeMain.X, freeMain.Y, ItemCatalog.Create(p54BaryaType!));
+                        p54Packets.Clear();
+                        p54Tells.Clear();
+                        p54NowMs += MirageRestoredEngine.MapDeviceSareshHintCooldownMs * 2;
+                        await GameEvents.RunMapDeviceOpened(p54Player);
+                        Check(p54Packets.Count == 0 && p54Tells.Count == 0,
+                            "P5.4 Dispose() cleanly unsubscribes MapDeviceOpened");
+                    }
+                    finally
+                    {
+                        p54Engine.Dispose();
+                        p54Player.Closed = true;
+                        PlayerInventories.Forget(p54CharName);
+                    }
+                }
+            }
         }
         finally
         {

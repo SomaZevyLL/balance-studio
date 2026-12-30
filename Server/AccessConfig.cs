@@ -40,6 +40,8 @@ public sealed record AccessConfig
         "bs_gemlock",
         "bs_autolevel",
         "skipcampaign",
+        "saresh",
+        "barya",
     ];
 
     public static readonly string[] DefaultBlacklist =

@@ -38,8 +38,24 @@ public sealed record MirageWishCoinApplyResult(
 public sealed class MirageRestoredEngine : IDisposable
 {
     public const ushort MirageLoadingScreen = 1; // LoadingScreenOverrides[0] = Mirage ("Mirage of {0}")
+    public const byte DefaultFaridunRulesetRow = 168; // Rulesets.dat row 168 (0xa8) = FaridunRules (ClientFaridun)
+    public const int NativeWishChoiceCount = 3; // FaridunChoicesWindow always allocates exactly 3 card widgets
+    public const byte FaridunRulesSubIdShowWishes = 0x01; // S->C 0x02c9 ruleset 168: u8 1, u8 count(3), 3 * u16 LE FaridunWishes row
+    public const byte FaridunRulesSubIdClearWishes = 0x02;
+    public const byte FaridunRulesActionChooseWish = 0x00; // C->S 0x02ca ruleset 168: u8 0, u8 wishIndex (0..2)
     const ushort ItemErrorTargetNotIdentified = 0x04BC;
     const int ObjectInteractReach = 6;
+    public const int EncounterEntityMinSpacing = 18;
+    public const int EncounterEntityMaxSpacing = 30;
+    const long RepeatClickDebounceMs = 2500;
+    const long PortalTransferCooldownMs = 1500;
+    const long ReminderCooldownMs = 2500;
+    public const long MapDeviceSareshHintCooldownMs = 12_000;
+    public const string SareshCommandName = "saresh";
+    public const string BaryaCommandAlias = "barya";
+    public const string BlackBaryaName = "The Black Barya";
+    public const string BlackBaryaOpenableLabel = "Open: The Black Barya";
+    static readonly string[] BlackBaryaActivationArgs = [BlackBaryaName];
 
     // Confirmed object / NPC / monster / item paths from client.db and game-files.zip
     public const string VarashtaNpcId = "Metadata/NPC/League/Faridun/Kubera/Varashta";
@@ -49,8 +65,48 @@ public sealed class MirageRestoredEngine : IDisposable
     public const string AstralChainAnchorObjectId = "Metadata/MiscellaneousObjects/Faridun/FaridunAstralChainAnchor";
     public const string FountainObjectId = "Metadata/MiscellaneousObjects/Faridun/FaridunFountain";
     public const string ZarokhSpawnerObjectId = "Metadata/MiscellaneousObjects/Faridun/ZarokhSpawner";
-    public const string RewardCacheChestId = "Metadata/Chests/FaridunChests/FaridunRewardCache";
-    public const string SmallChestId = "Metadata/Chests/FaridunChests/FaridunChestSmall";
+
+    // Concrete Chests.dat rows (NEVER abstract .ot base templates like FaridunChestSmall / FaridunRewardCache,
+    // which are absent from the client's GameObjectTypeRegister and throw "Unknown object type serialized by server").
+    public const string RewardCacheChestId = "Metadata/Chests/Faridun/WishCacheCurrency";
+    public const string SmallChestId = "Metadata/Chests/Faridun/MinorCacheSilverCurrency";
+    public const string SmallChestBronzeId = "Metadata/Chests/Faridun/MinorCacheBronzeCurrency";
+    public const string SmallChestGoldId = "Metadata/Chests/Faridun/MinorCacheGoldCurrency";
+    public const string WishCacheScarabsId = "Metadata/Chests/Faridun/WishCacheScarabs";
+    public const string WishCacheStackedDecksId = "Metadata/Chests/Faridun/WishCacheStackedDecks";
+    public const string WishCacheMapsId = "Metadata/Chests/Faridun/WishCacheMaps";
+    public const string WishCacheUniqueJewelId = "Metadata/Chests/Faridun/WishCacheUniqueJewel";
+    public const string WishCacheRedCoinId = "Metadata/Chests/Faridun/WishCacheRedCoin";
+    public const string WishCacheBlueCoinId = "Metadata/Chests/Faridun/WishCacheBlueCoin";
+    public const string WishCacheGreenCoinId = "Metadata/Chests/Faridun/WishCacheGreenCoin";
+    public const string DjinnJewelCacheGoldId = "Metadata/Chests/Faridun/DjinnJewelCacheGold";
+    const string FallbackStandardChestId = "Metadata/Chests/Chest1v1";
+
+    public static readonly string[] AllMirageMiscObjectIds =
+    [
+        InitiatorObjectId,
+        DjinnPortalObjectId,
+        AstralChainObjectId,
+        AstralChainAnchorObjectId,
+        FountainObjectId,
+        ZarokhSpawnerObjectId,
+    ];
+
+    public static readonly string[] AllMirageChestIds =
+    [
+        SmallChestId,
+        SmallChestBronzeId,
+        SmallChestGoldId,
+        RewardCacheChestId,
+        WishCacheScarabsId,
+        WishCacheStackedDecksId,
+        WishCacheMapsId,
+        WishCacheUniqueJewelId,
+        WishCacheRedCoinId,
+        WishCacheBlueCoinId,
+        WishCacheGreenCoinId,
+        DjinnJewelCacheGoldId,
+    ];
 
     public const string BlackBaryaId = "Metadata/Items/MapFragments/CurrencyFaridunBossKey";
     public const string CoinRestoreId = "Metadata/Items/Currency/CurrencyWishConvertUnique";
@@ -99,6 +155,14 @@ public sealed class MirageRestoredEngine : IDisposable
     const string InitiatorWardenId = "Metadata/Monsters/FaridunLeague/FaridunWarlock/FaridunWarlockTortureDevice___";
     const string ChainWardenId = "Metadata/Monsters/FaridunLeague/FaridunWarlock/FaridunWarlockAstralChain";
     const string WildBossId = "Metadata/Monsters/FaridunLeague/FaridunWildBoss/FaridunWildBoss";
+
+    public static readonly string[] AllMirageMonsterIds =
+    [
+        .. GuardMonsterIds,
+        InitiatorWardenId,
+        ChainWardenId,
+        WildBossId,
+    ];
 
     // Canonical Afarud <-> Maraketh unique pairs directly from Varashta's NPCTalk#3872-3881 and world.db
     public static readonly IReadOnlyList<MirageUniqueConversionPair> UniqueConversionPairs =
@@ -299,12 +363,46 @@ public sealed class MirageRestoredEngine : IDisposable
     ];
 
     static readonly Task<bool> FalseTask = Task.FromResult(false);
+    static readonly Task<bool> TrueTask = Task.FromResult(true);
+    static readonly Lazy<byte> FaridunRulesetRowCache = new(LoadFaridunRulesetRow);
+    static readonly Lazy<IReadOnlyDictionary<string, ushort>> FaridunWishRowsCache = new(LoadFaridunWishRows);
+    static readonly uint ZarokhRandomNumberVar = QuestObject.VariableHash("RandomNumber");
+    static readonly uint ZarokhRandomHeightOffsetVar = QuestObject.VariableHash("RandomHeightOffset");
+
+    public sealed record MirageChestSpec(
+        string ChestId,
+        string Name,
+        string? InheritsFrom,
+        string? Model,
+        QuestObjectTypes.Info Info,
+        StateMachineData? InitialStateMachine,
+        int StateMachineIndex);
+
+    sealed record ClientRegisterCache(
+        object Key,
+        HashSet<string> MiscObjectPaths,
+        Dictionary<string, (string Name, string? InheritsFrom, string? Model)> ChestRows,
+        ConcurrentDictionary<string, MirageChestSpec?> ResolvedChests);
+
+    static volatile ClientRegisterCache? _registerCache;
+
+    sealed class ClickDebounceState
+    {
+        public uint LastObjectId;
+        public long LastObjectTick;
+        public long LastPortalTick;
+        public long LastReminderTick;
+        public long LastMapDeviceHintTick;
+        public bool HasMapDeviceHintTick;
+    }
 
     public sealed class SourceEncounterState
     {
         public readonly object Gate = new();
         public bool Initialized;
         public bool Spawned;
+        public string AreaId = "";
+        public string? SkipReason;
         public byte AreaLevel;
         public ushort SourceAreaHash;
         public ulong SourceInstanceNumber;
@@ -317,8 +415,11 @@ public sealed class MirageRestoredEngine : IDisposable
         public uint InitiatorObjectId;
         public uint PortalObjectId;
         public bool InitiatorActivated;
+        public bool VarashtaSpawned;
+        public bool PortalSpawned;
         public bool PortalOpen;
         public List<MirageWishDefinition> OfferedWishes = [];
+        public List<MirageWishDefinition> NativeChoices = [];
         public MirageWishDefinition? SelectedWish;
         internal sealed record NpcRef(uint Id);
         internal readonly ConditionalWeakTable<Player, NpcRef> VarashtaByPlayer = new();
@@ -388,12 +489,23 @@ public sealed class MirageRestoredEngine : IDisposable
     readonly Action<string> _log;
     readonly ConditionalWeakTable<InstanceState, SourceEncounterState> _sourceEncounters = new();
     readonly ConditionalWeakTable<InstanceState, MirageRunState> _mirageRuns = new();
+    readonly ConditionalWeakTable<Player, StrongBox<bool>> _faridunRulesAttached = new();
+    readonly ConditionalWeakTable<Player, ClickDebounceState> _clickDebounce = new();
     readonly ConcurrentDictionary<string, PendingMirageHandoff> _pendingHandoffs = new(StringComparer.OrdinalIgnoreCase);
     readonly ConcurrentDictionary<ulong, MirageRunState> _mirageRunsByInstanceNumber = new();
     readonly ConcurrentDictionary<uint, byte> _seenMirageBossKills = new();
     readonly Lazy<IReadOnlyDictionary<int, int>> _lifeScalingByLevel = new(LoadLifeScalingPerLevel);
     readonly Lazy<HashSet<uint>> _wishCoinHashes;
 
+    internal Func<Player, byte[], string?, Task>? PacketSink { get; set; }
+    internal Func<Player, string, Task>? TellSink { get; set; }
+    internal Func<long>? ClockMs { get; set; }
+
+    uint _blackBaryaHash;
+    IDisposable? _areaRulesetSub;
+    IDisposable? _rulesetActionSub;
+    IDisposable? _commandsBuildingSub;
+    IDisposable? _mapDeviceOpenedSub;
     IDisposable? _areaPopulatedSub;
     IDisposable? _playerEnteredSub;
     IDisposable? _playerLeavingSub;
@@ -419,12 +531,22 @@ public sealed class MirageRestoredEngine : IDisposable
         _wishCoinHashes = new Lazy<HashSet<uint>>(BuildWishCoinHashes);
     }
 
-    public bool IsRegistered => _areaPopulatedSub is not null && _disposed == 0;
+    public bool IsRegistered =>
+        _areaPopulatedSub is not null
+        && _areaRulesetSub is not null
+        && _rulesetActionSub is not null
+        && _commandsBuildingSub is not null
+        && _mapDeviceOpenedSub is not null
+        && _disposed == 0;
 
     public void Register(string ownerId)
     {
         if (_disposed != 0) return;
         string id = string.IsNullOrWhiteSpace(ownerId) ? "balance-studio-mirage" : ownerId;
+        _areaRulesetSub ??= GameEvents.AreaRuleset.Add(id, OnAreaRuleset);
+        _rulesetActionSub ??= GameEvents.RulesetAction(ResolveFaridunRulesetRow()).Add(id, OnFaridunRulesetAction);
+        _commandsBuildingSub ??= GameEvents.CommandsBuilding.Add(id, OnCommandsBuilding);
+        _mapDeviceOpenedSub ??= GameEvents.MapDeviceOpened.Add(id, OnMapDeviceOpened);
         _areaPopulatedSub ??= GameEvents.AreaPopulated.Add(id, OnAreaPopulated);
         _playerEnteredSub ??= GameEvents.PlayerEntered.Add(id, OnPlayerEntered);
         _playerLeavingSub ??= GameEvents.PlayerLeaving.Add(id, OnPlayerLeaving);
@@ -446,6 +568,10 @@ public sealed class MirageRestoredEngine : IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        _areaRulesetSub?.Dispose(); _areaRulesetSub = null;
+        _rulesetActionSub?.Dispose(); _rulesetActionSub = null;
+        _commandsBuildingSub?.Dispose(); _commandsBuildingSub = null;
+        _mapDeviceOpenedSub?.Dispose(); _mapDeviceOpenedSub = null;
         _areaPopulatedSub?.Dispose(); _areaPopulatedSub = null;
         _playerEnteredSub?.Dispose(); _playerEnteredSub = null;
         _playerLeavingSub?.Dispose(); _playerLeavingSub = null;
@@ -469,19 +595,88 @@ public sealed class MirageRestoredEngine : IDisposable
 
     // ---- Static / Pure Eligibility & Calculation Helpers (covered by StudioChecks) ----
 
-    public static bool IsEligibleSourceMapAreaId(string? areaId, bool isMapAreaFlag, int areaLevel, int minAreaLevel)
+    public static string? EvaluateSourceSkipReason(string? areaId, bool isMapAreaFlag, bool isCampaignCombat, int areaLevel, int minAreaLevel)
     {
-        if (!isMapAreaFlag || string.IsNullOrWhiteSpace(areaId)) return false;
-        if (areaLevel < Math.Clamp(minAreaLevel, MirageRestoredConfig.MinAreaLevelLimit, MirageRestoredConfig.MaxAreaLevelLimit))
-            return false;
+        if (isCampaignCombat) return "campaign_area";
+        if (!isMapAreaFlag || string.IsNullOrWhiteSpace(areaId)) return "not_map_area";
         string id = areaId.Trim();
-        if (!id.StartsWith("Map", StringComparison.OrdinalIgnoreCase)) return false;
+        if (!id.StartsWith("Map", StringComparison.OrdinalIgnoreCase)) return "not_map_area";
         for (int i = 0; i < ExcludedAreaTokens.Length; i++)
         {
             if (id.Contains(ExcludedAreaTokens[i], StringComparison.OrdinalIgnoreCase))
-                return false;
+                return "excluded_area";
         }
-        return true;
+        int minLvl = Math.Clamp(minAreaLevel, MirageRestoredConfig.MinAreaLevelLimit, MirageRestoredConfig.MaxAreaLevelLimit);
+        if (areaLevel < minLvl) return $"area_level_too_low({areaLevel}<{minLvl})";
+        return null;
+    }
+
+    public static bool IsEligibleSourceMapAreaId(string? areaId, bool isMapAreaFlag, int areaLevel, int minAreaLevel) =>
+        EvaluateSourceSkipReason(areaId, isMapAreaFlag, isCampaignCombat: false, areaLevel, minAreaLevel) is null;
+
+    internal bool TryGetSourceState(InstanceState instance, out SourceEncounterState? state) =>
+        _sourceEncounters.TryGetValue(instance, out state);
+
+    internal bool TryGetMirageRun(InstanceState instance, out MirageRunState? run) =>
+        _mirageRuns.TryGetValue(instance, out run);
+
+    public static byte ResolveFaridunRulesetRow() => FaridunRulesetRowCache.Value;
+
+    public static bool TryGetFaridunWishRow(string wishId, out ushort row) =>
+        FaridunWishRowsCache.Value.TryGetValue(wishId, out row);
+
+    public bool HasFaridunRulesAttached(Player player) =>
+        _faridunRulesAttached.TryGetValue(player, out var box) && box.Value;
+
+    /// <summary>
+    /// Native <c>FaridunChoicesWindow</c> allocates exactly 3 card widgets and indexes them without bounds checking;
+    /// always normalize the wire list to exactly 3 distinct wishes present in <c>FaridunWishes.dat</c>.
+    /// </summary>
+    public static List<MirageWishDefinition> NormalizeNativeWishChoices(IReadOnlyList<MirageWishDefinition> offered)
+    {
+        var result = new List<MirageWishDefinition>(NativeWishChoiceCount);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        bool hasTable = FaridunWishRowsCache.Value.Count > 0;
+
+        void TryAdd(MirageWishDefinition wish)
+        {
+            if (result.Count >= NativeWishChoiceCount) return;
+            if (!seen.Add(wish.Id)) return;
+            if (hasTable && !FaridunWishRowsCache.Value.ContainsKey(wish.Id)) return;
+            result.Add(wish);
+        }
+
+        for (int i = 0; i < offered.Count && result.Count < NativeWishChoiceCount; i++)
+            TryAdd(offered[i]);
+        for (int i = 0; i < WishCatalog.Count && result.Count < NativeWishChoiceCount; i++)
+            TryAdd(WishCatalog[i]);
+        return result;
+    }
+
+    /// <summary>
+    /// Builds the native <c>S-&gt;C 0x02c9</c> ruleset 168 (<c>FaridunRules</c>) sub-id 1 payload:
+    /// <c>u8 0x01, u8 0x03, 3 x u16 LE</c> 0-based <c>FaridunWishes</c> row indices.
+    /// Client <c>FaridunChoicesWindow::OnWishesReceived</c> opens the 3-card Wish screen automatically.
+    /// </summary>
+    public static byte[]? TryBuildFaridunChoicesPacket(
+        IReadOnlyList<MirageWishDefinition> offered,
+        out List<MirageWishDefinition> displayed)
+    {
+        displayed = NormalizeNativeWishChoices(offered);
+        if (displayed.Count != NativeWishChoiceCount) return null;
+
+        Span<byte> payload = stackalloc byte[2 + NativeWishChoiceCount * 2];
+        payload[0] = FaridunRulesSubIdShowWishes;
+        payload[1] = NativeWishChoiceCount;
+        for (int i = 0; i < NativeWishChoiceCount; i++)
+        {
+            if (!TryGetFaridunWishRow(displayed[i].Id, out ushort row))
+                return null;
+            int offset = 2 + i * 2;
+            payload[offset] = (byte)(row & 0xFF);
+            payload[offset + 1] = (byte)(row >> 8);
+        }
+        return InstanceRulesets.Data(ResolveFaridunRulesetRow(), payload);
     }
 
     public static bool IsRecreatedMirageStats(IReadOnlyDictionary<uint, int>? areaStats) =>
@@ -612,6 +807,66 @@ public sealed class MirageRestoredEngine : IDisposable
 
     // ---- Zero-Allocation Hot-Path Hooks ----
 
+    /// <summary>
+    /// Attaches <c>FaridunRules</c> (<c>Rulesets.dat</c> row 168 / 0xa8) in <c>S-&gt;C 0x001d</c> BEFORE <c>0x0021 EnterArea</c>
+    /// so <c>FaridunChoicesWindow::OnInstanceChanged</c> binds <c>ClientFaridun*</c> cleanly on entry and re-entry.
+    /// </summary>
+    internal (byte Row, byte? PreloadGroup)? OnAreaRuleset(Player player)
+    {
+        if (_disposed != 0) return null;
+        var cfg = _state.Current.EffectiveMirageRestored;
+        if (!cfg.Enabled) return null;
+        if (IsRecreatedMirage(player)) return null;
+
+        string areaId = player.Layout.Id ?? "";
+        bool isMap = ServerLevels.IsMapArea(areaId) || (Game.MapDevices?.IsMapArea(player.Layout.Hash) ?? false);
+        bool isCampaign = Game.IsCampaignCombatArea(areaId);
+        if (EvaluateSourceSkipReason(areaId, isMap, isCampaign, areaLevel: 100, minAreaLevel: 1) is not null)
+            return null;
+
+        _faridunRulesAttached.AddOrUpdate(player, new StrongBox<bool>(true));
+        return (ResolveFaridunRulesetRow(), null);
+    }
+
+    internal Task<bool> OnFaridunRulesetAction(Player player, ReadOnlyMemory<byte> payload)
+    {
+        if (_disposed != 0) return FalseTask;
+        var cfg = _state.Current.EffectiveMirageRestored;
+        if (!cfg.Enabled) return FalseTask;
+        if (payload.Length < 2 || payload.Span[0] != FaridunRulesActionChooseWish) return FalseTask;
+        if (player.Instance is not { } instance || !_sourceEncounters.TryGetValue(instance, out var st))
+            return FalseTask;
+
+        int wishIdx = payload.Span[1];
+        return HandleSelectNativeWishAsync(player, st, wishIdx);
+    }
+
+    internal ChatCommands OnCommandsBuilding(ChatCommands commands, Player? player)
+    {
+        if (_disposed != 0) return commands;
+        commands.TryAdd(
+            SareshCommandName,
+            "/saresh (open Saresh boss portals using The Black Barya in your Map Device or inventory)",
+            _ => player is null ? Task.CompletedTask : HandleSareshCommandAsync(player, commands));
+        commands.TryAdd(
+            BaryaCommandAlias,
+            "/barya (alias for /saresh — open Saresh boss portals using The Black Barya)",
+            _ => player is null ? Task.CompletedTask : HandleSareshCommandAsync(player, commands));
+        return commands;
+    }
+
+    /// <summary>
+    /// Strict O(1) zero-allocation early exit when Restored Mirage is disabled.
+    /// When enabled and the player has <c>The Black Barya</c> in the Map Device or MainInventory,
+    /// emits one debounced <c>InstanceChat.ChatLine</c> hint pointing to <c>/saresh</c>.
+    /// </summary>
+    internal Task OnMapDeviceOpened(Player player)
+    {
+        if (_disposed != 0) return Task.CompletedTask;
+        if (!_state.Current.EffectiveMirageRestored.Enabled) return Task.CompletedTask;
+        return HandleMapDeviceOpenedAsync(player);
+    }
+
     internal Task OnAreaPopulated(AreaPopulated area)
     {
         if (_disposed != 0) return Task.CompletedTask;
@@ -631,6 +886,8 @@ public sealed class MirageRestoredEngine : IDisposable
     internal Task OnPlayerLeaving(Player player, string why)
     {
         if (_disposed != 0) return Task.CompletedTask;
+        _faridunRulesAttached.Remove(player);
+        _clickDebounce.Remove(player);
         if (player.Instance is { } inst && _sourceEncounters.TryGetValue(inst, out var st))
         {
             lock (st.Gate)
@@ -737,7 +994,7 @@ public sealed class MirageRestoredEngine : IDisposable
         if (_disposed != 0) return FalseTask;
         var cfg = _state.Current.EffectiveMirageRestored;
         if (!cfg.Enabled) return FalseTask;
-        if (player.Instance is not { } instance) return FalseTask;
+        if (player.Instance is not { } instance || use.TargetId == 0) return FalseTask;
 
         if (_sourceEncounters.TryGetValue(instance, out var src))
         {
@@ -747,10 +1004,16 @@ public sealed class MirageRestoredEngine : IDisposable
                 initId = src.InitiatorObjectId;
                 portalId = src.PortalObjectId;
             }
-            if (use.TargetId != 0 && use.TargetId == initId)
+            if (use.TargetId == initId)
+            {
+                if (IsRepeatedObjectClick(player, use.TargetId, use.InitialPress)) return TrueTask;
                 return HandleSourceInitiatorUseAsync(player, src, requestedAt);
-            if (use.TargetId != 0 && use.TargetId == portalId)
+            }
+            if (use.TargetId == portalId)
+            {
+                if (IsRepeatedObjectClick(player, use.TargetId, use.InitialPress)) return TrueTask;
                 return HandleSourcePortalUseAsync(player, src, cfg, requestedAt);
+            }
         }
 
         if (_mirageRuns.TryGetValue(instance, out var run))
@@ -766,16 +1029,31 @@ public sealed class MirageRestoredEngine : IDisposable
                 run.ChainsById.TryGetValue(use.TargetId, out chain);
                 run.CachesById.TryGetValue(use.TargetId, out cache);
             }
-            if (use.TargetId != 0 && use.TargetId == retId)
+            if (use.TargetId == retId)
+            {
+                if (IsRepeatedObjectClick(player, use.TargetId, use.InitialPress)) return TrueTask;
                 return HandleReturnPortalUseAsync(player, run, requestedAt);
+            }
             if (chain is not null)
+            {
+                if (IsRepeatedObjectClick(player, use.TargetId, use.InitialPress)) return TrueTask;
                 return HandleAstralChainUseAsync(player, run, chain, cfg, requestedAt);
+            }
             if (cache is not null)
-                return HandleMirageCacheUseAsync(player, run, cache, cfg, requestedAt);
-            if (use.TargetId != 0 && use.TargetId == fountainId)
-                return HandleFountainUseAsync(player, run, cfg, requestedAt);
-            if (use.TargetId != 0 && use.TargetId == zarokhId)
-                return HandleZarokhSpawnerUseAsync(player, run, requestedAt);
+            {
+                if (IsRepeatedObjectClick(player, use.TargetId, use.InitialPress)) return TrueTask;
+                return HandleMirageCacheUseAsync(player, run, cache, cfg, use, requestedAt);
+            }
+            if (use.TargetId == fountainId)
+            {
+                if (IsRepeatedObjectClick(player, use.TargetId, use.InitialPress)) return TrueTask;
+                return HandleFountainUseAsync(player, run, cfg, use, requestedAt);
+            }
+            if (use.TargetId == zarokhId)
+            {
+                if (IsRepeatedObjectClick(player, use.TargetId, use.InitialPress)) return TrueTask;
+                return HandleZarokhSpawnerUseAsync(player, run, use, requestedAt);
+            }
         }
 
         return FalseTask;
@@ -880,24 +1158,58 @@ public sealed class MirageRestoredEngine : IDisposable
         }
 
         // Branch 2: Eligible ordinary Atlas map -> roll and spawn Mirage initiator + Varashta + DjinnPortal!
+        string areaId = player.Layout.Id ?? "";
         int areaLevel = ResolveAreaLevel(player, area.Level);
-        bool isMap = ServerLevels.IsMapArea(player.Layout.Id) || Game.MapDevices.IsMapArea(player.Layout.Hash);
-        if (Game.IsCampaignCombatArea(player.Layout.Id)) return;
-        if (!IsEligibleSourceMapAreaId(player.Layout.Id, isMap, areaLevel, cfg.MinAreaLevel)) return;
+        bool isMap = ServerLevels.IsMapArea(areaId) || (Game.MapDevices?.IsMapArea(player.Layout.Hash) ?? false);
+        bool isCampaign = Game.IsCampaignCombatArea(areaId);
+        bool looksLikeMap = isMap || areaId.StartsWith("Map", StringComparison.OrdinalIgnoreCase);
 
         var st = _sourceEncounters.GetOrCreateValue(instance);
         lock (st.Gate)
         {
             if (st.Initialized) return;
             st.Initialized = true;
+            st.AreaId = areaId;
+            st.AreaLevel = (byte)Math.Clamp(areaLevel, 1, 100);
         }
 
-        if (!ShouldSpawnForSeed(cfg, area.Seed)) return;
+        string? skipReason = EvaluateSourceSkipReason(areaId, isMap, isCampaign, areaLevel, cfg.MinAreaLevel);
+        if (skipReason is not null)
+        {
+            RecordSourceSkip(st, areaId, areaLevel, skipReason, logToConsole: looksLikeMap);
+            return;
+        }
+
+        if (!ShouldSpawnForSeed(cfg, area.Seed))
+        {
+            RecordSourceSkip(st, areaId, areaLevel, $"chance_roll_missed({cfg.BaseChancePct:0.#}%)", logToConsole: true);
+            return;
+        }
 
         var rng = new Random(unchecked(area.Seed ^ 0x4D495241));
-        var (cx, cy) = PickOpenCell(player.Layout, area.Taken, rng);
-        await PlaceSourceEncounterAtAsync(player, instance, st, cfg, cx, cy, (byte)Math.Clamp(areaLevel, 1, 100), rng, announce: false)
+        var arrival = ResolveArrivalCell(player.Layout);
+        var reach = ComputeReachable(player.Layout, arrival);
+        var spot = PickMainMapSpot(player.Layout, area, area.Taken, rng, preferNearSpawn: true, reach: reach);
+        if (spot is null)
+        {
+            RecordSourceSkip(st, areaId, areaLevel, "no_reachable_main_map_cell", logToConsole: true);
+            return;
+        }
+
+        var (cx, cy) = spot.Value;
+        await PlaceSourceEncounterAtAsync(player, instance, st, cfg, cx, cy, (byte)Math.Clamp(areaLevel, 1, 100), rng, announce: false, reach: reach)
             .ConfigureAwait(false);
+    }
+
+    void RecordSourceSkip(SourceEncounterState st, string areaId, int areaLevel, string reason, bool logToConsole)
+    {
+        lock (st.Gate)
+        {
+            st.Spawned = false;
+            st.SkipReason = reason;
+        }
+        if (logToConsole)
+            _log($"[mirage] {areaId} (lv{areaLevel}): skipped: {reason}");
     }
 
     async Task PlaceSourceEncounterAtAsync(
@@ -909,18 +1221,28 @@ public sealed class MirageRestoredEngine : IDisposable
         int cy,
         byte areaLevel,
         Random rng,
-        bool announce)
+        bool announce,
+        bool[]? reach = null)
     {
         var wishes = RollWishes(cfg.WishChoicesCount, rng);
-        var portalPos = FindNearbyWalkable(player.Layout, cx, cy, 5, 3);
-        var varashtaPos = FindNearbyWalkable(player.Layout, cx, cy, -4, 3);
+        var nativeChoices = NormalizeNativeWishChoices(wishes);
+        var varashtaPos = FindSpacedMainMapCell(
+            player.Layout, cx, cy,
+            EncounterEntityMinSpacing, EncounterEntityMaxSpacing,
+            [(cx, cy)], EncounterEntityMinSpacing, reach, rng.Next(360));
+        var portalPos = FindSpacedMainMapCell(
+            player.Layout, varashtaPos.X, varashtaPos.Y,
+            EncounterEntityMinSpacing, EncounterEntityMaxSpacing,
+            [(cx, cy), varashtaPos], EncounterEntityMinSpacing, reach, rng.Next(360));
 
         uint initId = player.TakeObjectId();
-        uint portalId = player.TakeObjectId();
 
         lock (st.Gate)
         {
+            st.Initialized = true;
             st.Spawned = true;
+            st.AreaId = player.Layout.Id ?? "";
+            st.SkipReason = null;
             st.AreaLevel = areaLevel;
             st.SourceAreaHash = player.Layout.Hash;
             st.SourceInstanceNumber = player.InstanceNumber;
@@ -931,37 +1253,36 @@ public sealed class MirageRestoredEngine : IDisposable
             st.VarashtaX = varashtaPos.X;
             st.VarashtaY = varashtaPos.Y;
             st.InitiatorObjectId = initId;
-            st.PortalObjectId = portalId;
+            st.PortalObjectId = 0;
             st.OfferedWishes = wishes;
+            st.NativeChoices = nativeChoices;
             st.SelectedWish = null;
             st.InitiatorActivated = false;
+            st.VarashtaSpawned = false;
+            st.PortalSpawned = false;
             st.PortalOpen = false;
+            st.VarashtaByPlayer.Clear();
         }
 
+        int dist = (int)Math.Round(double.Hypot(cx - player.Layout.SpawnX, cy - player.Layout.SpawnY));
+        _log($"[mirage] {player.Layout.Id} (lv{areaLevel}): spawned at ({cx},{cy}) [planned varashta=({varashtaPos.X},{varashtaPos.Y}), portal=({portalPos.X},{portalPos.Y}), dist={dist}, wishes={wishes.Count}{(announce ? ", manual" : "")}]");
+
+        // Phase A: spawn ONLY Free the Djinn (FaridunInitiatorTEMP) + spaced guard ring.
+        // Varashta emerges after freeing the Djinn; DjinnPortal spawns after choosing a Wish.
         await SpawnMirageWorldObjectAsync(
             player, initId, InitiatorObjectId, cx, cy,
-            new StateMachineData([0, 0, 1, 1, 1], 0, ["activated", "warlock", "chain1", "chain2", "chain3"]),
+            new StateMachineData([0, 0, 0, 0, 0], 0, ["activated", "warlock", "chain1", "chain2", "chain3"])
+                .Set("chain1", 1).Set("chain2", 1).Set("chain3", 1),
             interactionFlags: 1, "Mirage initiator").ConfigureAwait(false);
 
-        await SpawnMirageWorldObjectAsync(
-            player, portalId, DjinnPortalObjectId, portalPos.X, portalPos.Y,
-            new StateMachineData([0], 0, ["ready"]),
-            interactionFlags: 1, "Mirage DjinnPortal (closed)").ConfigureAwait(false);
-
-        await EnsureVarashtaSpawnedForPlayerAsync(player, st).ConfigureAwait(false);
-        foreach (var peer in instance.InGamePlayers())
-        {
-            if (peer != player)
-                await EnsureVarashtaSpawnedForPlayerAsync(peer, st).ConfigureAwait(false);
-        }
-
-        await SpawnGuardPackAsync(player, cx, cy, areaLevel, InitiatorWardenId, packSize: 4, rng).ConfigureAwait(false);
+        await SpawnGuardPackAsync(player, cx, cy, areaLevel, InitiatorWardenId, packSize: 4, rng, reach, minRadius: 12, maxRadius: 20, avoidPoint: varashtaPos)
+            .ConfigureAwait(false);
 
         if (announce)
         {
             await TellAsync(player, InGameText.L(
-                "Энкаунтер Миража создан рядом с вами. Поговорите с Вараштой (или используйте /bs_mirage), выберите желание и войдите в Портал Джинна.",
-                "Mirage encounter spawned nearby. Speak with Varashta (or use /bs_mirage), choose a Wish, and enter the Djinn Portal."))
+                "Энкаунтер Миража создан рядом с вами. Нажмите на «Free the Djinn», чтобы освободить Джинна и призвать Варашту.",
+                "Mirage encounter spawned nearby. Click Free the Djinn to release the Djinn and summon Varashta."))
                 .ConfigureAwait(false);
         }
     }
@@ -970,26 +1291,50 @@ public sealed class MirageRestoredEngine : IDisposable
     {
         if (player.Closed || player.LeavingArea) return;
         int vx, vy;
+        bool portalOpen;
         lock (st.Gate)
         {
-            if (!st.Spawned || st.VarashtaByPlayer.TryGetValue(player, out _)) return;
+            if (!st.Spawned || !st.InitiatorActivated || st.VarashtaByPlayer.TryGetValue(player, out _)) return;
             vx = st.VarashtaX;
             vy = st.VarashtaY;
+            portalOpen = st.PortalOpen;
         }
 
-        if (Game.Npcs.Find(VarashtaNpcId) is not { Supported: true } baseNpc) return;
+        if (Game.Npcs?.Find(VarashtaNpcId) is not { Supported: true } baseNpc) return;
         var emergedNpc = baseNpc with { StateMachine = new StateMachineData([3], 0, ["emerge"]) };
         uint npcId = await Game.SpawnNpc(player, emergedNpc, vx, vy, 0f).ConfigureAwait(false);
-        lock (st.Gate) st.VarashtaByPlayer.AddOrUpdate(player, new(npcId));
+        lock (st.Gate)
+        {
+            st.VarashtaByPlayer.AddOrUpdate(player, new(npcId));
+            st.VarashtaSpawned = true;
+        }
 
         // Transition emerge -> 2 so client runs on_state_emerge_2 (ShowMinimapIcon + EnableTargetable).
+        // If a wish was already chosen before this player entered/re-entered, also enter channeling pose (emerge -> 5).
+        await SendVarashtaEmergeStateAsync(player, baseNpc, npcId, 2, "0x02bc Varashta emerge=2").ConfigureAwait(false);
+        if (portalOpen)
+            await SendVarashtaEmergeStateAsync(player, baseNpc, npcId, 5, "0x02bc Varashta emerge=5").ConfigureAwait(false);
+    }
+
+    static async Task SendVarashtaEmergeStateAsync(Player player, NpcCatalog.Npc baseNpc, uint npcId, int emergeValue, string logLabel)
+    {
+        if (player.Closed || player.LeavingArea || npcId == 0) return;
         int smIdx = baseNpc.Components?.ToList().IndexOf("StateMachine") ?? -1;
-        if (smIdx >= 0)
+        if (smIdx < 0) return;
+
+        // Scope ViewOf to this player so the private NPC's StateMachineUpdate never leaks into shared Area.Objects.
+        var previousView = Program.ViewOf.Value;
+        Program.ViewOf.Value = player;
+        try
         {
             await Game.SendWorldRecord(
                 player, npcId,
-                InstanceEntities.StateMachineUpdate(npcId, (byte)smIdx, new StateMachineData([2], 0, ["emerge"])),
-                "0x02bc Varashta emerge=2").ConfigureAwait(false);
+                InstanceEntities.StateMachineUpdate(npcId, (byte)smIdx, new StateMachineData([0], 0, ["emerge"]).Set("emerge", emergeValue)),
+                logLabel).ConfigureAwait(false);
+        }
+        finally
+        {
+            Program.ViewOf.Value = previousView;
         }
     }
 
@@ -1006,8 +1351,8 @@ public sealed class MirageRestoredEngine : IDisposable
             if (run.Wish is { } w)
             {
                 await TellAsync(player, InGameText.L(
-                    $"Вы в Мираже ({w.NameRu}: {w.EffectRu}). Разрушьте Астральные цепи ({run.BrokenChains}/{Math.Max(1, run.TotalChains)}) и откройте тайники. Выход: Портал Джинна у входа или /bs_mirage leave.",
-                    $"Entered Mirage ({w.NameEn}: {w.EffectEn}). Break the Astral Chains ({run.BrokenChains}/{Math.Max(1, run.TotalChains)}) and loot caches. Exit via the entry Djinn Portal or /bs_mirage leave."))
+                    $"Вы в Мираже ({w.NameRu}: {w.EffectRu}). Разрушьте Астральные цепи ({run.BrokenChains}/{Math.Max(1, run.TotalChains)}) и откройте тайники. Для выхода нажмите на Портал Джинна у входа.",
+                    $"Entered Mirage ({w.NameEn}: {w.EffectEn}). Break the Astral Chains ({run.BrokenChains}/{Math.Max(1, run.TotalChains)}) and loot caches. Click the entry Djinn Portal to return."))
                     .ConfigureAwait(false);
             }
         }
@@ -1049,10 +1394,13 @@ public sealed class MirageRestoredEngine : IDisposable
 
         var rng = new Random(unchecked(area.Seed ^ 0x444A494E));
         byte level = run.AreaLevel;
+        var arrival = ResolveArrivalCell(player.Layout);
+        var reach = ComputeReachable(player.Layout, arrival);
+        var placedSpots = new List<(int X, int Y)>(area.Taken.Count + 8);
+        placedSpots.AddRange(area.Taken);
 
-        // 1. Place Return DjinnPortal near spawn (always ready=1 so player can leave at any time)
-        var spawnCell = player.Layout.Near((player.Layout.SpawnX, player.Layout.SpawnY));
-        var returnPos = FindNearbyWalkable(player.Layout, spawnCell.X, spawnCell.Y, 4, 2);
+        // 1. Place Return DjinnPortal cleanly spaced near arrival (always ready=1 so player can leave in 1 click)
+        var returnPos = FindSpacedMainMapCell(player.Layout, arrival.X, arrival.Y, minDist: 6, maxDist: 14, avoid: [arrival], minAvoidDist: 6, reach: reach, angleSeed: rng.Next(360));
         uint returnPortalId = player.TakeObjectId();
         lock (run.Gate)
         {
@@ -1062,17 +1410,20 @@ public sealed class MirageRestoredEngine : IDisposable
         }
         await SpawnMirageWorldObjectAsync(
             player, returnPortalId, DjinnPortalObjectId, returnPos.X, returnPos.Y,
-            new StateMachineData([1], 0, ["ready"]),
+            new StateMachineData([0], 0, ["ready"]).Set("ready", 1),
             interactionFlags: 1, "Mirage return DjinnPortal (ready)").ConfigureAwait(false);
 
         // 2. Place Astral Chains + Anchors + Wardens
         int chainCount = Math.Clamp(cfg.AstralChainCount, MirageRestoredConfig.MinAstralChainCount, MirageRestoredConfig.MaxAstralChainCount);
-        lock (run.Gate) run.TotalChains = chainCount;
+        int placedChains = 0;
 
         for (int i = 0; i < chainCount; i++)
         {
-            var (cx, cy) = PickOpenCell(player.Layout, area.Taken, rng);
-            var anchorPos = FindNearbyWalkable(player.Layout, cx, cy, 4, -2);
+            var chainSpot = PickMainMapSpot(player.Layout, area, placedSpots, rng, preferNearSpawn: false, reach: reach);
+            if (chainSpot is null) break;
+            var (cx, cy) = chainSpot.Value;
+            placedSpots.Add((cx, cy));
+            var anchorPos = FindNearbyWalkable(player.Layout, cx, cy, 4, -2, reach);
 
             uint chainId = player.TakeObjectId();
             uint anchorId = player.TakeObjectId();
@@ -1080,12 +1431,13 @@ public sealed class MirageRestoredEngine : IDisposable
 
             string wardenType = i == chainCount - 1 ? WildBossId : ChainWardenId;
             var wardenRarity = i == chainCount - 1 ? MonsterRarity.Unique : MonsterRarity.Rare;
-            wardenId = await TrySpawnSingleMonsterAsync(player, wardenType, level, wardenRarity, cx + 2, cy + 2).ConfigureAwait(false);
-            await SpawnGuardPackAsync(player, cx, cy, level, null, packSize: 3, rng).ConfigureAwait(false);
+            wardenId = await TrySpawnSingleMonsterAsync(player, wardenType, level, wardenRarity, cx + 2, cy + 2, reach).ConfigureAwait(false);
+            await SpawnGuardPackAsync(player, cx, cy, level, null, packSize: 3, rng, reach).ConfigureAwait(false);
 
+            placedChains++;
             var node = new MirageChainNode
             {
-                Index = i + 1,
+                Index = placedChains,
                 ChainObjectId = chainId,
                 AnchorObjectId = anchorId,
                 X = cx,
@@ -1096,51 +1448,107 @@ public sealed class MirageRestoredEngine : IDisposable
 
             await SpawnMirageWorldObjectAsync(
                 player, chainId, AstralChainObjectId, cx, cy,
-                new StateMachineData([0, 1, 1, 1], 0, ["broken", "chain_1", "chain_2", "chain_3"]),
-                interactionFlags: 1, $"Mirage AstralChain #{i + 1}").ConfigureAwait(false);
+                new StateMachineData([0, 0, 0, 0], 0, ["broken", "chain_1", "chain_2", "chain_3"])
+                    .Set("chain_1", 1).Set("chain_2", 1).Set("chain_3", 1),
+                interactionFlags: 1, $"Mirage AstralChain #{placedChains}").ConfigureAwait(false);
 
             await SpawnMirageWorldObjectAsync(
                 player, anchorId, AstralChainAnchorObjectId, anchorPos.X, anchorPos.Y,
-                new StateMachineData([1, 1], 0, ["connect_chain", "anomaly_broken"]),
-                interactionFlags: 0, $"Mirage AstralChainAnchor #{i + 1}").ConfigureAwait(false);
+                new StateMachineData([0, 0], 0, ["connect_chain", "anomaly_broken"])
+                    .Set("connect_chain", 1).Set("anomaly_broken", 1),
+                interactionFlags: 0, $"Mirage AstralChainAnchor #{placedChains}").ConfigureAwait(false);
         }
+        lock (run.Gate) run.TotalChains = placedChains;
 
         // 3. Place Fountain of Wealth (always 1 inside Mirage, boosted by Wish for Gold)
-        var (fx, fy) = PickOpenCell(player.Layout, area.Taken, rng);
-        uint fountainId = player.TakeObjectId();
-        lock (run.Gate)
+        var fountainSpot = PickMainMapSpot(player.Layout, area, placedSpots, rng, preferNearSpawn: false, reach: reach);
+        if (fountainSpot is var (fx, fy))
         {
-            run.FountainObjectId = fountainId;
-            run.FountainX = fx;
-            run.FountainY = fy;
+            placedSpots.Add((fx, fy));
+            uint fountainId = player.TakeObjectId();
+            lock (run.Gate)
+            {
+                run.FountainObjectId = fountainId;
+                run.FountainX = fx;
+                run.FountainY = fy;
+            }
+            await SpawnMirageWorldObjectAsync(
+                player, fountainId, FountainObjectId, fx, fy,
+                new StateMachineData([0], 0, ["activated"]),
+                interactionFlags: 1, "Mirage Fountain of Wealth").ConfigureAwait(false);
         }
-        await SpawnMirageWorldObjectAsync(
-            player, fountainId, FountainObjectId, fx, fy,
-            new StateMachineData([0], 0, ["activated"]),
-            interactionFlags: 1, "Mirage Fountain of Wealth").ConfigureAwait(false);
 
         // 4. Place Zarokh Anomaly Spawner
-        var (zx, zy) = PickOpenCell(player.Layout, area.Taken, rng);
-        uint zarokhId = player.TakeObjectId();
-        lock (run.Gate)
+        var zarokhSpot = PickMainMapSpot(player.Layout, area, placedSpots, rng, preferNearSpawn: false, reach: reach);
+        if (zarokhSpot is var (zx, zy))
         {
-            run.ZarokhObjectId = zarokhId;
-            run.ZarokhX = zx;
-            run.ZarokhY = zy;
+            placedSpots.Add((zx, zy));
+            uint zarokhId = player.TakeObjectId();
+            lock (run.Gate)
+            {
+                run.ZarokhObjectId = zarokhId;
+                run.ZarokhX = zx;
+                run.ZarokhY = zy;
+            }
+            await SpawnMirageWorldObjectAsync(
+                player, zarokhId, ZarokhSpawnerObjectId, zx, zy,
+                new StateMachineData([0], 0, ["activated"]).Set("activated", 1),
+                interactionFlags: 1, "Mirage ZarokhSpawner",
+                intVariables: new Dictionary<uint, int> { [ZarokhRandomNumberVar] = rng.Next(8) },
+                floatVariables: new Dictionary<uint, float> { [ZarokhRandomHeightOffsetVar] = 0f }).ConfigureAwait(false);
         }
-        await SpawnMirageWorldObjectAsync(
-            player, zarokhId, ZarokhSpawnerObjectId, zx, zy,
-            new StateMachineData([1], 0, ["activated"]),
-            interactionFlags: 1, "Mirage ZarokhSpawner").ConfigureAwait(false);
+
+        _log($"[mirage] {player.Layout.Id} (lv{level}): recreated Mirage populated (chains={placedChains}, return=({returnPos.X},{returnPos.Y}))");
     }
 
-    // ---- Varashta Wish Dialogue, Selection, and Portal Entry ----
+    // ---- Varashta Native Wish UI (FaridunChoicesWindow), Selection, and Portal Entry ----
 
     async Task<bool> HandleVarashtaTalkAsync(Player player, SourceEncounterState st)
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return false;
-        await SendWishMenuToChatAsync(player, st).ConfigureAwait(false);
-        // Return false so native S->C 0x84 dialogue opens with Varashta's options (which OnNpcOption handles cleanly).
+
+        bool portalOpen;
+        MirageWishDefinition? selected;
+        List<MirageWishDefinition> offered;
+        List<MirageWishDefinition> nativeChoices;
+        lock (st.Gate)
+        {
+            portalOpen = st.PortalOpen;
+            selected = st.SelectedWish;
+            offered = [.. st.OfferedWishes];
+            nativeChoices = st.NativeChoices.Count == NativeWishChoiceCount
+                ? [.. st.NativeChoices]
+                : NormalizeNativeWishChoices(st.OfferedWishes);
+        }
+
+        if (portalOpen && selected is not null)
+        {
+            if (TryConsumeReminderCooldown(player))
+            {
+                await TellAsync(player, InGameText.L(
+                    $"Желание уже выбрано ({selected.NameRu}). Нажмите на Портал Джинна рядом, чтобы войти в Мираж.",
+                    $"Wish already selected ({selected.NameEn}). Click the Djinn Portal nearby to enter the Mirage."))
+                    .ConfigureAwait(false);
+            }
+            return true;
+        }
+
+        // Preferred path (all regular Atlas maps): open native 3-card FaridunChoicesWindow via S->C 0x02c9 ruleset 168 sub-id 1.
+        if (HasFaridunRulesAttached(player)
+            && TryBuildFaridunChoicesPacket(nativeChoices, out var displayed) is { } packet)
+        {
+            lock (st.Gate) st.NativeChoices = displayed;
+            string wishIds = string.Join(", ", displayed.Select(w => w.Id));
+            await SendPacketAsync(
+                player, packet,
+                $"0x02c9 FaridunRules show {displayed.Count} wishes ({wishIds})").ConfigureAwait(false);
+            return true;
+        }
+
+        // Fallback (only when Mirage was enabled mid-map after 0x001d and spawned manually via /bs_mirage spawn):
+        // allow native 0x0084 dialogue to open and provide one concise non-duplicated option hint without command spam.
+        if (TryConsumeReminderCooldown(player))
+            await SendFallbackDialogueHintAsync(player, offered).ConfigureAwait(false);
         return false;
     }
 
@@ -1150,7 +1558,7 @@ public sealed class MirageRestoredEngine : IDisposable
         lock (st.Gate) count = st.OfferedWishes.Count;
         if (count == 0) return null;
 
-        // "Make A Wish" (0) or "Introduction" (1): intercept so unmapped FaridunChoicesWindow never logs/errors; pick wish 0.
+        // "Make A Wish" (0) or "Introduction" (1): pick wish 0 if fallback 0x0084 dialogue was used.
         if (option.Index is 0 or 1 || string.Equals(option.Option, "Make A Wish", StringComparison.OrdinalIgnoreCase))
             return 0;
 
@@ -1169,25 +1577,64 @@ public sealed class MirageRestoredEngine : IDisposable
         return null;
     }
 
-    public async Task<bool> HandleSelectWishAsync(Player player, SourceEncounterState st, int wishZeroBasedIndex, bool closeNpcDialogue)
+    internal Task<bool> HandleSelectNativeWishAsync(Player player, SourceEncounterState st, int nativeWishIndex)
     {
         MirageWishDefinition? chosen;
-        uint portalId, initId;
-        int px, py, ix, iy;
+        lock (st.Gate)
+        {
+            if (!st.Spawned) return FalseTask;
+            var list = st.NativeChoices.Count > 0 ? st.NativeChoices : st.OfferedWishes;
+            if (nativeWishIndex < 0 || nativeWishIndex >= list.Count)
+                return FalseTask;
+            chosen = list[nativeWishIndex];
+        }
+        return SelectWishCoreAsync(player, st, chosen, closeNpcDialogue: false, allowReselect: false);
+    }
+
+    public Task<bool> HandleSelectWishAsync(Player player, SourceEncounterState st, int wishZeroBasedIndex, bool closeNpcDialogue)
+    {
+        MirageWishDefinition? chosen;
         lock (st.Gate)
         {
             if (wishZeroBasedIndex < 0 || wishZeroBasedIndex >= st.OfferedWishes.Count)
-                return false;
+                return FalseTask;
             chosen = st.OfferedWishes[wishZeroBasedIndex];
+        }
+        return SelectWishCoreAsync(player, st, chosen, closeNpcDialogue, allowReselect: !closeNpcDialogue);
+    }
+
+    async Task<bool> SelectWishCoreAsync(
+        Player player,
+        SourceEncounterState st,
+        MirageWishDefinition chosen,
+        bool closeNpcDialogue,
+        bool allowReselect)
+    {
+        uint portalId, initId;
+        int px, py;
+        bool needSpawnPortal;
+        bool needActivateInitiator;
+        string areaId;
+        lock (st.Gate)
+        {
+            if (!allowReselect && st.PortalOpen && st.SelectedWish is not null)
+                return true;
+
+            needActivateInitiator = !st.InitiatorActivated && st.InitiatorObjectId != 0;
+            needSpawnPortal = !st.PortalSpawned || st.PortalObjectId == 0;
+            if (st.PortalObjectId == 0)
+                st.PortalObjectId = player.TakeObjectId();
+
             st.SelectedWish = chosen;
             st.PortalOpen = true;
             st.InitiatorActivated = true;
+            st.PortalSpawned = true;
+
             portalId = st.PortalObjectId;
             initId = st.InitiatorObjectId;
             px = st.PortalX;
             py = st.PortalY;
-            ix = st.InitiatorX;
-            iy = st.InitiatorY;
+            areaId = st.AreaId;
         }
 
         if (closeNpcDialogue && Program.GameLogicOrNull is not null)
@@ -1196,34 +1643,95 @@ public sealed class MirageRestoredEngine : IDisposable
             catch { /* ignore on disconnected test players */ }
         }
 
+        if (needActivateInitiator)
+        {
+            await EnsureVarashtaSpawnedForInstanceAsync(player, st).ConfigureAwait(false);
+            await UpdateMirageObjectStateAsync(
+                player, initId, InitiatorObjectId,
+                new StateMachineData([0, 0, 0, 0, 0], 0, ["activated", "warlock", "chain1", "chain2", "chain3"])
+                    .Set("activated", 3).Set("warlock", 4).Set("chain1", 0).Set("chain2", 0).Set("chain3", 0),
+                "Mirage Initiator freed (activated=3, warlock=4)").ConfigureAwait(false);
+        }
+
+        await PlayVarashtaPortalPoseAsync(player, st).ConfigureAwait(false);
+
         if (portalId != 0)
         {
-            await UpdateMirageObjectStateAsync(
-                player, portalId, DjinnPortalObjectId, px, py,
-                new StateMachineData([1], 0, ["ready"]),
-                "Mirage DjinnPortal ready=1").ConfigureAwait(false);
+            if (needSpawnPortal)
+            {
+                await SpawnMirageWorldObjectAsync(
+                    player, portalId, DjinnPortalObjectId, px, py,
+                    new StateMachineData([0], 0, ["ready"]).Set("ready", 1),
+                    interactionFlags: 1, "Mirage DjinnPortal (open)").ConfigureAwait(false);
+            }
+            else
+            {
+                await UpdateMirageObjectStateAsync(
+                    player, portalId, DjinnPortalObjectId,
+                    new StateMachineData([0], 0, ["ready"]).Set("ready", 1),
+                    "Mirage DjinnPortal ready=1").ConfigureAwait(false);
+            }
         }
 
-        if (initId != 0)
-        {
-            await UpdateMirageObjectStateAsync(
-                player, initId, InitiatorObjectId, ix, iy,
-                new StateMachineData([1, 1, 0, 0, 0], 0, ["activated", "warlock", "chain1", "chain2", "chain3"]),
-                "Mirage Initiator activated=1").ConfigureAwait(false);
-        }
+        _log($"[mirage] {(string.IsNullOrEmpty(areaId) ? player.Layout.Id : areaId)}: wish selected ({chosen.Id}), DjinnPortal open at ({px},{py})");
 
         await TellAsync(player, InGameText.L(
-            $"Выбрано желание: {chosen.NameRu} ({chosen.EffectRu}). Портал Джинна открыт — нажмите на него или введите /bs_mirage enter.",
-            $"Wish selected: {chosen.NameEn} ({chosen.EffectEn}). The Djinn Portal is open — click it or type /bs_mirage enter."))
+            $"Выбрано желание: {chosen.NameRu} ({chosen.EffectRu}). Нажмите на Портал Джинна рядом, чтобы войти в Мираж.",
+            $"Wish selected: {chosen.NameEn} ({chosen.EffectEn}). Click the Djinn Portal nearby to enter the Mirage."))
             .ConfigureAwait(false);
         return true;
+    }
+
+    async Task EnsureVarashtaSpawnedForInstanceAsync(Player player, SourceEncounterState st)
+    {
+        await EnsureVarashtaSpawnedForPlayerAsync(player, st).ConfigureAwait(false);
+        if (player.Instance is { } instance)
+        {
+            foreach (var peer in instance.InGamePlayers())
+            {
+                if (peer != player)
+                    await EnsureVarashtaSpawnedForPlayerAsync(peer, st).ConfigureAwait(false);
+            }
+        }
+    }
+
+    async Task PlayVarashtaPortalPoseAsync(Player player, SourceEncounterState st)
+    {
+        if (Game.Npcs?.Find(VarashtaNpcId) is not { Supported: true } baseNpc) return;
+        var targets = new List<(Player Target, uint NpcId)>();
+        lock (st.Gate)
+        {
+            if (st.VarashtaByPlayer.TryGetValue(player, out var selfRef) && selfRef.Id != 0)
+                targets.Add((player, selfRef.Id));
+            if (player.Instance is { } inst)
+            {
+                foreach (var peer in inst.InGamePlayers())
+                {
+                    if (peer != player && st.VarashtaByPlayer.TryGetValue(peer, out var peerRef) && peerRef.Id != 0)
+                        targets.Add((peer, peerRef.Id));
+                }
+            }
+        }
+        for (int i = 0; i < targets.Count; i++)
+            await SendVarashtaEmergeStateAsync(targets[i].Target, baseNpc, targets[i].NpcId, 5, "0x02bc Varashta emerge=5").ConfigureAwait(false);
     }
 
     async Task<bool> HandleSourceInitiatorUseAsync(Player player, SourceEncounterState st, double requestedAt)
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return true;
-        int ix, iy;
-        lock (st.Gate) (ix, iy) = (st.InitiatorX, st.InitiatorY);
+        int ix, iy, vx, vy;
+        uint initId;
+        string areaId;
+        lock (st.Gate)
+        {
+            if (st.InitiatorActivated) return true;
+            ix = st.InitiatorX;
+            iy = st.InitiatorY;
+            vx = st.VarashtaX;
+            vy = st.VarashtaY;
+            initId = st.InitiatorObjectId;
+            areaId = st.AreaId;
+        }
 
         if (!Game.TryBeginObjectWalk(player, requestedAt, ix, iy, ObjectInteractReach, out var walk))
             return true;
@@ -1232,13 +1740,37 @@ public sealed class MirageRestoredEngine : IDisposable
         if (!Game.PlayerActionCurrent(player, action) || player.Closed || player.LeavingArea || player.PlayerLife == 0)
             return true;
 
-        await SendWishMenuToChatAsync(player, st).ConfigureAwait(false);
+        lock (st.Gate)
+        {
+            if (st.InitiatorActivated) return true;
+            st.InitiatorActivated = true;
+        }
+
+        // Phase B: spawn Varashta at clean spaced cell FIRST (sets globals.varashtaNPC on client),
+        // then transition initiator to activated=3, warlock=4 (frees Djinn, plays voice line, removes collision & hitbox).
+        await EnsureVarashtaSpawnedForInstanceAsync(player, st).ConfigureAwait(false);
+
+        if (initId != 0)
+        {
+            await UpdateMirageObjectStateAsync(
+                player, initId, InitiatorObjectId,
+                new StateMachineData([0, 0, 0, 0, 0], 0, ["activated", "warlock", "chain1", "chain2", "chain3"])
+                    .Set("activated", 3).Set("warlock", 4).Set("chain1", 0).Set("chain2", 0).Set("chain3", 0),
+                "Mirage Initiator freed (activated=3, warlock=4)").ConfigureAwait(false);
+        }
+
+        _log($"[mirage] {(string.IsNullOrEmpty(areaId) ? player.Layout.Id : areaId)}: initiator activated at ({ix},{iy}), Varashta emerged at ({vx},{vy})");
+
+        await TellAsync(player, InGameText.L(
+            "Джинн освобождён! Поговорите с Вараштой рядом, чтобы выбрать желание.",
+            "The Djinn is freed! Speak with Varashta nearby to choose a Wish."))
+            .ConfigureAwait(false);
         return true;
     }
 
     async Task<bool> HandleSourcePortalUseAsync(Player player, SourceEncounterState st, MirageRestoredConfig cfg, double requestedAt)
     {
-        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return true;
+        if (player.Closed || player.LeavingArea || player.PendingTransfer is not null || player.PlayerLife == 0) return true;
         int px, py;
         lock (st.Gate) (px, py) = (st.PortalX, st.PortalY);
 
@@ -1246,16 +1778,17 @@ public sealed class MirageRestoredEngine : IDisposable
             return true;
         var (action, now, _, _, arrive) = walk;
         if (arrive > now) await Game.AreaDelay(player, arrive - now).ConfigureAwait(false);
-        if (!Game.PlayerActionCurrent(player, action) || player.Closed || player.LeavingArea || player.PlayerLife == 0)
+        if (!Game.PlayerActionCurrent(player, action) || player.Closed || player.LeavingArea || player.PendingTransfer is not null || player.PlayerLife == 0)
             return true;
 
+        if (!TryConsumePortalCooldown(player)) return true;
         await TryEnterMirageAsync(player, st, cfg).ConfigureAwait(false);
         return true;
     }
 
     async Task TryEnterMirageAsync(Player player, SourceEncounterState st, MirageRestoredConfig cfg)
     {
-        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
+        if (player.Closed || player.LeavingArea || player.PendingTransfer is not null || player.PlayerLife == 0) return;
         if (IsRecreatedMirage(player))
         {
             await TellAsync(player, InGameText.L(
@@ -1268,17 +1801,34 @@ public sealed class MirageRestoredEngine : IDisposable
         MirageWishDefinition? wish;
         int px, py;
         byte areaLevel;
+        List<MirageWishDefinition> nativeChoices;
         lock (st.Gate)
         {
             wish = st.SelectedWish;
             px = st.PortalX;
             py = st.PortalY;
             areaLevel = st.AreaLevel;
+            nativeChoices = st.NativeChoices.Count == NativeWishChoiceCount
+                ? [.. st.NativeChoices]
+                : NormalizeNativeWishChoices(st.OfferedWishes);
         }
 
         if (wish is null)
         {
-            await SendWishMenuToChatAsync(player, st).ConfigureAwait(false);
+            if (HasFaridunRulesAttached(player)
+                && TryBuildFaridunChoicesPacket(nativeChoices, out var displayed) is { } packet)
+            {
+                lock (st.Gate) st.NativeChoices = displayed;
+                await SendPacketAsync(player, packet, "0x02c9 FaridunRules show wishes (from portal)").ConfigureAwait(false);
+                return;
+            }
+            if (TryConsumeReminderCooldown(player))
+            {
+                await TellAsync(player, InGameText.L(
+                    "Сначала поговорите с Вараштой и выберите желание.",
+                    "Speak with Varashta first to choose a Wish."))
+                    .ConfigureAwait(false);
+            }
             return;
         }
 
@@ -1328,7 +1878,7 @@ public sealed class MirageRestoredEngine : IDisposable
 
     async Task<bool> HandleReturnPortalUseAsync(Player player, MirageRunState run, double requestedAt)
     {
-        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return true;
+        if (player.Closed || player.LeavingArea || player.PendingTransfer is not null || player.PlayerLife == 0) return true;
         int rx, ry;
         lock (run.Gate) (rx, ry) = (run.ReturnPortalX, run.ReturnPortalY);
 
@@ -1336,9 +1886,10 @@ public sealed class MirageRestoredEngine : IDisposable
             return true;
         var (action, now, _, _, arrive) = walk;
         if (arrive > now) await Game.AreaDelay(player, arrive - now).ConfigureAwait(false);
-        if (!Game.PlayerActionCurrent(player, action) || player.Closed || player.LeavingArea || player.PlayerLife == 0)
+        if (!Game.PlayerActionCurrent(player, action) || player.Closed || player.LeavingArea || player.PendingTransfer is not null || player.PlayerLife == 0)
             return true;
 
+        if (!TryConsumePortalCooldown(player)) return true;
         await ReturnFromMirageAsync(player, run).ConfigureAwait(false);
         return true;
     }
@@ -1388,6 +1939,7 @@ public sealed class MirageRestoredEngine : IDisposable
     {
         int broken, total;
         bool allComplete = false;
+        MirageWishDefinition? wish;
         lock (run.Gate)
         {
             if (chain.Broken) return;
@@ -1395,6 +1947,7 @@ public sealed class MirageRestoredEngine : IDisposable
             run.BrokenChains++;
             broken = run.BrokenChains;
             total = Math.Max(1, run.TotalChains);
+            wish = run.Wish;
             if (broken >= total && !run.CompletionRewarded)
             {
                 run.CompletionRewarded = true;
@@ -1403,38 +1956,40 @@ public sealed class MirageRestoredEngine : IDisposable
         }
 
         await UpdateMirageObjectStateAsync(
-            player, chain.ChainObjectId, AstralChainObjectId, chain.X, chain.Y,
-            new StateMachineData([1, 0, 0, 0], 0, ["broken", "chain_1", "chain_2", "chain_3"]),
+            player, chain.ChainObjectId, AstralChainObjectId,
+            new StateMachineData([0, 0, 0, 0], 0, ["broken", "chain_1", "chain_2", "chain_3"])
+                .Set("broken", 1).Set("chain_1", 0).Set("chain_2", 0).Set("chain_3", 0),
             "Mirage AstralChain broken=1").ConfigureAwait(false);
 
         if (chain.AnchorObjectId != 0)
         {
             await UpdateMirageObjectStateAsync(
-                player, chain.AnchorObjectId, AstralChainAnchorObjectId, chain.X, chain.Y,
-                new StateMachineData([0, 2], 0, ["connect_chain", "anomaly_broken"]),
+                player, chain.AnchorObjectId, AstralChainAnchorObjectId,
+                new StateMachineData([0, 0], 0, ["connect_chain", "anomaly_broken"])
+                    .Set("connect_chain", 0).Set("anomaly_broken", 2),
                 "Mirage AstralChainAnchor broken").ConfigureAwait(false);
         }
 
-        // Spawn a Mirage Reward Cache right beside the broken chain!
+        // Spawn a concrete Chests.dat Mirage Reward Cache right beside the broken chain.
         var cachePos = FindNearbyWalkable(player.Layout, chain.X, chain.Y, 2, 2);
-        string chestType = allComplete ? RewardCacheChestId : SmallChestId;
-        uint cacheId = player.TakeObjectId();
-        var cache = new MirageCacheNode
+        string preferredChestId = SelectMirageCacheChestId(wish, isFinalCache: allComplete);
+        if (ResolveMirageChestWithFallback(preferredChestId) is { } spec)
         {
-            ObjectId = cacheId,
-            ChestType = chestType,
-            X = cachePos.X,
-            Y = cachePos.Y,
-            IsFinalCache = allComplete,
-        };
-        lock (run.Gate) run.CachesById[cacheId] = cache;
+            uint cacheId = player.TakeObjectId();
+            var cache = new MirageCacheNode
+            {
+                ObjectId = cacheId,
+                ChestType = spec.ChestId,
+                X = cachePos.X,
+                Y = cachePos.Y,
+                IsFinalCache = allComplete,
+            };
+            lock (run.Gate) run.CachesById[cacheId] = cache;
 
-        StateMachineData? sm = chestType == SmallChestId
-            ? new StateMachineData([0], 0, ["chest_opened"])
-            : null;
-        await SpawnMirageWorldObjectAsync(
-            player, cacheId, chestType, cachePos.X, cachePos.Y, sm, interactionFlags: 1,
-            $"Mirage reward cache ({chestType})").ConfigureAwait(false);
+            await SpawnMirageCacheAsync(
+                player, cacheId, spec, cachePos.X, cachePos.Y,
+                $"Mirage reward cache ({spec.ChestId})").ConfigureAwait(false);
+        }
 
         await TellAsync(player, allComplete
             ? InGameText.L(
@@ -1446,58 +2001,99 @@ public sealed class MirageRestoredEngine : IDisposable
             .ConfigureAwait(false);
     }
 
-    async Task<bool> HandleMirageCacheUseAsync(Player player, MirageRunState run, MirageCacheNode cache, MirageRestoredConfig cfg, double requestedAt)
+    async Task<bool> HandleMirageCacheUseAsync(Player player, MirageRunState run, MirageCacheNode cache, MirageRestoredConfig cfg, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return true;
-        if (!Game.TryBeginObjectWalk(player, requestedAt, cache.X, cache.Y, ObjectInteractReach, out var walk))
-            return true;
-        var (action, now, _, _, arrive) = walk;
-        if (arrive > now) await Game.AreaDelay(player, arrive - now).ConfigureAwait(false);
-        if (!Game.PlayerActionCurrent(player, action) || player.Closed || player.LeavingArea || player.PlayerLife == 0)
-            return true;
-
-        MirageWishDefinition? wish;
-        byte areaLevel;
-        lock (run.Gate)
+        bool alreadyOpened;
+        lock (run.Gate) alreadyOpened = cache.Opened;
+        if (alreadyOpened)
         {
-            if (cache.Opened) return true;
-            cache.Opened = true;
-            wish = run.Wish;
-            areaLevel = run.AreaLevel > 0 ? run.AreaLevel : (byte)Math.Clamp(ResolveAreaLevel(player), 1, 100);
+            int current = player.ActionCount;
+            await Game.SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null,
+                still: () => Game.PlayerActionCurrent(player, current)).ConfigureAwait(false);
+            return true;
         }
 
-        StateMachineData? openedSm = cache.ChestType == SmallChestId
-            ? new StateMachineData([1], 0, ["chest_opened"])
-            : null;
-        await SpawnMirageWorldObjectAsync(
-            player, cache.ObjectId, cache.ChestType, cache.X, cache.Y, openedSm, interactionFlags: 0,
-            $"Mirage cache opened ({cache.ChestType})", opened: true, wake: false).ConfigureAwait(false);
-
-        if (!GameEvents.AllowsLoot(player) || player.Instance is not { } instance) return true;
-
-        var items = Game.ItemsFor(player);
-        var rng = Game.AreaRng(player);
-        var drops = BuildMirageCacheDrops(player, items, cfg, wish, areaLevel, cache.IsFinalCache, rng);
-
-        // Route through native GameEvents.RunChestDrops so all Balance Studio / module chest hooks compose cleanly
-        GameEvents.RunChestDrops(player, "chest", cache.ChestType, drops);
-
-        for (int i = 0; i < drops.Count; i++)
+        if (!Game.TryBeginObjectWalk(player, requestedAt, cache.X, cache.Y, ObjectInteractReach, out var walk))
+            return true;
+        var (action, now, here, _, arrive) = walk;
+        if (!use.Started)
         {
-            var spot = FindNearbyWalkable(player.Layout, cache.X, cache.Y, rng.Next(-4, 5), rng.Next(-4, 5));
-            var prepared = GameEvents.PrepareGroundItem(player, drops[i].Item);
-            var ground = new WorldItemObject(spot.X, spot.Y, prepared);
-            if (GameEvents.ClaimGroundItem(player, ground)) continue;
-            uint dropId = instance.Ground.Add(ground, player, shared: true);
-            if (dropId != 0)
-                await Game.SendGroundItem(player, dropId, ground, $"Mirage cache ({drops[i].Type.Name})", justDropped: true)
-                    .ConfigureAwait(false);
+            await Game.SendWorldRecord(
+                player, player.Id,
+                InstanceProtocol.ActionStarted(player.Id, here.X, here.Y, cache.X, cache.Y, use.SkillId, use.Sequence, use.Flags, targetObjectId: cache.ObjectId),
+                null,
+                still: () => Game.PlayerActionCurrent(player, action)).ConfigureAwait(false);
+        }
+        try
+        {
+            if (arrive > now) await Game.AreaDelay(player, arrive - now).ConfigureAwait(false);
+            if (!Game.PlayerActionCurrent(player, action) || player.Closed || player.LeavingArea || player.PlayerLife == 0)
+                return true;
+
+            MirageWishDefinition? wish;
+            byte areaLevel;
+            lock (run.Gate)
+            {
+                if (cache.Opened) return true;
+                cache.Opened = true;
+                wish = run.Wish;
+                areaLevel = run.AreaLevel > 0 ? run.AreaLevel : (byte)Math.Clamp(ResolveAreaLevel(player), 1, 100);
+            }
+
+            // Open the existing chest in place via S->C 0x01bd (native open clip, SoundEvents, ChestEffects,
+            // nameplate hide, and AreaObjectRecords replay). Never re-send 0x02bb with the same entity ID.
+            await ChestAnimations.Open(player, cache.ObjectId, openerId: player.Id).ConfigureAwait(false);
+            if (ResolveMirageChest(cache.ChestType) is { StateMachineIndex: >= 0, InitialStateMachine: { } initSm } spec
+                && initSm.IndexOf("chest_opened") >= 0)
+            {
+                await Game.SendWorldRecord(
+                    player, cache.ObjectId,
+                    InstanceEntities.StateMachineUpdate(cache.ObjectId, (byte)spec.StateMachineIndex, initSm.Set("chest_opened", 1)),
+                    $"0x02bc Mirage cache chest_opened=1 0x{cache.ObjectId:x}").ConfigureAwait(false);
+            }
+
+            if (!GameEvents.AllowsLoot(player) || player.Instance is not { } instance) return true;
+
+            var items = Game.ItemsFor(player);
+            var rng = Game.AreaRng(player);
+            var drops = BuildMirageCacheDrops(player, items, cfg, wish, areaLevel, cache.IsFinalCache, rng);
+
+            // Route through native GameEvents.RunChestDrops so all Balance Studio / module chest hooks compose cleanly
+            GameEvents.RunChestDrops(player, "chest", cache.ChestType, drops);
+
+            var placed = new List<(uint Id, WorldItemObject Ground, string Label)>(drops.Count);
+            for (int i = 0; i < drops.Count; i++)
+            {
+                var spot = FindNearbyWalkable(player.Layout, cache.X, cache.Y, rng.Next(-4, 5), rng.Next(-4, 5));
+                var prepared = GameEvents.PrepareGroundItem(player, drops[i].Item);
+                var ground = new WorldItemObject(spot.X, spot.Y, prepared);
+                if (GameEvents.ClaimGroundItem(player, ground)) continue;
+                uint dropId = instance.Ground.Add(ground, player, shared: true);
+                if (dropId != 0)
+                    placed.Add((dropId, ground, $"Mirage cache ({drops[i].Type.Name})"));
+            }
+
+            if (placed.Count > 0)
+            {
+                await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds, async viewer =>
+                {
+                    for (int i = 0; i < placed.Count; i++)
+                        await Game.SendGroundItem(viewer, placed[i].Id, placed[i].Ground, placed[i].Label, justDropped: true)
+                            .ConfigureAwait(false);
+                }).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            await Game.SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null,
+                still: () => Game.PlayerActionCurrent(player, action)).ConfigureAwait(false);
         }
 
         return true;
     }
 
-    async Task<bool> HandleFountainUseAsync(Player player, MirageRunState run, MirageRestoredConfig cfg, double requestedAt)
+    async Task<bool> HandleFountainUseAsync(Player player, MirageRunState run, MirageRestoredConfig cfg, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return true;
         int fx, fy;
@@ -1514,46 +2110,62 @@ public sealed class MirageRestoredEngine : IDisposable
 
         if (!Game.TryBeginObjectWalk(player, requestedAt, fx, fy, ObjectInteractReach, out var walk))
             return true;
-        var (action, now, _, _, arrive) = walk;
-        if (arrive > now) await Game.AreaDelay(player, arrive - now).ConfigureAwait(false);
-        if (!Game.PlayerActionCurrent(player, action) || player.Closed || player.LeavingArea || player.PlayerLife == 0)
-            return true;
-
-        lock (run.Gate)
+        var (action, now, here, _, arrive) = walk;
+        if (!use.Started)
         {
-            if (run.FountainUsed) return true;
-            run.FountainUsed = true;
+            await Game.SendWorldRecord(
+                player, player.Id,
+                InstanceProtocol.ActionStarted(player.Id, here.X, here.Y, fx, fy, use.SkillId, use.Sequence, use.Flags, targetObjectId: run.FountainObjectId),
+                null,
+                still: () => Game.PlayerActionCurrent(player, action)).ConfigureAwait(false);
         }
-
-        await UpdateMirageObjectStateAsync(
-            player, run.FountainObjectId, FountainObjectId, fx, fy,
-            new StateMachineData([1], 0, ["activated"]),
-            "Mirage Fountain shattered").ConfigureAwait(false);
-
-        if (!GameEvents.AllowsLoot(player) || player.Instance is not { } instance) return true;
-        var items = Game.ItemsFor(player);
-        var rng = Game.AreaRng(player);
-
-        if (items.ById(ItemDrops.GoldId) is { Supported: true } goldType)
+        try
         {
-            int piles = goldWish ? 7 : 4;
-            double mult = cfg.RewardMultiplier * (goldWish ? 2.0 : 1.0);
-            for (int i = 0; i < piles; i++)
+            if (arrive > now) await Game.AreaDelay(player, arrive - now).ConfigureAwait(false);
+            if (!Game.PlayerActionCurrent(player, action) || player.Closed || player.LeavingArea || player.PlayerLife == 0)
+                return true;
+
+            lock (run.Gate)
             {
-                ushort amt = (ushort)Math.Clamp((int)Math.Round(rng.Next(areaLevel * 18, areaLevel * 36 + 1) * mult), 1, Math.Max(1, (int)goldType.MaxStack));
-                var gold = ItemCatalog.Create(goldType) with { StackSize = amt };
-                var spot = FindNearbyWalkable(player.Layout, fx, fy, rng.Next(-4, 5), rng.Next(-4, 5));
-                var ground = new WorldItemObject(spot.X, spot.Y, gold);
-                uint id = instance.Ground.Add(ground, player, shared: true);
-                if (id != 0)
-                    await Game.SendGroundItem(player, id, ground, $"Fountain of Wealth ({amt} gold)", justDropped: true)
-                        .ConfigureAwait(false);
+                if (run.FountainUsed) return true;
+                run.FountainUsed = true;
             }
+
+            await UpdateMirageObjectStateAsync(
+                player, run.FountainObjectId, FountainObjectId,
+                new StateMachineData([0], 0, ["activated"]).Set("activated", 1),
+                "Mirage Fountain shattered").ConfigureAwait(false);
+
+            if (!GameEvents.AllowsLoot(player) || player.Instance is not { } instance) return true;
+            var items = Game.ItemsFor(player);
+            var rng = Game.AreaRng(player);
+
+            if (items.ById(ItemDrops.GoldId) is { Supported: true } goldType)
+            {
+                int piles = goldWish ? 7 : 4;
+                double mult = cfg.RewardMultiplier * (goldWish ? 2.0 : 1.0);
+                for (int i = 0; i < piles; i++)
+                {
+                    ushort amt = (ushort)Math.Clamp((int)Math.Round(rng.Next(areaLevel * 18, areaLevel * 36 + 1) * mult), 1, Math.Max(1, (int)goldType.MaxStack));
+                    var gold = ItemCatalog.Create(goldType) with { StackSize = amt };
+                    var spot = FindNearbyWalkable(player.Layout, fx, fy, rng.Next(-4, 5), rng.Next(-4, 5));
+                    var ground = new WorldItemObject(spot.X, spot.Y, gold);
+                    uint id = instance.Ground.Add(ground, player, shared: true);
+                    if (id != 0)
+                        await Game.SendGroundItem(player, id, ground, $"Fountain of Wealth ({amt} gold)", justDropped: true)
+                            .ConfigureAwait(false);
+                }
+            }
+        }
+        finally
+        {
+            await Game.SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null,
+                still: () => Game.PlayerActionCurrent(player, action)).ConfigureAwait(false);
         }
         return true;
     }
 
-    async Task<bool> HandleZarokhSpawnerUseAsync(Player player, MirageRunState run, double requestedAt)
+    async Task<bool> HandleZarokhSpawnerUseAsync(Player player, MirageRunState run, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return true;
         int zx, zy;
@@ -1568,23 +2180,39 @@ public sealed class MirageRestoredEngine : IDisposable
 
         if (!Game.TryBeginObjectWalk(player, requestedAt, zx, zy, ObjectInteractReach, out var walk))
             return true;
-        var (action, now, _, _, arrive) = walk;
-        if (arrive > now) await Game.AreaDelay(player, arrive - now).ConfigureAwait(false);
-        if (!Game.PlayerActionCurrent(player, action) || player.Closed || player.LeavingArea || player.PlayerLife == 0)
-            return true;
-
-        lock (run.Gate)
+        var (action, now, here, _, arrive) = walk;
+        if (!use.Started)
         {
-            if (run.ZarokhActivated) return true;
-            run.ZarokhActivated = true;
+            await Game.SendWorldRecord(
+                player, player.Id,
+                InstanceProtocol.ActionStarted(player.Id, here.X, here.Y, zx, zy, use.SkillId, use.Sequence, use.Flags, targetObjectId: run.ZarokhObjectId),
+                null,
+                still: () => Game.PlayerActionCurrent(player, action)).ConfigureAwait(false);
         }
+        try
+        {
+            if (arrive > now) await Game.AreaDelay(player, arrive - now).ConfigureAwait(false);
+            if (!Game.PlayerActionCurrent(player, action) || player.Closed || player.LeavingArea || player.PlayerLife == 0)
+                return true;
 
-        await UpdateMirageObjectStateAsync(
-            player, run.ZarokhObjectId, ZarokhSpawnerObjectId, zx, zy,
-            new StateMachineData([2], 0, ["activated"]),
-            "Mirage ZarokhSpawner activated=2").ConfigureAwait(false);
+            lock (run.Gate)
+            {
+                if (run.ZarokhActivated) return true;
+                run.ZarokhActivated = true;
+            }
 
-        await SpawnGuardPackAsync(player, zx, zy, areaLevel, ChainWardenId, packSize: 5, Game.AreaRng(player)).ConfigureAwait(false);
+            await UpdateMirageObjectStateAsync(
+                player, run.ZarokhObjectId, ZarokhSpawnerObjectId,
+                new StateMachineData([0], 0, ["activated"]).Set("activated", 2),
+                "Mirage ZarokhSpawner activated=2").ConfigureAwait(false);
+
+            await SpawnGuardPackAsync(player, zx, zy, areaLevel, ChainWardenId, packSize: 5, Game.AreaRng(player)).ConfigureAwait(false);
+        }
+        finally
+        {
+            await Game.SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null,
+                still: () => Game.PlayerActionCurrent(player, action)).ConfigureAwait(false);
+        }
         return true;
     }
 
@@ -1971,7 +2599,7 @@ public sealed class MirageRestoredEngine : IDisposable
         return new(true, result, coinId, detail, null, null);
     }
 
-    static Task NotifyWishCoinRefusalAsync(Player player, string reason, MirageRestoredConfig cfg)
+    Task NotifyWishCoinRefusalAsync(Player player, string reason, MirageRestoredConfig cfg)
     {
         bool ru = InGameText.IsRu;
         string msg = reason switch
@@ -2037,9 +2665,10 @@ public sealed class MirageRestoredEngine : IDisposable
             }
             var st = _sourceEncounters.GetOrCreateValue(inst);
             var here = Program.PlayerOf(player).Position;
-            var pos = FindNearbyWalkable(player.Layout, here.X, here.Y, 4, 0);
+            bool[]? localReach = player.Layout.InFeatureArea(here.X, here.Y) ? null : ComputeReachable(player.Layout, here);
+            var pos = FindNearbyWalkable(player.Layout, here.X, here.Y, 4, 0, localReach);
             byte lvl = (byte)Math.Clamp(ResolveAreaLevel(player), 68, 100);
-            await PlaceSourceEncounterAtAsync(player, inst, st, cfg, pos.X, pos.Y, lvl, Random.Shared, announce: true).ConfigureAwait(false);
+            await PlaceSourceEncounterAtAsync(player, inst, st, cfg, pos.X, pos.Y, lvl, Random.Shared, announce: true, reach: localReach).ConfigureAwait(false);
             return;
         }
 
@@ -2072,63 +2701,498 @@ public sealed class MirageRestoredEngine : IDisposable
         }
 
         // Default: status
+        bool ru = InGameText.IsRu;
+        (int X, int Y)? playerPos = Program.GameLogicOrNull is not null ? Program.PlayerOf(player).Position : null;
         if (player.Instance is { } curInst && _mirageRuns.TryGetValue(curInst, out var activeRun))
         {
-            string wName = InGameText.IsRu ? activeRun.Wish?.NameRu ?? "—" : activeRun.Wish?.NameEn ?? "—";
-            await TellAsync(player, InGameText.L(
-                $"Мираж активен · Желание: {wName} · Цепи: {activeRun.BrokenChains}/{Math.Max(1, activeRun.TotalChains)} · Выход: /bs_mirage leave",
-                $"Inside Mirage · Wish: {wName} · Chains: {activeRun.BrokenChains}/{Math.Max(1, activeRun.TotalChains)} · Exit: /bs_mirage leave"))
-                .ConfigureAwait(false);
+            await TellAsync(player, FormatMirageRunStatus(activeRun, playerPos, ru)).ConfigureAwait(false);
             return;
         }
 
-        if (player.Instance is { } srcInst && _sourceEncounters.TryGetValue(srcInst, out var srcSt) && srcSt.Spawned)
+        if (player.Instance is { } srcInst && _sourceEncounters.TryGetValue(srcInst, out var srcSt))
         {
-            await SendWishMenuToChatAsync(player, srcSt).ConfigureAwait(false);
+            await TellAsync(player, FormatSourceStatus(srcSt, cfg, playerPos, ru)).ConfigureAwait(false);
             return;
         }
 
-        await TellAsync(player, InGameText.L(
-            $"Восстановленный Мираж активен (шанс {(cfg.GuaranteeOnMaps ? 100 : cfg.BaseChancePct):0.#}%, мин. ур. {cfg.MinAreaLevel}, желаний: {cfg.WishChoicesCount}). Команды: /bs_mirage [1..{cfg.WishChoicesCount} | enter | leave | status].",
-            $"Restored Mirage active (chance {(cfg.GuaranteeOnMaps ? 100 : cfg.BaseChancePct):0.#}%, min lvl {cfg.MinAreaLevel}, wishes: {cfg.WishChoicesCount}). Commands: /bs_mirage [1..{cfg.WishChoicesCount} | enter | leave | status]."))
-            .ConfigureAwait(false);
+        await TellAsync(player, FormatUnrolledStatus(player.Layout.Id ?? "", cfg, ru)).ConfigureAwait(false);
+    }
+
+    // ---- Saresh Boss Key (/saresh, /barya) & Map Device Auto-Hint ----
+
+    public static string BuildSareshDisabledReply(bool ru) =>
+        InGameText.L(ru,
+            "Модуль «Восстановленный Мираж (Faridun)» отключён в настройках Balance Studio (Контент → Мираж).",
+            "Restored Mirage (Faridun) is disabled in Balance Studio (Content -> Mirage).");
+
+    public static string BuildMapDeviceSareshHint(bool ru) =>
+        InGameText.L(ru,
+            "Из-за скрытой ноды Атласа в клиенте 3.29 порталы к Saresh (The Black Barya) открываются командой /saresh (ключ берётся из Машины картоходца или инвентаря).",
+            "Due to the hidden Atlas node in client 3.29, open Saresh (The Black Barya) portals with /saresh (uses a key from the Map Device or inventory).");
+
+    public async Task HandleSareshCommandAsync(Player player, ChatCommands? commands = null)
+    {
+        if (_disposed != 0 || player is null || player.Closed || player.LeavingArea) return;
+
+        var cfg = _state.Current.EffectiveMirageRestored;
+        if (!cfg.Enabled)
+        {
+            await ReplySareshAsync(player, commands, BuildSareshDisabledReply(InGameText.IsRu)).ConfigureAwait(false);
+            return;
+        }
+
+        if (player.PlayerLife == 0)
+        {
+            await ReplySareshAsync(player, commands, InGameText.L(
+                "Нельзя открыть порталы к Saresh (The Black Barya), пока персонаж мёртв — ключ не потрачен.",
+                "Cannot open Saresh (The Black Barya) portals while dead — your key was not consumed.")).ConfigureAwait(false);
+            return;
+        }
+
+        bool handled;
+        try
+        {
+            handled = await GameEvents.RequestMapDeviceActivation(player, BlackBaryaActivationArgs).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _log($"[mirage] /saresh activation failed: {ex.Message}");
+            handled = false;
+        }
+
+        if (!handled)
+        {
+            await ReplySareshAsync(player, commands, InGameText.L(
+                "Не удалось активировать Машину картоходца для The Black Barya — проверьте, что вы рядом с Машиной картоходца; ключ не потрачен.",
+                "Could not activate the Map Device for The Black Barya — make sure you are at a Map Device; your key was not consumed.")).ConfigureAwait(false);
+        }
+    }
+
+    async Task HandleMapDeviceOpenedAsync(Player player)
+    {
+        if (player is null || player.Closed || player.LeavingArea || player.PlayerLife == 0)
+            return;
+        if (!HasBlackBaryaForMapDevice(player))
+            return;
+        if (!TryConsumeMapDeviceHintCooldown(player))
+            return;
+
+        await SendChatLineAsync(player, BuildMapDeviceSareshHint(InGameText.IsRu)).ConfigureAwait(false);
+    }
+
+    internal bool HasBlackBaryaForMapDevice(Player player)
+    {
+        string? label = GameEvents.ResolveMapDeviceOpenableLabel(player);
+        if (!string.IsNullOrEmpty(label)
+            && (string.Equals(label, BlackBaryaOpenableLabel, StringComparison.OrdinalIgnoreCase)
+                || label.Contains(BlackBaryaName, StringComparison.OrdinalIgnoreCase)))
+            return true;
+
+        return HasBlackBaryaInPlayerInventories(player);
+    }
+
+    bool HasBlackBaryaInPlayerInventories(Player player)
+    {
+        if (player.Character is null) return false;
+        uint baryaHash = ResolveBlackBaryaHash();
+        if (baryaHash == 0) return false;
+
+        PlayerInventories items;
+        try
+        {
+            items = Game.ItemsOf(player);
+        }
+        catch
+        {
+            return false;
+        }
+        return ContainsTypeHash(items.Items(PlayerInventories.MapDevice), baryaHash)
+            || ContainsTypeHash(items.Items(PlayerInventories.MainInventory), baryaHash);
+    }
+
+    uint ResolveBlackBaryaHash()
+    {
+        uint cached = Volatile.Read(ref _blackBaryaHash);
+        if (cached != 0) return cached;
+        if (Program.Items?.ById(BlackBaryaId) is { Supported: true } bt && bt.Hash != 0)
+        {
+            Volatile.Write(ref _blackBaryaHash, bt.Hash);
+            return bt.Hash;
+        }
+        return 0;
+    }
+
+    static bool ContainsTypeHash(IReadOnlyList<InventoryItem> list, uint typeHash)
+    {
+        for (int i = 0; i < list.Count; i++)
+        {
+            if (list[i].Item.TypeHash == typeHash)
+                return true;
+        }
+        return false;
+    }
+
+    bool TryConsumeMapDeviceHintCooldown(Player player)
+    {
+        long now = ClockMs?.Invoke() ?? Environment.TickCount64;
+        var st = _clickDebounce.GetOrCreateValue(player);
+        lock (st)
+        {
+            long elapsed = now - st.LastMapDeviceHintTick;
+            if (st.HasMapDeviceHintTick && elapsed >= 0 && elapsed < MapDeviceSareshHintCooldownMs)
+                return false;
+            st.HasMapDeviceHintTick = true;
+            st.LastMapDeviceHintTick = now;
+            return true;
+        }
+    }
+
+    async Task ReplySareshAsync(Player player, ChatCommands? commands, string text)
+    {
+        string formatted = "[Mirage] " + text;
+        if (TellSink is { } sink)
+            await sink(player, formatted).ConfigureAwait(false);
+        if (commands is not null)
+            await commands.Reply(formatted).ConfigureAwait(false);
+        else
+            await SendPacketAsync(player, InstanceChat.ChatLine(formatted), $"0x0017 chat line \"{formatted}\"").ConfigureAwait(false);
+    }
+
+    async Task SendChatLineAsync(Player player, string text)
+    {
+        string formatted = "[Mirage] " + text;
+        if (TellSink is { } sink)
+            await sink(player, formatted).ConfigureAwait(false);
+        await SendPacketAsync(player, InstanceChat.ChatLine(formatted), $"0x0017 chat line \"{formatted}\"").ConfigureAwait(false);
+    }
+
+    internal static string FormatMirageRunStatus(MirageRunState activeRun, (int X, int Y)? playerPos, bool ru)
+    {
+        string wName;
+        int broken, total, rx, ry;
+        lock (activeRun.Gate)
+        {
+            wName = ru ? activeRun.Wish?.NameRu ?? "—" : activeRun.Wish?.NameEn ?? "—";
+            broken = activeRun.BrokenChains;
+            total = Math.Max(1, activeRun.TotalChains);
+            rx = activeRun.ReturnPortalX;
+            ry = activeRun.ReturnPortalY;
+        }
+        string retLoc = FormatTargetLocation(playerPos, rx, ry, ru);
+        return InGameText.L(ru,
+            $"Мираж активен · Желание: {wName} · Цепи: {broken}/{total} · Портал возврата: {retLoc} · Выход: /bs_mirage leave",
+            $"Inside Mirage · Wish: {wName} · Chains: {broken}/{total} · Return portal: {retLoc} · Exit: /bs_mirage leave");
+    }
+
+    internal static string FormatSourceStatus(SourceEncounterState st, MirageRestoredConfig cfg, (int X, int Y)? playerPos, bool ru)
+    {
+        bool spawned;
+        string areaId;
+        string? skipReason;
+        byte lvl;
+        int ix, iy, vx, vy, px, py;
+        MirageWishDefinition? selected;
+        lock (st.Gate)
+        {
+            spawned = st.Spawned;
+            areaId = st.AreaId;
+            skipReason = st.SkipReason;
+            lvl = st.AreaLevel;
+            ix = st.InitiatorX;
+            iy = st.InitiatorY;
+            vx = st.VarashtaX;
+            vy = st.VarashtaY;
+            px = st.PortalX;
+            py = st.PortalY;
+            selected = st.SelectedWish;
+        }
+
+        if (spawned)
+        {
+            string loc = FormatTargetLocation(playerPos, ix, iy, ru);
+            string wishTxt = selected is null
+                ? InGameText.L(ru, "не выбрано", "not selected")
+                : (ru ? selected.NameRu : selected.NameEn);
+            return InGameText.L(ru,
+                $"Мираж заспавнен в {areaId} (ур. {lvl}): {loc} · Варашта ({vx}, {vy}) · Портал ({px}, {py}) · Желание: {wishTxt}.",
+                $"Mirage spawned in {areaId} (lv {lvl}): {loc} · Varashta ({vx}, {vy}) · Portal ({px}, {py}) · Wish: {wishTxt}.");
+        }
+
+        string reasonDesc = DescribeSkipReason(skipReason, cfg, ru);
+        string codeTag = string.IsNullOrEmpty(skipReason) ? "" : $" [{skipReason}]";
+        return InGameText.L(ru,
+            $"Мираж пропущен в {areaId} (ур. {lvl}): {reasonDesc}{codeTag}. (Шанс {(cfg.GuaranteeOnMaps ? 100 : cfg.BaseChancePct):0.#}%, мин. ур. {cfg.MinAreaLevel}).",
+            $"Mirage skipped in {areaId} (lv {lvl}): {reasonDesc}{codeTag}. (Chance {(cfg.GuaranteeOnMaps ? 100 : cfg.BaseChancePct):0.#}%, min lvl {cfg.MinAreaLevel}).");
+    }
+
+    internal static string FormatUnrolledStatus(string areaId, MirageRestoredConfig cfg, bool ru)
+    {
+        string zone = string.IsNullOrWhiteSpace(areaId) ? InGameText.L(ru, "текущей зоне", "current area") : areaId;
+        return InGameText.L(ru,
+            $"Восстановленный Мираж включён (шанс {(cfg.GuaranteeOnMaps ? 100 : cfg.BaseChancePct):0.#}%, мин. ур. {cfg.MinAreaLevel}, желаний: {cfg.WishChoicesCount}), но для {zone} не запускался (зона открыта до включения или не является картой). Откройте новую карту или используйте /bs_mirage spawn.",
+            $"Restored Mirage is enabled (chance {(cfg.GuaranteeOnMaps ? 100 : cfg.BaseChancePct):0.#}%, min lvl {cfg.MinAreaLevel}, wishes: {cfg.WishChoicesCount}), but did not roll for {zone} (opened before enabling or non-map area). Open a new map or use /bs_mirage spawn.");
+    }
+
+    static string DescribeSkipReason(string? reason, MirageRestoredConfig cfg, bool ru)
+    {
+        if (string.IsNullOrWhiteSpace(reason))
+            return InGameText.L(ru, "неизвестная причина", "unknown reason");
+        if (reason == "campaign_area")
+            return InGameText.L(ru, "зона кампании (Мираж появляется только на картах Атласа)", "campaign area (Mirage spawns on Atlas maps only)");
+        if (reason == "not_map_area")
+            return InGameText.L(ru, "зона не является картой Атласа", "not an Atlas map area");
+        if (reason == "excluded_area")
+            return InGameText.L(ru, "исключённая зона (город / убежище / босс-арена / спецконтент)", "excluded area (town / hideout / boss arena / special zone)");
+        if (reason.StartsWith("area_level_too_low", StringComparison.Ordinal))
+            return InGameText.L(ru, $"уровень зоны ниже минимального ({cfg.MinAreaLevel})", $"area level below minimum ({cfg.MinAreaLevel})");
+        if (reason.StartsWith("chance_roll_missed", StringComparison.Ordinal))
+            return InGameText.L(ru, $"не выпал шанс спавна ({cfg.BaseChancePct:0.#}%)", $"spawn chance roll missed ({cfg.BaseChancePct:0.#}%)");
+        if (reason == "no_reachable_main_map_cell")
+            return InGameText.L(ru, "не найдена проходимая точка на основной карте", "no reachable main-map cell found");
+        return reason;
+    }
+
+    static string FormatTargetLocation((int X, int Y)? playerPos, int tx, int ty, bool ru)
+    {
+        if (playerPos is not var (px, py)) return $"({tx}, {ty})";
+        int dx = tx - px;
+        int dy = ty - py;
+        int dist = (int)Math.Round(double.Hypot(dx, dy));
+        if (dist <= 3) return InGameText.L(ru, $"({tx}, {ty}) (рядом)", $"({tx}, {ty}) (nearby)");
+        string dir = CompassDirection(dx, dy, ru);
+        return InGameText.L(ru, $"({tx}, {ty}) (~{dist} кл. {dir})", $"({tx}, {ty}) (~{dist} cells {dir})");
+    }
+
+    static string CompassDirection(int dx, int dy, bool ru)
+    {
+        double angle = Math.Atan2(dy, dx) * (180.0 / Math.PI);
+        if (angle < 0) angle += 360.0;
+        int sector = (int)Math.Floor((angle + 22.5) / 45.0) & 7;
+        return ru
+            ? sector switch { 0 => "В", 1 => "СВ", 2 => "С", 3 => "СЗ", 4 => "З", 5 => "ЮЗ", 6 => "Ю", _ => "ЮВ" }
+            : sector switch { 0 => "E", 1 => "NE", 2 => "N", 3 => "NW", 4 => "W", 5 => "SW", 6 => "S", _ => "SE" };
     }
 
     // ---- Low-level Spawn / Packet / Utility Helpers ----
 
-    static async Task SendWishMenuToChatAsync(Player player, SourceEncounterState st)
+    bool IsRepeatedObjectClick(Player player, uint targetId, bool initialPress)
     {
-        List<MirageWishDefinition> list;
-        MirageWishDefinition? selected;
-        lock (st.Gate)
+        long now = Environment.TickCount64;
+        var st = _clickDebounce.GetOrCreateValue(player);
+        lock (st)
         {
-            list = [.. st.OfferedWishes];
-            selected = st.SelectedWish;
+            if (!initialPress && st.LastObjectId == targetId && now - st.LastObjectTick < RepeatClickDebounceMs)
+                return true;
+            st.LastObjectId = targetId;
+            st.LastObjectTick = now;
+            return false;
         }
+    }
 
-        bool ru = InGameText.IsRu;
-        var lines = new List<string>(list.Count + 2)
+    bool TryConsumePortalCooldown(Player player)
+    {
+        long now = Environment.TickCount64;
+        var st = _clickDebounce.GetOrCreateValue(player);
+        lock (st)
         {
-            InGameText.L(ru,
-                "Варашта предлагает желания (выберите пункт в диалоге Варашты или введите /bs_mirage 1..N):",
-                "Varashta offers Wishes (pick a dialogue option at Varashta or type /bs_mirage 1..N):"),
-        };
-        for (int i = 0; i < list.Count; i++)
+            if (now - st.LastPortalTick < PortalTransferCooldownMs)
+                return false;
+            st.LastPortalTick = now;
+            return true;
+        }
+    }
+
+    bool TryConsumeReminderCooldown(Player player)
+    {
+        long now = Environment.TickCount64;
+        var st = _clickDebounce.GetOrCreateValue(player);
+        lock (st)
+        {
+            if (now - st.LastReminderTick < ReminderCooldownMs)
+                return false;
+            st.LastReminderTick = now;
+            return true;
+        }
+    }
+
+    async Task SendFallbackDialogueHintAsync(Player player, IReadOnlyList<MirageWishDefinition> list)
+    {
+        if (list.Count == 0) return;
+        bool ru = InGameText.IsRu;
+        var parts = new List<string>(Math.Min(list.Count, VarashtaDialogueOptionNames.Length));
+        for (int i = 0; i < list.Count && i < VarashtaDialogueOptionNames.Length; i++)
         {
             var w = list[i];
-            string opt = i < VarashtaDialogueOptionNames.Length ? VarashtaDialogueOptionNames[i] : $"#{i + 1}";
-            string mark = selected?.Id == w.Id ? " [✓]" : "";
-            lines.Add(ru
-                ? $"  {i + 1}) {w.NameRu} — {w.EffectRu} (диалог: «{opt}»){mark}"
-                : $"  {i + 1}) {w.NameEn} — {w.EffectEn} (dialogue: \"{opt}\"){mark}");
+            parts.Add(ru
+                ? $"«{VarashtaDialogueOptionNames[i]}» → {w.NameRu}"
+                : $"\"{VarashtaDialogueOptionNames[i]}\" -> {w.NameEn}");
         }
-        if (selected is not null)
+        string msg = ru
+            ? "Выберите желание в диалоге Варашты: " + string.Join("; ", parts) + "."
+            : "Pick a Wish in Varashta's dialogue: " + string.Join("; ", parts) + ".";
+        await TellAsync(player, msg).ConfigureAwait(false);
+    }
+
+    async Task SendPacketAsync(Player player, byte[] bytes, string? log)
+    {
+        if (PacketSink is { } sink)
+            await sink(player, bytes, log).ConfigureAwait(false);
+        await Program.Send(player, bytes, log).ConfigureAwait(false);
+    }
+
+    static ClientRegisterCache GetRegisterCache()
+    {
+        object key = ClientTables.CacheKey;
+        var current = _registerCache;
+        if (current is not null && ReferenceEquals(current.Key, key))
+            return current;
+
+        var miscPaths = new HashSet<string>(StringComparer.Ordinal);
+        if (ClientTables.TableOrNull("MiscObjects") is { } miscTable)
         {
-            lines.Add(InGameText.L(ru,
-                "Портал Джинна открыт: нажмите на него или введите /bs_mirage enter.",
-                "Djinn Portal is open: click it or type /bs_mirage enter."));
+            foreach (var row in miscTable)
+            {
+                if (row.TextOrNull("EffectVirtualPath") is { Length: > 0 } path)
+                    miscPaths.Add(path);
+            }
         }
-        await TellAsync(player, string.Join("\n", lines)).ConfigureAwait(false);
+
+        var chestRows = new Dictionary<string, (string Name, string? InheritsFrom, string? Model)>(StringComparer.Ordinal);
+        if (ClientTables.TableOrNull("Chests") is { } chestTable)
+        {
+            foreach (var row in chestTable)
+            {
+                if (row.TextOrNull("Id") is not { Length: > 0 } id) continue;
+                string name = row.TextOrNull("Name") ?? id.Split('/')[^1];
+                string? inheritsFrom = row.TextOrNull("InheritsFrom");
+                string? model = row.Texts("AOFiles").FirstOrDefault(s => !string.IsNullOrEmpty(s));
+                chestRows[id] = (name, inheritsFrom, model);
+            }
+        }
+
+        var built = new ClientRegisterCache(key, miscPaths, chestRows, new ConcurrentDictionary<string, MirageChestSpec?>(StringComparer.Ordinal));
+        _registerCache = built;
+        return built;
+    }
+
+    public static bool IsClientRegisteredMiscObject(string objectType) =>
+        !string.IsNullOrEmpty(objectType) && GetRegisterCache().MiscObjectPaths.Contains(objectType);
+
+    public static MirageChestSpec? ResolveMirageChest(string chestId)
+    {
+        if (string.IsNullOrEmpty(chestId)) return null;
+        var cache = GetRegisterCache();
+        return cache.ResolvedChests.GetOrAdd(chestId, id =>
+        {
+            if (!cache.ChestRows.TryGetValue(id, out var row)) return null;
+            var info = QuestObjectTypes.Find(id)
+                ?? (!string.IsNullOrEmpty(row.InheritsFrom) ? QuestObjectTypes.Find(row.InheritsFrom) : null);
+            if (info is null || !info.Components.Contains("Chest")) return null;
+
+            int smIdx = info.Components.ToList().IndexOf("StateMachine");
+            StateMachineData? sm = null;
+            if (smIdx >= 0)
+            {
+                var shared = ObjectTypes.SharedStates();
+                ClientRow? otRow = null;
+                foreach (var (otType, r) in ObjectTypes.All())
+                {
+                    if (string.Equals(otType, id, StringComparison.Ordinal))
+                    {
+                        otRow = r;
+                        break;
+                    }
+                    if (otRow is null && !string.IsNullOrEmpty(row.InheritsFrom)
+                        && string.Equals(otType, row.InheritsFrom, StringComparison.Ordinal))
+                    {
+                        otRow = r;
+                    }
+                }
+                if (otRow is null) return null;
+                sm = ObjectTypes.StateMachine(otRow.Value, shared);
+                if (sm is null) return null;
+            }
+
+            if (!QuestObject.CanSerialize(info.Components, haveStateMachine: smIdx >= 0 && sm is not null))
+                return null;
+
+            string? model = info.OwnModel && !string.IsNullOrEmpty(info.AnimatedModel)
+                ? null
+                : (info.AnimatedModel ?? row.Model);
+            if (info.Components.Contains("Animated") && !info.OwnModel && string.IsNullOrEmpty(model))
+                return null;
+
+            return new MirageChestSpec(id, row.Name, row.InheritsFrom, model, info, sm, smIdx);
+        });
+    }
+
+    public static bool IsClientRegisteredChest(string chestId) =>
+        ResolveMirageChest(chestId) is not null;
+
+    public static string SelectMirageCacheChestId(MirageWishDefinition? wish, bool isFinalCache)
+    {
+        if (!isFinalCache)
+            return SmallChestId;
+        if (wish is not null)
+        {
+            if (string.Equals(wish.GuaranteedItemId, CoinPowerRedId, StringComparison.Ordinal)) return WishCacheRedCoinId;
+            if (string.Equals(wish.GuaranteedItemId, CoinKnowledgeBlueId, StringComparison.Ordinal)) return WishCacheBlueCoinId;
+            if (string.Equals(wish.GuaranteedItemId, CoinSkillGreenId, StringComparison.Ordinal)) return WishCacheGreenCoinId;
+            return wish.BonusCacheKind switch
+            {
+                "scarab" => WishCacheScarabsId,
+                "card" => WishCacheStackedDecksId,
+                "astrolabe" => WishCacheMapsId,
+                "unique" => WishCacheUniqueJewelId,
+                "gold" => DjinnJewelCacheGoldId,
+                _ => RewardCacheChestId,
+            };
+        }
+        return RewardCacheChestId;
+    }
+
+    public static MirageChestSpec? ResolveMirageChestWithFallback(string preferredChestId) =>
+        ResolveMirageChest(preferredChestId)
+        ?? ResolveMirageChest(RewardCacheChestId)
+        ?? ResolveMirageChest(DjinnJewelCacheGoldId)
+        ?? ResolveMirageChest(FallbackStandardChestId);
+
+    public static QuestObject BuildMirageCacheObject(MirageChestSpec spec, int x, int y, bool opened = false)
+    {
+        StateMachineData? sm = spec.InitialStateMachine;
+        if (opened && sm is not null && sm.IndexOf("chest_opened") >= 0)
+            sm = sm.Set("chest_opened", 1);
+        return new QuestObject(x, y, spec.Info.Components, Model: spec.Model, Opened: opened)
+        {
+            InteractionFlags = (byte)(opened ? 0 : 1),
+            StateMachine = sm,
+            Rarity = 0, // Normal rarity so ChestEffects Normal_Closed/Normal_Open FX play cleanly
+        };
+    }
+
+    async Task SpawnMirageCacheAsync(
+        Player player,
+        uint objId,
+        MirageChestSpec spec,
+        int x,
+        int y,
+        string logLabel)
+    {
+        var obj = BuildMirageCacheObject(spec, x, y, opened: false);
+        uint hash = InstanceEntities.ObjectTypeHash(spec.ChestId);
+        await Game.SendWorldCreate(
+            player,
+            objId,
+            () => InstanceEntities.CreateObject(objId, hash, obj.Blob()),
+            $"0x02bb {logLabel} 0x{objId:x} at ({x}, {y})",
+            wake: true).ConfigureAwait(false);
+
+        if (spec.Info.Blocking)
+        {
+            player.SetObjectBlocker(
+                objId, x, y, Math.Max(1, spec.Info.Size), spec.Info.ActorOrChest,
+                collisionRadius: null, blocks: null, phased: true);
+        }
     }
 
     async Task SpawnMirageWorldObjectAsync(
@@ -2141,8 +3205,15 @@ public sealed class MirageRestoredEngine : IDisposable
         byte interactionFlags,
         string logLabel,
         bool opened = false,
-        bool wake = true)
+        bool wake = true,
+        IReadOnlyDictionary<uint, int>? intVariables = null,
+        IReadOnlyDictionary<uint, float>? floatVariables = null)
     {
+        if (!IsClientRegisteredMiscObject(objectType))
+        {
+            _log($"[mirage] refused unregistered misc object type {objectType} (0x{InstanceEntities.ObjectTypeHash(objectType):x8})");
+            return;
+        }
         if (QuestObjectTypes.Find(objectType) is not { } info) return;
         bool needsSm = info.Components.Contains("StateMachine");
         if (!QuestObject.CanSerialize(info.Components, haveStateMachine: needsSm && stateMachine is not null))
@@ -2150,10 +3221,11 @@ public sealed class MirageRestoredEngine : IDisposable
 
         var obj = new QuestObject(x, y, info.Components, Opened: opened)
         {
-            Model = info.AnimatedModel,
+            Model = info.OwnModel ? null : info.AnimatedModel,
             InteractionFlags = interactionFlags,
             StateMachine = needsSm ? stateMachine : null,
-            Rarity = info.Components.Contains("Chest") ? (byte)ItemRarity.Magic : (byte)0,
+            IntVariables = intVariables ?? new Dictionary<uint, int>(),
+            FloatVariables = floatVariables ?? new Dictionary<uint, float>(),
         };
         await Game.SendWorldCreate(
             player,
@@ -2167,49 +3239,57 @@ public sealed class MirageRestoredEngine : IDisposable
         Player player,
         uint objId,
         string objectType,
-        int x,
-        int y,
         StateMachineData stateMachine,
         string logLabel)
     {
         if (QuestObjectTypes.Find(objectType) is not { } info) return;
         int smIdx = info.Components.ToList().IndexOf("StateMachine");
-        if (smIdx >= 0)
-        {
-            await Game.SendWorldRecord(
-                player,
-                objId,
-                InstanceEntities.StateMachineUpdate(objId, (byte)smIdx, stateMachine),
-                $"0x02bc {logLabel} 0x{objId:x}").ConfigureAwait(false);
-        }
-        else
-        {
-            await SpawnMirageWorldObjectAsync(player, objId, objectType, x, y, stateMachine, interactionFlags: 1, logLabel, wake: false)
-                .ConfigureAwait(false);
-        }
+        if (smIdx < 0) return;
+        await Game.SendWorldRecord(
+            player,
+            objId,
+            InstanceEntities.StateMachineUpdate(objId, (byte)smIdx, stateMachine),
+            $"0x02bc {logLabel} 0x{objId:x}").ConfigureAwait(false);
     }
 
-    async Task SpawnGuardPackAsync(Player player, int cx, int cy, byte level, string? leaderVarietyId, int packSize, Random rng)
+    async Task SpawnGuardPackAsync(
+        Player player,
+        int cx,
+        int cy,
+        byte level,
+        string? leaderVarietyId,
+        int packSize,
+        Random rng,
+        bool[]? reach = null,
+        int minRadius = 6,
+        int maxRadius = 12,
+        (int X, int Y)? avoidPoint = null)
     {
-        if (!string.IsNullOrEmpty(leaderVarietyId))
-            await TrySpawnSingleMonsterAsync(player, leaderVarietyId, level, MonsterRarity.Rare, cx + 3, cy - 2).ConfigureAwait(false);
+        var avoid = new List<(int X, int Y)>(2) { (cx, cy) };
+        if (avoidPoint is { } ap) avoid.Add(ap);
 
+        if (!string.IsNullOrEmpty(leaderVarietyId))
+        {
+            var leaderPos = FindSpacedMainMapCell(player.Layout, cx, cy, minRadius, maxRadius, avoid, minAvoidDist: Math.Min(minRadius, 10), reach, rng.Next(360));
+            await TrySpawnSingleMonsterAsync(player, leaderVarietyId, level, MonsterRarity.Rare, leaderPos.X, leaderPos.Y, reach).ConfigureAwait(false);
+        }
+
+        int baseAngle = rng.Next(360);
         for (int i = 0; i < packSize; i++)
         {
             string vid = GuardMonsterIds[rng.Next(GuardMonsterIds.Length)];
-            int ox = rng.Next(-10, 11);
-            int oy = rng.Next(-10, 11);
-            if (Math.Abs(ox) < 3 && Math.Abs(oy) < 3) ox = ox < 0 ? -5 : 5;
-            await TrySpawnSingleMonsterAsync(player, vid, level, i == 0 ? MonsterRarity.Magic : MonsterRarity.Normal, cx + ox, cy + oy)
+            int sectorAngle = (baseAngle + i * (360 / Math.Max(1, packSize)) + rng.Next(-20, 21) + 360) % 360;
+            var guardPos = FindSpacedMainMapCell(player.Layout, cx, cy, minRadius, maxRadius, avoid, minAvoidDist: Math.Min(minRadius, 8), reach, sectorAngle);
+            await TrySpawnSingleMonsterAsync(player, vid, level, i == 0 ? MonsterRarity.Magic : MonsterRarity.Normal, guardPos.X, guardPos.Y, reach)
                 .ConfigureAwait(false);
         }
     }
 
-    async Task<uint> TrySpawnSingleMonsterAsync(Player player, string varietyId, byte level, MonsterRarity rarity, int targetX, int targetY)
+    async Task<uint> TrySpawnSingleMonsterAsync(Player player, string varietyId, byte level, MonsterRarity rarity, int targetX, int targetY, bool[]? reach = null)
     {
-        if (Game.Monsters.Find(varietyId) is not { } variety) return 0;
-        var at = player.Layout.Near((targetX, targetY));
-        if (!player.Layout.WalkableFor(at.X, at.Y, 0)) return 0;
+        if (Game.Monsters?.Find(varietyId) is not { } variety) return 0;
+        var at = FindNearbyWalkable(player.Layout, targetX, targetY, 0, 0, reach);
+        if (!IsMainMapCell(player.Layout, reach, at.X, at.Y, 0)) return 0;
         try
         {
             return await Game.SpawnMonster(player, variety, level, rarity, at.X, at.Y).ConfigureAwait(false);
@@ -2221,53 +3301,352 @@ public sealed class MirageRestoredEngine : IDisposable
         }
     }
 
-    static (int X, int Y) FindNearbyWalkable(AreaLayout layout, int cx, int cy, int dx, int dy)
+    internal static (int X, int Y) ResolveArrivalCell(AreaLayout layout)
     {
-        var candidate = layout.Near((cx + dx, cy + dy));
-        if (layout.WalkableFor(candidate.X, candidate.Y, 0)) return candidate;
-        var fallback = layout.Near((cx, cy));
-        return layout.WalkableFor(fallback.X, fallback.Y, 0) ? fallback : (cx, cy);
+        int sx = layout.SpawnX, sy = layout.SpawnY;
+        if ((uint)sx < (uint)layout.GridW && (uint)sy < (uint)layout.GridH
+            && layout.WalkableFor(sx, sy, 0) && !layout.InFeatureArea(sx, sy))
+            return (sx, sy);
+        var near = layout.Near((sx, sy));
+        if ((uint)near.X < (uint)layout.GridW && (uint)near.Y < (uint)layout.GridH && layout.WalkableFor(near.X, near.Y, 0))
+            return near;
+        return (sx, sy);
     }
 
-    static (int X, int Y) PickOpenCell(AreaLayout layout, IReadOnlyList<(int X, int Y)>? taken, Random rng)
+    internal static bool[]? ComputeReachable(AreaLayout layout, (int X, int Y) arrival)
     {
-        int w = layout.GridW > 0 ? layout.GridW : 256;
-        int h = layout.GridH > 0 ? layout.GridH : 256;
-        var spawn = (layout.SpawnX, layout.SpawnY);
-        for (int attempt = 0; attempt < 90; attempt++)
+        if (layout.GridW <= 0 || layout.GridH <= 0) return null;
+        // Pass layout.Walkable directly when available so AreaPopulation reuses its cached AreaWalkAnalysis (O(1)).
+        Func<int, int, bool> walkable = layout.Walkable ?? ((x, y) => layout.WalkableFor(x, y, 0));
+        return AreaPopulation.Reachable(layout.GridW, layout.GridH, walkable, arrival);
+    }
+
+    internal static bool IsMainMapCell(AreaLayout layout, bool[]? reach, int x, int y, int clearance)
+    {
+        if (layout.GridW <= 0 || layout.GridH <= 0) return false;
+        if ((uint)x >= (uint)layout.GridW || (uint)y >= (uint)layout.GridH) return false;
+        if (layout.InFeatureArea(x, y)) return false;
+        if (reach is not null && !reach[y * layout.GridW + x]) return false;
+        return layout.WalkableFor(x, y, clearance);
+    }
+
+    /// <summary>
+    /// Finds a reachable main-map cell spaced cleanly in <c>[minDist..maxDist]</c> around <c>(anchorX, anchorY)</c>
+    /// while staying at least <c>minAvoidDist</c> away from every point in <paramref name="avoid"/>.
+    /// Relaxes distance gracefully on tight corridors while never crossing walls or entering <c>FeatureAreas</c>.
+    /// </summary>
+    internal static (int X, int Y) FindSpacedMainMapCell(
+        AreaLayout layout,
+        int anchorX,
+        int anchorY,
+        int minDist,
+        int maxDist,
+        IReadOnlyList<(int X, int Y)> avoid,
+        int minAvoidDist,
+        bool[]? reach = null,
+        int angleSeed = 0)
+    {
+        int ideal = (minDist + maxDist) / 2;
+
+        bool FarEnoughFromAvoid(int x, int y, int minReq)
         {
-            int rx = rng.Next(12, Math.Max(13, w - 12));
-            int ry = rng.Next(12, Math.Max(13, h - 12));
-            var cell = layout.Near((rx, ry));
-            if (!layout.WalkableFor(cell.X, cell.Y, 0)) continue;
-            int distSq = (cell.X - spawn.SpawnX) * (cell.X - spawn.SpawnX) + (cell.Y - spawn.SpawnY) * (cell.Y - spawn.SpawnY);
-            if (distSq < 18 * 18) continue;
-            bool tooClose = false;
-            if (taken is { Count: > 0 })
+            long minSq = (long)minReq * minReq;
+            for (int i = 0; i < avoid.Count; i++)
             {
-                for (int i = 0; i < taken.Count; i++)
+                long dx = x - avoid[i].X;
+                long dy = y - avoid[i].Y;
+                if (dx * dx + dy * dy < minSq) return false;
+            }
+            return true;
+        }
+
+        (int X, int Y)? SearchBand(int rMin, int rMax, int avoidReq, int clearance)
+        {
+            int centerR = Math.Clamp(ideal, rMin, rMax);
+            int span = Math.Max(centerR - rMin, rMax - centerR);
+            const int angleSteps = 24;
+            for (int delta = 0; delta <= span; delta++)
+            {
+                for (int sign = 0; sign < 2; sign++)
                 {
-                    int dx = cell.X - taken[i].X;
-                    int dy = cell.Y - taken[i].Y;
-                    if (dx * dx + dy * dy < 10 * 10)
+                    if (delta == 0 && sign == 1) continue;
+                    int r = sign == 0 ? centerR + delta : centerR - delta;
+                    if (r < rMin || r > rMax) continue;
+                    for (int k = 0; k < angleSteps; k++)
                     {
-                        tooClose = true;
-                        break;
+                        double rad = (angleSeed + k * (360.0 / angleSteps)) * (Math.PI / 180.0);
+                        int x = anchorX + (int)Math.Round(Math.Cos(rad) * r);
+                        int y = anchorY + (int)Math.Round(Math.Sin(rad) * r);
+                        if (!IsMainMapCell(layout, reach, x, y, clearance)) continue;
+                        if (!FarEnoughFromAvoid(x, y, avoidReq)) continue;
+                        return (x, y);
                     }
                 }
             }
-            if (tooClose) continue;
-            return cell;
+            return null;
         }
-        return FindNearbyWalkable(layout, spawn.SpawnX, spawn.SpawnY, 16, 12);
+
+        // Pass 1: exact requested band with comfortable clearance, then clearance 0
+        if (SearchBand(minDist, maxDist, minAvoidDist, clearance: 1) is { } p1) return p1;
+        if (SearchBand(minDist, maxDist, minAvoidDist, clearance: 0) is { } p2) return p2;
+
+        // Pass 2: graceful relaxation for tight corridor layouts (still strictly reachable main map)
+        int relax1 = Math.Max(8, minAvoidDist - 6);
+        if (SearchBand(Math.Max(8, minDist - 6), maxDist + 8, relax1, clearance: 0) is { } p3) return p3;
+
+        int relax2 = Math.Max(4, minAvoidDist / 2);
+        if (SearchBand(Math.Max(4, minDist / 2), maxDist + 14, relax2, clearance: 0) is { } p4) return p4;
+
+        // Final fallback: nearby walkable cell offset from anchor
+        double fallbackRad = angleSeed * (Math.PI / 180.0);
+        int fdx = (int)Math.Round(Math.Cos(fallbackRad) * Math.Max(4, minDist / 3));
+        int fdy = (int)Math.Round(Math.Sin(fallbackRad) * Math.Max(4, minDist / 3));
+        return FindNearbyWalkable(layout, anchorX, anchorY, fdx == 0 ? 5 : fdx, fdy, reach);
+    }
+
+    internal static (int X, int Y) FindNearbyWalkable(AreaLayout layout, int cx, int cy, int dx, int dy, bool[]? reach = null)
+    {
+        int tx = cx + dx, ty = cy + dy;
+        if (IsMainMapCell(layout, reach, tx, ty, 1)) return (tx, ty);
+        if (IsMainMapCell(layout, reach, tx, ty, 0)) return (tx, ty);
+
+        // Bounded spiral around target cell (never jumps across walls into disconnected rooms or FeatureAreas).
+        for (int clearance = 1; clearance >= 0; clearance--)
+        {
+            for (int r = 1; r <= 8; r++)
+            {
+                for (int oy = -r; oy <= r; oy++)
+                {
+                    for (int ox = -r; ox <= r; ox++)
+                    {
+                        if (Math.Abs(ox) != r && Math.Abs(oy) != r) continue;
+                        int x = tx + ox, y = ty + oy;
+                        long dAnchorSq = (long)(x - cx) * (x - cx) + (long)(y - cy) * (y - cy);
+                        if (dAnchorSq > 16L * 16L) continue;
+                        if (IsMainMapCell(layout, reach, x, y, clearance))
+                            return (x, y);
+                    }
+                }
+            }
+        }
+
+        // Secondary bounded spiral around anchor (cx, cy).
+        for (int r = 1; r <= 8; r++)
+        {
+            for (int oy = -r; oy <= r; oy++)
+            {
+                for (int ox = -r; ox <= r; ox++)
+                {
+                    if (Math.Abs(ox) != r && Math.Abs(oy) != r) continue;
+                    int x = cx + ox, y = cy + oy;
+                    if (IsMainMapCell(layout, reach, x, y, 0))
+                        return (x, y);
+                }
+            }
+        }
+
+        return (cx, cy);
+    }
+
+    internal static (int X, int Y)? PickMainMapSpot(
+        AreaLayout layout,
+        AreaPopulated? area,
+        IReadOnlyList<(int X, int Y)>? taken,
+        Random rng,
+        bool preferNearSpawn,
+        bool[]? reach = null)
+    {
+        int w = layout.GridW;
+        int h = layout.GridH;
+        if (w <= 0 || h <= 0) return null;
+
+        var arrival = ResolveArrivalCell(layout);
+        reach ??= ComputeReachable(layout, arrival);
+
+        bool IsValidSpot((int X, int Y) p, int clearance) =>
+            IsMainMapCell(layout, reach, p.X, p.Y, clearance);
+
+        // Honour the core's Game_ENCOUNTERS_AT_ARRIVAL=1 testing override cleanly.
+        if (area is not null && layout.Walkable is not null
+            && Environment.GetEnvironmentVariable("Game_ENCOUNTERS_AT_ARRIVAL") == "1"
+            && AreaPopulation.EncounterSpot(area, taken ?? [], rng, spacing: 14) is { } arrivalSpot
+            && IsValidSpot(arrivalSpot, 0))
+        {
+            return arrivalSpot;
+        }
+
+        // For non-source placements (Astral Chains / Fountain / Zarokh inside recreated Mirage),
+        // prefer the core's canonical EncounterSpot first for natural map-wide distribution.
+        if (!preferNearSpawn && area is not null && layout.Walkable is not null
+            && AreaPopulation.EncounterSpot(area, taken ?? [], rng, spacing: 24) is { } coreWideSpot
+            && IsValidSpot(coreWideSpot, 1))
+        {
+            return coreWideSpot;
+        }
+
+        const int takenSpacing = 12;
+        Dictionary<(int, int), List<(int X, int Y)>>? takenBuckets = null;
+        if (taken is { Count: > 0 })
+        {
+            takenBuckets = new Dictionary<(int, int), List<(int X, int Y)>>();
+            for (int i = 0; i < taken.Count; i++)
+            {
+                var cell = taken[i];
+                var key = (cell.X / takenSpacing, cell.Y / takenSpacing);
+                if (!takenBuckets.TryGetValue(key, out var bucket)) takenBuckets[key] = bucket = [];
+                bucket.Add(cell);
+            }
+        }
+
+        bool NearTaken(int x, int y)
+        {
+            if (takenBuckets is null) return false;
+            int bx = x / takenSpacing, by = y / takenSpacing;
+            for (int oy = -1; oy <= 1; oy++)
+            {
+                for (int ox = -1; ox <= 1; ox++)
+                {
+                    if (!takenBuckets.TryGetValue((bx + ox, by + oy), out var bucket)) continue;
+                    for (int i = 0; i < bucket.Count; i++)
+                    {
+                        long dx = x - bucket[i].X, dy = y - bucket[i].Y;
+                        if (dx * dx + dy * dy < (long)takenSpacing * takenSpacing) return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        var transitions = layout.AreaTransitions;
+        bool NearTransition(int x, int y, int minDist)
+        {
+            long minSq = (long)minDist * minDist;
+            for (int i = 0; i < transitions.Length; i++)
+            {
+                var tr = transitions[i].Transition;
+                long dx = x - tr.GridX, dy = y - tr.GridY;
+                if (dx * dx + dy * dy < minSq) return true;
+            }
+            return false;
+        }
+
+        const int step = 6;
+        const long minSpawnSq = 28L * 28L;
+        const long nearBandMinSq = 35L * 35L;
+        const long nearBandMaxSq = 240L * 240L;
+
+        var nearBand = new List<(int X, int Y)>();
+        var mainPool = new List<(int X, int Y)>();
+
+        for (int y = 3; y < h - 3; y += step)
+        {
+            int row = y * w;
+            for (int x = 3; x < w - 3; x += step)
+            {
+                if (reach is not null && !reach[row + x]) continue;
+                if (layout.InFeatureArea(x, y)) continue;
+                if (!layout.WalkableFor(x, y, 2)) continue;
+
+                long dx = x - arrival.X, dy = y - arrival.Y;
+                long distSq = dx * dx + dy * dy;
+                if (distSq < minSpawnSq) continue;
+                if (NearTransition(x, y, 22)) continue;
+                if (NearTaken(x, y)) continue;
+
+                mainPool.Add((x, y));
+                if (distSq >= nearBandMinSq && distSq <= nearBandMaxSq)
+                    nearBand.Add((x, y));
+            }
+        }
+
+        if (preferNearSpawn && nearBand.Count > 0)
+            return nearBand[rng.Next(nearBand.Count)];
+        if (mainPool.Count > 0)
+            return mainPool[rng.Next(mainPool.Count)];
+
+        // Canonical core fallback when strict clearance/spacing filters find no cells on tight layouts.
+        if (area is not null && layout.Walkable is not null
+            && AreaPopulation.EncounterSpot(area, taken ?? [], rng, spacing: 12) is { } fallbackCoreSpot
+            && IsValidSpot(fallbackCoreSpot, 0))
+        {
+            return fallbackCoreSpot;
+        }
+
+        // Relaxed main-map scan (clearance 0, ignore taken, still strictly reachable & outside FeatureAreas).
+        var relaxed = new List<(int X, int Y)>();
+        for (int y = 2; y < h - 2; y += step)
+        {
+            int row = y * w;
+            for (int x = 2; x < w - 2; x += step)
+            {
+                if (reach is not null && !reach[row + x]) continue;
+                if (layout.InFeatureArea(x, y)) continue;
+                if (!layout.WalkableFor(x, y, 0)) continue;
+                long dx = x - arrival.X, dy = y - arrival.Y;
+                if (dx * dx + dy * dy < 14L * 14L) continue;
+                relaxed.Add((x, y));
+            }
+        }
+        if (relaxed.Count > 0)
+            return relaxed[rng.Next(relaxed.Count)];
+
+        // Last-resort bounded spiral near arrival (still strictly reachable & outside FeatureAreas).
+        for (int r = 4; r <= 48; r += 2)
+        {
+            for (int oy = -r; oy <= r; oy += 2)
+            {
+                for (int ox = -r; ox <= r; ox += 2)
+                {
+                    if (Math.Abs(ox) != r && Math.Abs(oy) != r) continue;
+                    int x = arrival.X + ox, y = arrival.Y + oy;
+                    if (IsMainMapCell(layout, reach, x, y, 0))
+                        return (x, y);
+                }
+            }
+        }
+
+        return null;
     }
 
     static int ResolveAreaLevel(Player player, int hintedLevel = 0)
     {
         if (hintedLevel > 0) return hintedLevel;
         if (Game.MapRunOf(player) is { Area.Level: > 0 } run) return run.Area.Level;
+        if (player.Seed != 0 && !string.IsNullOrEmpty(player.Layout.Id))
+        {
+            int played = ServerLevels.PlayedLevel(player.Layout.Id, player.Seed);
+            if (played > 0) return played;
+        }
         int fromLayout = ServerLevels.AreaLevel(player.Layout.Id);
         return fromLayout > 0 ? fromLayout : 68;
+    }
+
+    static byte LoadFaridunRulesetRow()
+    {
+        if (ClientTables.TableOrNull("Rulesets") is { } rulesets)
+        {
+            foreach (var row in rulesets)
+            {
+                if (string.Equals(row.TextOrNull("Id"), "FaridunRules", StringComparison.Ordinal)
+                    && row.Index >= 0 && row.Index <= byte.MaxValue)
+                    return (byte)row.Index;
+            }
+        }
+        return DefaultFaridunRulesetRow;
+    }
+
+    static IReadOnlyDictionary<string, ushort> LoadFaridunWishRows()
+    {
+        var map = new Dictionary<string, ushort>(StringComparer.Ordinal);
+        if (ClientTables.TableOrNull("FaridunWishes") is not { } table) return map;
+        foreach (var row in table)
+        {
+            if (row.Index < 0 || row.Index > ushort.MaxValue) continue;
+            string? id = row.TextOrNull("Id");
+            if (!string.IsNullOrEmpty(id))
+                map[id] = (ushort)row.Index;
+        }
+        return map;
     }
 
     static string CharacterKeyOf(Player player) =>
@@ -2301,6 +3680,12 @@ public sealed class MirageRestoredEngine : IDisposable
         return map;
     }
 
-    static Task TellAsync(Player player, string text) =>
-        Program.GameLogicOrNull is null ? Task.CompletedTask : Program.PlayerOf(player).Tell("[Mirage] " + text);
+    async Task TellAsync(Player player, string text)
+    {
+        string formatted = "[Mirage] " + text;
+        if (TellSink is { } sink)
+            await sink(player, formatted).ConfigureAwait(false);
+        if (Program.GameLogicOrNull is not null)
+            await Program.PlayerOf(player).Tell(formatted).ConfigureAwait(false);
+    }
 }
