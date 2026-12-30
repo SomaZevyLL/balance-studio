@@ -379,9 +379,12 @@ exact(Object.keys(dictionaries.DEATH_RECAP_I18N.en.levels), ['summary','combat',
 for (const key of Object.keys(drLabels.en.groups)) check(read('styles.css').includes('.dr-group-' + key + ' '), 'P2A color ' + key);
 for (const field of ['incoming', 'taken', 'damage', 'preTick', 'overcap', 'skillNameRu', 'armourPdrEstimate', 'spellSuppressionEffect'])
   check(drView.includes('.' + field), 'P2A missing ' + field);
-for (const key of ['earlier', 'collapse', 'fatal', 'stone', 'total', 'seconds', 'missing', 'mixed', 'untracked', 'estimateTag', 'absent', 'caps', 'maxMod', 'fold', 'expand', 'last', 'reflectBadge'])
+for (const key of ['earlier', 'collapse', 'fatal', 'stone', 'total', 'seconds', 'missing', 'mixed', 'untracked', 'estimateTag', 'absent', 'caps', 'maxMod', 'fold', 'expand', 'last', 'reflectBadge', 'mechanic'])
   check(key in drLabels.en && !/[а-яё]/i.test(String(drLabels.en[key])), 'P2A.1 timeline translation ' + key);
 check(drView.includes("attackStyle === 'Reflect'") && drView.includes('d.reflectBadge'), 'Core sync DeathRecap Reflect badge wiring');
+check(drView.includes("attackStyle === 'Mechanic'") && drView.includes('d.mechanic')
+  && drView.includes("Reflected Ignite (") && drView.includes("Reflected Bleed (") && drView.includes("Reflected Poison ("),
+  'Core sync v0.11.0 DeathRecap Mechanic badge and reflected DoT labels');
 check(dictionaries.FAUSTUS_I18N.en.goldFeeHlp.includes('0 = free') && dictionaries.FAUSTUS_I18N.ru.goldFeeHlp.includes('0 = бесплатно'),
   'Core sync Faustus free gold fee (0) help text in RU/EN');
 check(drView.includes('dr-dot-amount') && drView.includes('dr-fatal') && drView.includes('dr-earlier')
@@ -4012,9 +4015,9 @@ async function runV14FrameworkVmTests() {
       'V14-18 admin script is never referenced in guest portal.html or portal.js');
     check(tabLgJs.includes("'v14.encounters'") && tabLgJs.includes("activeTab.kind === 'v14_encounters'"),
       'V14-18 integrates unified domain v14.encounters into tab-leagues.js');
-    check(encJs.includes("id: 'wave18_ultimatum_conquer_radius', league: 'ultimatum', i18n: 'r_ultRadius', mode: 'C60', min: 50, max: 150, base: 100, sample: 23")
+    check(encJs.includes("id: 'wave18_ultimatum_conquer_radius', league: 'ultimatum', i18n: 'r_ultRadius', mode: 'C60', min: 50, max: 150, base: 100, sample: 21")
       && encJs.includes("case 'C60':"),
-      'Core sync V14-18 wave18_ultimatum_conquer_radius uses C60 (base 23, cap 60)');
+      'Core sync V14-18 wave18_ultimatum_conquer_radius uses C60 (base 21, cap 60)');
 
     // Verify all 15 cards declare calculations innerTab while keeping 36 total cards (6 virtual) and all prior V14 tabs intact
     const hubCtx18 = vm.createContext({ lang: 'ru', bsSync: { has: () => false, countActive: () => 0, isDirty: () => false, get: () => null }, leaguesData: null, window: {} });

@@ -371,7 +371,7 @@ const v14Encounters = (() => {
     { id: 'delirium_fog_depth_pct', league: 'delirium', i18n: 'r_delirFog', mode: 'C100', min: 50, max: 150, base: 100, sample: 50 },
     { id: 'delirium_monster_depth_pct', league: 'delirium', i18n: 'r_delirMon', mode: 'C100', min: 50, max: 150, base: 100, sample: 40 },
     { id: 'wave18_ultimatum_altar_life_live', league: 'ultimatum', i18n: 'r_ultLife', mode: 'I1', min: 50, max: 150, base: 100, sample: 50000 },
-    { id: 'wave18_ultimatum_conquer_radius', league: 'ultimatum', i18n: 'r_ultRadius', mode: 'C60', min: 50, max: 150, base: 100, sample: 23 },
+    { id: 'wave18_ultimatum_conquer_radius', league: 'ultimatum', i18n: 'r_ultRadius', mode: 'C60', min: 50, max: 150, base: 100, sample: 21 },
     { id: 'wave18_ultimatum_survival_live', league: 'ultimatum', i18n: 'r_ultSurv', mode: 'T3600', min: 25, max: 300, base: 100, sample: 20 },
     { id: 'ultimatum_exterminate_monster_count', league: 'ultimatum', i18n: 'r_ultExt', mode: 'I1', min: 50, max: 150, base: 100, sample: 24 },
     { id: 'betrayal_rank_after_release', league: 'betrayal', i18n: 'r_betrRank', mode: 'R', min: null, max: null, base: null, sample: 2 },

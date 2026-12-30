@@ -2229,6 +2229,9 @@ internal static class StudioChecks
                 beforeWave = _count;
                 MirageRestoredChecks(args[0]).GetAwaiter().GetResult();
                 Console.WriteLine($"[OK] {_count - beforeWave} P4.6 Restored Mirage (Faridun) checks passed.");
+                beforeWave = _count;
+                CoreV011CompatibilityChecks(args[0]).GetAwaiter().GetResult();
+                Console.WriteLine($"[OK] {_count - beforeWave} LocalExile v0.11.0 compatibility checks passed.");
                 return 0;
             }
             if (Directory.Exists("data")) throw new InvalidOperationException("Unsafe verification folder.");
@@ -24494,7 +24497,7 @@ internal static class StudioChecks
             }
             Check(allEditableValid, "V14-18 all 43 editable formulas compile/verify at zero and min/max bounds and both R rows reject with 422");
 
-            // Core sync: Ultimatum capture circle radius uses FormulaMode.C60 (base 23, cap 60) matching world.db.
+            // Core sync (v0.11.0 PR #2784): Ultimatum capture circle radius uses FormulaMode.C60 (base 21, cap 60) matching world.db.
             {
                 var ultRow = EncountersConfig.ById["wave18_ultimatum_conquer_radius"];
                 using var ultDoc = JsonDocument.Parse("150");
@@ -24503,9 +24506,9 @@ internal static class StudioChecks
                     && !ultNeu && ultExpr == "clamp(code * 150 / 100, 1, 60)"
                     && FormulaTemplateEngine.ValidateAndCompile(ultRow.Id, ultRow.Mode, ultExpr!, ["code"], out _, out var ultFn, out _)
                     && ultFn is not null
-                    && Math.Abs(ultFn.RunDouble([23d]) - 34.5d) < 1e-9
+                    && Math.Abs(ultFn.RunDouble([21d]) - 31.5d) < 1e-9
                     && Math.Abs(ultFn.RunDouble([45d]) - 60d) < 1e-9,
-                    "V14-18 wave18_ultimatum_conquer_radius uses FormulaMode.C60 (23*1.5=34.5, cap=60) matching updated world.db");
+                    "V14-18 wave18_ultimatum_conquer_radius uses FormulaMode.C60 (21*1.5=31.5, cap=60) matching updated world.db");
             }
 
             // 3. Domain-specific mathematical invariants (Heist Alert & Lock, Delve Depth, Settlers Dust B, Legion 30s, Torment sign, Ritual L, Budget)
@@ -33277,6 +33280,205 @@ internal static class StudioChecks
             engine.Dispose();
             state.SetMirageRestoredConfig(prevCfg);
         }
+    }
+
+    static async Task CoreV011CompatibilityChecks(string repoRoot)
+    {
+        // 1. world.db fx_quantities (v0.11.0 PR #2784 + flask variety bonus): 587 rows, Ultimatum base 21, UI sample 21.
+        using (var lab = new FormulaLabEngine("v011-compat-check", _ => { }))
+        {
+            Check(lab.GetCatalogCount() == 587,
+                $"v0.11.0 FormulaLab catalog loads all 587 fx_quantities rows (got {lab.GetCatalogCount()})");
+            var ultDetail = lab.GetCatalogDetail("wave18_ultimatum_conquer_radius", ru: false);
+            Check(ultDetail.Available && ultDetail.Found && ultDetail.Row is not null
+                && ultDetail.Row.Expression.Contains("21 *", StringComparison.Ordinal)
+                && !ultDetail.Row.Expression.Contains("23 *", StringComparison.Ordinal),
+                $"v0.11.0 world.db wave18_ultimatum_conquer_radius uses base 21 (PR #2784, expr='{ultDetail.Row?.Expression}')");
+            var flaskDetail = lab.GetCatalogDetail("flask_kill_charges", ru: false);
+            Check(flaskDetail.Available && flaskDetail.Found && flaskDetail.Row is not null
+                && flaskDetail.Row.Takes.Contains("variety bonus", StringComparison.Ordinal),
+                $"v0.11.0 world.db flask_kill_charges takes includes variety bonus (takes='{flaskDetail.Row?.Takes}')");
+        }
+        string encJs = File.ReadAllText(Path.Combine(repoRoot, "Mods/Binaries/balance-studio/Web/js/v14-encounters.js"));
+        Check(encJs.Contains("id: 'wave18_ultimatum_conquer_radius'", StringComparison.Ordinal)
+            && encJs.Contains("id: 'wave18_ultimatum_conquer_radius', league: 'ultimatum', i18n: 'r_ultRadius', mode: 'C60', min: 50, max: 150, base: 100, sample: 21", StringComparison.Ordinal),
+            "v0.11.0 v14-encounters.js preview uses sample: 21 for wave18_ultimatum_conquer_radius");
+
+        // 2. Blight reward chests rework (v0.11.0 PR #2719): oil chest base 15%, LootBalanceHooks chest classification.
+        var blightParam = LeagueStatCatalog.Params.FirstOrDefault(p => p.Key == "blight_map_chance");
+        Check(blightParam is not null
+            && blightParam.BaseRu == "База 15%"
+            && blightParam.BaseEn == "Base 15%"
+            && blightParam.HintRu.Contains("15%", StringComparison.Ordinal)
+            && blightParam.HintEn.Contains("15%", StringComparison.Ordinal)
+            && !HasCyrillic(blightParam.HintEn)
+            && !HasCyrillic(blightParam.BaseEn)
+            && !blightParam.HintEn.Contains("20%", StringComparison.Ordinal)
+            && !blightParam.HintEn.Contains("95%", StringComparison.Ordinal),
+            "v0.11.0 LeagueStatCatalog blight_map_chance reflects 15% Oil chest base with 0 Cyrillic in EN");
+        Check(Math.Abs(LootConstants.Get("blight.chest.oil_chest_blighted_map_chance_pct", 0) - 15.0) < 1e-9,
+            "v0.11.0 world.db loot_constants blight.chest.oil_chest_blighted_map_chance_pct == 15");
+
+        string[] blightV011Chests =
+        [
+            "Metadata/Chests/BlightMushrunes",
+            "Metadata/Chests/BlightMushrunesBlightRavaged",
+            "Metadata/Chests/BlightCurrencyHigh",
+            "Metadata/Chests/BlightArmour6Linked",
+            "Metadata/Chests/BlightWeaponDoubleVeiled",
+            "Metadata/Chests/BlightFaridunChest",
+            "Metadata/Chests/BlightFaridunBossChest",
+            "Metadata/Chests/BlightGenericCurrencyLow",
+        ];
+        foreach (string chestPath in blightV011Chests)
+        {
+            Check(LootBalanceHooks.ClassifyChest("chest", chestPath) == "league_chest",
+                $"v0.11.0 LootBalanceHooks classifies {chestPath} as league_chest");
+        }
+
+        // 3. DeathRecapService + DeathCause (v0.11.0 PR #2745) + reflected ailments capture & formatting.
+        string drTmpPath = Path.Combine(Path.GetTempPath(), $"bs-v011-deathrecap-{Guid.NewGuid():N}.json");
+        try
+        {
+            var drState = new BalanceStudioState(_ => { });
+            using var drSvc = new DeathRecapService(drState, _ => { }, drTmpPath);
+            drSvc.ApplyConfig(new DeathRecapConfig
+            {
+                Enabled = true,
+                ShowOnPortal = true,
+                ChatEnabled = false,
+                WindowSeconds = 8.0,
+                MaxHistoryEntries = 50,
+            });
+
+            var drLayout = new AreaLayout(1, "MapWorldsStrand", 50, 50, 1, 1, (_, _) => true, []);
+            var drLeague = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+                new HashSet<string> { "__bs_v011_deathrecap__" });
+            var drPlayer = new Player(drLayout, 2, 2) { Instance = new(), LeagueModule = drLeague };
+            Program.DriveByServer(drPlayer, "v011-dr", new ServerDriven(EarnsProgress: true));
+            drPlayer.Character.Account = "V011Acc";
+            drPlayer.Character.Name = "V011Tester";
+            drPlayer.Character.League = "Standard";
+            drPlayer.Pools = drPlayer.Pools with { Level = 90, Life = 4000, EnergyShield = 500 };
+
+            DeathCause[] allNamedCauses =
+            [
+                DeathCause.ExpiredOffering,
+                DeathCause.LinkedTargetDied,
+                DeathCause.LifeLostOnKill,
+                DeathCause.LifeLostOnCriticalStrike,
+                DeathCause.EssenceDrain,
+                DeathCause.PetrifiedBlood,
+                DeathCause.DarkEffigy,
+                DeathCause.DelveDarkness,
+                DeathCause.Drowned,
+                DeathCause.ValdoTimer,
+                DeathCause.ObaCorruption,
+            ];
+            foreach (var cause in allNamedCauses)
+            {
+                var (en, ru) = DeathRecapService.ResolveDeathCauseLabel(cause);
+                Check(!string.IsNullOrWhiteSpace(en) && !HasCyrillic(en) && !string.IsNullOrWhiteSpace(ru),
+                    $"v0.11.0 DeathCause.{cause} has clean EN/RU labels ('{en}' / '{ru}')");
+
+                drPlayer.PlayerLife = 4000;
+                drPlayer.PlayerLife = 0;
+                await drSvc.OnPlayerDeath(new PlayerDiedContext(drPlayer, 0, 1, false, 100) { Cause = cause });
+                var latest = drSvc.QueryAdmin().Entries.FirstOrDefault();
+                Check(latest is not null
+                    && latest.KillingBlow.SourceKind == "self"
+                    && latest.KillingBlow.AttackStyle == "Mechanic"
+                    && latest.KillingBlow.SkillName == en
+                    && latest.KillingBlow.SkillNameRu == ru
+                    && latest.Timeline.Count == 1
+                    && latest.Timeline[0].AttackStyle == "Mechanic"
+                    && latest.Timeline[0].SkillName == en
+                    && latest.Timeline[0].SkillNameRu == ru,
+                    $"v0.11.0 DeathRecap records DeathCause.{cause} cleanly without falling into untracked damage");
+
+                string chatEn = DeathRecapService.FormatPersonalChatSummary(latest, 100, "en");
+                string chatRu = DeathRecapService.FormatPersonalChatSummary(latest, 100, "ru");
+                Check(chatEn.Contains(en, StringComparison.Ordinal) && !HasCyrillic(chatEn)
+                    && chatRu.Contains(ru, StringComparison.Ordinal),
+                    $"v0.11.0 DeathRecap chat summary includes localized DeathCause.{cause}");
+            }
+
+            // Unspecified cause with missing hit preserves existing untracked damage fallback.
+            drPlayer.PlayerLife = 3000;
+            drPlayer.PlayerLife = 0;
+            await drSvc.OnPlayerDeath(new PlayerDiedContext(drPlayer, 0, 2, false, 0));
+            var unspec = drSvc.QueryAdmin().Entries.FirstOrDefault();
+            Check(unspec is not null && unspec.KillingBlow.SourceKind == "untracked",
+                "v0.11.0 DeathCause.Unspecified preserves existing untracked lethal damage fallback");
+
+            // Reflected ailments (Ignite / Bleed / Poison) live capture + labels + RU/EN chat formatting.
+            Check(DeathRecapService.ResolveDotSourceLabel(GameServer.Core.World.DamageType.Fire, ignite: true, bleeding: false, 0, [], igniteReflected: true)
+                == "Reflected Ignite (Fire DoT)", "v0.11.0 reflected ignite label");
+            Check(DeathRecapService.ResolveDotSourceLabel(GameServer.Core.World.DamageType.Physical, ignite: false, bleeding: true, 0, [], bleedReflected: true)
+                == "Reflected Bleed (Physical DoT)", "v0.11.0 reflected bleed label");
+            Check(DeathRecapService.ResolveDotSourceLabel(GameServer.Core.World.DamageType.Chaos, ignite: false, bleeding: false, 3, [], reflectedPoisonStacks: 3)
+                == "Reflected Poison (3x, Chaos DoT)", "v0.11.0 all-reflected poison label");
+            Check(DeathRecapService.ResolveDotSourceLabel(GameServer.Core.World.DamageType.Chaos, ignite: false, bleeding: false, 3, [], reflectedPoisonStacks: 1)
+                == "Poison (3x, 1x reflected, Chaos DoT)", "v0.11.0 partial-reflected poison label");
+
+            double nowSec = 200.0;
+            drPlayer.PlayerLife = 1000;
+            drPlayer.ElementalAilments.Inflict(PlayerElementalAilments.Kind.Ignite, 300, 4.0, nowSec, _ => 0, new Random(1), reflected: true);
+            drPlayer.IncomingAilments.ApplyBleed(nowSec, 250, 5.0, reflected: true);
+            drPlayer.IncomingAilments.ApplyPoison(nowSec, 200, 4.0, reflected: true);
+            drPlayer.IncomingAilments.ApplyPoison(nowSec, 150, 4.0, reflected: false);
+            Check(drPlayer.ElementalAilments.Reflected(PlayerElementalAilments.Kind.Ignite, nowSec)
+                && drPlayer.IncomingAilments.BleedingReflected(nowSec)
+                && drPlayer.IncomingAilments.ReflectedPoisonStacks(nowSec) == 1,
+                "v0.11.0 core player ailment trackers report live reflected Ignite, Bleed, and Poison stacks");
+
+            // Record live DoT ticks while ailments are active, then finish player off.
+            drSvc.OnPlayerDamageOverTime(drPlayer, GameServer.Core.World.DamageType.Fire, 200, nowSec + 0.05);
+            drSvc.OnPlayerDamageOverTime(drPlayer, GameServer.Core.World.DamageType.Physical, 200, nowSec + 0.10);
+            drPlayer.PlayerLife = 0;
+            drSvc.OnPlayerDamageOverTime(drPlayer, GameServer.Core.World.DamageType.Chaos, 600, nowSec + 0.15);
+            await drSvc.OnPlayerDeath(new PlayerDiedContext(drPlayer, 0, 3, false, 0));
+            var reflEntry = drSvc.QueryAdmin().Entries.FirstOrDefault();
+            Check(reflEntry is not null
+                && reflEntry.Timeline.Any(ev => ev.Source == "Reflected Ignite (Fire DoT)")
+                && reflEntry.Timeline.Any(ev => ev.Source == "Reflected Bleed (Physical DoT)")
+                && reflEntry.Timeline.Any(ev => ev.Source == "Poison (2x, 1x reflected, Chaos DoT)")
+                && reflEntry.KillingBlow.SourceKind == "dot"
+                && reflEntry.KillingBlow.Name == "Poison (2x, 1x reflected, Chaos DoT)",
+                "v0.11.0 DeathRecap captures live reflected Ignite/Bleed/Poison on area frame before death clears them");
+            string reflChatRu = DeathRecapService.FormatPersonalChatSummary(reflEntry, 0, "ru");
+            string reflChatEn = DeathRecapService.FormatPersonalChatSummary(reflEntry, 0, "en");
+            Check(reflChatRu.Contains("отраж", StringComparison.OrdinalIgnoreCase) && !HasCyrillic(reflChatEn),
+                "v0.11.0 reflected DoT chat summary renders localized RU/EN");
+        }
+        finally
+        {
+            try { if (File.Exists(drTmpPath)) File.Delete(drTmpPath); } catch { }
+        }
+
+        // 4. SynthesisImplicitClasses (v0.11.0 PR #2765) + SynthesisEngine pool compatibility.
+        Check(UniqueCatalog.SynthesisImplicitsFor(Program.Items.Mods, "Sceptre", 100).Count > 0
+            && UniqueCatalog.SynthesisImplicitsFor(Program.Items.Mods, "Ring", 100).Count > 0
+            && UniqueCatalog.SynthesisImplicitsFor(Program.Items.Mods, "Body Armour", 100).Count > 0,
+            "v0.11.0 UniqueCatalog.SynthesisImplicitsFor returns class pools via SynthesisImplicitClasses");
+
+        // 5. MirageRestoredEngine + The Black Barya compatibility with v0.11.0 BlightedMapRules / MapDevice.
+        Check(MirageRestoredEngine.TryValidateBlackBaryaMapKey(Program.Items, Game.MapDevices, out var baryaBase, out var baryaOpening)
+            && baryaBase is not null && baryaOpening is not null
+            && baryaOpening.Area.Id == MirageRestoredEngine.SareshBossAreaId,
+            "v0.11.0 The Black Barya MapKey still resolves directly to FaridunLeagueBoss");
+        var baryaItem = ItemCatalog.Create(baryaBase!);
+        var mapDevPlayer = new Player(new AreaLayout(1, "HideoutLush", 50, 50, 1, 1, (_, _) => true, []), 5, 5)
+        {
+            Instance = new(),
+            LeagueModule = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+                new HashSet<string> { "blight", "portals" }),
+        };
+        Program.DriveByServer(mapDevPlayer, "v011-barya-refusal", new ServerDriven(EarnsProgress: true));
+        mapDevPlayer.Character.Name = "V011BaryaTester";
+        Check(GameEvents.FirstInventoryRefusal(mapDevPlayer, PlayerInventories.MapDevice, baryaItem) is null,
+            "v0.11.0 BlightedMapRules.PlacementRefusal does not block The Black Barya in MapDevice");
+        PlayerInventories.Forget("V011BaryaTester");
     }
 
     sealed class FixedIntRandom(int value) : Random

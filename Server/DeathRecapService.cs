@@ -290,11 +290,14 @@ public sealed partial class DeathRecapService : IDisposable
         public double LethalSnapshotAt;
         public int CapturedBuffCount;
         public bool CapturedIgnite;
+        public bool CapturedIgniteReflected;
         public int CapturedChill;
         public bool CapturedFreeze;
         public int CapturedShock;
         public bool CapturedBleeding;
+        public bool CapturedBleedReflected;
         public int CapturedPoisonStacks;
+        public int CapturedReflectedPoisonStacks;
         public DefenceStruct LethalDefences;
 
         public void Reset()
@@ -324,11 +327,14 @@ public sealed partial class DeathRecapService : IDisposable
                 LethalSnapshotAt = double.NegativeInfinity;
                 CapturedBuffCount = 0;
                 CapturedIgnite = false;
+                CapturedIgniteReflected = false;
                 CapturedChill = 0;
                 CapturedFreeze = false;
                 CapturedShock = 0;
                 CapturedBleeding = false;
+                CapturedBleedReflected = false;
                 CapturedPoisonStacks = 0;
+                CapturedReflectedPoisonStacks = 0;
                 LethalDefences = default;
             }
         }
@@ -830,12 +836,15 @@ public sealed partial class DeathRecapService : IDisposable
     {
         var elem = player.ElementalAilments.Snapshot(now);
         ring.CapturedIgnite = elem.Ignite;
+        ring.CapturedIgniteReflected = elem.Ignite && player.ElementalAilments.Reflected(PlayerElementalAilments.Kind.Ignite, now);
         ring.CapturedChill = elem.Chill;
         ring.CapturedFreeze = elem.Freeze;
         ring.CapturedShock = elem.Shock;
         var inc = player.IncomingAilments.Snapshot(now);
         ring.CapturedBleeding = inc.Bleeding;
+        ring.CapturedBleedReflected = inc.Bleeding && player.IncomingAilments.BleedingReflected(now);
         ring.CapturedPoisonStacks = inc.Poisons;
+        ring.CapturedReflectedPoisonStacks = inc.Poisons > 0 ? player.IncomingAilments.ReflectedPoisonStacks(now) : 0;
     }
 
     static void ReadStacks(Player player, out int fortification, out int endurance, out int frenzy, out int power)
@@ -1044,20 +1053,30 @@ public sealed partial class DeathRecapService : IDisposable
             return ru ? "Неизвестный монстр" : "Unknown monster";
 
         if (string.Equals(clean, SelfDamageSourceLabel, StringComparison.OrdinalIgnoreCase))
+        {
+            if (ru && !string.IsNullOrWhiteSpace(kb.SkillNameRu)) return CleanSingleLineText(kb.SkillNameRu);
+            if (!string.IsNullOrWhiteSpace(kb.SkillName)) return CleanSingleLineText(kb.SkillName);
             return ru ? "Самоурон / механики" : "Self-damage / Mechanics";
+        }
 
         if (kb.SourceKind == "self" && string.Equals(kb.AttackStyle, "Reflect", StringComparison.OrdinalIgnoreCase))
             return (ru ? "Отражение: " : "Reflect: ") + clean;
 
         if (ru)
         {
+            if (string.Equals(clean, "Reflected Ignite (Fire DoT)", StringComparison.OrdinalIgnoreCase)) return "Отражённый поджог (огонь)";
             if (string.Equals(clean, "Ignite (Fire DoT)", StringComparison.OrdinalIgnoreCase)) return "Поджог (огонь)";
             if (string.Equals(clean, "Righteous Fire (Fire DoT)", StringComparison.OrdinalIgnoreCase)) return "Праведный огонь";
             if (string.Equals(clean, "Burning Ground (Fire DoT)", StringComparison.OrdinalIgnoreCase)) return "Горящая земля";
             if (string.Equals(clean, "Fire DoT", StringComparison.OrdinalIgnoreCase)) return "Постепенный урон огнём";
+            if (string.Equals(clean, "Reflected Bleed (Physical DoT)", StringComparison.OrdinalIgnoreCase)) return "Отражённое кровотечение";
             if (string.Equals(clean, "Bleed (Physical DoT)", StringComparison.OrdinalIgnoreCase)) return "Кровотечение";
             if (string.Equals(clean, "Corrupted Blood (Physical DoT)", StringComparison.OrdinalIgnoreCase)) return "Осквернённая кровь";
             if (string.Equals(clean, "Physical DoT", StringComparison.OrdinalIgnoreCase)) return "Постепенный физ. урон";
+            if (clean.StartsWith("Reflected Poison (", StringComparison.OrdinalIgnoreCase) && clean.EndsWith("Chaos DoT)", StringComparison.OrdinalIgnoreCase))
+                return "Отражённый яд (хаос)";
+            if (clean.StartsWith("Poison (", StringComparison.OrdinalIgnoreCase) && clean.Contains("reflected", StringComparison.OrdinalIgnoreCase))
+                return "Яд (отражённый, хаос)";
             if (string.Equals(clean, "Poison (Chaos DoT)", StringComparison.OrdinalIgnoreCase)) return "Яд (хаос)";
             if (clean.StartsWith("Poison (", StringComparison.OrdinalIgnoreCase) && clean.EndsWith("Chaos DoT)", StringComparison.OrdinalIgnoreCase))
                 return "Яд (хаос)";
@@ -1170,8 +1189,8 @@ public sealed partial class DeathRecapService : IDisposable
         bool hasLethalSnap = false;
         double lethalSnapAt = double.NegativeInfinity;
         int[] buffRowsCopy = [];
-        bool ignite = false, freeze = false, bleeding = false;
-        int chill = 0, shock = 0, poisonStacks = 0;
+        bool ignite = false, igniteReflected = false, freeze = false, bleeding = false, bleedReflected = false;
+        int chill = 0, shock = 0, poisonStacks = 0, reflectedPoisonStacks = 0;
         DefenceStruct defStruct = default;
         uint aliveLife = 0, aliveEs = 0;
         double aliveAt = double.NegativeInfinity, dotAt = double.NegativeInfinity;
@@ -1219,11 +1238,14 @@ public sealed partial class DeathRecapService : IDisposable
                                 buffRowsCopy[k++] = (w << 6) | BitOperations.TrailingZeroCount(word);
                     }
                     ignite = ring.CapturedIgnite;
+                    igniteReflected = ring.CapturedIgniteReflected;
                     chill = ring.CapturedChill;
                     freeze = ring.CapturedFreeze;
                     shock = ring.CapturedShock;
                     bleeding = ring.CapturedBleeding;
+                    bleedReflected = ring.CapturedBleedReflected;
                     poisonStacks = ring.CapturedPoisonStacks;
+                    reflectedPoisonStacks = ring.CapturedReflectedPoisonStacks;
                     defStruct = ring.LethalDefences;
                 }
                 ring.Reset();
@@ -1243,12 +1265,15 @@ public sealed partial class DeathRecapService : IDisposable
             CaptureDefencesStruct(player, ref defStruct);
             var elem = player.ElementalAilments.Snapshot(deathTime);
             ignite = elem.Ignite;
+            igniteReflected = elem.Ignite && player.ElementalAilments.Reflected(PlayerElementalAilments.Kind.Ignite, deathTime);
             chill = elem.Chill;
             freeze = elem.Freeze;
             shock = elem.Shock;
             var inc = player.IncomingAilments.Snapshot(deathTime);
             bleeding = inc.Bleeding;
+            bleedReflected = inc.Bleeding && player.IncomingAilments.BleedingReflected(deathTime);
             poisonStacks = inc.Poisons;
+            reflectedPoisonStacks = inc.Poisons > 0 ? player.IncomingAilments.ReflectedPoisonStacks(deathTime) : 0;
 
             if (player.Area is { } area)
             {
@@ -1297,7 +1322,8 @@ public sealed partial class DeathRecapService : IDisposable
             string source = s.Kind switch
             {
                 DamageSampleKind.Hit => ResolveMonsterName(s.Attacker),
-                DamageSampleKind.Dot => ResolveDotSourceLabel(s.DotType, ignite, bleeding, poisonStacks, rawBuffIds),
+                DamageSampleKind.Dot => ResolveDotSourceLabel(s.DotType, ignite, bleeding, poisonStacks, rawBuffIds,
+                    igniteReflected, bleedReflected, reflectedPoisonStacks),
                 DamageSampleKind.Self => s.Attacker is not null ? ResolveMonsterName(s.Attacker) : SelfDamageSourceLabel,
                 _ => SelfDamageSourceLabel,
             };
@@ -1357,7 +1383,46 @@ public sealed partial class DeathRecapService : IDisposable
         uint finalLife = player.PreviousLife > 0 ? player.PreviousLife : fresh ? aliveLife : 0;
         bool unexplained = !hasRecentLethalSample && player.PlayerLife == 0 && finalLife > 0;
 
-        if (unexplained)
+        if (!hasRecentLethalSample && context.Cause != DeathCause.Unspecified)
+        {
+            var causeLabel = ResolveDeathCauseLabel(context.Cause);
+            int causeLoss = player.PlayerLife == 0 && finalLife > 0
+                ? (int)Math.Min(int.MaxValue, ResourceLoss(finalLife, fresh ? aliveEs : 0, player.EnergyShield.Current))
+                : 0;
+            killingBlow = new DeathKillerInfo(
+                SourceKind: "self",
+                Name: SelfDamageSourceLabel,
+                Rarity: "",
+                Level: 0,
+                SkillName: causeLabel.En,
+                AttackStyle: "Mechanic",
+                Crit: false,
+                Blocked: false,
+                Damage: causeLoss,
+                Mods: [],
+                SkillNameRu: causeLabel.Ru);
+
+            timeline.Add(new DeathTimelineEvent(
+                OffsetSeconds: 0.0,
+                Kind: "self",
+                Source: SelfDamageSourceLabel,
+                SkillName: causeLabel.En,
+                AttackStyle: "Mechanic",
+                Damage: causeLoss,
+                Physical: 0,
+                Fire: 0,
+                Cold: 0,
+                Lightning: 0,
+                Chaos: 0,
+                Crit: false,
+                Blocked: false,
+                Ticks: 1,
+                LifeAfter: 0,
+                EsAfter: player.EnergyShield.Current,
+                WardAfter: 0,
+                SkillNameRu: causeLabel.Ru));
+        }
+        else if (unexplained)
         {
             (killingBlow, var missing) = MissingDamage(finalLife, fresh ? aliveEs : 0, player.EnergyShield.Current,
                 recentAttacker is null ? null : ResolveMonsterName(recentAttacker));
@@ -1873,17 +1938,36 @@ public sealed partial class DeathRecapService : IDisposable
         return double.IsFinite(best) ? best : 0.0;
     }
 
-    static string ResolveDotSourceLabel(
+    internal static (string En, string Ru) ResolveDeathCauseLabel(DeathCause cause) => cause switch
+    {
+        DeathCause.ExpiredOffering => ("Expired Death Offering", "Истёкшее Подношение смерти"),
+        DeathCause.LinkedTargetDied => ("Linked Target Died", "Смерть связанной цели"),
+        DeathCause.LifeLostOnKill => ("Life Lost on Kill", "Потеря здоровья при убийстве"),
+        DeathCause.LifeLostOnCriticalStrike => ("Life Lost on Critical Strike", "Потеря здоровья при критическом ударе"),
+        DeathCause.EssenceDrain => ("Essence Drain (Life Cost)", "Похищение сущности (цена здоровья)"),
+        DeathCause.PetrifiedBlood => ("Petrified Blood", "Окаменевшая кровь"),
+        DeathCause.DarkEffigy => ("Dark Effigy", "Тёмное изваяние"),
+        DeathCause.DelveDarkness => ("Delve Darkness", "Тьма Спуска"),
+        DeathCause.Drowned => ("Drowned (Fathomless Depths)", "Утопление (Бездонные глубины)"),
+        DeathCause.ValdoTimer => ("Valdo's Map Lethal Timer", "Летальный таймер карты Вальдо"),
+        DeathCause.ObaCorruption => ("Oba's Cursed Trove", "Проклятая сокровищница Обы"),
+        _ => (cause.ToString(), cause.ToString()),
+    };
+
+    internal static string ResolveDotSourceLabel(
         DamageType type,
         bool ignite,
         bool bleeding,
         int poisonStacks,
-        HashSet<string> rawBuffIds)
+        HashSet<string> rawBuffIds,
+        bool igniteReflected = false,
+        bool bleedReflected = false,
+        int reflectedPoisonStacks = 0)
     {
         switch (type)
         {
             case DamageType.Fire:
-                if (ignite) return "Ignite (Fire DoT)";
+                if (ignite) return igniteReflected ? "Reflected Ignite (Fire DoT)" : "Ignite (Fire DoT)";
                 foreach (var id in rawBuffIds)
                 {
                     if (id.Contains("righteous_fire", StringComparison.OrdinalIgnoreCase)) return "Righteous Fire (Fire DoT)";
@@ -1891,14 +1975,21 @@ public sealed partial class DeathRecapService : IDisposable
                 }
                 return "Fire DoT";
             case DamageType.Physical:
-                if (bleeding) return "Bleed (Physical DoT)";
+                if (bleeding) return bleedReflected ? "Reflected Bleed (Physical DoT)" : "Bleed (Physical DoT)";
                 foreach (var id in rawBuffIds)
                 {
                     if (id.Contains("corrupted_blood", StringComparison.OrdinalIgnoreCase)) return "Corrupted Blood (Physical DoT)";
                 }
                 return "Physical DoT";
             case DamageType.Chaos:
-                if (poisonStacks > 0) return poisonStacks > 1 ? $"Poison ({poisonStacks}x, Chaos DoT)" : "Poison (Chaos DoT)";
+                if (poisonStacks > 0)
+                {
+                    if (reflectedPoisonStacks <= 0)
+                        return poisonStacks > 1 ? $"Poison ({poisonStacks}x, Chaos DoT)" : "Poison (Chaos DoT)";
+                    if (reflectedPoisonStacks >= poisonStacks)
+                        return poisonStacks > 1 ? $"Reflected Poison ({poisonStacks}x, Chaos DoT)" : "Reflected Poison (Chaos DoT)";
+                    return $"Poison ({poisonStacks}x, {reflectedPoisonStacks}x reflected, Chaos DoT)";
+                }
                 foreach (var id in rawBuffIds)
                 {
                     if (id.Contains("caustic", StringComparison.OrdinalIgnoreCase)
