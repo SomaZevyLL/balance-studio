@@ -20,13 +20,16 @@ public sealed class ExcitingHooks : IDisposable
     }
 
     SynthesisEngine? _synthesis;
+    readonly List<IDisposable> _subs = [];
+    int _disposed;
 
     public void Register(string ownerId, SynthesisEngine? synthesis = null)
     {
+        if (Volatile.Read(ref _disposed) != 0) return;
         _synthesis = synthesis;
-        GameEvents.Drops.Add(ownerId, OnDrops);
-        GameEvents.ChestDrops.Add(ownerId, OnChestDrops);
-        GameEvents.GroundItemPreparing.Add(ownerId, OnGroundItemPreparing);
+        _subs.Add(GameEvents.Drops.Add(ownerId, OnDrops));
+        _subs.Add(GameEvents.ChestDrops.Add(ownerId, OnChestDrops));
+        _subs.Add(GameEvents.GroundItemPreparing.Add(ownerId, OnGroundItemPreparing));
     }
 
     public void SetForced(ForcedExciting forced)
@@ -194,6 +197,9 @@ public sealed class ExcitingHooks : IDisposable
 
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        foreach (var sub in _subs) { try { sub.Dispose(); } catch { } }
+        _subs.Clear();
         _engine.ClearCaches();
         _processed.Clear();
         _forced.Clear();

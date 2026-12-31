@@ -69,7 +69,7 @@ public sealed partial class CampaignProgressionEngine
         if (!fast.Enabled || fast.Speed <= 0 || OriginalFastCampaignActive) return;
         Game.InvalidatePlayerStatSources(player);
         if (!player.Closed && !player.LeavingArea && player.Connection.PlayerSent)
-            await Game.SendPlayerStatSnapshot(player, () => Game.PlayerStatsOffFrames(player), null).ConfigureAwait(false);
+            await Game.SendPlayerStatSnapshot(player, () => Game.PlayerStatsOffFrames(player), null);
     }
 
     readonly object _speedLock = new();
@@ -128,7 +128,7 @@ public sealed partial class CampaignProgressionEngine
     {
         _state.UpdateFastCampaign(update);
         SyncFastCampaign();
-        await RefreshOnlinePlayersAsync(progression: false).ConfigureAwait(false);
+        await RefreshOnlinePlayersAsync(progression: false);
     }
 
     // Keep /fast, /fast_xp and /fast_speed available to the original mod even if it loads later.

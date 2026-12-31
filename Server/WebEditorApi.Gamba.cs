@@ -20,7 +20,7 @@ public sealed partial class WebEditorServer
                 DefaultValdoMapModsMin = ValdoGambaConfig.DefaultMapModsMin,
                 DefaultValdoMapModsMax = ValdoGambaConfig.DefaultMapModsMax,
                 DefaultValdoVoidChancePct = ValdoGambaConfig.DefaultVoidMapChancePct,
-                PoolWeightCap = Game.Drops.EffectiveUniquePoolWeightCap(),
+                PoolWeightCap = LootCatalogBridge.EffectiveUniquePoolWeightCapSafe(),
                 AncientMinLevel = UniqueCatalog.AncientOrbMinimumItemLevel,
                 Counts = new
                 {

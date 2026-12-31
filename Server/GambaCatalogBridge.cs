@@ -564,7 +564,7 @@ public sealed class GambaCatalogBridge
         if (!lookup.TryGetValue(baseTypeId, out var pool) || pool.Candidates.Length == 0 || pool.TotalWeight <= 0)
             return EmptySim("chance", rolls, targetUnique, "No eligible chanceable uniques on this base with current weights.");
 
-        double effProb = cfg.Probability(pool.TotalWeight, Game.Drops.EffectiveUniquePoolWeightCap());
+        double effProb = cfg.Probability(pool.TotalWeight, LootCatalogBridge.EffectiveUniquePoolWeightCapSafe());
 
         var rng = Random.Shared;
         var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);

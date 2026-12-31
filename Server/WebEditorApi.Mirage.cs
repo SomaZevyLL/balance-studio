@@ -8,20 +8,47 @@ public sealed partial class WebEditorServer
         var items = Program.Items;
         bool baryaAvailable = items?.ById(MirageRestoredEngine.BlackBaryaId) is { Supported: true };
         bool varashtaAvailable = Game.Npcs?.Find(MirageRestoredEngine.VarashtaNpcId) is { Supported: true };
+        bool namelessSeerAvailable = !string.IsNullOrEmpty(MirageRestoredEngine.ResolveNamelessSeerNpcId());
+        bool reflectingMistAvailable = MirageRestoredEngine.IsReflectingMistSupported();
+        bool ridanAvailable = Game.Monsters?.Find(MirageRestoredEngine.WildBossId) is not null;
         bool essenceSupported = items?.ById(MirageRestoredEngine.EssenceDesolationId) is { Supported: true };
         bool essenceRetired = ItemDrops.IsRetired(MirageRestoredEngine.EssenceDesolationId);
 
-        var wishes = MirageRestoredEngine.WishCatalog.Select(w => new
+        var sigils = MirageRestoredEngine.DjinnSigils.Select(s => new
         {
-            w.Id,
-            w.Family,
-            w.NameRu,
-            w.NameEn,
-            w.EffectRu,
-            w.EffectEn,
-            w.BonusCacheKind,
-            w.GuaranteedItemId,
-            StatCount = w.ExtraStats.Count,
+            Code = (byte)s.Sigil,
+            s.Id,
+            s.ClientStringId,
+            s.NameRu,
+            s.NameEn,
+            s.CoinItemId,
+            s.CoinNameRu,
+            s.CoinNameEn,
+            s.EffectRu,
+            s.EffectEn,
+        }).ToArray();
+
+        var wishes = MirageRestoredEngine.WishCatalog.Select(w =>
+        {
+            var sigilInfo = MirageRestoredEngine.GetSigilInfo(w.Sigil);
+            return new
+            {
+                w.Id,
+                w.Family,
+                w.NameRu,
+                w.NameEn,
+                w.EffectRu,
+                w.EffectEn,
+                w.BonusCacheKind,
+                w.GuaranteedItemId,
+                Sigil = sigilInfo?.Id ?? "none",
+                SigilNameRu = sigilInfo?.NameRu ?? "",
+                SigilNameEn = sigilInfo?.NameEn ?? "",
+                w.ScalesWithEffect,
+                w.MinAreaLevel,
+                w.IsClassicCore,
+                StatCount = w.ExtraStats.Count,
+            };
         }).ToArray();
 
         var pairs = MirageRestoredEngine.UniqueConversionPairs.Select(p => new
@@ -35,15 +62,23 @@ public sealed partial class WebEditorServer
         {
             Ok = true,
             Config = cfg,
+            Sigils = sigils,
             Wishes = wishes,
             ConversionPairs = pairs,
             Catalog = new
             {
-                WishPoolCount = wishes.Length,
+                WishPoolCount = MirageRestoredEngine.GetActiveWishCatalog(cfg).Count,
+                ExtendedWishPoolCount = MirageRestoredEngine.ExtendedWishCatalog.Count,
+                ClassicWishPoolCount = MirageRestoredEngine.ClassicWishCatalog.Count,
+                SigilCount = sigils.Length,
                 ConversionPairCount = pairs.Length,
                 AstrolabeCount = MirageRestoredEngine.AstrolabeIds.Length,
                 BlackBaryaAvailable = baryaAvailable,
                 VarashtaAvailable = varashtaAvailable,
+                NamelessSeerAvailable = namelessSeerAvailable,
+                ReflectingMistAvailable = reflectingMistAvailable,
+                RidanAvailable = ridanAvailable,
+                LakeRulesetRow = MirageRestoredEngine.ResolveLakeCraftingRulesetRow(),
                 EssenceDesolationSupported = essenceSupported,
                 EssenceDesolationRetired = essenceRetired,
                 MirageEnvironmentRow = MirageRestoredEngine.ResolveMirageEnvironmentRow(),

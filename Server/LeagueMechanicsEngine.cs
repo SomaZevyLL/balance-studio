@@ -44,15 +44,18 @@ public sealed partial class LeagueMechanicsEngine : IDisposable
 
     TempestConfig? CurrentActiveTempest() => Volatile.Read(ref _tempestEngine)?.ActiveConfig;
 
+    readonly List<IDisposable> _subs = [];
+
     public void Register(string ownerId)
     {
+        if (Volatile.Read(ref _disposed) != 0) return;
         IsRegistered = true;
-        GameHooks.MapAtlas.Add(ownerId, OnMapAtlas);
-        GameHooks.AreaStatsComposed.Add(ownerId, OnAreaStats);
-        InstanceEvents.AreaDisplayStats.Add(ownerId, OnAreaDisplayStats);
-        GameEvents.Stats.Add(ownerId, OnPlayerStats);
-        GameEvents.ShrineBuffGranted.Add(ownerId, OnShrineGranted);
-        GameEvents.AreaTick.Add(ownerId, WatchSulphite);
+        _subs.Add(GameHooks.MapAtlas.Add(ownerId, OnMapAtlas));
+        _subs.Add(GameHooks.AreaStatsComposed.Add(ownerId, OnAreaStats));
+        _subs.Add(InstanceEvents.AreaDisplayStats.Add(ownerId, OnAreaDisplayStats));
+        _subs.Add(GameEvents.Stats.Add(ownerId, OnPlayerStats));
+        _subs.Add(GameEvents.ShrineBuffGranted.Add(ownerId, OnShrineGranted));
+        _subs.Add(GameEvents.AreaTick.Add(ownerId, WatchSulphite));
         _state.LeaguesChanged += SyncAll;
         Program.ServerModules.Reloaded += OnModulesReloaded;
         SyncAll();
@@ -668,6 +671,8 @@ public sealed partial class LeagueMechanicsEngine : IDisposable
         Volatile.Write(ref _shrineMixEngine, null);
         Program.ServerModules.Reloaded -= OnModulesReloaded;
         _state.LeaguesChanged -= SyncAll;
+        foreach (var sub in _subs) { try { sub.Dispose(); } catch { } }
+        _subs.Clear();
         lock (_syncLock)
         {
             _settingsCoordinator.ClearLayer("leagues");

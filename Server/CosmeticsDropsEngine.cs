@@ -1308,7 +1308,7 @@ public sealed class CosmeticsDropsEngine : IDisposable
             watch.LastUnlockedCount = Game.AccountUnlockedHideouts(player).Count;
             watch.NextCheckAt = 0;
             if (changed)
-                await SendPlayerHideoutListsAsync(player, "balance-studio: reconciled hideouts").ConfigureAwait(false);
+                await SendPlayerHideoutListsAsync(player, "balance-studio: reconciled hideouts");
         }
         catch { }
     }
@@ -1333,7 +1333,7 @@ public sealed class CosmeticsDropsEngine : IDisposable
             watch.LastUnlockedCount = currentCount;
             var save = SaveOf(p);
             ReconcilePlayerHideouts(p, save);
-            await SendPlayerHideoutListsAsync(p, "balance-studio: hideout discovered").ConfigureAwait(false);
+            await SendPlayerHideoutListsAsync(p, "balance-studio: hideout discovered");
         };
     }
 
@@ -1341,11 +1341,11 @@ public sealed class CosmeticsDropsEngine : IDisposable
     {
         if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
         byte[] selectable = GameEvents.HideoutsOwnedBy(player, Game.AccountSelectableHideoutRows(player));
-        await Program.Send(player, InstanceMicrotransactions.Hideouts(selectable), reason).ConfigureAwait(false);
+        await Program.Send(player, InstanceMicrotransactions.Hideouts(selectable), reason);
         int[] campaign = Game.AccountCampaignHideoutRows(player);
-        await Program.Send(player, InstanceMicrotransactions.HideoutUnlocks(campaign), reason).ConfigureAwait(false);
+        await Program.Send(player, InstanceMicrotransactions.HideoutUnlocks(campaign), reason);
         if (upsertMtxHash is uint hash && hash != 0 && Game.Mtx.ByHash(hash) is { } rec)
-            await Program.Send(player, InstanceMicrotransactions.RecordUpsert(rec, false, false, noticeInGame), reason).ConfigureAwait(false);
+            await Program.Send(player, InstanceMicrotransactions.RecordUpsert(rec, false, false, noticeInGame), reason);
     }
 
     internal void PushHideoutsToOnlineAccount(string account, uint? upsertMtxHash = null, bool noticeInGame = false)
@@ -1362,7 +1362,7 @@ public sealed class CosmeticsDropsEngine : IDisposable
             {
                 if (Volatile.Read(ref _disposed) != 0 || target.Closed || target.LeavingArea || !target.Connection.PlayerSent
                     || !ReferenceEquals(frames, target.Frames) || frames.Area is not { Owned: true }) return;
-                await SendPlayerHideoutListsAsync(target, "balance-studio: hideouts updated", upsertMtxHash, noticeInGame).ConfigureAwait(false);
+                await SendPlayerHideoutListsAsync(target, "balance-studio: hideouts updated", upsertMtxHash, noticeInGame);
             });
         }
     }
@@ -1506,7 +1506,7 @@ public sealed class CosmeticsDropsEngine : IDisposable
     async Task<bool> OnOpenMysteryBoxAsync(Player player, uint recordId)
     {
         if (Volatile.Read(ref _disposed) != 0) return false;
-        var res = await TryOpenMysteryBoxAsync(player, recordId).ConfigureAwait(false);
+        var res = await TryOpenMysteryBoxAsync(player, recordId);
         return res.Handled;
     }
 
@@ -1660,7 +1660,7 @@ public sealed class CosmeticsDropsEngine : IDisposable
             {
                 try
                 {
-                    await send(player, InstanceShop.EncodeJsonErrorMessage(rejectError), $"balance-studio: mystery box open refused ({recordId})").ConfigureAwait(false);
+                    await send(player, InstanceShop.EncodeJsonErrorMessage(rejectError), $"balance-studio: mystery box open refused ({recordId})");
                 }
                 catch { }
             }
@@ -1678,28 +1678,28 @@ public sealed class CosmeticsDropsEngine : IDisposable
         {
             try
             {
-                await send(player, InstanceMicrotransactions.RecordRemove(recordId), $"balance-studio: consumed mystery box {box.Name} ({recordId})").ConfigureAwait(false);
+                await send(player, InstanceMicrotransactions.RecordRemove(recordId), $"balance-studio: consumed mystery box {box.Name} ({recordId})");
 
                 if (rewardHideout is not null)
                 {
                     if (player.HasClient && !IsMtxHideoutRow(rewardHideout.Row) && AreaIdOfHideoutRow(rewardHideout.Row) is { Length: > 0 } areaId)
                     {
                         if (player.Connection.PlayerSent)
-                            await Game.UnlockHideoutForPlayer(player, areaId, $"balance-studio: opened {box.Name}").ConfigureAwait(false);
+                            await Game.UnlockHideoutForPlayer(player, areaId, $"balance-studio: opened {box.Name}");
                         else
                             Game.UnlockAccountHideout(player, areaId);
                     }
                     uint? mtxHash = _hideoutMtxHashByRow.TryGetValue(rewardHideout.Row, out uint mh) ? mh : null;
                     if (sendPacket is not null && mtxHash is uint mh2 && Game.Mtx.ByHash(mh2) is { } hRec)
-                        await send(player, InstanceMicrotransactions.RecordUpsert(hRec, false, false, true), $"balance-studio: box reward {rewardHideout.Name}").ConfigureAwait(false);
+                        await send(player, InstanceMicrotransactions.RecordUpsert(hRec, false, false, true), $"balance-studio: box reward {rewardHideout.Name}");
                     else
-                        await SendPlayerHideoutListsAsync(player, $"balance-studio: box reward {rewardHideout.Name}", mtxHash, noticeInGame: true).ConfigureAwait(false);
+                        await SendPlayerHideoutListsAsync(player, $"balance-studio: box reward {rewardHideout.Name}", mtxHash, noticeInGame: true);
                 }
                 else if (rewardCosmetic is not null && Game.Mtx.ByHash(rewardCosmetic.Hash) is { } rec)
                 {
-                    await send(player, InstanceMicrotransactions.RecordUpsert(rec, false, false, true), $"balance-studio: box reward {rewardCosmetic.Name}").ConfigureAwait(false);
+                    await send(player, InstanceMicrotransactions.RecordUpsert(rec, false, false, true), $"balance-studio: box reward {rewardCosmetic.Name}");
                     for (int k = Math.Max(1, hadCopies); k < nowCopies; k++)
-                        await send(player, InstanceMicrotransactions.RecordUpsert(rec with { Id = CopyId(rewardCosmetic, k) }, false, false, false), $"balance-studio: box reward copy {k} of {rewardCosmetic.Name}").ConfigureAwait(false);
+                        await send(player, InstanceMicrotransactions.RecordUpsert(rec with { Id = CopyId(rewardCosmetic, k) }, false, false, false), $"balance-studio: box reward copy {k} of {rewardCosmetic.Name}");
                 }
             }
             catch (Exception ex)
@@ -1729,7 +1729,7 @@ public sealed class CosmeticsDropsEngine : IDisposable
             {
                 string tierTag = rewardTier is int rt ? $" [{CosmeticTierUtil.Label(rt)}]" : "";
                 string remNote = remaining > 0 ? $" ({remaining} left)" : "";
-                await Program.PlayerOf(player).Tell($"* Mystery Box opened ({box.Name}{remNote}): {rewardName}{tierTag} ({rewardKind})").ConfigureAwait(false);
+                await Program.PlayerOf(player).Tell($"* Mystery Box opened ({box.Name}{remNote}): {rewardName}{tierTag} ({rewardKind})");
             }
             catch { }
         }
@@ -1790,7 +1790,7 @@ public sealed class CosmeticsDropsEngine : IDisposable
         if (player.HasClient && !player.Closed && !player.LeavingArea && Game.Mtx.ByHash(box.Hash) is { } record)
         {
             var toSend = upsertId is uint uid && uid != record.Id ? record with { Id = uid } : record;
-            await Program.Send(player, InstanceMicrotransactions.RecordUpsert(toSend, false, false, d.NoticeInGame), $"balance-studio: mystery box {box.Name}").ConfigureAwait(false);
+            await Program.Send(player, InstanceMicrotransactions.RecordUpsert(toSend, false, false, d.NoticeInGame), $"balance-studio: mystery box {box.Name}");
         }
 
         var resolved = ResolveCosmeticTier(box, d);
@@ -1813,7 +1813,7 @@ public sealed class CosmeticsDropsEngine : IDisposable
         {
             string tierTag = resolved.Tier is int bt ? $" [{CosmeticTierUtil.Label(bt)}]" : "";
             string countNote = nextCount > 1 ? $" (x{nextCount})" : "";
-            await Program.PlayerOf(player).Tell($"* Mystery Box dropped: {box.Name}{tierTag}{countNote} ({how})").ConfigureAwait(false);
+            await Program.PlayerOf(player).Tell($"* Mystery Box dropped: {box.Name}{tierTag}{countNote} ({how})");
         }
     }
 
@@ -1821,7 +1821,7 @@ public sealed class CosmeticsDropsEngine : IDisposable
     {
         if (IsMysteryBox(c))
         {
-            await UnlockMysteryBoxAsync(player, c, how).ConfigureAwait(false);
+            await UnlockMysteryBoxAsync(player, c, how);
             return;
         }
 
@@ -1907,12 +1907,12 @@ public sealed class CosmeticsDropsEngine : IDisposable
         if (!IsMtxHideoutRow(h.Row) && AreaIdOfHideoutRow(h.Row) is { Length: > 0 } areaId)
         {
             if (player.Connection.PlayerSent && !player.Closed && !player.LeavingArea)
-                await Game.UnlockHideoutForPlayer(player, areaId, $"balance-studio: {how}").ConfigureAwait(false);
+                await Game.UnlockHideoutForPlayer(player, areaId, $"balance-studio: {how}");
             else
                 Game.UnlockAccountHideout(player, areaId);
         }
         uint? mtxHash = _hideoutMtxHashByRow.TryGetValue(h.Row, out uint mh) ? mh : null;
-        await SendPlayerHideoutListsAsync(player, $"balance-studio: unlocked {h.Name}", mtxHash, d.NoticeInGame).ConfigureAwait(false);
+        await SendPlayerHideoutListsAsync(player, $"balance-studio: unlocked {h.Name}", mtxHash, d.NoticeInGame);
         var resolved = ResolveHideoutTier(h, d);
         if (fresh)
         {

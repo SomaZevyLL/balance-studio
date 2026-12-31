@@ -968,7 +968,7 @@ public sealed partial class DeathRecapService : IDisposable
                 ? customTell(context, line)
                 : context.ModPlayer.Tell(line);
             if (sendTask is not null)
-                await sendTask.ConfigureAwait(false);
+                await sendTask;
         }
         catch (Exception ex)
         {

@@ -1128,9 +1128,9 @@ async function runBsSyncVmTests() {
   for (const id of ['cfMapSpawnChancePct','cfOffersPerSpawn','cfGoldChestsMin','cfGoldChestsMax','cfGoldChestDropMultiplier','cfPriceMultiplier','cfWeightFated','cfWeightRegular','cfWeightCurrency'])
     getOrMake(id, 'input', { type: 'number', value: '0', valueAsNumber: 0 });
   getOrMake('panelCadiro', 'section', { querySelectorAll: () => [] });
-  for (const id of ['mirageEnabled','mirageGuaranteeOnMaps','mirageEnableFaridunDaemon','mirageApplyLeagueVariants','mirageEnableWishCoins'])
+  for (const id of ['mirageEnabled','mirageGuaranteeOnMaps','mirageEnableFaridunDaemon','mirageApplyLeagueVariants','mirageEnableWishCoins','mirageEnableExtendedWishes','mirageEnableSpecialEncounters'])
     getOrMake(id, 'input', { type: 'checkbox' });
-  for (const id of ['mirageBaseChancePct','mirageMinAreaLevel','mirageWishChoicesCount','mirageAstralChainCount','mirageRewardMultiplier','mirageBlackBaryaChance','mirageWishCoinsMult','mirageDjinnVaalMult','mirageHarvestSeedMult','mirageAstrolabeMult','mirageMinGemLevel','mirageZarokhAnomaliesCount','mirageZarokhCacheChancePct','mirageAfarudUniqueMult'])
+  for (const id of ['mirageBaseChancePct','mirageMinAreaLevel','mirageWishChoicesCount','mirageAstralChainCount','mirageRewardMultiplier','mirageBlackBaryaChance','mirageWishCoinsMult','mirageDjinnVaalMult','mirageHarvestSeedMult','mirageAstrolabeMult','mirageMinGemLevel','mirageZarokhAnomaliesCount','mirageZarokhCacheChancePct','mirageAfarudUniqueMult','mirageSigilWeightBonusPct','mirageRidanBossChancePct'])
     getOrMake(id, 'input', { type: 'number', value: '0', valueAsNumber: 0 });
   getOrMake('panelMirage', 'div', { querySelectorAll: () => [] });
   for (const id of ['gValdoEnabled','gValdoUseLoot'])
@@ -1163,7 +1163,7 @@ async function runBsSyncVmTests() {
   };
   let serverLabOrb = { enabled: false, allowHelmet: true, allowGloves: true, allowBoots: true, allowBelt: true, allowCorrupted: false, tierMode: 'eternal', preventRepeatCurrentEnchant: true, equippedSkillBiasMultiplier: 1, dropFromLabBosses: true, labBossDropChancePct: 100, dropFromLabChests: true, labChestDropChancePct: 20, globalDropChancePct: 0, announceRollInChat: true };
   let serverCadiro = { cadiroEnabled: false, mapSpawnChancePct: 25, offersPerSpawn: 1, spawnGuards: true, perandusGoldChestsEnabled: false, goldChestsMin: 1, goldChestsMax: 3, goldChestDropMultiplier: 1, priceMultiplier: 1, categoryWeightFated: 35, categoryWeightRegularUnique: 45, categoryWeightCurrency: 20, tierWeights: { T0: 1.5, T1: 6, T2: 18, T3: 32, T4: 28, T5: 14.5 }, tierGoldPrices: { T0: 250000, T1: 85000, T2: 30000, T3: 12000, T4: 5000, T5: 2500 }, fatedUniquesEnabled: false, fatedItemOverrides: {} };
-  let serverMirage = { enabled: false, baseChancePct: 12, minAreaLevel: 68, guaranteeOnMaps: false, wishChoicesCount: 3, enableFaridunDaemon: true, astralChainCount: 2, rewardMultiplier: 1, applyFaridunLeagueVariants: true, blackBaryaDropChancePct: 15, wishCoinsDropMultiplier: 1, djinnVaalOrbDropMultiplier: 1, harvestSeedDropMultiplier: 1, astrolabeDropMultiplier: 1, enableWishCoins: true, minGemLevelForWishCoin: 1, zarokhAnomaliesCount: 8, zarokhCacheChancePct: 50, afarudUniqueDropMultiplier: 1 };
+  let serverMirage = { enabled: false, baseChancePct: 12, minAreaLevel: 68, guaranteeOnMaps: false, wishChoicesCount: 3, enableFaridunDaemon: true, astralChainCount: 2, rewardMultiplier: 1, applyFaridunLeagueVariants: true, blackBaryaDropChancePct: 15, wishCoinsDropMultiplier: 1, djinnVaalOrbDropMultiplier: 1, harvestSeedDropMultiplier: 1, astrolabeDropMultiplier: 1, enableWishCoins: true, minGemLevelForWishCoin: 1, zarokhAnomaliesCount: 8, zarokhCacheChancePct: 50, afarudUniqueDropMultiplier: 1, enableExtendedWishes: true, sigilWeightBonusPct: 50, enableSpecialEncounters: true, ridanBossChancePct: 100 };
   let serverGamba = { priceByCharacterLevel: false, chance: { baseUniqueChancePct: 0.4, useLootWeights: false, rareUniques: { maxBaseWeight: 0.02, multiplier: 1 } }, ancient: { useLootWeights: false, rareUniques: { maxBaseWeight: 0.02, multiplier: 1 } }, voidborn: { enabled: false, rareUniques: { maxBaseWeight: 0.05, multiplier: 1 } }, stackedDeck: { enabled: false, useLootWeights: false, rareCards: { maxBaseWeight: 100, multiplier: 1 } }, valdo: { enabled: false, useLootWeights: false, mapModsMin: 4, mapModsMax: 7, voidMapChancePct: 25, foilOverride: 0, rareRewards: { maxBaseWeight: 0.05, multiplier: 1 } } };
 
   let createdBreachForm = null;
@@ -1531,6 +1531,13 @@ async function runBsSyncVmTests() {
     && domById.get('mirageAfarudUniqueMult').value === '2.5'
     && sync.countActive('mirage') === 6,
     'P5.5 mirage sync updates Zarokh anomalies, cache chance, Afarud unique mult DOM and active count');
+  sync.update('mirage', d => { d.enableExtendedWishes = false; d.sigilWeightBonusPct = 125; d.enableSpecialEncounters = false; d.ridanBossChancePct = 50; }, 'leagues-hub');
+  check(domById.get('mirageEnableExtendedWishes').checked === false
+    && domById.get('mirageSigilWeightBonusPct').value === '125'
+    && domById.get('mirageEnableSpecialEncounters').checked === false
+    && domById.get('mirageRidanBossChancePct').value === '50'
+    && sync.countActive('mirage') === 10,
+    'P5.6 mirage sync updates extended wishes, sigil bonus, special encounters, Ridan chance DOM and active count');
   check(domById.get('gValdoEnabled').checked === true && sync.countActive('gamba.valdo') === 2, 'gamba.valdo sync updates DOM and active count');
 
   postEntries.length = 0;
@@ -7191,8 +7198,20 @@ function runP15ContractChecks() {
     'P5 themes.css must define New Year 2027 palette, Base FX polish, and pointer-events:none on festive overlays');
 }
 
+function runQaAuditRegressionChecks() {
+  const mirageJs = scripts.get('js/tab-mirage.js') || '';
+  check(!mirageJs.includes('(!dirty && !mirageBusy)'),
+    'QA: tab-mirage.js must not invert busy guard on #mirageSave');
+  check(mirageJs.includes("$('mirageSave').disabled = !mirageLoaded || !dirty || mirageBusy")
+    && mirageJs.includes("$('mirageReset').disabled = !mirageLoaded || !nonDefault || mirageBusy"),
+    'QA: tab-mirage.js must disable both #mirageSave and #mirageReset while mirageBusy is true');
+  check(mirageJs.includes("if ($('mrKpiWishes') && mirageData)"),
+    'QA: tab-mirage.js must refresh #mrKpiWishes live when extended wishes toggle changes');
+}
+
 runP1ContractChecks();
 runP15ContractChecks();
+runQaAuditRegressionChecks();
 Promise.all([runBsSyncVmTests(), runV14FrameworkVmTests()]).then(() => {
   if (failures.length) {
     failures.forEach(msg => console.log('[FAIL] ' + msg));

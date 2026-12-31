@@ -148,18 +148,21 @@ public sealed partial class PlayerTelemetryService : IDisposable
         LoadStats();
     }
 
+    readonly List<IDisposable> _subs = [];
+
     public void Register(string ownerId)
     {
+        if (Volatile.Read(ref _disposed) != 0) return;
         var pickupGuard = new HookGuard("stats.GroundItemUse", _log);
-        GameEvents.GroundItemUse.Add(ownerId, (player, id, ground, _, _) =>
+        _subs.Add(GameEvents.GroundItemUse.Add(ownerId, (player, id, ground, _, _) =>
         {
             try { ObservePickup(player, id, ground); }
             catch (Exception ex) { pickupGuard.Report(ex); }
             return Task.FromResult(false);
-        });
-        GameEvents.InventoryChanged.Add(ownerId, (player, _) => ConfirmPickup(player));
-        GameEvents.AreaTick.Add(ownerId, GameEvents.Always((player, _) => ConfirmPickup(player)));
-        GameEvents.Command(ownerId, "bs_stats", "/bs_stats [character] — your character statistics", async (player, args) =>
+        }));
+        _subs.Add(GameEvents.InventoryChanged.Add(ownerId, (player, _) => ConfirmPickup(player)));
+        _subs.Add(GameEvents.AreaTick.Add(ownerId, GameEvents.Always((player, _) => ConfirmPickup(player))));
+        _subs.Add(GameEvents.Command(ownerId, "bs_stats", "/bs_stats [character] — your character statistics", async (player, args) =>
         {
             var who = Program.PlayerOf(player);
             var s = Snapshot(AccountOf(player), args.FirstOrDefault() ?? who.Character);
@@ -168,15 +171,15 @@ public sealed partial class PlayerTelemetryService : IDisposable
                 : InGameText.L(
                     $"{s.Name} · {s.Seconds / 3600}ч {s.Seconds / 60 % 60}м · Входы {s.Sessions} · Убийства {s.Kills} · Смерти {s.Deaths} · Серия {s.Streak}/{s.BestStreak} · Карты {s.Maps.Values.Sum()}",
                     $"{s.Name} · {s.Seconds / 3600}h {s.Seconds / 60 % 60}m · Sessions {s.Sessions} · Kills {s.Kills} · Deaths {s.Deaths} · Streak {s.Streak}/{s.BestStreak} · Maps {s.Maps.Values.Sum()}"));
-        });
-        GameEvents.Kill.Add(ownerId, new HookGuard("telemetry.Kill", _log).Wrap<KillContext>(OnKill));
-        GameEvents.PlayerDeath.Add(ownerId, OnPlayerDeath);
-        GameEvents.LevelUp.Add(ownerId, OnLevelUp);
-        GameEvents.MapCompleted.Add(ownerId, OnMapCompleted);
-        GameEvents.CurrencyCrafted.Add(ownerId, OnCurrencyCrafted);
-        GameEvents.GroundItemPreparing.Add(ownerId, OnGroundItemPreparing);
-        GameEvents.PlayerEntered.Add(ownerId, OnPlayerEntered);
-        GameEvents.CharacterAtRest.Add(ownerId, OnCharacterAtRest);
+        }));
+        _subs.Add(GameEvents.Kill.Add(ownerId, new HookGuard("telemetry.Kill", _log).Wrap<KillContext>(OnKill)));
+        _subs.Add(GameEvents.PlayerDeath.Add(ownerId, OnPlayerDeath));
+        _subs.Add(GameEvents.LevelUp.Add(ownerId, OnLevelUp));
+        _subs.Add(GameEvents.MapCompleted.Add(ownerId, OnMapCompleted));
+        _subs.Add(GameEvents.CurrencyCrafted.Add(ownerId, OnCurrencyCrafted));
+        _subs.Add(GameEvents.GroundItemPreparing.Add(ownerId, OnGroundItemPreparing));
+        _subs.Add(GameEvents.PlayerEntered.Add(ownerId, OnPlayerEntered));
+        _subs.Add(GameEvents.CharacterAtRest.Add(ownerId, OnCharacterAtRest));
 
         _flushTimer = new Timer(_ => FlushIfDirty(), null, TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60));
     }
@@ -430,7 +433,7 @@ public sealed partial class PlayerTelemetryService : IDisposable
         if (DropFeedService.IsSuppressed || !player.EarnsProgress) return item;
         if (item.Rarity != ItemRarity.Unique) return item;
         if (!TryMarkUniqueDropCounted(item)) return item;
-        string name = Game.Uniques.DefinitionOf(item)?.Name ?? "";
+        string name = Game.Uniques?.DefinitionOf(item)?.Name ?? "";
 
         string account = AccountOf(player);
         lock (_dataLock)
@@ -771,6 +774,8 @@ public sealed partial class PlayerTelemetryService : IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        foreach (var sub in _subs) { try { sub.Dispose(); } catch { } }
+        _subs.Clear();
         try { _flushTimer?.Dispose(); } catch { }
         _flushTimer = null;
         lock (_dataLock)

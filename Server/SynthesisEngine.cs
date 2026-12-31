@@ -35,14 +35,23 @@ public sealed class SynthesisEngine : IDisposable
         _log = log;
     }
 
+    readonly List<IDisposable> _subs = [];
+    int _disposed;
+
     public void Register(string ownerId)
     {
-        GameEvents.Drops.Add(ownerId, OnDrops);
-        GameEvents.ChestDrops.Add(ownerId, OnChestDrops);
-        GameEvents.GroundItemPreparing.Add(ownerId, OnGroundItemPreparing);
+        if (Volatile.Read(ref _disposed) != 0) return;
+        _subs.Add(GameEvents.Drops.Add(ownerId, OnDrops));
+        _subs.Add(GameEvents.ChestDrops.Add(ownerId, OnChestDrops));
+        _subs.Add(GameEvents.GroundItemPreparing.Add(ownerId, OnGroundItemPreparing));
     }
 
-    public void Dispose() { }
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        foreach (var sub in _subs) { try { sub.Dispose(); } catch { } }
+        _subs.Clear();
+    }
 
     static int ResolveAreaLevel(Player player, int fallback = 0)
     {

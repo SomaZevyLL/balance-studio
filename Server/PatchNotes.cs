@@ -573,11 +573,19 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             string spawnChanceText = mr.GuaranteeOnMaps
                 ? L("100% (гарантия)", "100% (guaranteed)")
                 : $"{Number(mr.BaseChancePct)}%";
-            var spawnParts = new List<string>(8)
+            var spawnParts = new List<string>(11)
             {
                 L($"шанс на картах: {spawnChanceText}", $"map spawn chance: {spawnChanceText}"),
                 L($"мин. ур.: {mr.MinAreaLevel}", $"min level: {mr.MinAreaLevel}"),
                 L($"желаний: {mr.WishChoicesCount}", $"wishes: {mr.WishChoicesCount}"),
+                mr.EnableExtendedWishes
+                    ? L($"Желания 2.0 ({MirageRestoredEngine.ExtendedWishCatalog.Count} желаний)", $"Wishes 2.0 ({MirageRestoredEngine.ExtendedWishCatalog.Count} wishes)")
+                    : L($"базовый пул желаний ({MirageRestoredEngine.ClassicWishCatalog.Count})", $"classic wish pool ({MirageRestoredEngine.ClassicWishCatalog.Count})"),
+                L($"бонус сигилов Джиннов: +{Number(mr.SigilWeightBonusPct)}%", $"Djinn sigil bonus: +{Number(mr.SigilWeightBonusPct)}%"),
+                mr.EnableSpecialEncounters
+                    ? L("спец-энкаунтеры (Nameless Seer / Reflecting Mist): да", "special encounters (Nameless Seer / Reflecting Mist): on")
+                    : L("спец-энкаунтеры (Nameless Seer / Reflecting Mist): нет", "special encounters (Nameless Seer / Reflecting Mist): off"),
+                L($"минибосс Ridan на финальной цепи: {Number(mr.RidanBossChancePct)}%", $"Ridan miniboss on final chain: {Number(mr.RidanBossChancePct)}%"),
                 L($"цепей: {mr.AstralChainCount}", $"astral chains: {mr.AstralChainCount}"),
                 L($"аномалий Зароха: {mr.ZarokhAnomaliesCount} (тайник {Number(mr.ZarokhCacheChancePct)}%)", $"Zarokh anomalies: {mr.ZarokhAnomaliesCount} (cache {Number(mr.ZarokhCacheChancePct)}%)"),
                 mr.EnableFaridunDaemon ? L("астральный босс: да", "astral boss: on") : L("астральный босс: нет", "astral boss: off"),

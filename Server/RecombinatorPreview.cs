@@ -92,6 +92,7 @@ public sealed class RecombinatorPreview : IDisposable
     IDisposable? _v14Registration;
     V14Engine? _attachedV14;
     CachedState? _cache;
+    int _subscribedToModules;
     int _disposed;
 
     internal bool? ForceUnavailableForTest { get; set; }
@@ -101,6 +102,19 @@ public sealed class RecombinatorPreview : IDisposable
     {
         _formatter = formatter;
         _log = log;
+        if (Program.ServerModules is { } host)
+        {
+            host.Reloaded += OnModulesReloaded;
+            Interlocked.Exchange(ref _subscribedToModules, 1);
+        }
+    }
+
+    internal void InvalidateCache() => Volatile.Write(ref _cache, null);
+
+    void OnModulesReloaded(IReadOnlyList<string> _)
+    {
+        if (IsDisposed) return;
+        Volatile.Write(ref _cache, null);
     }
 
     public bool IsDisposed => Volatile.Read(ref _disposed) != 0;
@@ -536,18 +550,19 @@ public sealed class RecombinatorPreview : IDisposable
 
         int rev = CurrentDataRevision();
         var cached = Volatile.Read(ref _cache);
-        if (cached is not null && cached.Revision == rev)
+        if (cached is not null && cached.Revision == rev && cached.Available)
             return cached;
 
         lock (_cacheLock)
         {
             if (IsDisposed) return null;
             cached = Volatile.Read(ref _cache);
-            if (cached is not null && cached.Revision == rev)
+            if (cached is not null && cached.Revision == rev && cached.Available)
                 return cached;
 
             var built = BuildCache(rev);
-            Volatile.Write(ref _cache, built);
+            if (built.Available)
+                Volatile.Write(ref _cache, built);
             return built;
         }
     }
@@ -729,6 +744,15 @@ public sealed class RecombinatorPreview : IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        if (Interlocked.Exchange(ref _subscribedToModules, 0) != 0)
+        {
+            try
+            {
+                if (Program.ServerModules is { } host)
+                    host.Reloaded -= OnModulesReloaded;
+            }
+            catch { }
+        }
         IDisposable? reg;
         V14Engine? v14;
         lock (_gate)

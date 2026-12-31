@@ -133,14 +133,17 @@ public sealed class MonsterDifficultyEngine : IDisposable
 
     internal bool IsRegistered { get; private set; }
 
+    readonly List<IDisposable> _subs = [];
+
     public void Register(string ownerId)
     {
+        if (Volatile.Read(ref _disposed) != 0) return;
         IsRegistered = true;
         _state.DifficultyChanged += SyncAll;
-        GameEvents.AreaStarted.Add(ownerId, OnAreaStarted);
+        _subs.Add(GameEvents.AreaStarted.Add(ownerId, OnAreaStarted));
         // AreaStarted is not replayed on mod reload. AreaTick rebinds its factory
         // for players that are already in a running instance.
-        GameEvents.AreaTick.Add(ownerId, player =>
+        _subs.Add(GameEvents.AreaTick.Add(ownerId, player =>
         {
             if (player.Frames.Area is { } area && !_areaStates.TryGetValue(area, out _))
                 area.Defer(a =>
@@ -148,10 +151,10 @@ public sealed class MonsterDifficultyEngine : IDisposable
                     if (ReferenceEquals(player.Frames.Area, a) && !player.Closed) OnAreaStarted(a, player);
                 });
             return null;
-        });
-        InstanceEvents.AreaStats.Add(ownerId, OnAreaStats);
-        InstanceEvents.AreaDisplayStats.Add(ownerId, OnAreaDisplayStats);
-        GameEvents.PlayerStatSources.Add(ownerId, new HookGuard("difficulty.PlayerStatSources", _log).Stats(OnPlayerStatSources));
+        }));
+        _subs.Add(InstanceEvents.AreaStats.Add(ownerId, OnAreaStats));
+        _subs.Add(InstanceEvents.AreaDisplayStats.Add(ownerId, OnAreaDisplayStats));
+        _subs.Add(GameEvents.PlayerStatSources.Add(ownerId, new HookGuard("difficulty.PlayerStatSources", _log).Stats(OnPlayerStatSources)));
         SyncAll();
     }
 
@@ -853,6 +856,8 @@ public sealed class MonsterDifficultyEngine : IDisposable
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         IsRegistered = false;
         _state.DifficultyChanged -= SyncAll;
+        foreach (var sub in _subs) { try { sub.Dispose(); } catch { } }
+        _subs.Clear();
         lock (_areaStates)
         {
             foreach (var (area, scan) in _areaStates)

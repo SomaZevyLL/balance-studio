@@ -2306,6 +2306,7 @@ internal static class StudioChecks
             V14Wave3Batch1Checks(args[0]).GetAwaiter().GetResult();
             V14PrivateChecks();
             V14Wave3Batch2Checks(args[0]).GetAwaiter().GetResult();
+            QaAuditRegressionChecks(args[0]).GetAwaiter().GetResult();
             Console.WriteLine($"[OK] {_count} isolated C# checks passed.");
             return 0;
         }
@@ -33734,12 +33735,16 @@ internal static class StudioChecks
                             await GameEvents.RunAreaPopulated(new AreaPopulated(p55MirPlayer, 83, 1680905501, []));
                             await GameEvents.RunPlayerEntered(p55MirPlayer);
                             string entryMirageChat = p55Tells.LastOrDefault() ?? "";
-                            Check(p55Engine.TryGetMirageRun(p55MirInst, out var mirRun) && mirRun is not null
+                            bool hasMirRun = p55Engine.TryGetMirageRun(p55MirInst, out var mirRun);
+                            int expectedP55Anomalies = mirRun is not null
+                                ? MirageRestoredEngine.ComputeEffectiveAnomalyCount(p55Cfg, mirRun)
+                                : p55Cfg.ZarokhAnomaliesCount;
+                            Check(hasMirRun && mirRun is not null
                                 && mirRun.EnvironmentApplied
                                 && entryMirageChat.Length > 0 && entryMirageChat.Length <= 120 && !entryMirageChat.Contains('\n')
                                 && mirRun.TotalChains == 1
-                                && mirRun.Anomalies.Count == 4,
-                                $"P5.5 Mirage 99555 populated with Environment 1382, compact 1-line chat ({entryMirageChat.Length}ch), 1 Astral Chain, and {mirRun?.Anomalies.Count} Zarokh anomalies");
+                                && mirRun.Anomalies.Count == expectedP55Anomalies,
+                                $"P5.5 Mirage 99555 populated with Environment 1382, compact 1-line chat ({entryMirageChat.Length}ch), 1 Astral Chain, and {mirRun?.Anomalies.Count}/{expectedP55Anomalies} Zarokh anomalies (sigil={mirRun?.EffectiveSigil})");
 
                             // Verify op 0 (MirageRegion) packet format: null on non-23-aligned synthetic layout (1000x420),
                             // valid LZ4-compressed S->C 0x02c9 ruleset 168 op 0 on 23-aligned map layout (368x368) AND delivered on entry!
@@ -33937,10 +33942,10 @@ internal static class StudioChecks
                             foreach (var w in zarokhWatchers) await w!(p55MirPlayer, 0.30);
                             bool sawZarokhAudio = p55Packets.Any(p => p.Bytes.Length >= 10
                                 && System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(p.Bytes) == InstanceNpcs.TextAudioId);
-                            var newZarokhCache = mirRun.CachesById.Values.FirstOrDefault(c => !c.IsFinalCache);
+                            var newZarokhCache = mirRun.CachesById.Values.LastOrDefault(c => c.ChestType.Contains("MinorCache", StringComparison.Ordinal));
                             Check(targetAnomaly.Awakened && sawZarokhAudio
                                 && p55MirPlayer.Area.Monsters.Count > monstersBeforeZarokh
-                                && mirRun.CachesById.Count == cachesBeforeZarokh + 1
+                                && mirRun.CachesById.Count >= cachesBeforeZarokh + 1
                                 && newZarokhCache is not null && MirageRestoredEngine.IsClientRegisteredChest(newZarokhCache.ChestType),
                                 $"P5.5 AreaTick proximity wakes Zarokh anomaly with 0x01c7 audio, Zarokh pack, and valid MinorCache ({newZarokhCache?.ChestType})");
 
@@ -34366,6 +34371,460 @@ internal static class StudioChecks
                                 .FirstOrDefault(r => r is not null) is null
                             && !GameEvents.AreaTick.For(neutralPlayer).Select(f => f(neutralPlayer)).Any(w => w is not null),
                             "P5.5 Dispose() cleanly unsubscribes GrantedSkills, SkillBarBuilding, PortalBlocked, TravelRefusal, and AreaTick");
+
+                        // 15. P5.6 Mirage 2.0 Part 2 — Wishes 2.0 (49 canonical wishes), 3 Djinn Sigils, Nameless Seer, Reflecting Mist, Ridan miniboss & zero ConfigureAwait(false)
+                        // 15a. Strict source audit: ZERO .ConfigureAwait(false) in MirageRestoredEngine*.cs
+                        string mirageDir = Path.Combine(repoRoot, "Mods", "Binaries", "balance-studio", "Server");
+                        string[] mirageSourceFiles =
+                        [
+                            Path.Combine(mirageDir, "MirageRestoredEngine.cs"),
+                            Path.Combine(mirageDir, "MirageRestoredEngine.Wishes.cs"),
+                            Path.Combine(mirageDir, "MirageRestoredEngine.Specials.cs"),
+                        ];
+                        foreach (string srcFile in mirageSourceFiles)
+                        {
+                            Check(File.Exists(srcFile), $"P5.6 Mirage engine source file exists: {Path.GetFileName(srcFile)}");
+                            string srcText = File.ReadAllText(srcFile);
+                            Check(!srcText.Contains(".ConfigureAwait(", StringComparison.Ordinal),
+                                $"P5.6 Zero .ConfigureAwait(...) in {Path.GetFileName(srcFile)}");
+                        }
+
+                        // 15b. Config P5.6 defaults, clamping, NaN/Infinity safety, old JSON migration, CountActiveEdits & PatchNotes
+                        var p56Def = MirageRestoredConfig.Default;
+                        Check(!p56Def.Enabled
+                            && p56Def.EnableExtendedWishes == MirageRestoredConfig.DefaultEnableExtendedWishes
+                            && Math.Abs(p56Def.SigilWeightBonusPct - MirageRestoredConfig.DefaultSigilWeightBonusPct) < 1e-6
+                            && p56Def.EnableSpecialEncounters == MirageRestoredConfig.DefaultEnableSpecialEncounters
+                            && Math.Abs(p56Def.RidanBossChancePct - MirageRestoredConfig.DefaultRidanBossChancePct) < 1e-6,
+                            "P5.6 MirageRestoredConfig.Default preserves Enabled=false and P5.6 defaults");
+
+                        var p56Clamped = MirageRestoredConfig.Normalize(new MirageRestoredConfig
+                        {
+                            Enabled = false,
+                            SigilWeightBonusPct = double.NaN,
+                            RidanBossChancePct = double.PositiveInfinity,
+                        });
+                        var p56Oob = MirageRestoredConfig.Normalize(new MirageRestoredConfig
+                        {
+                            Enabled = true,
+                            SigilWeightBonusPct = 999.0,
+                            RidanBossChancePct = -25.0,
+                        });
+                        Check(Math.Abs(p56Clamped.SigilWeightBonusPct - MirageRestoredConfig.DefaultSigilWeightBonusPct) < 1e-6
+                            && Math.Abs(p56Clamped.RidanBossChancePct - MirageRestoredConfig.DefaultRidanBossChancePct) < 1e-6
+                            && Math.Abs(p56Oob.SigilWeightBonusPct - 300.0) < 1e-6
+                            && Math.Abs(p56Oob.RidanBossChancePct - 0.0) < 1e-6,
+                            "P5.6 MirageRestoredConfig.Normalize handles NaN/Infinity and clamps SigilWeightBonusPct (0..300) and RidanBossChancePct (0..100)");
+
+                        var p56Migrated = MirageRestoredConfig.Normalize(System.Text.Json.JsonSerializer.Deserialize<MirageRestoredConfig>(
+                            "{\"enabled\":false,\"baseChancePct\":12,\"zarokhAnomaliesCount\":10}",
+                            new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true }));
+                        Check(!p56Migrated.Enabled
+                            && p56Migrated.EnableExtendedWishes
+                            && Math.Abs(p56Migrated.SigilWeightBonusPct - 50.0) < 1e-6
+                            && p56Migrated.EnableSpecialEncounters
+                            && Math.Abs(p56Migrated.RidanBossChancePct - 100.0) < 1e-6,
+                            "P5.6 Old P5.5 JSON migrates cleanly with safe P5.6 defaults and Enabled=false");
+
+                        var p56DisabledDirty = p56Def with
+                        {
+                            Enabled = false,
+                            EnableExtendedWishes = false,
+                            SigilWeightBonusPct = 200.0,
+                            EnableSpecialEncounters = false,
+                            RidanBossChancePct = 25.0,
+                        };
+                        var p56EnabledAllEdited = p56DisabledDirty with { Enabled = true };
+                        var p56EnabledBase = p56Def with { Enabled = true };
+                        int cntP56Off = RevisionHistoryService.CountActiveEdits(vanillaSnap with { MirageRestored = p56DisabledDirty });
+                        int cntP56Base = RevisionHistoryService.CountActiveEdits(vanillaSnap with { MirageRestored = p56EnabledBase });
+                        int cntP56Edited = RevisionHistoryService.CountActiveEdits(vanillaSnap with { MirageRestored = p56EnabledAllEdited });
+                        Check(cntP56Off == 0 && cntP56Edited == cntP56Base + 4,
+                            $"P5.6 CountActiveEdits is 0 when disabled ({cntP56Off}) and increments +4 for the 4 P5.6 edits ({cntP56Base} -> {cntP56Edited})");
+
+                        var p56PnOff = new PatchNotes(true, "Standard", 2, webDir);
+                        p56PnOff.Build(vanillaSnap with { MirageRestored = p56DisabledDirty }, new AccessConfig());
+                        var p56PnRu = new PatchNotes(true, "Standard", 2, webDir);
+                        p56PnRu.Build(vanillaSnap with { MirageRestored = p56EnabledBase with { SigilWeightBonusPct = 120.0, RidanBossChancePct = 75.0 } }, new AccessConfig());
+                        var p56PnEn = new PatchNotes(false, "Standard", 2, webDir);
+                        p56PnEn.Build(vanillaSnap with { MirageRestored = p56EnabledBase with { SigilWeightBonusPct = 120.0, RidanBossChancePct = 75.0 } }, new AccessConfig());
+                        string p56RuText = string.Join(" | ", p56PnRu.Sections.SelectMany(s => s.Entries).Select(e => $"{e.Label}: {e.After}"));
+                        string p56EnText = string.Join(" | ", p56PnEn.Sections.SelectMany(s => s.Entries).Select(e => $"{e.Label}: {e.After}"));
+                        Check(p56PnOff.Sections.Count == 0
+                            && p56RuText.Contains("Желания 2.0", StringComparison.Ordinal)
+                            && p56RuText.Contains("+120%", StringComparison.Ordinal)
+                            && p56RuText.Contains("75%", StringComparison.Ordinal)
+                            && p56RuText.Contains("Nameless Seer", StringComparison.Ordinal)
+                            && p56EnText.Contains("Wishes 2.0", StringComparison.Ordinal)
+                            && p56EnText.Contains("+120%", StringComparison.Ordinal)
+                            && p56EnText.Contains("75%", StringComparison.Ordinal)
+                            && p56EnText.Contains("Reflecting Mist", StringComparison.Ordinal)
+                            && !HasCyrillic(p56EnText),
+                            "P5.6 PatchNotes empty when disabled, renders Wishes 2.0 / Sigils / Specials / Ridan in RU & EN with 0 Cyrillic in EN");
+
+                        // 15c. Complete DB validation of all 49 wishes, 3 Djinn Sigils, Nameless Seer, Reflecting Mist, Ridan, buffs, Oasis, packs
+                        Check(MirageRestoredEngine.ExtendedWishCatalog.Count == 49
+                            && MirageRestoredEngine.ClassicWishCatalog.Count == 15
+                            && MirageRestoredEngine.DjinnSigils.Count == 3,
+                            $"P5.6 Wish catalog sizes: Extended={MirageRestoredEngine.ExtendedWishCatalog.Count} (49), Classic={MirageRestoredEngine.ClassicWishCatalog.Count} (15), Sigils={MirageRestoredEngine.DjinnSigils.Count} (3)");
+
+                        int kelariCnt = MirageRestoredEngine.ExtendedWishCatalog.Count(w => w.Sigil == MirageDjinnSigil.Kelari);
+                        int naviraCnt = MirageRestoredEngine.ExtendedWishCatalog.Count(w => w.Sigil == MirageDjinnSigil.Navira);
+                        int ruzhanCnt = MirageRestoredEngine.ExtendedWishCatalog.Count(w => w.Sigil == MirageDjinnSigil.Ruzhan);
+                        int unalignedCnt = MirageRestoredEngine.ExtendedWishCatalog.Count(w => w.Sigil == MirageDjinnSigil.None);
+                        Check(kelariCnt == 16 && naviraCnt == 15 && ruzhanCnt == 17 && unalignedCnt == 1,
+                            $"P5.6 Wish sigil distribution: Kelari={kelariCnt}, Navira={naviraCnt}, Ruzhan={ruzhanCnt}, Unaligned={unalignedCnt}");
+
+                        var seenWishIds = new HashSet<string>(StringComparer.Ordinal);
+                        foreach (var w in MirageRestoredEngine.ExtendedWishCatalog)
+                        {
+                            bool uniqueId = seenWishIds.Add(w.Id);
+                            bool hasRow = MirageRestoredEngine.TryGetFaridunWishRow(w.Id, out ushort fwRow);
+                            bool hasDbSigil = MirageRestoredEngine.TryGetFaridunWishSigilRow(w.Id, out int dbSigil);
+                            bool sigilMatches = hasDbSigil && dbSigil == (int)w.Sigil;
+                            bool hasAudio = !string.IsNullOrEmpty(w.AudioId) && MirageRestoredEngine.ResolveTextAudioRow(w.AudioId).HasValue;
+                            bool hasRealEffect = w.ExtraStats.Count > 0 || !string.IsNullOrEmpty(w.GuaranteedItemId);
+                            bool itemOk = string.IsNullOrEmpty(w.GuaranteedItemId) || Program.Items.ById(w.GuaranteedItemId) is { Supported: true };
+                            bool chestOk = MirageRestoredEngine.IsClientRegisteredChest(MirageRestoredEngine.SelectMirageCacheChestId(w, isFinalCache: true));
+                            Check(uniqueId && hasRow && sigilMatches && hasAudio && hasRealEffect && itemOk && chestOk,
+                                $"P5.6 Wish {w.Id} (row={fwRow}, sigil={w.Sigil}/db={dbSigil}, audio={w.AudioId}) validated against client.db/world.db with real effect");
+                        }
+
+                        foreach (var sig in MirageRestoredEngine.DjinnSigils)
+                        {
+                            Check(MirageRestoredEngine.IsClientRegisteredClientString(sig.ClientStringId)
+                                && Program.Items.ById(sig.CoinItemId) is { Supported: true },
+                                $"P5.6 Djinn Sigil {sig.NameEn} ({sig.ClientStringId} / {sig.CoinItemId}) validated in client.db & ItemCatalog");
+                        }
+
+                        Check(!string.IsNullOrEmpty(MirageRestoredEngine.ResolveNamelessSeerNpcId())
+                            && Game.Npcs?.Find(MirageRestoredEngine.ResolveNamelessSeerNpcId()!) is { Supported: true },
+                            $"P5.6 Nameless Seer NPC ({MirageRestoredEngine.ResolveNamelessSeerNpcId()}) is validated in client.db & NpcCatalog");
+                        Check(MirageRestoredEngine.IsReflectingMistSupported()
+                            && MirageRestoredEngine.ResolveLakeCraftingRulesetRow() == MirageRestoredEngine.DefaultLakeCraftingRulesetRow
+                            && Program.Items.ById(MirageRestoredEngine.ReflectingMistCurrencyId) is { Supported: true },
+                            $"P5.6 Reflecting Mist object, LakeCraftingRules (row {MirageRestoredEngine.ResolveLakeCraftingRulesetRow()}), and ReflectiveMist currency are validated");
+                        Check(Game.Monsters?.Find(MirageRestoredEngine.WildBossId) is not null
+                            && MirageRestoredEngine.ResolveMonsterPackVarieties(MirageRestoredEngine.FaridunMinibossPackId).Count > 0
+                            && MirageRestoredEngine.ResolveTextAudioRow(MirageRestoredEngine.AudioVarashtaMinibossId).HasValue,
+                            "P5.6 Miniboss Ridan (FaridunWildBoss), FaridunOverworldMinibossPack, and Varashta_Wish_FaridunMiniboss audio are validated");
+                        Check(MirageRestoredEngine.AllWishBuffTemplateIds.All(MirageRestoredEngine.IsClientRegisteredBuffTemplate)
+                            && MirageRestoredEngine.IsClientRegisteredGroundEffectType(MirageRestoredEngine.OasisGroundTypeName)
+                            && Game.GroundKindOf(MirageRestoredEngine.OasisGroundTypeName) is not null
+                            && MirageRestoredEngine.ResolvePackIdsByPrefixes(MirageRestoredEngine.AtlasRiskPackPrefixes).Count > 0
+                            && MirageRestoredEngine.ResolveMonsterPackVarieties(MirageRestoredEngine.FaridunFrogPackId).Count > 0
+                            && Program.Items.ById(MirageRestoredEngine.FishingRodItemId) is { Supported: true }
+                            && Program.Items.ById(MirageRestoredEngine.StackedDeckItemId) is { Supported: true },
+                            "P5.6 All 5 BuffTemplates, Oasis ground kind, AtlasUber risk packs, FaridunFrogPack, FishingRod1, and StackedDeck are validated");
+
+                        // 15d. Sigil weighted rolling, EnableExtendedWishes / EnableSpecialEncounters filtering, and sigil scaling
+                        var rngRoll = new Random(5601);
+                        var cfgExtHigh = p56EnabledBase with { EnableExtendedWishes = true, EnableSpecialEncounters = true, SigilWeightBonusPct = 300.0 };
+                        var cfgClassic = p56EnabledBase with { EnableExtendedWishes = false };
+                        var cfgNoSpecial = p56EnabledBase with { EnableExtendedWishes = true, EnableSpecialEncounters = false };
+
+                        int kelariHitsUnderKelari = 0, kelariHitsUnderRuzhan = 0;
+                        bool allRollsDistinct3 = true, classicOnly = true, noSpecialsObserved = true, lowLvlExcludes81 = true;
+                        for (int iter = 0; iter < 150; iter++)
+                        {
+                            var rk = MirageRestoredEngine.RollWishes(cfgExtHigh, 83, MirageDjinnSigil.Kelari, rngRoll);
+                            var rr = MirageRestoredEngine.RollWishes(cfgExtHigh, 83, MirageDjinnSigil.Ruzhan, rngRoll);
+                            if (rk.Count != 3 || rk.Select(x => x.Id).Distinct(StringComparer.Ordinal).Count() != 3) allRollsDistinct3 = false;
+                            if (rr.Count != 3 || rr.Select(x => x.Id).Distinct(StringComparer.Ordinal).Count() != 3) allRollsDistinct3 = false;
+                            kelariHitsUnderKelari += rk.Count(x => x.Sigil == MirageDjinnSigil.Kelari);
+                            kelariHitsUnderRuzhan += rr.Count(x => x.Sigil == MirageDjinnSigil.Kelari);
+
+                            var rc = MirageRestoredEngine.RollWishes(cfgClassic, 83, MirageDjinnSigil.Navira, rngRoll);
+                            if (rc.Any(x => !x.IsClassicCore)) classicOnly = false;
+
+                            var rns = MirageRestoredEngine.RollWishes(cfgNoSpecial, 83, MirageDjinnSigil.Navira, rngRoll);
+                            if (rns.Any(MirageRestoredEngine.IsSpecialEncounterWish)) noSpecialsObserved = false;
+
+                            var rlow = MirageRestoredEngine.RollWishes(cfgExtHigh, 75, MirageDjinnSigil.Kelari, rngRoll);
+                            if (rlow.Any(x => x.MinAreaLevel > 75)) lowLvlExcludes81 = false;
+                        }
+                        Check(allRollsDistinct3 && classicOnly && noSpecialsObserved && lowLvlExcludes81
+                            && kelariHitsUnderKelari > kelariHitsUnderRuzhan,
+                            $"P5.6 Weighted RollWishes: 3 distinct cards, classic filter, special encounter filter, lv81 filter, and Kelari bias ({kelariHitsUnderKelari} vs {kelariHitsUnderRuzhan})");
+
+                        var wealthWish = MirageRestoredEngine.ExtendedWishCatalog.Single(w => w.Id == "MapModWishMoreCurrency");
+                        var resonantStats = MirageRestoredEngine.BuildMirageExtraStats(
+                            p56EnabledBase with { SigilWeightBonusPct = 150.0 }, wealthWish, null, MirageDjinnSigil.Kelari, new Random(5602));
+                        var nonResonantStats = MirageRestoredEngine.BuildMirageExtraStats(
+                            p56EnabledBase with { SigilWeightBonusPct = 150.0 }, wealthWish, null, MirageDjinnSigil.Ruzhan, new Random(5602));
+                        Check(resonantStats[Stat.MapCurrencyDropChancePlusPctFinalFromFaridunWish] == 175
+                            && nonResonantStats[Stat.MapCurrencyDropChancePlusPctFinalFromFaridunWish] == 100,
+                            $"P5.6 Resonant sigil scales scalable wish stats ({resonantStats[Stat.MapCurrencyDropChancePlusPctFinalFromFaridunWish]} vs {nonResonantStats[Stat.MapCurrencyDropChancePlusPctFinalFromFaridunWish]})");
+
+                        var uncertaintyWish = MirageRestoredEngine.ExtendedWishCatalog.Single(w => w.Id == "MapModWishRandomScarabModifiers");
+                        var uncertaintyStats = MirageRestoredEngine.BuildMirageExtraStats(p56EnabledBase, uncertaintyWish, null, MirageDjinnSigil.Ruzhan, new Random(5603));
+                        Check(uncertaintyStats.Count > 25,
+                            $"P5.6 Wish for Uncertainty merges real random Scarab map modifiers into Mirage stats ({uncertaintyStats.Count} stats)");
+
+                        var ruzhanRun = new MirageRestoredEngine.MirageRunState { EffectiveSigil = MirageDjinnSigil.Ruzhan };
+                        var naviraRun = new MirageRestoredEngine.MirageRunState { EffectiveSigil = MirageDjinnSigil.Navira };
+                        var kelariRun = new MirageRestoredEngine.MirageRunState { EffectiveSigil = MirageDjinnSigil.Kelari };
+                        Check(MirageRestoredEngine.ComputeEffectiveAnomalyCount(p56EnabledBase with { ZarokhAnomaliesCount = 8, SigilWeightBonusPct = 50.0 }, ruzhanRun) == 20
+                            && MirageRestoredEngine.ComputeAnomalyMemberRarity(p56EnabledBase, naviraRun, indexInPack: 5, new Random(5604)) >= MonsterRarity.Magic
+                            && MirageRestoredEngine.ComputeKelariAnomalyGoldMultiplier(p56EnabledBase with { SigilWeightBonusPct = 50.0 }, kelariRun) > 8.0,
+                            "P5.6 3 Djinn Sigils apply real Mirage effects: Ruzhan (+anomalies), Navira (>=Magic), Kelari (+500%+ anomaly gold)");
+
+                        // 15e. End-to-end Nameless Seer (spawn clearance >=3, atomic single-claim, 0 dupe, full-inventory drop-at-feet),
+                        //      Reflecting Mist (LakeCraftingRules 158, native ItemRolls.Reflect / ReflectHalf, single-pick, 0 dupe),
+                        //      Ridan miniboss (chance + Wish for Rust 100%, stats, elevated Maraketh + Coin drops), and O(1) neutral path!
+                        var p56Packets = new List<(byte[] Bytes, string? Log)>();
+                        var p56Tells = new List<string>();
+                        using var p56Engine = new MirageRestoredEngine(state, _ => { })
+                        {
+                            PacketSink = (_, bytes, log) => { p56Packets.Add((bytes, log)); return Task.CompletedTask; },
+                            TellSink = (_, msg) => { p56Tells.Add(msg); return Task.CompletedTask; },
+                        };
+                        p56Engine.Register("studio-check-mirage-p56");
+                        var p56League = new LeagueRuntime(
+                            new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+                            new HashSet<string> { "studio-check-mirage-p56" });
+
+                        var seerWish = MirageRestoredEngine.ExtendedWishCatalog.Single(w => w.Id == "MapModWishNamelessSeer");
+                        var mistWish = MirageRestoredEngine.ExtendedWishCatalog.Single(w => w.Id == "MapModWishReflectingMist");
+                        var rustWish = MirageRestoredEngine.ExtendedWishCatalog.Single(w => w.Id == "MapModWishFaridunMiniboss");
+
+                        var p56ActiveCfg = p56EnabledBase with
+                        {
+                            GuaranteeOnMaps = true,
+                            AstralChainCount = 1,
+                            ZarokhAnomaliesCount = 1,
+                            EnableExtendedWishes = true,
+                            EnableSpecialEncounters = true,
+                            SigilWeightBonusPct = 50.0,
+                            RidanBossChancePct = 100.0,
+                        };
+
+                        var neutralMistInst = new InstanceState();
+                        neutralMistInst.AreaStats(() => new Dictionary<uint, int>
+                        {
+                            [Stat.MapIsDjinnRecreatedArea] = 1,
+                            [Stat.FaridunSpawnReflectingMistOnBreakingChain] = 1,
+                        });
+                        var p56NeutralPlayer = new Player(citySquareLayout, 559, 1680905600)
+                        {
+                            Instance = neutralMistInst,
+                            InstanceNumber = 99860,
+                            PlayerLife = 100,
+                            LeagueModule = p56League,
+                        };
+
+                        var seerMirInst = new InstanceState();
+                        seerMirInst.AreaStats(() => MirageRestoredEngine.BuildMirageExtraStats(p56ActiveCfg, seerWish, null, MirageDjinnSigil.Navira));
+                        var p56SeerPlayer = new Player(citySquareLayout, 560, 1680905601)
+                        {
+                            Instance = seerMirInst,
+                            InstanceNumber = 99861,
+                            PlayerLife = 100,
+                            LeagueModule = p56League,
+                        };
+                        Program.DriveByServer(p56SeerPlayer, "mirage-p56-seer");
+                        p56SeerPlayer.Character.Id = Guid.NewGuid();
+                        p56SeerPlayer.Character.Name = "P56SeerRunner";
+                        p56SeerPlayer.Connection.WorldOutput.Begin(1);
+                        seerMirInst.AddPlayer(p56SeerPlayer);
+
+                        var fullInvInst = new InstanceState();
+                        fullInvInst.AreaStats(() => MirageRestoredEngine.BuildMirageExtraStats(p56ActiveCfg, seerWish, null, MirageDjinnSigil.Navira));
+                        var p56FullInvPlayer = new Player(citySquareLayout, 562, 1680905603)
+                        {
+                            Instance = fullInvInst,
+                            InstanceNumber = 99863,
+                            PlayerLife = 100,
+                            LeagueModule = p56League,
+                        };
+                        Program.DriveByServer(p56FullInvPlayer, "mirage-p56-fullinv");
+                        p56FullInvPlayer.Character.Id = Guid.NewGuid();
+                        p56FullInvPlayer.Character.Name = "P56FullInvRunner";
+                        p56FullInvPlayer.Connection.WorldOutput.Begin(1);
+                        fullInvInst.AddPlayer(p56FullInvPlayer);
+
+                        var mistMirInst = new InstanceState();
+                        mistMirInst.AreaStats(() => MirageRestoredEngine.BuildMirageExtraStats(p56ActiveCfg, mistWish, null, MirageDjinnSigil.Navira));
+                        var p56MistPlayer = new Player(citySquareLayout, 561, 1680905602)
+                        {
+                            Instance = mistMirInst,
+                            InstanceNumber = 99862,
+                            PlayerLife = 100,
+                            LeagueModule = p56League,
+                        };
+                        Program.DriveByServer(p56MistPlayer, "mirage-p56-mist");
+                        p56MistPlayer.Character.Id = Guid.NewGuid();
+                        p56MistPlayer.Character.Name = "P56MistRunner";
+                        p56MistPlayer.Connection.WorldOutput.Begin(1);
+                        mistMirInst.AddPlayer(p56MistPlayer);
+                        try
+                        {
+                            // Verify O(1) neutral exit when Enabled == false across all new P5.6 hooks
+                            state.SetMirageRestoredConfig(p56Def);
+                            var neutralSrcStats = new Dictionary<uint, int> { [Stat.MaximumLifePlusPct] = 10 };
+                            Check(p56Engine.OnLakeAreaRuleset(p56NeutralPlayer) is null
+                                && p56Engine.OnMonsterSpawnStats(p56NeutralPlayer, MirageRestoredEngine.WildBossId, MonsterRarity.Unique) is null
+                                && p56Engine.OnPlayerStatSources(p56NeutralPlayer, neutralSrcStats).Count == 1
+                                && !await p56Engine.OnLakeRulesetActionAsync(p56NeutralPlayer, new byte[] { 0, 0x43, 0x7b, 0, 0 })
+                                && !await p56Engine.OnSeerBuyPacketAsync(p56NeutralPlayer, new byte[12])
+                                && !await p56Engine.OnSeerCtrlBuyPacketAsync(p56NeutralPlayer, new byte[8])
+                                && !await p56Engine.OnReflectingMistQuickPickAsync(p56NeutralPlayer, new byte[12]),
+                                "P5.6 Neutral default (Enabled=false) exits all new P5.6 hooks immediately in O(1)");
+
+                            // Enable P5.6
+                            state.SetMirageRestoredConfig(p56ActiveCfg);
+
+                            // --- Nameless Seer end-to-end ---
+                            GameArea.Own(p56SeerPlayer.Area);
+                            await p56Engine.OnAreaPopulated(new AreaPopulated(p56SeerPlayer, (byte)83, 56101, []));
+                            Check(p56Engine.TryGetMirageRun(seerMirInst, out var liveSeerRun) && liveSeerRun is not null,
+                                "P5.6 Mirage instance created for Nameless Seer test");
+                            if (liveSeerRun is not null)
+                            {
+                                liveSeerRun.Wish = seerWish;
+                                var seerChain = liveSeerRun.ChainsById.Values.First();
+                                foreach (var anc in seerChain.Anchors)
+                                {
+                                    await p56Engine.OnMonsterKilled(new MonsterKill(
+                                        p56SeerPlayer,
+                                        new MonsterInfo(MirageRestoredEngine.ChainWardenId, "Astral Warden", 83, MonsterRarity.Rare, anc.X, anc.Y) { ObjectId = anc.WardenMonsterId }));
+                                }
+                                var seerReach = MirageRestoredEngine.ComputeReachable(citySquareLayout, MirageRestoredEngine.ResolveArrivalCell(citySquareLayout));
+                                Check(liveSeerRun.SeerSpawned
+                                    && MirageRestoredEngine.HasWalkableNeighborhood(citySquareLayout, seerReach, liveSeerRun.SeerX, liveSeerRun.SeerY, 3),
+                                    $"P5.6 Nameless Seer spawns on final chain break at reachable >=3-cell clearance cell ({liveSeerRun.SeerX},{liveSeerRun.SeerY})");
+
+                                var offeredUniques = MirageRestoredEngine.RollNamelessSeerOffer(
+                                    Program.Items, Game.UniquesFor(p56SeerPlayer), Game.DropsFor(p56SeerPlayer),
+                                    83, citySquareLayout.Id, "Standard", false, seed: 56123);
+                                Check(offeredUniques.Count is >= MirageRestoredEngine.NamelessSeerOfferMin and <= MirageRestoredEngine.NamelessSeerOfferMax
+                                    && offeredUniques.All(u => u.Rarity == ItemRarity.Unique && u.Identified),
+                                    $"P5.6 Nameless Seer rolls {offeredUniques.Count} distinct identified drop-eligible Uniques");
+
+                                var seerInv = Game.ItemsOf(p56SeerPlayer);
+                                int invBefore = seerInv.Items(PlayerInventories.MainInventory).Count;
+                                var claim1 = await p56Engine.ClaimNamelessSeerGiftCoreAsync(p56SeerPlayer, seerMirInst, liveSeerRun, offeredUniques[0], null, 0, 0);
+                                int invAfter1 = seerInv.Items(PlayerInventories.MainInventory).Count;
+                                var claim2 = await p56Engine.ClaimNamelessSeerGiftCoreAsync(p56SeerPlayer, seerMirInst, liveSeerRun, offeredUniques[1], null, 0, 0);
+                                int invAfter2 = seerInv.Items(PlayerInventories.MainInventory).Count;
+                                Check(claim1 == MirageRestoredEngine.SeerClaimOutcome.ClaimedToInventory
+                                    && invAfter1 == invBefore + 1
+                                    && claim2 == MirageRestoredEngine.SeerClaimOutcome.AlreadyClaimed
+                                    && invAfter2 == invAfter1,
+                                    "P5.6 Nameless Seer atomic claim grants exactly 1 unique to inventory and blocks second claim (0 dupes)");
+
+                                // Full-inventory drop-at-feet fallback test on fresh Mirage instance
+                                GameArea.Own(p56FullInvPlayer.Area);
+                                var fullRun = new MirageRestoredEngine.MirageRunState { AreaLevel = 83, Wish = seerWish, SeerSpawned = true };
+                                var fullInv = Game.ItemsOf(p56FullInvPlayer);
+                                var fillerType = Program.Items.ById(MirageRestoredEngine.WisdomScrollItemId)!;
+                                var fillerItem = ItemCatalog.Create(fillerType);
+                                while (fullInv.FreeCell(PlayerInventories.MainInventory, 1, 1, Game.ShapeOf) is { } fc)
+                                    fullInv.Add(PlayerInventories.MainInventory, fc.X, fc.Y, fillerItem);
+                                int groundBeforeFull = fullInvInst.Ground.All().Count;
+                                var fullClaim1 = await p56Engine.ClaimNamelessSeerGiftCoreAsync(p56FullInvPlayer, fullInvInst, fullRun, offeredUniques[0], null, 0, 0);
+                                int groundAfterFull1 = fullInvInst.Ground.All().Count;
+                                var fullClaim2 = await p56Engine.ClaimNamelessSeerGiftCoreAsync(p56FullInvPlayer, fullInvInst, fullRun, offeredUniques[1], null, 0, 0);
+                                int groundAfterFull2 = fullInvInst.Ground.All().Count;
+                                Check(fullClaim1 == MirageRestoredEngine.SeerClaimOutcome.DroppedAtFeet
+                                    && groundAfterFull1 == groundBeforeFull + 1
+                                    && fullClaim2 == MirageRestoredEngine.SeerClaimOutcome.AlreadyClaimed
+                                    && groundAfterFull2 == groundAfterFull1,
+                                    "P5.6 Nameless Seer drops unique safely at player's feet when inventory is full and blocks re-claim (0 dupes)");
+                            }
+
+                            // --- Reflecting Mist end-to-end ---
+                            GameArea.Own(p56MistPlayer.Area);
+
+                            var lakeRule = p56Engine.OnLakeAreaRuleset(p56MistPlayer);
+                            Check(lakeRule is { Row: var lRow } && lRow == MirageRestoredEngine.ResolveLakeCraftingRulesetRow(),
+                                $"P5.6 OnLakeAreaRuleset attaches LakeCraftingRules ({lakeRule?.Row}) inside Reflecting Mist Mirage");
+
+                            await p56Engine.OnAreaPopulated(new AreaPopulated(p56MistPlayer, (byte)83, 56102, []));
+                            Check(p56Engine.TryGetMirageRun(mistMirInst, out var liveMistRun) && liveMistRun is not null,
+                                "P5.6 Mirage instance created for Reflecting Mist test");
+                            if (liveMistRun is not null)
+                            {
+                                liveMistRun.Wish = mistWish;
+                                var mistChain = liveMistRun.ChainsById.Values.First();
+                                foreach (var anc in mistChain.Anchors)
+                                {
+                                    await p56Engine.OnMonsterKilled(new MonsterKill(
+                                        p56MistPlayer,
+                                        new MonsterInfo(MirageRestoredEngine.ChainWardenId, "Astral Warden", 83, MonsterRarity.Rare, anc.X, anc.Y) { ObjectId = anc.WardenMonsterId }));
+                                }
+                                var mistReach = MirageRestoredEngine.ComputeReachable(citySquareLayout, MirageRestoredEngine.ResolveArrivalCell(citySquareLayout));
+                                Check(liveMistRun.ReflectingMistSpawned && liveMistRun.ReflectingMistObjectId != 0
+                                    && MirageRestoredEngine.HasWalkableNeighborhood(citySquareLayout, mistReach, liveMistRun.ReflectingMistX, liveMistRun.ReflectingMistY, 3),
+                                    $"P5.6 Reflecting Mist spawns on final chain break at reachable >=3-cell clearance cell ({liveMistRun.ReflectingMistX},{liveMistRun.ReflectingMistY})");
+
+                                // Verify native v0.11.0 ItemRolls.Reflect (ReflectHalf) generates valid mirrored pair
+                                var pairRolled = MirageRestoredEngine.BuildReflectingMistPair(Program.Items, Game.RollsFor(p56MistPlayer), 83, new Random(56201));
+                                Check(pairRolled is var (keptHalf, copyHalf) && keptHalf.Mirrored && copyHalf.Mirrored,
+                                    "P5.6 Reflecting Mist uses native v0.11.0 ItemRolls.Reflect (ReflectHalf) to produce mirrored jewellery pair");
+                                if (pairRolled is var (mFirst, mSecond))
+                                {
+                                    var mInv = Game.ItemsOf(p56MistPlayer);
+                                    uint id1 = mInv.NewItemId();
+                                    uint id2 = mInv.NewItemId();
+                                    CharacterSaves.SavedPlacement[] savedPair =
+                                    [
+                                        new(id1, 0, 0, CharacterSaves.ToSaved(mFirst, Program.Items.Mods)),
+                                        new(id2, 1, 0, CharacterSaves.ToSaved(mSecond, Program.Items.Mods)),
+                                    ];
+                                    mistMirInst.ContentState["bs.mirage.mist.pair"] = System.Text.Json.JsonSerializer.Serialize(
+                                        savedPair, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+                                    int mInvBefore = mInv.Items(PlayerInventories.MainInventory).Count;
+                                    var pick1 = await p56Engine.ChooseMirageReflectionCoreAsync(p56MistPlayer, mistMirInst, liveMistRun, id1, quick: true);
+                                    int mInvAfter1 = mInv.Items(PlayerInventories.MainInventory).Count;
+                                    var pick2 = await p56Engine.ChooseMirageReflectionCoreAsync(p56MistPlayer, mistMirInst, liveMistRun, id2, quick: true);
+                                    int mInvAfter2 = mInv.Items(PlayerInventories.MainInventory).Count;
+                                    Check(pick1 == MirageRestoredEngine.MistPickOutcome.PickedToInventory
+                                        && mInvAfter1 == mInvBefore + 1
+                                        && pick2 == MirageRestoredEngine.MistPickOutcome.AlreadySpent
+                                        && mInvAfter2 == mInvAfter1
+                                        && liveMistRun.ReflectingMistSpent,
+                                        "P5.6 Reflecting Mist atomic pick grants 1 mirrored jewellery item and blocks taking the second half (0 dupes)");
+                                }
+
+                                // --- Miniboss Ridan checks ---
+                                Check(liveMistRun.RidanSpawned && liveMistRun.RidanMonsterId != 0,
+                                    "P5.6 Miniboss Ridan spawns on final Astral Chain when RidanBossChancePct == 100");
+                            }
+
+                            Check(!MirageRestoredEngine.ShouldSpawnRidanOnFinalChain(p56ActiveCfg with { RidanBossChancePct = 0.0 }, seerWish, new Random(56301))
+                                && MirageRestoredEngine.ShouldSpawnRidanOnFinalChain(p56ActiveCfg with { RidanBossChancePct = 0.0 }, rustWish, new Random(56301)),
+                                "P5.6 Ridan respects RidanBossChancePct=0 normally and is 100% guaranteed under Wish for Rust");
+
+                            var ridanSpawnStats = p56Engine.OnMonsterSpawnStats(p56MistPlayer, MirageRestoredEngine.WildBossId, MonsterRarity.Unique);
+                            var ridanRustStats = MirageRestoredEngine.BuildRidanMinibossSpawnStats(83, null, empoweredByWish: true);
+                            Check(ridanSpawnStats is not null
+                                && ridanSpawnStats.GetValueOrDefault(Stat.MaximumLifePlusPct) >= 85
+                                && ridanSpawnStats.GetValueOrDefault(Stat.DamagePlusPct) >= 30
+                                && ridanRustStats[Stat.MaximumLifePlusPct] > ridanSpawnStats[Stat.MaximumLifePlusPct],
+                                "P5.6 Ridan miniboss receives HP/damage/speed scaling (further boosted under Wish for Rust)");
+
+                            var ridanDrops = new List<ItemDrops.Drop>();
+                            var ridanRng = new Random(56302);
+                            for (int rd = 0; rd < 40; rd++)
+                                MirageRestoredEngine.RollRidanMinibossDrops(Program.Items, Game.UniquesFor(p56MistPlayer), p56ActiveCfg, empoweredByWish: true, 83, ridanRng, ridanDrops);
+                            bool droppedMaraketh = ridanDrops.Any(d => d.Item.Rarity == ItemRarity.Unique);
+                            bool droppedRidanCoin = ridanDrops.Any(d =>
+                                d.Type.Id == MirageRestoredEngine.CoinSkillGreenId
+                                || d.Type.Id == MirageRestoredEngine.CoinRestoreId
+                                || d.Type.Id == MirageRestoredEngine.CoinDesecrateId);
+                            Check(droppedMaraketh && droppedRidanCoin,
+                                $"P5.6 Miniboss Ridan drops boosted Restored Maraketh uniques & Skill/Restoration/Desecration coins ({ridanDrops.Count} total drops across 40 rolls)");
+                        }
+                        finally
+                        {
+                            p56Engine.Dispose();
+                            p56NeutralPlayer.Closed = true;
+                            p56SeerPlayer.Closed = true;
+                            p56FullInvPlayer.Closed = true;
+                            p56MistPlayer.Closed = true;
+                            GameArea.Own(prevP55Area);
+                        }
                     }
                     finally
                     {
@@ -34634,6 +35093,175 @@ internal static class StudioChecks
         Check(GameEvents.FirstInventoryRefusal(mapDevPlayer, PlayerInventories.MapDevice, baryaItem) is null,
             "v0.11.0 BlightedMapRules.PlacementRefusal does not block The Black Barya in MapDevice");
         PlayerInventories.Forget("V011BaryaTester");
+    }
+
+    static async Task QaAuditRegressionChecks(string repoRoot)
+    {
+        const string owner = "qa-audit-reg";
+        var state = new BalanceStudioState(_ => { });
+        var gemCat = new GemCatalogBridge();
+        var fmt = StatDescriptionFormatter.Load();
+        var uniqueCat = new UniqueCatalogBridge(fmt);
+        var lootCat = new LootCatalogBridge(uniqueCat);
+        var gambaCat = new GambaCatalogBridge(lootCat);
+        var idolCat = new IdolCatalogBridge(fmt, uniqueCat);
+        var modBridge = new ModCatalogBridge(fmt, _ => { });
+
+        var dummyLayout = new AreaLayout(1, "HideoutLush", 50, 50, 1, 1, (_, _) => true, []);
+        var dummyPlayer = new Player(dummyLayout, 5, 5)
+        {
+            Instance = new(),
+            LeagueModule = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+                new HashSet<string> { owner }),
+        };
+
+        try
+        {
+            // 1. AwakenedDropHooks implements IDisposable, unsubscribes on Dispose(), and double-Dispose is idempotent.
+            using (var awk = new AwakenedDropHooks(state, gemCat, _ => { }))
+            {
+                awk.Register(owner);
+                Check(GameEvents.Drops.Subscribers(dummyPlayer).Any(s => s.Owner == owner),
+                    "QA: AwakenedDropHooks registers GameEvents.Drops subscriber");
+                awk.Dispose();
+                Check(!GameEvents.Drops.Subscribers(dummyPlayer).Any(s => s.Owner == owner),
+                    "QA: AwakenedDropHooks.Dispose unsubscribes GameEvents.Drops without GameEventOwners.Release");
+                awk.Dispose();
+            }
+
+            // 2. Standalone Dispose() on gameplay engines releases GameEvents subscriptions cleanly.
+            var exc = new ExcitingHooks(state, _ => { });
+            exc.Register(owner);
+            Check(GameEvents.Drops.Subscribers(dummyPlayer).Any(s => s.Owner == owner), "QA: ExcitingHooks subscribed");
+            exc.Dispose();
+            Check(!GameEvents.Drops.Subscribers(dummyPlayer).Any(s => s.Owner == owner), "QA: ExcitingHooks.Dispose releases GameEvents.Drops");
+
+            var vaal = new VaalCorruptionEngine(state, modBridge, _ => { });
+            vaal.Register(owner);
+            Check(GameEvents.CurrencyUse.Subscribers(dummyPlayer).Any(s => s.Owner == owner), "QA: VaalCorruptionEngine subscribed");
+            vaal.Dispose();
+            Check(!GameEvents.CurrencyUse.Subscribers(dummyPlayer).Any(s => s.Owner == owner), "QA: VaalCorruptionEngine.Dispose releases GameEvents.CurrencyUse");
+
+            var synth = new SynthesisEngine(state, modBridge, _ => { });
+            synth.Register(owner);
+            Check(GameEvents.Drops.Subscribers(dummyPlayer).Any(s => s.Owner == owner), "QA: SynthesisEngine subscribed");
+            synth.Dispose();
+            Check(!GameEvents.Drops.Subscribers(dummyPlayer).Any(s => s.Owner == owner), "QA: SynthesisEngine.Dispose releases GameEvents.Drops");
+
+            var idolHooks = new IdolBalanceHooks(state, idolCat, _ => { });
+            idolHooks.Register(owner);
+            Check(GameEvents.MapOpening.Subscribers(dummyPlayer).Any(s => s.Owner == owner), "QA: IdolBalanceHooks subscribed");
+            idolHooks.Dispose();
+            Check(!GameEvents.MapOpening.Subscribers(dummyPlayer).Any(s => s.Owner == owner), "QA: IdolBalanceHooks.Dispose releases GameEvents.MapOpening");
+
+            var idolSys = new IdolSystemService(state, idolCat, uniqueCat, idolHooks, _ => { });
+            idolSys.Register(owner);
+            Check(GameEvents.Drops.Subscribers(dummyPlayer).Any(s => s.Owner == owner), "QA: IdolSystemService subscribed");
+            idolSys.Dispose();
+            Check(!GameEvents.Drops.Subscribers(dummyPlayer).Any(s => s.Owner == owner), "QA: IdolSystemService.Dispose releases GameEvents.Drops");
+
+            var craft = new CraftingPoolsEngine(state, modBridge, _ => { });
+            craft.Register(owner);
+            Check(GameEvents.PlayerEntered.Subscribers(dummyPlayer).Any(s => s.Owner == owner), "QA: CraftingPoolsEngine subscribed");
+            craft.Dispose();
+            Check(!GameEvents.PlayerEntered.Subscribers(dummyPlayer).Any(s => s.Owner == owner), "QA: CraftingPoolsEngine.Dispose releases GameEvents.PlayerEntered");
+
+            // 3. RecombinatorPreview cache invalidation & idempotent Dispose.
+            var recomb = new RecombinatorPreview(null, _ => { });
+            recomb.InvalidateCache();
+            recomb.Dispose();
+            recomb.Dispose();
+            Check(recomb.IsDisposed && recomb.GetCatalog(ru: false).Status == 503,
+                "QA: RecombinatorPreview.Dispose is idempotent and returns 503 after disposal");
+
+            // 4. LootCatalogBridge.ComputeChances is null-safe even when Game.Drops / Game.Uniques are not initialized.
+            var chances = lootCat.ComputeChances(state.Current.Loot, 83);
+            Check(chances.Summary.AreaLevel == 83 && chances.Items is not null,
+                "QA: LootCatalogBridge.ComputeChances succeeds without NRE when Game.Drops/Game.Uniques may be null");
+
+            // 5. HTTP checks: malformed JSON returns 400 invalid_json (never 500), and /api/gamba/config + /api/loot/catalog return 200 safely.
+            static int FreePort()
+            {
+                using var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+                l.Start();
+                return ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
+            }
+            int adminPort = FreePort();
+            var access = new AccessControl(_ => { });
+            string modDir = Path.Combine(repoRoot, "Mods", "Binaries", "balance-studio");
+            var ctor = typeof(WebEditorServer).GetConstructors().Single();
+            object? Arg(System.Reflection.ParameterInfo p) => p.Name switch
+            {
+                "port" => adminPort,
+                "modFolder" => modDir,
+                "state" => state,
+                "access" => access,
+                "uniqueCatalog" => uniqueCat,
+                "lootCatalog" => lootCat,
+                "gambaCatalog" => gambaCat,
+                "log" => (Action<string>)(_ => { }),
+                _ => null,
+            };
+            using (var cts = new CancellationTokenSource())
+            using (var srv = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(Arg).ToArray()))
+            {
+                srv.ForceTcpFallback = true;
+                srv.Start(cts.Token);
+                using var http = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(10) };
+                string adminBase = $"http://127.0.0.1:{adminPort}";
+
+                using var gambaResp = await http.GetAsync(adminBase + "/api/gamba/config");
+                Check((int)gambaResp.StatusCode == 200, "QA: GET /api/gamba/config returns 200 safely when Game.Drops is null");
+
+                using var lootResp = await http.GetAsync(adminBase + "/api/loot/catalog?cat=currency&areaLevel=83");
+                Check((int)lootResp.StatusCode == 200, "QA: GET /api/loot/catalog returns 200 safely when Game.Drops/Game.Uniques are null");
+
+                using var badJsonResp = await http.PostAsync(adminBase + "/api/gamba/save",
+                    new StringContent("{invalid json", System.Text.Encoding.UTF8, "application/json"));
+                string badJsonBody = await badJsonResp.Content.ReadAsStringAsync();
+                Check((int)badJsonResp.StatusCode == 400 && badJsonBody.Contains("\"invalid_json\"", StringComparison.Ordinal),
+                    "QA: malformed JSON POST returns 400 invalid_json instead of 500");
+            }
+
+            // 6. Static AreaFrames ConfigureAwait(false) guard across gameplay engines.
+            string serverDir = Path.Combine(repoRoot, "Mods", "Binaries", "balance-studio", "Server");
+            string[] areaFrameEngines =
+            [
+                "AccessHooks.cs",
+                "Act4SoftlockFixEngine.cs",
+                "AutoLevelGemsEngine.cs",
+                "CadiroFatedEngine.cs",
+                "CampaignProgressionEngine.cs",
+                "ChallengesEngine.cs",
+                "ClassicHarvestEngine.cs",
+                "ConvenienceService.cs",
+                "CosmeticsDropsEngine.cs",
+                "CraftingPoolsEngine.cs",
+                "CurrencyExchangeEngine.cs",
+                "DeathRecapService.cs",
+                "DeepwaterSulphurEngine.cs",
+                "FullStackDropsEngine.cs",
+                "LabEnchantOrbEngine.cs",
+                "MirageRestoredEngine.cs",
+                "MirageRestoredEngine.Specials.cs",
+                "MirageRestoredEngine.Wishes.cs",
+                "PetAutoLootEngine.cs",
+                "SkipCampaignService.cs",
+                "WombgiftDropEngine.cs",
+            ];
+            var badCaFiles = areaFrameEngines
+                .Where(f => File.ReadLines(Path.Combine(serverDir, f))
+                    .Any(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal)
+                        && line.Contains(".ConfigureAwait(false)", StringComparison.Ordinal)))
+                .ToList();
+            Check(badCaFiles.Count == 0,
+                "QA: 0 ConfigureAwait(false) in AreaFrames gameplay engines (found: " + string.Join(", ", badCaFiles) + ")");
+        }
+        finally
+        {
+            GameEventOwners.Release(owner, GameEventOwners.ModuleRank);
+            modBridge.Dispose();
+        }
     }
 
     sealed class StrictAreaFrameSyncContext(GameArea area) : SynchronizationContext

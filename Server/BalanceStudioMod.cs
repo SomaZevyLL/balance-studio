@@ -7,6 +7,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
     WebEditorServer? _server;
     AccessHooks? _accessHooks;
     UniqueBalanceHooks? _uniqueHooks;
+    AwakenedDropHooks? _awakenedDrops;
     IdolBalanceHooks? _idolHooks;
     IdolSystemService? _idolSystem;
     LootBalanceHooks? _lootHooks;
@@ -110,8 +111,9 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         mod.Lifetime.Own(gemHooks);
         gemHooks.Register(id);
 
-        var dropHooks = new AwakenedDropHooks(state, catalog, mod.Log);
-        dropHooks.Register(id);
+        _awakenedDrops = new AwakenedDropHooks(state, catalog, mod.Log);
+        mod.Lifetime.Own(_awakenedDrops);
+        _awakenedDrops.Register(id);
 
         _idolHooks = new IdolBalanceHooks(state, idolCatalog, mod.Log);
         mod.Lifetime.Own(_idolHooks);
@@ -690,20 +692,20 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         GameEvents.Command(ownerId, "bs_cadiro", "/bs_cadiro — spawn Cadiro Perandus nearby with rolled Gold offers", async (player, _) =>
         {
             if (!await RequireAdminAsync(access, player, "bs_cadiro")) return;
-            await cadiroFated.SpawnCadiroAtPlayerAsync(player).ConfigureAwait(false);
+            await cadiroFated.SpawnCadiroAtPlayerAsync(player);
         });
 
         GameEvents.Command(ownerId, "bs_fated", "/bs_fated [name] — drop a Fated Unique (random or matching name) for testing", async (player, args) =>
         {
             if (!await RequireAdminAsync(access, player, "bs_fated")) return;
             string? query = args.Length > 0 ? string.Join(" ", args) : null;
-            await cadiroFated.SpawnFatedUniqueAtPlayerAsync(player, query).ConfigureAwait(false);
+            await cadiroFated.SpawnFatedUniqueAtPlayerAsync(player, query);
         });
 
         GameEvents.Command(ownerId, "bs_mirage", "/bs_mirage [status | 1..5 | wish <n> | enter | leave | spawn] — Mirage (Faridun) wishes, portal entry & return", async (player, args) =>
         {
             bool isAdmin = access.IsAdmin(player);
-            await mirageRestored.HandleCommandAsync(player, args, isAdmin).ConfigureAwait(false);
+            await mirageRestored.HandleCommandAsync(player, args, isAdmin);
         });
 
         GameEvents.Command(ownerId, "bs_admins", "/bs_admins — show command firewall status and admin account list (admins only)", async (player, _) =>
@@ -1304,6 +1306,8 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _campaignEngine = null;
         _monsterDifficultyEngine?.Dispose();
         _monsterDifficultyEngine = null;
+        _deepwaterSulphurEngine?.Dispose();
+        _deepwaterSulphurEngine = null;
         _wombgiftEngine?.Dispose();
         _wombgiftEngine = null;
         _leaguesEngine?.Dispose();
@@ -1314,6 +1318,8 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _backupEngine = null;
         _modulesEngine?.Dispose();
         _modulesEngine = null;
+        _limitsEngine?.Dispose();
+        _limitsEngine = null;
         _tempestEngine?.Dispose();
         _tempestEngine = null;
         _encountersEngine?.Dispose();
@@ -1322,6 +1328,22 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _sanctumEngine = null;
         _wavesEngine?.Dispose();
         _wavesEngine = null;
+        _partyEngine?.Dispose();
+        _partyEngine = null;
+        _socketsEngine?.Dispose();
+        _socketsEngine = null;
+        _skillCostsEngine?.Dispose();
+        _skillCostsEngine = null;
+        _flasksEngine?.Dispose();
+        _flasksEngine = null;
+        _chargesEngine?.Dispose();
+        _chargesEngine = null;
+        _recoveryEngine?.Dispose();
+        _recoveryEngine = null;
+        _ailmentsEngine?.Dispose();
+        _ailmentsEngine = null;
+        _defenceEngine?.Dispose();
+        _defenceEngine = null;
         _formulaLab?.Dispose();
         _formulaLab = null;
         _progressionEngine?.Dispose();
@@ -1360,12 +1382,18 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _synthEngine = null;
         _vaalEngine?.Dispose();
         _vaalEngine = null;
+        _classicHarvest?.Dispose();
+        _classicHarvest = null;
         _craftingEngine?.Dispose();
         _craftingEngine = null;
         _modBridge?.Dispose();
         _modBridge = null;
         _gambaHooks?.Dispose();
         _gambaHooks = null;
+        _smartIdentify?.Dispose();
+        _smartIdentify = null;
+        _antiClutter?.Dispose();
+        _antiClutter = null;
         _petAutoLoot?.Dispose();
         _petAutoLoot = null;
         _cosmeticsDrops?.Dispose();
@@ -1382,6 +1410,8 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _idolSystem = null;
         _idolHooks?.Dispose();
         _idolHooks = null;
+        _awakenedDrops?.Dispose();
+        _awakenedDrops = null;
         _uniqueHooks?.Dispose();
         _uniqueHooks = null;
     }

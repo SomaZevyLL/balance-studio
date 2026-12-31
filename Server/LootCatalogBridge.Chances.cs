@@ -41,20 +41,57 @@ public sealed partial class LootCatalogBridge
     sealed record DropLevels(long Definitions, long Data, long Weights, Dictionary<string, int> Values);
     DropLevels? _levels;
 
+    internal static UniqueCatalog? TryGameUniques()
+    {
+        if (Program.Skills is null) return null;
+        try { return Game.Uniques; }
+        catch (TypeInitializationException) { return null; }
+    }
+
+    internal static ItemDrops? TryGameDrops()
+    {
+        if (Program.Skills is null) return null;
+        try { return Game.Drops; }
+        catch (TypeInitializationException) { return null; }
+    }
+
+    internal static AtlasCatalog? TryGameAtlas()
+    {
+        if (Program.Skills is null) return null;
+        try { return Game.MapDevices?.Atlas; }
+        catch (TypeInitializationException) { return null; }
+    }
+
+    internal static double EffectiveUniquePoolWeightCapSafe() =>
+        TryGameDrops()?.EffectiveUniquePoolWeightCap() ?? ItemDrops.DefaultUniquePoolWeightCap;
+
     Dictionary<string, int> UniqueDropLevels()
     {
-        var active = Game.Uniques;
-        long definitions = active.Revision;
+        var active = TryGameUniques();
+        var drops = TryGameDrops();
+        bool liveCatalogs = active is not null && drops is not null;
+        if (!liveCatalogs)
+        {
+            var items = Program.Items;
+            var rolls = Program.Rolls;
+            if (items is null || rolls is null)
+                return new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            active ??= new UniqueCatalog(items, implicitRolls: rolls);
+            drops ??= new ItemDrops(items, rolls, maps: TryGameAtlas(), uniques: active);
+        }
+        long definitions = active!.Revision;
         long data = DropDataProvider.Default.Revision;
         long weights = UniqueWeightProvider.Default.Revision;
-        var cached = Volatile.Read(ref _levels);
-        if (cached is not null && cached.Definitions == definitions && cached.Data == data && cached.Weights == weights)
-            return cached.Values;
+        if (liveCatalogs)
+        {
+            var cached = Volatile.Read(ref _levels);
+            if (cached is not null && cached.Definitions == definitions && cached.Data == data && cached.Weights == weights)
+                return cached.Values;
+        }
         var values = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        var drops = Game.Drops;
         foreach (var def in active.All)
         {
-            if (!drops.IsDropEligibleUnique(def, 100)) continue;
+            if (!drops!.IsDropEligibleUnique(def, 100)) continue;
             int low = 1, high = 100;
             while (low < high)
             {
@@ -64,7 +101,8 @@ public sealed partial class LootCatalogBridge
             }
             values[UniqueCatalogBridge.MakeKey(def.Name, def.BaseTypeId)] = low;
         }
-        Volatile.Write(ref _levels, new DropLevels(definitions, data, weights, values));
+        if (liveCatalogs)
+            Volatile.Write(ref _levels, new DropLevels(definitions, data, weights, values));
         return values;
     }
 

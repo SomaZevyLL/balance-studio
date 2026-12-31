@@ -98,23 +98,28 @@ public sealed class IdolSystemService : IDisposable
     public IReadOnlySet<string> NightmareAreaIds => _nightmareAreaIds;
     public IReadOnlySet<ushort> NightmareAreaHashes => _nightmareAreaHashes;
 
+    readonly List<IDisposable> _subs = [];
+
     public void Register(string ownerId)
     {
-        GameEvents.InventorySlot.Add(ownerId, OnInventorySlot);
-        GameEvents.InventoryRefusal.Add(ownerId, OnInventoryRefusal);
-        GameEvents.InventoryPlacementRefusal.Add(ownerId, OnInventoryPlacementRefusal);
-        GameEvents.MapOpening.Add(ownerId, OnMapOpening);
-        GameHooks.MapAtlas.Add(ownerId, OnMapAtlas);
-        GameEvents.Drops.Add(ownerId, OnDrops);
-        GameEvents.Gambles.Add(ownerId, OnGambles);
-        GameEvents.BeyondMergeRadiusFinal.Add(ownerId, OnBeyondMergeRadiusFinal);
-        GameEvents.AdditionalRogueExiles.Add(ownerId, OnAdditionalRogueExiles);
-        InstanceEvents.AreaStats.Add(ownerId, OnAreaStats);
+        if (Volatile.Read(ref _disposed) != 0) return;
+        _subs.Add(GameEvents.InventorySlot.Add(ownerId, OnInventorySlot));
+        _subs.Add(GameEvents.InventoryRefusal.Add(ownerId, OnInventoryRefusal));
+        _subs.Add(GameEvents.InventoryPlacementRefusal.Add(ownerId, OnInventoryPlacementRefusal));
+        _subs.Add(GameEvents.MapOpening.Add(ownerId, OnMapOpening));
+        _subs.Add(GameHooks.MapAtlas.Add(ownerId, OnMapAtlas));
+        _subs.Add(GameEvents.Drops.Add(ownerId, OnDrops));
+        _subs.Add(GameEvents.Gambles.Add(ownerId, OnGambles));
+        _subs.Add(GameEvents.BeyondMergeRadiusFinal.Add(ownerId, OnBeyondMergeRadiusFinal));
+        _subs.Add(GameEvents.AdditionalRogueExiles.Add(ownerId, OnAdditionalRogueExiles));
+        _subs.Add(InstanceEvents.AreaStats.Add(ownerId, OnAreaStats));
     }
 
     public void Dispose()
     {
-        Interlocked.Exchange(ref _disposed, 1);
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        foreach (var sub in _subs) { try { sub.Dispose(); } catch { } }
+        _subs.Clear();
     }
 
     // ---- Lookup table loaders ----

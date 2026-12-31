@@ -206,8 +206,7 @@ internal sealed class DeepwaterSulphurEngine : IDisposable
                     break;
                 try
                 {
-                    await Game.SendGroundItem(player, id, g, "Balance Studio Deepwater Sulphur", justDropped: true)
-                        .ConfigureAwait(false);
+                    await Game.SendGroundItem(player, id, g, "Balance Studio Deepwater Sulphur", justDropped: true);
                 }
                 catch (Exception ex)
                 {

@@ -61,9 +61,9 @@ public sealed class AccessHooks : IDisposable
                     $"[balance-studio] Команда /{result.CommandName} недоступна для обычных игроков.",
                     $"[balance-studio] Command /{result.CommandName} is restricted to server admins.");
             if (TellOverride is not null)
-                await TellOverride(msg.Player, notice).ConfigureAwait(false);
+                await TellOverride(msg.Player, notice);
             else
-                await Program.PlayerOf(msg.Player).Tell(notice).ConfigureAwait(false);
+                await Program.PlayerOf(msg.Player).Tell(notice);
         }
         catch (Exception ex)
         {

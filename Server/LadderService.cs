@@ -118,15 +118,19 @@ public sealed class LadderService : IDisposable
         catch { return false; }
     }
 
+    IDisposable? _atRestSub;
+
     public void Register(string ownerId)
     {
-        GameEvents.CharacterAtRest.Add(ownerId, OnCharacterAtRest);
+        if (Volatile.Read(ref _disposed) != 0) return;
+        Interlocked.Exchange(ref _atRestSub, GameEvents.CharacterAtRest.Add(ownerId, OnCharacterAtRest))?.Dispose();
         _milestoneTimer = new Timer(_ => RunPeriodicMilestoneCheck(), null, TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(15));
     }
 
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        try { Interlocked.Exchange(ref _atRestSub, null)?.Dispose(); } catch { }
         _state.LadderChanged -= InvalidateCache;
         _state.DifficultyChanged -= InvalidateCache;
         try { _milestoneTimer?.Dispose(); } catch { }

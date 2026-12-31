@@ -446,8 +446,7 @@ internal sealed class WombgiftDropEngine : IDisposable
                     break;
                 try
                 {
-                    await Game.SendGroundItem(player, id, g, "Balance Studio Wombgift", justDropped: true)
-                        .ConfigureAwait(false);
+                    await Game.SendGroundItem(player, id, g, "Balance Studio Wombgift", justDropped: true);
                 }
                 catch (Exception ex)
                 {

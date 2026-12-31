@@ -377,7 +377,7 @@ public sealed class FullStackDropsEngine : IDisposable
             {
                 await Program.PlayerOf(player).Send(
                     InstanceDelve.AzuriteChanged(finalBalance),
-                    $"0x0227 Full Stack Drops azurite bonus (+{bonus}) -> {finalBalance}").ConfigureAwait(false);
+                    $"0x0227 Full Stack Drops azurite bonus (+{bonus}) -> {finalBalance}");
             }
             catch (Exception ex)
             {

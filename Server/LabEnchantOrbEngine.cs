@@ -138,7 +138,7 @@ public sealed class LabEnchantOrbEngine : IDisposable
             ctx.Refusal = applied.RefusalReason ?? "refused";
             ctx.ErrorCode = applied.ErrorCode ?? ItemErrorWrongBaseType;
             if (!ctx.Preview)
-                await NotifyRefusalAsync(ctx.Player, applied.RefusalReason ?? "refused").ConfigureAwait(false);
+                await NotifyRefusalAsync(ctx.Player, applied.RefusalReason ?? "refused");
             return;
         }
 
@@ -148,7 +148,7 @@ public sealed class LabEnchantOrbEngine : IDisposable
             try
             {
                 await Program.PlayerOf(ctx.Player).Tell(
-                    $"[Lab Enchant] {chosen.Description} ({chosen.SlotKey} / {chosen.Tier})").ConfigureAwait(false);
+                    $"[Lab Enchant] {chosen.Description} ({chosen.SlotKey} / {chosen.Tier})");
             }
             catch
             {
@@ -183,7 +183,7 @@ public sealed class LabEnchantOrbEngine : IDisposable
         };
         try
         {
-            await Program.PlayerOf(player).Tell(message).ConfigureAwait(false);
+            await Program.PlayerOf(player).Tell(message);
         }
         catch
         {
@@ -489,7 +489,7 @@ public sealed class LabEnchantOrbEngine : IDisposable
         try
         {
             // Match Rules.IzaroChests.cs 0.6s opening animation so the orb drops alongside chest treasure.
-            await Game.AreaDelay(player, 0.6).ConfigureAwait(false);
+            await Game.AreaDelay(player, 0.6);
             if (_disposed != 0) return;
 
             var carrier = !player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, instance)
@@ -505,8 +505,7 @@ public sealed class LabEnchantOrbEngine : IDisposable
                 var ground = new WorldItemObject(at.X, at.Y, orb);
                 uint id = instance.Ground.Add(ground, carrier);
                 if (id != 0)
-                    await Game.SendGroundItem(carrier, id, ground, "Izaro's Treasure drops Lab Enchant Orb", justDropped: true)
-                        .ConfigureAwait(false);
+                    await Game.SendGroundItem(carrier, id, ground, "Izaro's Treasure drops Lab Enchant Orb", justDropped: true);
             }
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)

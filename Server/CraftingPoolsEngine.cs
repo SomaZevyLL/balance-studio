@@ -23,13 +23,16 @@ public sealed class CraftingPoolsEngine : IDisposable
 
     internal bool IsRegistered { get; private set; }
 
+    IDisposable? _enteredSub;
+
     public void Register(string ownerId)
     {
+        if (Volatile.Read(ref _disposed) != 0) return;
         IsRegistered = true;
         _bridge.SetOwner(ownerId);
         _state.CraftingChanged += SyncAll;
         SyncAll();
-        GameEvents.PlayerEntered.Add(ownerId, OnPlayerEnteredAsync);
+        Interlocked.Exchange(ref _enteredSub, GameEvents.PlayerEntered.Add(ownerId, OnPlayerEnteredAsync))?.Dispose();
     }
 
     /// <summary>
@@ -73,7 +76,7 @@ public sealed class CraftingPoolsEngine : IDisposable
     {
         var bench = _state.Current.Crafting.Bench;
         if (!bench.Enabled || !bench.UnlockAllRecipes) return;
-        var res = await UnlockBenchRecipesAsync(player, includeAll: true).ConfigureAwait(false);
+        var res = await UnlockBenchRecipesAsync(player, includeAll: true);
         if (res.Status == "error")
             _log($"[crafting] failed to grant bench recipe unlocks to {player.Character?.Name ?? "player"}: {res.Error}");
     }
@@ -136,7 +139,7 @@ public sealed class CraftingPoolsEngine : IDisposable
 
         try
         {
-            await Game.SetLeagueQuestFlags(player, missing).ConfigureAwait(false);
+            await Game.SetLeagueQuestFlags(player, missing);
             return new("ok", missing.Count, alreadyOwned, target.Count);
         }
         catch (Exception ex)
@@ -150,6 +153,7 @@ public sealed class CraftingPoolsEngine : IDisposable
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         IsRegistered = false;
         _state.CraftingChanged -= SyncAll;
+        try { Interlocked.Exchange(ref _enteredSub, null)?.Dispose(); } catch { }
         lock (_benchLock)
         {
             if (_stockBench is not null && !ReferenceEquals(Program.Bench, _stockBench))

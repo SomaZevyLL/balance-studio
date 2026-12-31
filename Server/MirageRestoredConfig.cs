@@ -42,6 +42,13 @@ public sealed record MirageRestoredConfig
 
     public const double DefaultAfarudUniqueDropMultiplier = 1.0;
 
+    public const bool DefaultEnableExtendedWishes = true;
+    public const double DefaultSigilWeightBonusPct = 50.0;
+    public const double MinSigilWeightBonusPct = 0.0;
+    public const double MaxSigilWeightBonusPct = 300.0;
+    public const bool DefaultEnableSpecialEncounters = true;
+    public const double DefaultRidanBossChancePct = 100.0;
+
     public static readonly MirageRestoredConfig Default = new();
 
     [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
@@ -101,6 +108,18 @@ public sealed record MirageRestoredConfig
     [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public double AfarudUniqueDropMultiplier { get; init; } = DefaultAfarudUniqueDropMultiplier;
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public bool EnableExtendedWishes { get; init; } = DefaultEnableExtendedWishes;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public double SigilWeightBonusPct { get; init; } = DefaultSigilWeightBonusPct;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public bool EnableSpecialEncounters { get; init; } = DefaultEnableSpecialEncounters;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public double RidanBossChancePct { get; init; } = DefaultRidanBossChancePct;
+
     [JsonIgnore]
     public bool HasGameplayEffect => Enabled;
 
@@ -124,7 +143,11 @@ public sealed record MirageRestoredConfig
         && MinGemLevelForWishCoin == DefaultMinGemLevelForWishCoin
         && ZarokhAnomaliesCount == DefaultZarokhAnomaliesCount
         && Math.Abs(ZarokhCacheChancePct - DefaultZarokhCacheChancePct) < 1e-6
-        && Math.Abs(AfarudUniqueDropMultiplier - DefaultAfarudUniqueDropMultiplier) < 1e-6;
+        && Math.Abs(AfarudUniqueDropMultiplier - DefaultAfarudUniqueDropMultiplier) < 1e-6
+        && EnableExtendedWishes == DefaultEnableExtendedWishes
+        && Math.Abs(SigilWeightBonusPct - DefaultSigilWeightBonusPct) < 1e-6
+        && EnableSpecialEncounters == DefaultEnableSpecialEncounters
+        && Math.Abs(RidanBossChancePct - DefaultRidanBossChancePct) < 1e-6;
 
     static double CleanDouble(double value, double fallback, double min, double max) =>
         double.IsFinite(value)
@@ -155,6 +178,10 @@ public sealed record MirageRestoredConfig
             ZarokhAnomaliesCount = Math.Clamp(cfg.ZarokhAnomaliesCount, MinZarokhAnomaliesCount, MaxZarokhAnomaliesCount),
             ZarokhCacheChancePct = CleanDouble(cfg.ZarokhCacheChancePct, DefaultZarokhCacheChancePct, MinChancePct, MaxChancePct),
             AfarudUniqueDropMultiplier = CleanDouble(cfg.AfarudUniqueDropMultiplier, DefaultAfarudUniqueDropMultiplier, MinDropMultiplier, MaxDropMultiplier),
+            EnableExtendedWishes = cfg.EnableExtendedWishes,
+            SigilWeightBonusPct = CleanDouble(cfg.SigilWeightBonusPct, DefaultSigilWeightBonusPct, MinSigilWeightBonusPct, MaxSigilWeightBonusPct),
+            EnableSpecialEncounters = cfg.EnableSpecialEncounters,
+            RidanBossChancePct = CleanDouble(cfg.RidanBossChancePct, DefaultRidanBossChancePct, MinChancePct, MaxChancePct),
         };
     }
 }

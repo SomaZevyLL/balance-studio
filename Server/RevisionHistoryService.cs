@@ -260,6 +260,10 @@ public sealed class RevisionHistoryService
             if (mr.ZarokhAnomaliesCount != MirageRestoredConfig.DefaultZarokhAnomaliesCount) total++;
             if (Math.Abs(mr.ZarokhCacheChancePct - MirageRestoredConfig.DefaultZarokhCacheChancePct) > 1e-6) total++;
             if (Math.Abs(mr.AfarudUniqueDropMultiplier - MirageRestoredConfig.DefaultAfarudUniqueDropMultiplier) > 1e-6) total++;
+            if (mr.EnableExtendedWishes != MirageRestoredConfig.DefaultEnableExtendedWishes) total++;
+            if (Math.Abs(mr.SigilWeightBonusPct - MirageRestoredConfig.DefaultSigilWeightBonusPct) > 1e-6) total++;
+            if (mr.EnableSpecialEncounters != MirageRestoredConfig.DefaultEnableSpecialEncounters) total++;
+            if (Math.Abs(mr.RidanBossChancePct - MirageRestoredConfig.DefaultRidanBossChancePct) > 1e-6) total++;
         }
 
         total += V14Registry.Shared.CountActiveSections(snap.EffectiveV14);

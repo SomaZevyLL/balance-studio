@@ -2,7 +2,7 @@ using GameServer.Core.Protocol.Instance;
 
 namespace BalanceStudio;
 
-public sealed class AwakenedDropHooks
+public sealed class AwakenedDropHooks : IDisposable
 {
     const string MavenBossAreaId = "MavenBoss";
     const string MavenHubAreaId = "MavenHub";
@@ -11,6 +11,8 @@ public sealed class AwakenedDropHooks
     readonly BalanceStudioState _state;
     readonly GemCatalogBridge _catalog;
     readonly Action<string> _log;
+    IDisposable? _dropSub;
+    int _disposed;
 
     public AwakenedDropHooks(BalanceStudioState state, GemCatalogBridge catalog, Action<string> log)
     {
@@ -21,11 +23,19 @@ public sealed class AwakenedDropHooks
 
     public void Register(string ownerId)
     {
-        GameEvents.Drops.Add(ownerId, OnDrops);
+        if (Volatile.Read(ref _disposed) != 0) return;
+        Interlocked.Exchange(ref _dropSub, GameEvents.Drops.Add(ownerId, OnDrops))?.Dispose();
+    }
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        try { Interlocked.Exchange(ref _dropSub, null)?.Dispose(); } catch { }
     }
 
     void OnDrops(DropRoll roll)
     {
+        if (Volatile.Read(ref _disposed) != 0) return;
         var snap = _state.Current;
         if (!snap.AwakenedDropsEnabled) return;
         if (_catalog.Awakened.Count == 0) return;

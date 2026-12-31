@@ -386,7 +386,7 @@ public sealed class CurrencyExchangeEngine : IDisposable
         uint itemHash = Wire.ReadU32(bytes);
         uint[] partners = rules.GetAllowedPartners(itemHash);
         await _sendPacket(player, Wire.Partners(itemHash, partners),
-            $"0x02f2 SSF Currency Exchange partners ({partners.Length})").ConfigureAwait(false);
+            $"0x02f2 SSF Currency Exchange partners ({partners.Length})");
         return true;
     }
 
@@ -406,7 +406,7 @@ public sealed class CurrencyExchangeEngine : IDisposable
         if (rules.IsMarketPairAllowed(low, high)) return false;
 
         await _sendPacket(player, Wire.Market(low, high, Array.Empty<Wire.MarketLevel>(), Array.Empty<Wire.MarketLevel>()),
-            $"0x02f4 SSF Currency Exchange blocked market {low:x8}/{high:x8}").ConfigureAwait(false);
+            $"0x02f4 SSF Currency Exchange blocked market {low:x8}/{high:x8}");
         return true;
     }
 
@@ -428,9 +428,9 @@ public sealed class CurrencyExchangeEngine : IDisposable
         if (rules.StrictAllowlist && !rules.IsPairAllowed(req.Want, req.Have))
         {
             await _sendPacket(player, Wire.Error(Wire.ErrorMarketDisabled),
-                "0x02f9 SSF Currency Exchange pair not in allowlist").ConfigureAwait(false);
+                "0x02f9 SSF Currency Exchange pair not in allowlist");
             if (rules.NotifyReasonInChat)
-                await _tellPlayer(player, "Currency Exchange: this item pair is not allowed by server SSF rules.").ConfigureAwait(false);
+                await _tellPlayer(player, "Currency Exchange: this item pair is not allowed by server SSF rules.");
             return true;
         }
 
@@ -438,9 +438,9 @@ public sealed class CurrencyExchangeEngine : IDisposable
             && (req.WantCount > (uint)rules.MaxQuantityPerOrder || req.HaveCount > (uint)rules.MaxQuantityPerOrder))
         {
             await _sendPacket(player, Wire.Error(Wire.ErrorInvalidRequest),
-                "0x02f9 SSF Currency Exchange max quantity per order exceeded").ConfigureAwait(false);
+                "0x02f9 SSF Currency Exchange max quantity per order exceeded");
             if (rules.NotifyReasonInChat)
-                await _tellPlayer(player, $"Currency Exchange: order quantity exceeds the server limit ({rules.MaxQuantityPerOrder}).").ConfigureAwait(false);
+                await _tellPlayer(player, $"Currency Exchange: order quantity exceeds the server limit ({rules.MaxQuantityPerOrder}).");
             return true;
         }
 
@@ -459,9 +459,9 @@ public sealed class CurrencyExchangeEngine : IDisposable
                 if (!TryReserve(accountKey, day, rules.MaxOrdersPerDayPerAccount, out int usedToday))
                 {
                     await _sendPacket(player, Wire.Error(Wire.ErrorTooManyOrders),
-                        "0x02f9 SSF Currency Exchange daily order limit reached").ConfigureAwait(false);
+                        "0x02f9 SSF Currency Exchange daily order limit reached");
                     if (rules.NotifyReasonInChat)
-                        await _tellPlayer(player, $"Currency Exchange: daily order limit reached ({usedToday}/{rules.MaxOrdersPerDayPerAccount} UTC).").ConfigureAwait(false);
+                        await _tellPlayer(player, $"Currency Exchange: daily order limit reached ({usedToday}/{rules.MaxOrdersPerDayPerAccount} UTC).");
                     return true;
                 }
                 // Forward through Gateway's normal owner/league checks exactly once. Only
@@ -473,7 +473,7 @@ public sealed class CurrencyExchangeEngine : IDisposable
                     var data = Program.WorldOf(player).AccountData;
                     uint before = ExchangeBook.Parse(data.Get("currency-exchange")).NextId;
                     _forwarding.Value = player;
-                    await GameEvents.AnyPacket(player, Wire.PlaceOrderId, bytes).ConfigureAwait(false);
+                    await GameEvents.AnyPacket(player, Wire.PlaceOrderId, bytes);
                     accepted = ExchangeBook.Parse(data.Get("currency-exchange")).NextId != before;
                     return true;
                 }

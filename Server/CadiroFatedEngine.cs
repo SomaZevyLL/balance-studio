@@ -210,7 +210,7 @@ public sealed class CadiroFatedEngine : IDisposable
         string areaId = player.Layout.Id;
         if (string.IsNullOrEmpty(areaId)) return false;
         if (Game.IsCampaignCombatArea(areaId)) return false;
-        bool isMap = ServerLevels.IsMapArea(areaId) || Game.MapDevices.IsMapArea(player.Layout.Hash);
+        bool isMap = ServerLevels.IsMapArea(areaId) || (Game.MapDevices?.IsMapArea(player.Layout.Hash) ?? false);
         return IsEligibleMapAreaId(areaId, isMap);
     }
 
@@ -319,7 +319,7 @@ public sealed class CadiroFatedEngine : IDisposable
         if (cfg.MapSpawnChancePct < 100.0 && rng.NextDouble() * 100.0 >= cfg.MapSpawnChancePct)
             return;
 
-        if (Game.Npcs.Find(CadiroFatedCatalogBridge.CadiroNpcId) is not { Supported: true })
+        if (Game.Npcs?.Find(CadiroFatedCatalogBridge.CadiroNpcId) is not { Supported: true })
             return;
 
         var items = Game.ItemsFor(player);
@@ -337,18 +337,18 @@ public sealed class CadiroFatedEngine : IDisposable
             st.Offers = offers;
         }
 
-        await EnsureSpawnedForPlayerAsync(player, st).ConfigureAwait(false);
+        await EnsureSpawnedForPlayerAsync(player, st);
         foreach (var peer in instance.InGamePlayers())
         {
             if (peer != player)
-                await EnsureSpawnedForPlayerAsync(peer, st).ConfigureAwait(false);
+                await EnsureSpawnedForPlayerAsync(peer, st);
         }
 
         if (cfg.SpawnGuards)
-            await SpawnPerandusGuardsAsync(player, cx, cy, areaLevel, rng).ConfigureAwait(false);
+            await SpawnPerandusGuardsAsync(player, cx, cy, areaLevel, rng);
 
         if (cfg.PerandusGoldChestsEnabled)
-            await SpawnPerandusGoldChestsAsync(player, st, cfg, cx, cy, rng).ConfigureAwait(false);
+            await SpawnPerandusGoldChestsAsync(player, st, cfg, cx, cy, rng);
     }
 
     async Task EnsureSpawnedForPlayerAsync(Player player, CadiroInstanceState st)
@@ -361,8 +361,8 @@ public sealed class CadiroFatedEngine : IDisposable
             cx = st.CadiroX;
             cy = st.CadiroY;
         }
-        if (Game.Npcs.Find(CadiroFatedCatalogBridge.CadiroNpcId) is not { Supported: true } npc) return;
-        uint npcId = await Game.SpawnNpc(player, npc, cx, cy, 0f).ConfigureAwait(false);
+        if (Game.Npcs?.Find(CadiroFatedCatalogBridge.CadiroNpcId) is not { Supported: true } npc) return;
+        uint npcId = await Game.SpawnNpc(player, npc, cx, cy, 0f);
         lock (st.Gate) st.NpcIdByPlayer.AddOrUpdate(player, new(npcId));
     }
 
@@ -374,7 +374,7 @@ public sealed class CadiroFatedEngine : IDisposable
         for (int i = 0; i < packSize; i++)
         {
             string guardId = guardIds[rng.Next(guardIds.Count)];
-            if (Game.Monsters.Find(guardId) is not { } variety) continue;
+            if (Game.Monsters?.Find(guardId) is not { } variety) continue;
             int ox = rng.Next(-14, 15);
             int oy = rng.Next(-14, 15);
             if (Math.Abs(ox) < 4 && Math.Abs(oy) < 4) ox = ox < 0 ? -6 : 6;
@@ -383,7 +383,7 @@ public sealed class CadiroFatedEngine : IDisposable
             var rarity = i == 0 ? MonsterRarity.Magic : MonsterRarity.Normal;
             try
             {
-                await Game.SpawnMonster(player, variety, level, rarity, at.X, at.Y).ConfigureAwait(false);
+                await Game.SpawnMonster(player, variety, level, rarity, at.X, at.Y);
             }
             catch (Exception ex)
             {
@@ -429,7 +429,7 @@ public sealed class CadiroFatedEngine : IDisposable
                 objId,
                 () => InstanceEntities.CreateObject(objId, InstanceEntities.ObjectTypeHash(chestType), obj.Blob()),
                 $"0x02bb Perandus gold chest 0x{objId:x} at ({at.X}, {at.Y})",
-                wake: true).ConfigureAwait(false);
+                wake: true);
         }
     }
 
@@ -444,7 +444,7 @@ public sealed class CadiroFatedEngine : IDisposable
         if (!Game.TryBeginObjectWalk(player, requestedAt, chest.X, chest.Y, ChestInteractReach, out var walk))
             return true;
         var (action, now, _, stop, arrive) = walk;
-        if (arrive > now) await Game.AreaDelay(player, arrive - now).ConfigureAwait(false);
+        if (arrive > now) await Game.AreaDelay(player, arrive - now);
         if (!Game.PlayerActionCurrent(player, action) || player.Closed || player.LeavingArea || player.PlayerLife == 0)
             return true;
         if (Math.Max(Math.Abs(stop.X - chest.X), Math.Abs(stop.Y - chest.Y)) > ChestInteractReach + 2)
@@ -470,7 +470,7 @@ public sealed class CadiroFatedEngine : IDisposable
                 chest.ObjectId,
                 () => InstanceEntities.CreateObject(chest.ObjectId, InstanceEntities.ObjectTypeHash(chest.ChestType), openedObj.Blob()),
                 $"0x02bb Perandus gold chest opened 0x{chest.ObjectId:x}",
-                wake: false).ConfigureAwait(false);
+                wake: false);
         }
 
         if (!GameEvents.AllowsLoot(player)) return true;
@@ -493,14 +493,12 @@ public sealed class CadiroFatedEngine : IDisposable
             if (!player.Layout.WalkableFor(spot.X, spot.Y, 0)) spot = (chest.X, chest.Y);
             var ground = new WorldItemObject(spot.X, spot.Y, goldItem);
             uint dropId = player.Instance.Ground.Add(ground, player, shared: true);
-            await Game.SendGroundItem(player, dropId, ground, $"Perandus gold chest ({amount} gold)", justDropped: true)
-                .ConfigureAwait(false);
+            await Game.SendGroundItem(player, dropId, ground, $"Perandus gold chest ({amount} gold)", justDropped: true);
             totalDropped += amount;
         }
         await TellAsync(player, InGameText.L(
             $"Сундук Перандуса открыт: {totalDropped:N0} золота.",
-            $"Perandus chest opened: {totalDropped:N0} Gold."))
-            .ConfigureAwait(false);
+            $"Perandus chest opened: {totalDropped:N0} Gold."));
         return true;
     }
 
@@ -513,8 +511,7 @@ public sealed class CadiroFatedEngine : IDisposable
         {
             await TellAsync(player, InGameText.L(
                 "Валюта Gold недоступна в каталоге.",
-                "Gold currency is unavailable in catalog."))
-                .ConfigureAwait(false);
+                "Gold currency is unavailable in catalog."));
             return true;
         }
 
@@ -531,15 +528,14 @@ public sealed class CadiroFatedEngine : IDisposable
             player.NpcWindowOpen = false;
             await TellAsync(player, InGameText.L(
                 "У Кадиро больше нет предложений в этой зоне.",
-                "Cadiro has no more offers in this area."))
-                .ConfigureAwait(false);
+                "Cadiro has no more offers in this area."));
             return true;
         }
 
         // Send private clickable S->C 0x0017 item links so the player can inspect mods/rolls/sockets in chat too.
         for (int i = 0; i < remaining.Count; i++)
         {
-            await SendPrivateOfferLinkAsync(player, remaining[i]).ConfigureAwait(false);
+            await SendPrivateOfferLinkAsync(player, remaining[i]);
         }
 
         var items = Game.ItemsOf(player);
@@ -569,15 +565,15 @@ public sealed class CadiroFatedEngine : IDisposable
         player.NpcWindowOpen = true;
 
         var stash = Game.PersonalStashOf(player);
-        await SendPacketAsync(player, InstanceEntities.Gold(stash.Gold), "0x02aa Cadiro gold sync").ConfigureAwait(false);
+        await SendPacketAsync(player, InstanceEntities.Gold(stash.Gold), "0x02aa Cadiro gold sync");
         await SendPacketAsync(
             player,
             InstanceInventories.AddInventory(CadiroTabId, NpcShops.Tab, NpcShops.Manager, arranged),
-            $"0x00c0 Cadiro offers: {arranged.Count} item(s)").ConfigureAwait(false);
+            $"0x00c0 Cadiro offers: {arranged.Count} item(s)");
         await SendPacketAsync(
             player,
             InstanceNpcs.Dialogue(npcId, 0, false, [CadiroTabId], [new InstanceNpcs.Choice(0, "Cadiro's Offer")]),
-            "0x008c Cadiro's Offer").ConfigureAwait(false);
+            "0x008c Cadiro's Offer");
         return true;
     }
 
@@ -613,8 +609,7 @@ public sealed class CadiroFatedEngine : IDisposable
             case CadiroPurchaseStatus.AlreadyPurchased:
                 await TellAsync(player, InGameText.L(
                     "Это предложение уже выкуплено.",
-                    "This offer has already been purchased."))
-                    .ConfigureAwait(false);
+                    "This offer has already been purchased."));
                 return true;
 
             case CadiroPurchaseStatus.InsufficientGold:
@@ -622,8 +617,7 @@ public sealed class CadiroFatedEngine : IDisposable
                     player,
                     InGameText.L(
                         $"Недостаточно золота: нужно {result.Offer!.GoldPrice:N0}, не хватает {result.MissingGold:N0}.",
-                        $"Not enough Gold: need {result.Offer.GoldPrice:N0}, missing {result.MissingGold:N0}."))
-                    .ConfigureAwait(false);
+                        $"Not enough Gold: need {result.Offer.GoldPrice:N0}, missing {result.MissingGold:N0}."));
                 return true;
 
             case CadiroPurchaseStatus.InventoryFull:
@@ -631,8 +625,7 @@ public sealed class CadiroFatedEngine : IDisposable
                     player,
                     InGameText.L(
                         "В основном инвентаре нет свободного места. Золото не списано.",
-                        "Not enough space in main inventory. No Gold was spent."))
-                    .ConfigureAwait(false);
+                        "Not enough space in main inventory. No Gold was spent."));
                 return true;
 
             case CadiroPurchaseStatus.Success:
@@ -642,10 +635,9 @@ public sealed class CadiroFatedEngine : IDisposable
                     await SendPacketAsync(
                         player,
                         InstanceItems.InventoryChange(PlayerInventories.InventoryId(mainRow), items.NextRevision(mainRow), [], added),
-                        "0x00bf Cadiro purchase").ConfigureAwait(false);
+                        "0x00bf Cadiro purchase");
                 }
-                await SendPacketAsync(player, InstanceEntities.Gold(result.RemainingGold), "0x02aa Cadiro gold balance")
-                    .ConfigureAwait(false);
+                await SendPacketAsync(player, InstanceEntities.Gold(result.RemainingGold), "0x02aa Cadiro gold balance");
 
                 bool anyRemaining;
                 uint nextRev = 1;
@@ -663,29 +655,28 @@ public sealed class CadiroFatedEngine : IDisposable
                 await SendPacketAsync(
                     player,
                     InstanceItems.InventoryChange(CadiroTabId, nextRev, [shopItemId], [], NpcShops.Manager),
-                    "0x00bf remove purchased Cadiro offer").ConfigureAwait(false);
+                    "0x00bf remove purchased Cadiro offer");
 
                 await TellAsync(
                     player,
                     InGameText.L(
                         $"Куплено у Кадиро: {result.Offer!.DisplayName} за {result.GoldSpent:N0} золота (осталось {result.RemainingGold:N0}).",
-                        $"Purchased from Cadiro: {result.Offer.DisplayName} for {result.GoldSpent:N0} Gold ({result.RemainingGold:N0} remaining)."))
-                    .ConfigureAwait(false);
+                        $"Purchased from Cadiro: {result.Offer.DisplayName} for {result.GoldSpent:N0} Gold ({result.RemainingGold:N0} remaining)."));
 
                 if (!anyRemaining)
                 {
-                    await Program.WorldOf(player).NpcClose("0x0084 close Cadiro").ConfigureAwait(false);
+                    await Program.WorldOf(player).NpcClose("0x0084 close Cadiro");
                     SpawnedNpc? spawned;
                     lock (player.Npcs) spawned = player.Npcs.GetValueOrDefault(npcId);
                     if (spawned is not null && player.Instance == instance)
                     {
-                        var complete = Game.Npcs.TalksOf(spawned.Npc).FirstOrDefault(t => t.Option == "_trade_complete_");
+                        var complete = Game.Npcs?.TalksOf(spawned.Npc).FirstOrDefault(t => t.Option == "_trade_complete_");
                         if (complete?.TextAudio is { Count: > 0 } lines)
                         {
                             await SendPacketAsync(
                                 player,
                                 InstanceNpcs.TextAudio(npcId, (ushort)spawned.Npc.Row, (ushort)lines[Random.Shared.Next(lines.Count)]),
-                                "0x01c7 Cadiro trade complete").ConfigureAwait(false);
+                                "0x01c7 Cadiro trade complete");
                         }
                     }
                 }
@@ -694,8 +685,7 @@ public sealed class CadiroFatedEngine : IDisposable
             default:
                 await TellAsync(player, InGameText.L(
                     "Не удалось завершить покупку у Кадиро.",
-                    "Could not complete Cadiro purchase."))
-                    .ConfigureAwait(false);
+                    "Could not complete Cadiro purchase."));
                 return true;
         }
     }
@@ -972,12 +962,11 @@ public sealed class CadiroFatedEngine : IDisposable
     public async Task SpawnCadiroAtPlayerAsync(Player player)
     {
         if (player.Closed || player.LeavingArea || player.Instance is not { } instance) return;
-        if (Game.Npcs.Find(CadiroFatedCatalogBridge.CadiroNpcId) is not { Supported: true } npc)
+        if (Game.Npcs?.Find(CadiroFatedCatalogBridge.CadiroNpcId) is not { Supported: true } npc)
         {
             await TellAsync(player, InGameText.L(
                 "NPC Cadiro Perandus недоступен в client.db.",
-                "Cadiro Perandus NPC is unavailable in client.db."))
-                .ConfigureAwait(false);
+                "Cadiro Perandus NPC is unavailable in client.db."));
             return;
         }
 
@@ -989,8 +978,7 @@ public sealed class CadiroFatedEngine : IDisposable
         {
             await TellAsync(player, InGameText.L(
                 "Все категории предложений Кадиро имеют нулевой вес.",
-                "All Cadiro offer categories have zero weight."))
-                .ConfigureAwait(false);
+                "All Cadiro offer categories have zero weight."));
             return;
         }
 
@@ -999,7 +987,7 @@ public sealed class CadiroFatedEngine : IDisposable
         if (!player.Layout.WalkableFor(at.X, at.Y, 0)) at = here;
 
         var st = _instances.GetOrCreateValue(instance);
-        uint npcId = await Game.SpawnNpc(player, npc, at.X, at.Y, 0f).ConfigureAwait(false);
+        uint npcId = await Game.SpawnNpc(player, npc, at.X, at.Y, 0f);
         lock (st.Gate)
         {
             st.Spawned = true;
@@ -1021,8 +1009,7 @@ public sealed class CadiroFatedEngine : IDisposable
             player,
             InGameText.L(ru,
                 $"Кадиро Перандус заспавнен рядом ({offers.Count} предл.). Поговорите с ним для просмотра и покупки за золото.{disabledHint}",
-                $"Cadiro Perandus spawned nearby ({offers.Count} offer(s)). Talk to him to inspect and buy with Gold.{disabledHint}"))
-            .ConfigureAwait(false);
+                $"Cadiro Perandus spawned nearby ({offers.Count} offer(s)). Talk to him to inspect and buy with Gold.{disabledHint}"));
     }
 
     public async Task SpawnFatedUniqueAtPlayerAsync(Player player, string? query)
@@ -1033,7 +1020,7 @@ public sealed class CadiroFatedEngine : IDisposable
         {
             await TellAsync(player, InGameText.L(ru,
                 "Каталог Fated-уников пуст.",
-                "Fated Uniques catalog is empty.")).ConfigureAwait(false);
+                "Fated Uniques catalog is empty."));
             return;
         }
 
@@ -1044,8 +1031,7 @@ public sealed class CadiroFatedEngine : IDisposable
         {
             await TellAsync(player, InGameText.L(ru,
                 $"Fated-уник «{query}» не найден (всего {_catalog.FatedUniques.Count}).",
-                $"Fated Unique \"{query}\" not found ({_catalog.FatedUniques.Count} total)."))
-                .ConfigureAwait(false);
+                $"Fated Unique \"{query}\" not found ({_catalog.FatedUniques.Count} total)."));
             return;
         }
 
@@ -1057,8 +1043,7 @@ public sealed class CadiroFatedEngine : IDisposable
         {
             await TellAsync(player, InGameText.L(ru,
                 $"Не удалось создать {chosen.Name}.",
-                $"Failed to materialize {chosen.Name}."))
-                .ConfigureAwait(false);
+                $"Failed to materialize {chosen.Name}."));
             return;
         }
 
@@ -1075,15 +1060,13 @@ public sealed class CadiroFatedEngine : IDisposable
         {
             await TellAsync(player, InGameText.L(ru,
                 "Не удалось выдать предмет.",
-                "Item delivery failed.")).ConfigureAwait(false);
+                "Item delivery failed."));
             return;
         }
-        await Game.SendGroundItem(player, objId, ground, $"/bs_fated {chosen.Name}", justDropped: true)
-            .ConfigureAwait(false);
+        await Game.SendGroundItem(player, objId, ground, $"/bs_fated {chosen.Name}", justDropped: true);
         await TellAsync(player, InGameText.L(ru,
             $"Выдан Fated-уник: {chosen.Name} (база: {chosen.BaseUniqueName}).",
-            $"Dropped Fated Unique: {chosen.Name} (base: {chosen.BaseUniqueName})."))
-            .ConfigureAwait(false);
+            $"Dropped Fated Unique: {chosen.Name} (base: {chosen.BaseUniqueName})."));
     }
 
     internal static (string Text, ChatLineItem? Link) BuildOfferChatLine(CadiroOffer offer)
@@ -1110,7 +1093,7 @@ public sealed class CadiroFatedEngine : IDisposable
         byte[] packet = InstanceChat.ChatLine(text, sender: "", flags: InstanceChat.SystemBypassFlag, items: links);
         try
         {
-            await outbox(packet, "0x0017 Cadiro offer link").ConfigureAwait(false);
+            await outbox(packet, "0x0017 Cadiro offer link");
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
     }
@@ -1153,7 +1136,7 @@ public sealed class CadiroFatedEngine : IDisposable
             return;
         try
         {
-            await outbox(packet, log).ConfigureAwait(false);
+            await outbox(packet, log);
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
     }

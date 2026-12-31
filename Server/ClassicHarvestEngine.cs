@@ -712,17 +712,17 @@ public sealed class ClassicHarvestEngine : IDisposable
             return ItemMoves.CraftInSlot(items, stash, HarvestStationSlot, _ => new CraftResult(crafted.Item, crafted.Costs));
         });
 
-        await modPlayer.Send(InstanceHarvest.CraftResult(0), $"0x0276 Classic Harvest {native.Id}").ConfigureAwait(false);
+        await modPlayer.Send(InstanceHarvest.CraftResult(0), $"0x0276 Classic Harvest {native.Id}");
         if (outcome is null)
         {
-            await modPlayer.Tell(FormatRefusalMessage(refusal, ClassicHarvestKind.Augment, native.Tag)).ConfigureAwait(false);
+            await modPlayer.Tell(FormatRefusalMessage(refusal, ClassicHarvestKind.Augment, native.Tag));
             return true;
         }
 
         uint invId = PlayerInventories.InventoryId(HarvestStationSlot);
         await Program.Send(player,
             InstanceItems.InventoryChange(invId, items.NextRevision(HarvestStationSlot), [removedId], [outcome.Changed]),
-            $"Classic Harvest {native.Id}: replace item {removedId} in Horticrafting slot").ConfigureAwait(false);
+            $"Classic Harvest {native.Id}: replace item {removedId} in Horticrafting slot");
 
         foreach (var payment in outcome.Payments)
         {
@@ -733,9 +733,9 @@ public sealed class ClassicHarvestEngine : IDisposable
                         items.NextRevision(PlayerInventories.MainInventory),
                         [.. paid.Removed, .. paid.Changed.Select(c => c.Id)],
                         paid.Changed),
-                    $"Classic Harvest {native.Id}: paid from inventory").ConfigureAwait(false);
+                    $"Classic Harvest {native.Id}: paid from inventory");
             }
-            await Game.SendStashPayment(player, stash, payment.Stash).ConfigureAwait(false);
+            await Game.SendStashPayment(player, stash, payment.Stash);
         }
 
         return true;
@@ -873,18 +873,18 @@ public sealed class ClassicHarvestEngine : IDisposable
             }
             paidCosts = res.Costs;
             return new CraftResult(res.Item, res.Costs);
-        }, $"/harvest {action} {tag ?? ""}").ConfigureAwait(false);
+        }, $"/harvest {action} {tag ?? ""}");
 
         if (craftedSlot is null)
         {
-            await who.Tell(FormatRefusalMessage(refusal, kind.Value, tag)).ConfigureAwait(false);
+            await who.Tell(FormatRefusalMessage(refusal, kind.Value, tag));
             return;
         }
 
         string costSummary = paidCosts is null || paidCosts.Count == 0
             ? ""
             : " (" + string.Join(", ", paidCosts.Select(c => $"{c.Amount}× {catalog.ByHash(c.Currency)?.Name ?? "Lifeforce"}")) + ")";
-        await who.Tell($"[classic-harvest] OK: {action}{(tag is not null ? " " + tag : "")}{costSummary}").ConfigureAwait(false);
+        await who.Tell($"[classic-harvest] OK: {action}{(tag is not null ? " " + tag : "")}{costSummary}");
     }
 
     static string FormatRefusalMessage(string? reason, ClassicHarvestKind kind, string? tag)

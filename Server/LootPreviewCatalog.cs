@@ -20,8 +20,11 @@ internal sealed class LootPreviewCatalog : IDisposable
     {
         var items = Program.Items;
         var rolls = Program.Rolls;
+        var atlas = LootCatalogBridge.TryGameAtlas();
+        var gameUniques = LootCatalogBridge.TryGameUniques() ?? new UniqueCatalog(items, implicitRolls: rolls);
+        var gameDrops = LootCatalogBridge.TryGameDrops() ?? new ItemDrops(items, rolls, maps: atlas, uniques: gameUniques);
         bool replace = !external && live != draft;
-        if (!replace && SameWeights(saved, preview)) return new ExcitingCatalogs(items, rolls, Game.Uniques, Game.Drops);
+        if (!replace && SameWeights(saved, preview)) return new ExcitingCatalogs(items, rolls, gameUniques, gameDrops);
 
         _owner = "balance-studio.preview." + Guid.NewGuid().ToString("N");
         if (replace && live.Filter != draft.Filter)
@@ -35,7 +38,7 @@ internal sealed class LootPreviewCatalog : IDisposable
                 foreach (var mod in AfflictionEngine.OriginalMods) items.Mods.Register(_owner, mod);
         }
         var unique = new UniqueCatalog(items, implicitRolls: rolls);
-        foreach (var def in Game.Uniques.All)
+        foreach (var def in gameUniques.All)
         {
             if (!external && def.Name == AfflictionEngine.TwwtName && def.BaseTypeId == AfflictionEngine.TwwtBase
                 && (replace || draft.Enabled && draft.EnableTWWT)) continue;
@@ -51,7 +54,7 @@ internal sealed class LootPreviewCatalog : IDisposable
         {
             var stock = AfflictionEngine.Stock ?? new UniqueCatalog.Definition(AfflictionEngine.TwwtName,
                 AfflictionEngine.TwwtBase, [], EncounterOnly: true);
-            var current = Game.Uniques.All.FirstOrDefault(d => d.Name == stock.Name && d.BaseTypeId == stock.BaseTypeId);
+            var current = gameUniques.All.FirstOrDefault(d => d.Name == stock.Name && d.BaseTypeId == stock.BaseTypeId);
             var edited = current is null ? stock : stock with { Mods = current.Mods, Implicits = current.Implicits, Ranges = current.Ranges };
             unique.Register(_owner, draft.Enabled && draft.EnableTWWT ? AfflictionEngine.Twwt(edited, draft) : edited, 0, 0);
         }
@@ -77,7 +80,7 @@ internal sealed class LootPreviewCatalog : IDisposable
             provider.RegisterOverlays(_owner, others.Concat(weights));
         }
 
-        var drops = new ItemDrops(items, rolls, maps: Game.MapDevices.Atlas, uniques: unique, dropData: provider);
+        var drops = new ItemDrops(items, rolls, maps: atlas, uniques: unique, dropData: provider);
         return new ExcitingCatalogs(items, rolls, unique, drops);
     }
 

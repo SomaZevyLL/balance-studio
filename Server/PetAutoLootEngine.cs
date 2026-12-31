@@ -190,29 +190,36 @@ public sealed class PetAutoLootEngine : IDisposable
 
     public PetAutoLootConfig Cfg => _state.Current.Cosmetics.Pets;
 
+    readonly List<IDisposable> _subs = [];
+    int _disposed;
+
     public void Register(string ownerId)
     {
-        GameEvents.PlayerEntered.Add(ownerId, player =>
+        if (Volatile.Read(ref _disposed) != 0) return;
+        _subs.Add(GameEvents.PlayerEntered.Add(ownerId, player =>
         {
             TrackOnlinePlayer(player);
             return Task.CompletedTask;
-        });
-        GameEvents.PlayerLeaving.Add(ownerId, (player, _) =>
+        }));
+        _subs.Add(GameEvents.PlayerLeaving.Add(ownerId, (player, _) =>
         {
             var account = CosmeticsDropsEngine.AccountOf(player);
             if (_onlineByAccount.TryGetValue(account, out var wr) &&
                 (!wr.TryGetTarget(out var current) || ReferenceEquals(current, player)))
                 _onlineByAccount.TryRemove(new(account, wr));
             return Task.CompletedTask;
-        });
+        }));
         foreach (var player in Program.InGame.Keys) TrackOnlinePlayer(player);
-        GameEvents.AreaTick.Add(ownerId, GameEvents.Always(TickAsync));
-        GameEvents.CosmeticChanged.Add(ownerId, OnCosmeticChangedAsync);
-        GameEvents.MovementSpeed.Add(ownerId, OnMovementSpeed);
+        _subs.Add(GameEvents.AreaTick.Add(ownerId, GameEvents.Always(TickAsync)));
+        _subs.Add(GameEvents.CosmeticChanged.Add(ownerId, OnCosmeticChangedAsync));
+        _subs.Add(GameEvents.MovementSpeed.Add(ownerId, OnMovementSpeed));
     }
 
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        foreach (var sub in _subs) { try { sub.Dispose(); } catch { } }
+        _subs.Clear();
         _drops.AccountCollectionChanged -= OnAccountCollectionChanged;
     }
 
@@ -1259,16 +1266,16 @@ public sealed class PetAutoLootEngine : IDisposable
             if (rest is not null && restId != 0)
             {
                 if (hooks?.SendRest is not null)
-                    await hooks.SendRest(player, restId, rest).ConfigureAwait(false);
+                    await hooks.SendRest(player, restId, rest);
                 else
                     await Game.SendGroundItem(player, restId, rest,
-                        $"0x02bb pet auto-deposit remainder 0x{restId:x} from 0x{groundId:x}", justDropped: false).ConfigureAwait(false);
+                        $"0x02bb pet auto-deposit remainder 0x{restId:x} from 0x{groundId:x}", justDropped: false);
             }
 
             if (hooks?.SendRemoval is not null)
-                await hooks.SendRemoval(player, groundId).ConfigureAwait(false);
+                await hooks.SendRemoval(player, groundId);
             else
-                await Game.SendWorldRemoval(player, groundId, $"0x02bd pet auto-deposit 0x{groundId:x}").ConfigureAwait(false);
+                await Game.SendWorldRemoval(player, groundId, $"0x02bd pet auto-deposit 0x{groundId:x}");
 
             uint[] gone = committed.Changed.Count == 0 ? [] : [.. committed.Changed.Select(i => i.Id)];
             IReadOnlyList<InventoryItem> now = committed.Changed.Count == 0
@@ -1276,10 +1283,10 @@ public sealed class PetAutoLootEngine : IDisposable
                 : [.. committed.Changed, .. committed.Added];
 
             if (hooks?.SendTabChange is not null)
-                await hooks.SendTabChange(player, stash, committed.DestTab, gone, now).ConfigureAwait(false);
+                await hooks.SendTabChange(player, stash, committed.DestTab, gone, now);
             else
                 await Game.SendTabChange(player, stash, committed.DestTab, gone, now,
-                    $"0x00bf pet auto-deposit {type.Name} -> tab {committed.DestTab}").ConfigureAwait(false);
+                    $"0x00bf pet auto-deposit {type.Name} -> tab {committed.DestTab}");
         }
         catch (Exception ex)
         {

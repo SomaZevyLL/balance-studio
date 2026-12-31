@@ -17,7 +17,13 @@ public sealed record MirageWishDefinition(
     string EffectRu,
     IReadOnlyDictionary<uint, int> ExtraStats,
     string BonusCacheKind,
-    string? GuaranteedItemId = null);
+    string? GuaranteedItemId = null,
+    MirageDjinnSigil Sigil = MirageDjinnSigil.None,
+    bool ScalesWithEffect = false,
+    string? AudioId = null,
+    int MinAreaLevel = 0,
+    int BaseWeight = 100,
+    bool IsClassicCore = false);
 
 public sealed record MirageUniqueConversionPair(
     string AfarudName,
@@ -38,7 +44,7 @@ public sealed record MirageWishCoinApplyResult(
 /// The Black Barya (Saresh boss key) drops, and the 5 CurrencyWish* coins.
 /// Zero core edits; strict O(1) zero-allocation fast path when Enabled == false.
 /// </summary>
-public sealed class MirageRestoredEngine : IDisposable
+public sealed partial class MirageRestoredEngine : IDisposable
 {
     public const ushort MirageLoadingScreen = 1; // LoadingScreenOverrides[0] = Mirage ("Mirage of {0}")
     public const byte DefaultFaridunRulesetRow = 168; // Rulesets.dat row 168 (0xa8) = FaridunRules (ClientFaridun)
@@ -88,9 +94,11 @@ public sealed class MirageRestoredEngine : IDisposable
     const string ContentKeySourceFreed = "bs.mirage.freed";
     const string ContentKeySourceGuards = "bs.mirage.guards";
     const string ContentKeySourceWish = "bs.mirage.wish";
+    const string ContentKeySourceSigil = "bs.mirage.sigil";
     const string ContentKeySourceComplete = "bs.mirage.complete";
     const string ContentKeySourceTold = "bs.mirage.told";
     const string ContentKeyRealmReturn = "bs.mirage.return";
+    const string ContentKeyRealmSigil = "bs.mirage.realm.sigil";
     const string ContentKeyRealmDone = "bs.mirage.done";
     const string ContentKeyRealmBroken = "bs.mirage.broken";
     const string ContentKeyRealmChainAt = "bs.mirage.chainat";
@@ -107,30 +115,20 @@ public sealed class MirageRestoredEngine : IDisposable
     public const string AudioZarokhAnomalyId = "Zarokh_Mirage_Rescue_Random";
     public const string AudioZarokhAnomalyFallbackId = "Zarokh_Mirage_Anomaly_Random";
 
-    static readonly Dictionary<string, string> WishAudioByWishId = new(StringComparer.Ordinal)
-    {
-        ["MapModWishMoreCurrency"] = "Varashta_Wish_MoreCurrency",
-        ["MapModWishMoreScarabs"] = "Varashta_Wish_MoreScarabs",
-        ["MapModWishMoreDivCards"] = "Varashta_Wish_MoreDivCards",
-        ["MapModWishMoreRarity"] = "Varashta_Wish_MoreRarity",
-        ["MapModWishGoldFind"] = "Varashta_Wish_GoldFind",
-        ["MapModWishUniqueStrongbox"] = "Varashta_Wish_UniqueStrongbox",
-        ["MapModWishExperienceGain"] = "Varashta_Wish_ExperienceGain",
-        ["MapModWishZarokhPacks"] = "Varashta_Wish_ZarokhPacks",
-        ["MapModWishMoreMapDrops"] = "Varashta_Wish_MoreMapDrops",
-        ["CacheWishUniqueJewel"] = "Varashta_Wish_DjinnsChestGold",
-    };
-
     public static readonly string[] AllMirageAudioIds =
-    [
-        AudioVarashtaIntroId,
-        AudioVarashtaWishGenericId,
-        AudioVarashtaBreakChainId,
-        AudioVarashtaDjinnFreedId,
-        AudioZarokhAnomalyId,
-        AudioZarokhAnomalyFallbackId,
-        .. WishAudioByWishId.Values.Distinct(StringComparer.Ordinal),
-    ];
+        new[]
+        {
+            AudioVarashtaIntroId,
+            AudioVarashtaWishGenericId,
+            AudioVarashtaBreakChainId,
+            AudioVarashtaDjinnFreedId,
+            AudioZarokhAnomalyId,
+            AudioZarokhAnomalyFallbackId,
+            AudioVarashtaMinibossId,
+        }
+        .Concat(ExtendedWishCatalog.Select(w => w.AudioId).Where(a => !string.IsNullOrEmpty(a)).Select(a => a!))
+        .Distinct(StringComparer.Ordinal)
+        .ToArray();
 
     public static readonly string[] AllMirageSpecialMiscObjectIds =
     [
@@ -245,12 +243,14 @@ public sealed class MirageRestoredEngine : IDisposable
         WishCacheScarabsId,
         WishCacheStackedDecksId,
         WishCacheMapsId,
+        WishCacheUniqueMapId,
         WishCacheUniqueJewelId,
+        WishCacheUniqueWeaponId,
         WishCacheRedCoinId,
         WishCacheBlueCoinId,
         WishCacheGreenCoinId,
-        "Metadata/Chests/Faridun/DjinnJewelCacheBronze",
-        "Metadata/Chests/Faridun/DjinnJewelCacheSilver",
+        DjinnJewelCacheBronzeId,
+        DjinnJewelCacheSilverId,
         DjinnJewelCacheGoldId,
     ];
 
@@ -315,6 +315,10 @@ public sealed class MirageRestoredEngine : IDisposable
         ZarokhAstralInstrumentId,
         AstralAcolyteId,
         AstralLichId,
+        GoldenVolatileMonsterId,
+        FaridunFrogMonsterId,
+        .. StandaloneAtlasBossIds,
+        .. StandalonePinnacleBossIds,
     ];
 
     static readonly string[] AfarudUniqueNames =
@@ -354,115 +358,8 @@ public sealed class MirageRestoredEngine : IDisposable
     static readonly Dictionary<string, string> MarakethToAfarud =
         UniqueConversionPairs.ToDictionary(p => p.MarakethName, p => p.AfarudName, StringComparer.OrdinalIgnoreCase);
 
-    // Curated pool backed by client.db FaridunWishes / FaridunWishFamilies and real core stats
-    public static readonly IReadOnlyList<MirageWishDefinition> WishCatalog =
-    [
-        new(
-            "MapModWishMoreCurrency", "FaridunFullMap",
-            "Wish for Wealth", "Желание Богатства",
-            "+60% more Currency drops in Mirage & Currency cache",
-            "+60% больше валюты в Мираже и тайник валюты",
-            new Dictionary<uint, int> { [Stat.MapCurrencyDropChancePlusPctFinalFromFaridunWish] = 60 },
-            "currency"),
-        new(
-            "MapModWishMoreScarabs", "FaridunFullMap",
-            "Wish for Scarabs", "Желание Скарабеев",
-            "+60% more Scarab drops in Mirage & Scarab cache",
-            "+60% больше скарабеев в Мираже и тайник скарабеев",
-            new Dictionary<uint, int> { [Stat.MapScarabDropChancePlusPctFinalFromFaridunWish] = 60 },
-            "scarab"),
-        new(
-            "MapModWishMoreDivCards", "FaridunFullMap",
-            "Wish for Foreknowledge", "Желание Пророчества",
-            "+60% more Divination Cards in Mirage & Card cache",
-            "+60% больше гадальных карт в Мираже и тайник карт",
-            new Dictionary<uint, int> { [Stat.MapDivinationCardDropChancePlusPctFinalFromFaridunWish] = 60 },
-            "card"),
-        new(
-            "MapModWishMoreRarity", "FaridunFullMap",
-            "Wish for Treasures", "Желание Сокровищ",
-            "+100% Item Rarity & +20% Item Quantity in Mirage",
-            "+100% редкости и +20% количества предметов в Мираже",
-            new Dictionary<uint, int> { [Stat.MapItemDropRarityPlusPct] = 100, [Stat.MapItemDropQuantityPlusPct] = 20 },
-            "unique"),
-        new(
-            "MapModWishPackSize", "FaridunFullMap",
-            "Wish for Hordes", "Желание Орд",
-            "+20% Monster Pack Size & +15% Item Quantity in Mirage",
-            "+20% размера групп монстров и +15% количества предметов",
-            new Dictionary<uint, int> { [Stat.MapPackSizePlusPct] = 20, [Stat.MapItemDropQuantityPlusPct] = 15 },
-            "currency"),
-        new(
-            "MapModWishGoldFind", "FaridunFullMap",
-            "Wish for Gold", "Желание Золота",
-            "+120% Gold found & bonus Fountain of Wealth",
-            "+120% золота и дополнительный Фонтан Богатства",
-            new Dictionary<uint, int> { [Stat.MapGoldFoundPlusPct] = 120 },
-            "gold"),
-        new(
-            "MapModWishUniqueStrongbox", "FaridunFullMap",
-            "Wish for Troves", "Желание Кладов",
-            "+2 Strongboxes with Faridun guard packs in Mirage",
-            "+2 ларца с группами Фаридун внутри Миража",
-            new Dictionary<uint, int> { [Stat.MapNumExtraStrongboxes] = 2, [Stat.MapStrongboxesContainXFaridunPacks] = 2 },
-            "currency"),
-        new(
-            "MapModWishExperienceGain", "FaridunFullMap",
-            "Wish for Knowledge", "Желание Знаний",
-            "+40% Experience gain & +15% Item Quantity in Mirage",
-            "+40% опыта и +15% количества предметов в Мираже",
-            new Dictionary<uint, int> { [Stat.MapExperienceGainPlusPct] = 40, [Stat.MapItemDropQuantityPlusPct] = 15 },
-            "currency"),
-        new(
-            "MapModWishZarokhPacks", "FaridunFullMap",
-            "Wish for Meddling", "Желание Зароха",
-            "Afarud Shrines (100%), Tormented Deserters (100%) & Zarokh anomaly",
-            "Алтари Афаруд (100%), Духи-дезертиры (100%) и аномалия Зароха",
-            new Dictionary<uint, int> { [Stat.MapShrinesPctChanceToBeFaridun] = 100, [Stat.MapFaridunTormentedSpiritPctChanceToBeDeserter] = 100 },
-            "mixed"),
-        new(
-            "CacheWishRedCoin", "JewelCache",
-            "Wish for Flame", "Желание Пламени",
-            "+25% more Currency & guaranteed Coin of Power on Mirage clear",
-            "+25% больше валюты и гарантированная Coin of Power за зачистку",
-            new Dictionary<uint, int> { [Stat.MapCurrencyDropChancePlusPctFinalFromFaridunWish] = 25 },
-            "coin", CoinPowerRedId),
-        new(
-            "CacheWishBlueCoin", "JewelCache",
-            "Wish for Tides", "Желание Приливов",
-            "+25% more Currency & guaranteed Coin of Knowledge on Mirage clear",
-            "+25% больше валюты и гарантированная Coin of Knowledge за зачистку",
-            new Dictionary<uint, int> { [Stat.MapCurrencyDropChancePlusPctFinalFromFaridunWish] = 25 },
-            "coin", CoinKnowledgeBlueId),
-        new(
-            "CacheWishGreenCoin", "JewelCache",
-            "Wish for Sands", "Желание Песков",
-            "+25% more Currency & guaranteed Coin of Skill on Mirage clear",
-            "+25% больше валюты и гарантированная Coin of Skill за зачистку",
-            new Dictionary<uint, int> { [Stat.MapCurrencyDropChancePlusPctFinalFromFaridunWish] = 25 },
-            "coin", CoinSkillGreenId),
-        new(
-            "CacheWishCurrency", "JewelCache",
-            "Wish for Fortune", "Желание Удачи",
-            "+40% more Currency & bonus Djinn-Touched Vaal Orb roll",
-            "+40% больше валюты и бонусный шанс на Djinn-Touched Vaal Orb",
-            new Dictionary<uint, int> { [Stat.MapCurrencyDropChancePlusPctFinalFromFaridunWish] = 40 },
-            "vaal", DjinnVaalOrbId),
-        new(
-            "MapModWishMoreMapDrops", "FaridunFullMap",
-            "Wish for Horizons", "Желание Горизонтов",
-            "+25% Item Quantity & bonus Astrolabe reward cache",
-            "+25% количества предметов и бонусный тайник с Астролябией",
-            new Dictionary<uint, int> { [Stat.MapItemDropQuantityPlusPct] = 25 },
-            "astrolabe"),
-        new(
-            "CacheWishUniqueJewel", "JewelCache",
-            "Wish for Eminence", "Желание Величия",
-            "+80% Item Rarity & Jewel / Unique reward cache",
-            "+80% редкости предметов и тайник самоцветов / уников",
-            new Dictionary<uint, int> { [Stat.MapItemDropRarityPlusPct] = 80 },
-            "unique"),
-    ];
+    // Full 49-wish canonical Wishes 2.0 catalog defined in MirageRestoredEngine.Wishes.cs
+    public static IReadOnlyList<MirageWishDefinition> WishCatalog => ExtendedWishCatalog;
 
     // Live PR #2440 & Mirage 2.0 Faridun league variant target stats applied inside recreated Mirage copies (via SetDeltaToAtLeast, zero double-counting).
     // Note: MapEssencePctChanceToHaveAdditionalFaridunEssence is applied dynamically in BuildMirageExtraStats from CanonicalFaridunEssenceChancePct (4%).
@@ -572,7 +469,14 @@ public sealed class MirageRestoredEngine : IDisposable
         HashSet<string> GrantedEffectIds,
         HashSet<ushort> PortalVariationIndices,
         Dictionary<string, (string VarietyId, int Weight)[]> MonsterPackMembers,
-        HashSet<ushort> TownAndHideoutHashes);
+        HashSet<ushort> TownAndHideoutHashes,
+        Dictionary<string, byte> RulesetRows,
+        Dictionary<string, int> WishSigilById,
+        HashSet<string> BuffTemplateIds,
+        HashSet<string> GroundEffectTypeIds,
+        HashSet<string> ClientStringIds,
+        HashSet<int> NamelessSeerGiftTalkRows,
+        StateMachineData? ReflectingMistStateMachine);
 
     static volatile ClientRegisterCache? _registerCache;
 
@@ -626,6 +530,7 @@ public sealed class MirageRestoredEngine : IDisposable
         public readonly HashSet<uint> GuardWardenIds = [];
         public List<MirageWishDefinition> OfferedWishes = [];
         public List<MirageWishDefinition> NativeChoices = [];
+        public MirageDjinnSigil ActiveSigil;
         public MirageWishDefinition? SelectedWish;
         internal sealed record NpcRef(uint Id);
         internal readonly ConditionalWeakTable<Player, NpcRef> VarashtaByPlayer = new();
@@ -688,6 +593,8 @@ public sealed class MirageRestoredEngine : IDisposable
         public int ReturnY;
         public byte AreaLevel;
         public MirageWishDefinition? Wish;
+        public MirageDjinnSigil ActiveSigil;
+        public MirageDjinnSigil EffectiveSigil;
         public byte[]? RegionPacket;
         public uint ReturnPortalObjectId;
         public int ReturnPortalX;
@@ -696,6 +603,7 @@ public sealed class MirageRestoredEngine : IDisposable
         public int FountainX;
         public int FountainY;
         public bool FountainUsed;
+        public bool EnhancedGoldFountain;
         public uint ZarokhObjectId;
         public int ZarokhX;
         public int ZarokhY;
@@ -713,6 +621,28 @@ public sealed class MirageRestoredEngine : IDisposable
         public bool EnvironmentApplied;
         public bool ZarokhAudioPlayed;
         public long LastZarokhAudioTick;
+        public uint RidanMonsterId;
+        public bool RidanSpawned;
+        public bool RidanEmpoweredByWish;
+        public bool RidanSlain;
+        public bool TerrorBossSpawned;
+        public bool SeerSpawned;
+        public bool SeerClaimed;
+        public string SeerNpcPath = "";
+        public int SeerX;
+        public int SeerY;
+        public int SeerOfferSeed;
+        public List<Item>? SeerOfferedItems;
+        internal readonly ConditionalWeakTable<Player, SourceEncounterState.NpcRef> SeerByPlayer = new();
+        public bool ReflectingMistSpawned;
+        public bool ReflectingMistSpent;
+        public uint ReflectingMistObjectId;
+        public int ReflectingMistX;
+        public int ReflectingMistY;
+        public readonly List<(int X, int Y)> OasisPatches = [];
+        public readonly HashSet<uint> AnomalyMonsterIds = [];
+        public readonly HashSet<uint> RebornMonsterIds = [];
+        public readonly HashSet<uint> VolatileMonsterIds = [];
         internal readonly ConditionalWeakTable<Player, StrongBox<bool>> ShockwavePlayedByPlayer = new();
     }
 
@@ -725,7 +655,8 @@ public sealed class MirageRestoredEngine : IDisposable
         byte AreaLevel,
         MirageWishDefinition Wish,
         long CreatedTick,
-        InstanceState? SourceInstance = null);
+        InstanceState? SourceInstance = null,
+        MirageDjinnSigil ActiveSigil = MirageDjinnSigil.None);
 
     readonly BalanceStudioState _state;
     readonly Action<string> _log;
@@ -748,7 +679,16 @@ public sealed class MirageRestoredEngine : IDisposable
 
     uint _blackBaryaHash;
     IDisposable? _areaRulesetSub;
+    IDisposable? _lakeAreaRulesetSub;
     IDisposable? _rulesetActionSub;
+    IDisposable? _lakeRulesetActionSub;
+    IDisposable? _playerStatSourcesSub;
+    IDisposable? _seerBuySub;
+    IDisposable? _seerCtrlBuySub;
+    IDisposable? _seerDialogueClosingSub;
+    IDisposable? _mistInventoryPickSub;
+    IDisposable? _mistQuickPickSub;
+    IDisposable? _mistCloseSub;
     IDisposable? _commandsBuildingSub;
     IDisposable? _mapDeviceOpenedSub;
     IDisposable? _areaPopulatedSub;
@@ -784,7 +724,10 @@ public sealed class MirageRestoredEngine : IDisposable
     public bool IsRegistered =>
         _areaPopulatedSub is not null
         && _areaRulesetSub is not null
+        && _lakeAreaRulesetSub is not null
         && _rulesetActionSub is not null
+        && _lakeRulesetActionSub is not null
+        && _playerStatSourcesSub is not null
         && _commandsBuildingSub is not null
         && _mapDeviceOpenedSub is not null
         && _areaTickSub is not null
@@ -799,7 +742,16 @@ public sealed class MirageRestoredEngine : IDisposable
         if (_disposed != 0) return;
         string id = string.IsNullOrWhiteSpace(ownerId) ? "balance-studio-mirage" : ownerId;
         _areaRulesetSub ??= GameEvents.AreaRuleset.Add(id, OnAreaRuleset);
+        _lakeAreaRulesetSub ??= GameEvents.AreaRuleset.Add(id, OnLakeAreaRuleset);
         _rulesetActionSub ??= GameEvents.RulesetAction(ResolveFaridunRulesetRow()).Add(id, OnFaridunRulesetAction);
+        _lakeRulesetActionSub ??= GameEvents.RulesetAction(ResolveLakeCraftingRulesetRow()).Add(id, OnLakeRulesetActionAsync);
+        _playerStatSourcesSub ??= GameEvents.PlayerStatSources.Add(id, OnPlayerStatSources);
+        _seerBuySub ??= GameEvents.Packet(InstanceNpcs.BuyId).Add(id, OnSeerBuyPacketAsync);
+        _seerCtrlBuySub ??= GameEvents.Packet(InstanceNpcs.CtrlBuyId).Add(id, OnSeerCtrlBuyPacketAsync);
+        _seerDialogueClosingSub ??= GameEvents.NpcDialogueClosing.Add(id, OnSeerDialogueClosingAsync);
+        _mistInventoryPickSub ??= GameEvents.InventoryPick.Add(id, OnReflectingMistInventoryPickAsync);
+        _mistQuickPickSub ??= GameEvents.Packet(0x00fe).Add(id, OnReflectingMistQuickPickAsync);
+        _mistCloseSub ??= GameEvents.Packet(InstanceBench.CloseId).Add(id, OnReflectingMistClosePacketAsync);
         _commandsBuildingSub ??= GameEvents.CommandsBuilding.Add(id, OnCommandsBuilding);
         _mapDeviceOpenedSub ??= GameEvents.MapDeviceOpened.Add(id, OnMapDeviceOpened);
         _areaPopulatedSub ??= GameEvents.AreaPopulated.Add(id, OnAreaPopulated);
@@ -829,7 +781,16 @@ public sealed class MirageRestoredEngine : IDisposable
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _areaRulesetSub?.Dispose(); _areaRulesetSub = null;
+        _lakeAreaRulesetSub?.Dispose(); _lakeAreaRulesetSub = null;
         _rulesetActionSub?.Dispose(); _rulesetActionSub = null;
+        _lakeRulesetActionSub?.Dispose(); _lakeRulesetActionSub = null;
+        _playerStatSourcesSub?.Dispose(); _playerStatSourcesSub = null;
+        _seerBuySub?.Dispose(); _seerBuySub = null;
+        _seerCtrlBuySub?.Dispose(); _seerCtrlBuySub = null;
+        _seerDialogueClosingSub?.Dispose(); _seerDialogueClosingSub = null;
+        _mistInventoryPickSub?.Dispose(); _mistInventoryPickSub = null;
+        _mistQuickPickSub?.Dispose(); _mistQuickPickSub = null;
+        _mistCloseSub?.Dispose(); _mistCloseSub = null;
         _commandsBuildingSub?.Dispose(); _commandsBuildingSub = null;
         _mapDeviceOpenedSub?.Dispose(); _mapDeviceOpenedSub = null;
         _areaPopulatedSub?.Dispose(); _areaPopulatedSub = null;
@@ -967,24 +928,15 @@ public sealed class MirageRestoredEngine : IDisposable
         return rng.NextDouble() * 100.0 < cfg.BaseChancePct;
     }
 
-    public static List<MirageWishDefinition> RollWishes(int count, Random rng)
-    {
-        int target = Math.Clamp(count, MirageRestoredConfig.MinWishChoicesCount, Math.Min(MirageRestoredConfig.MaxWishChoicesCount, WishCatalog.Count));
-        var pool = new List<MirageWishDefinition>(WishCatalog);
-        var chosen = new List<MirageWishDefinition>(target);
-        for (int i = 0; i < target && pool.Count > 0; i++)
-        {
-            int idx = rng.Next(pool.Count);
-            chosen.Add(pool[idx]);
-            pool.RemoveAt(idx);
-        }
-        return chosen;
-    }
+    public static List<MirageWishDefinition> RollWishes(int count, Random rng) =>
+        RollWishes(MirageRestoredConfig.Default with { WishChoicesCount = count }, areaLevel: 100, MirageDjinnSigil.None, rng);
 
     public static Dictionary<uint, int> BuildMirageExtraStats(
         MirageRestoredConfig cfg,
         MirageWishDefinition wish,
-        IReadOnlyDictionary<uint, int>? existingSourceStats)
+        IReadOnlyDictionary<uint, int>? existingSourceStats,
+        MirageDjinnSigil activeSigil = MirageDjinnSigil.None,
+        Random? rng = null)
     {
         var extra = new Dictionary<uint, int>();
 
@@ -1021,14 +973,54 @@ public sealed class MirageRestoredEngine : IDisposable
             }
         }
 
-        foreach (var (statId, delta) in wish.ExtraStats)
+        double sigilEffectMult = wish.ScalesWithEffect
+            ? ComputeSigilEffectMultiplier(cfg, activeSigil, wish)
+            : 1.0;
+
+        foreach (var (statId, rawDelta) in wish.ExtraStats)
         {
-            if (delta == 0) continue;
-            if (statId is Stat.MapShrinesPctChanceToBeFaridun or Stat.MapFaridunTormentedSpiritPctChanceToBeDeserter)
+            if (rawDelta == 0) continue;
+            if (!cfg.EnableSpecialEncounters
+                && (statId == Stat.FaridunSpawnNamelessSeerOnBreakingChain || statId == Stat.FaridunSpawnReflectingMistOnBreakingChain))
+                continue;
+
+            int delta = wish.ScalesWithEffect && sigilEffectMult > 1.0
+                ? Math.Max(1, (int)Math.Round(rawDelta * sigilEffectMult))
+                : rawDelta;
+
+            if (statId is Stat.MapShrinesPctChanceToBeFaridun
+                or Stat.MapFaridunTormentedSpiritPctChanceToBeDeserter
+                or Stat.MapAreaContainsUniqueStrongbox
+                or Stat.MapContainsFaridunMiniboss
+                or Stat.MapFaridunProliferationBuff
+                or Stat.MapBossSpawnStandalonePinnacle
+                or Stat.MapMirageContainsAdditionalAtlasBosses
+                or Stat.MapContainsGoldFountain
+                or Stat.MapMonstersAreChilled
+                or Stat.MapMonstersAreHindered
+                or Stat.FaridunSpawnNamelessSeerOnBreakingChain
+                or Stat.FaridunSpawnReflectingMistOnBreakingChain
+                or Stat.MapPlayerHasEchoingShrine
+                or Stat.MapPlayerHasDivineShrine
+                or Stat.MapActiveSkillToQualityActiveSkill
+                or Stat.MapSupportToQualitySupport
+                or Stat.MapPlayerHasAdrenaline
+                or Stat.MapPlayerHasOnslaught
+                or Stat.MapPlayerConsumeNearbySouls
+                or Stat.MapWisdomScrollsDropAsCurrencyInstead
+                or Stat.MapPortalScrollsDropAsCurrencyInstead
+                or Stat.MapJewelleryDropAsJewelsInstead)
+            {
                 SetDeltaToAtLeast(statId, delta);
+            }
             else
+            {
                 extra[statId] = extra.GetValueOrDefault(statId) + delta;
+            }
         }
+
+        if (wish.ExtraStats.TryGetValue(Stat.MapNumAdditionalRandomScarabEffects, out int scarabCount) && scarabCount > 0)
+            MergeRandomScarabModifiers(extra, scarabCount, rng ?? Random.Shared);
 
         return extra;
     }
@@ -1155,9 +1147,11 @@ public sealed class MirageRestoredEngine : IDisposable
         uint sourceSeed,
         MirageRestoredConfig cfg,
         MirageWishDefinition wish,
-        Action<ControlResponse>? onDone = null)
+        Action<ControlResponse>? onDone = null,
+        MirageDjinnSigil activeSigil = MirageDjinnSigil.None,
+        Random? rng = null)
     {
-        var extra = BuildMirageExtraStats(cfg, wish, sourceInstance.KeptAreaStats);
+        var extra = BuildMirageExtraStats(cfg, wish, sourceInstance.KeptAreaStats, activeSigil, rng);
         return new PendingTransfer(sourceAreaHash, Instance: 0, New: true, AtSpawn: true)
         {
             HoldsPrevious = true,
@@ -1306,6 +1300,7 @@ public sealed class MirageRestoredEngine : IDisposable
         if (!IsRecreatedMirage(player)) return null;
 
         double elapsed = 0.0;
+        double buffElapsed = WishBuffRefreshIntervalSeconds;
         return (tickPlayer, dt) =>
         {
             if (_disposed != 0 || tickPlayer.Closed || tickPlayer.LeavingArea || tickPlayer.PlayerLife == 0)
@@ -1313,6 +1308,15 @@ public sealed class MirageRestoredEngine : IDisposable
             if (!_state.Current.EffectiveMirageRestored.Enabled)
                 return Task.CompletedTask;
             elapsed += dt;
+            buffElapsed += dt;
+
+            if (buffElapsed >= WishBuffRefreshIntervalSeconds)
+            {
+                buffElapsed = 0.0;
+                if (tickPlayer.Instance is { } bInst && _mirageRuns.TryGetValue(bInst, out var bRun))
+                    RefreshMirageWishBuffs(tickPlayer, bRun);
+            }
+
             if (elapsed < ZarokhWatchIntervalSeconds)
                 return Task.CompletedTask;
             elapsed = 0.0;
@@ -1393,12 +1397,21 @@ public sealed class MirageRestoredEngine : IDisposable
                 debounce.HasReminderTick = false;
             }
         }
-        if (player.Instance is { } inst && _sourceEncounters.TryGetValue(inst, out var st))
+        if (player.Instance is { } inst)
         {
-            lock (st.Gate)
-                st.VarashtaByPlayer.Remove(player);
+            if (_sourceEncounters.TryGetValue(inst, out var st))
+            {
+                lock (st.Gate)
+                    st.VarashtaByPlayer.Remove(player);
+            }
+            if (_mirageRuns.TryGetValue(inst, out var run))
+            {
+                lock (run.Gate)
+                    run.SeerByPlayer.Remove(player);
+            }
         }
-        return Task.CompletedTask;
+        lock (player.Npcs) _activeSeerOffers.Remove(player);
+        return CloseReflectingMistUiAsync(player, leaving: true);
     }
 
     internal Task OnPlayerDied(Player player, uint killerId)
@@ -1408,7 +1421,8 @@ public sealed class MirageRestoredEngine : IDisposable
         string charKey = CharacterKeyOf(player);
         if (!string.IsNullOrEmpty(charKey))
             _pendingHandoffs.TryRemove(charKey, out _);
-        return Task.CompletedTask;
+        lock (player.Npcs) _activeSeerOffers.Remove(player);
+        return CloseReflectingMistUiAsync(player, leaving: false);
     }
 
     internal Task OnTransferResolved(Player player, PendingTransfer transfer, ControlResponse response)
@@ -1432,6 +1446,8 @@ public sealed class MirageRestoredEngine : IDisposable
                 ReturnY = handoff.ReturnY,
                 AreaLevel = handoff.AreaLevel,
                 Wish = handoff.Wish,
+                ActiveSigil = handoff.ActiveSigil,
+                EffectiveSigil = ResolveEffectiveSigil(handoff.Wish, handoff.ActiveSigil),
             };
             _mirageRunsByInstanceNumber[response.Instance] = run;
 
@@ -1502,7 +1518,18 @@ public sealed class MirageRestoredEngine : IDisposable
         var cfg = _state.Current.EffectiveMirageRestored;
         if (!cfg.Enabled) return FalseTask;
         var player = option.Player;
-        if (player.Instance is not { } instance || !_sourceEncounters.TryGetValue(instance, out var st))
+        if (player.Instance is not { } instance) return FalseTask;
+
+        // Branch 1: Nameless Seer inside recreated Mirage (Wish for Providence)
+        if (cfg.EnableSpecialEncounters
+            && IsNamelessSeerNpcId(option.Npc)
+            && _mirageRuns.TryGetValue(instance, out var run))
+        {
+            return HandleNamelessSeerOptionAsync(option, run);
+        }
+
+        // Branch 2: Varashta fallback dialogue option on source Atlas map
+        if (!_sourceEncounters.TryGetValue(instance, out var st))
             return FalseTask;
         if (!option.Npc.Contains("Varashta", StringComparison.OrdinalIgnoreCase))
             return FalseTask;
@@ -1551,7 +1578,7 @@ public sealed class MirageRestoredEngine : IDisposable
 
         if (_mirageRuns.TryGetValue(instance, out var run))
         {
-            uint retId, fountainId;
+            uint retId, fountainId, mistId;
             MirageChainNode? chain;
             MirageChainAnchor? anchor;
             MirageCacheNode? cache;
@@ -1560,6 +1587,7 @@ public sealed class MirageRestoredEngine : IDisposable
             {
                 retId = run.ReturnPortalObjectId;
                 fountainId = run.FountainObjectId;
+                mistId = run.ReflectingMistObjectId;
                 run.ChainsById.TryGetValue(use.TargetId, out chain);
                 run.AnchorsById.TryGetValue(use.TargetId, out anchor);
                 run.CachesById.TryGetValue(use.TargetId, out cache);
@@ -1569,6 +1597,11 @@ public sealed class MirageRestoredEngine : IDisposable
             {
                 if (IsRepeatedObjectClick(player, use.TargetId, use.InitialPress)) return TrueTask;
                 return HandleReturnPortalUseAsync(player, run, requestedAt);
+            }
+            if (mistId != 0 && use.TargetId == mistId && cfg.EnableSpecialEncounters)
+            {
+                if (IsRepeatedObjectClick(player, use.TargetId, use.InitialPress)) return TrueTask;
+                return HandleReflectingMistUseAsync(player, run, requestedAt);
             }
             if (anchor is not null)
             {
@@ -1605,11 +1638,51 @@ public sealed class MirageRestoredEngine : IDisposable
         if (_disposed != 0) return null;
         var cfg = _state.Current.EffectiveMirageRestored;
         if (!cfg.Enabled) return null;
-        if (!variety.StartsWith("Metadata/Monsters/FaridunLeague/", StringComparison.Ordinal)) return null;
         if (!IsRecreatedMirage(player)) return null;
-        int lvl = Math.Clamp(ResolveAreaLevel(player), 1, 100);
-        if (!_lifeScalingByLevel.Value.TryGetValue(lvl, out int moreLife) || moreLife <= 0) return null;
-        return new Dictionary<uint, int> { [MonsterModCatalog.EncounterLifeStat] = moreLife };
+
+        Dictionary<uint, int>? stats = null;
+
+        // Wish for Hindrance: monsters in Mirage are permanently Chilled & Hindered
+        var mods = Game.MapModsOf(player);
+        if (mods is not null)
+        {
+            if (mods.Get(Stat.MapMonstersAreChilled) > 0)
+            {
+                stats ??= new Dictionary<uint, int>(6);
+                stats[Stat.ActionSpeedMinusPct] = stats.GetValueOrDefault(Stat.ActionSpeedMinusPct) + 15;
+            }
+            if (mods.Get(Stat.MapMonstersAreHindered) > 0)
+            {
+                stats ??= new Dictionary<uint, int>(6);
+                stats[Stat.BaseMovementVelocityPlusPct] = stats.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct) - 30;
+            }
+        }
+
+        if (string.Equals(variety, WildBossId, StringComparison.OrdinalIgnoreCase))
+        {
+            bool empowered = false;
+            if (player.Instance is { } inst && _mirageRuns.TryGetValue(inst, out var run))
+            {
+                lock (run.Gate)
+                    empowered = run.RidanEmpoweredByWish || run.Wish?.ExtraStats.ContainsKey(Stat.MapContainsFaridunMiniboss) == true;
+            }
+            var ridanStats = BuildRidanMinibossSpawnStats(ResolveAreaLevel(player), _lifeScalingByLevel.Value, empowered);
+            if (stats is null) return ridanStats;
+            foreach (var (k, v) in ridanStats) stats[k] = stats.GetValueOrDefault(k) + v;
+            return stats;
+        }
+
+        if (variety.StartsWith("Metadata/Monsters/FaridunLeague/", StringComparison.Ordinal))
+        {
+            int lvl = Math.Clamp(ResolveAreaLevel(player), 1, 100);
+            if (_lifeScalingByLevel.Value.TryGetValue(lvl, out int moreLife) && moreLife > 0)
+            {
+                stats ??= new Dictionary<uint, int>(2);
+                stats[MonsterModCatalog.EncounterLifeStat] = moreLife;
+            }
+        }
+
+        return stats;
     }
 
     internal Task OnMonsterKilled(MonsterKill kill)
@@ -1648,20 +1721,56 @@ public sealed class MirageRestoredEngine : IDisposable
                 return HandleSourceGuardKilledAsync(kill.Player, instance, src, remainingGuards);
         }
 
-        // Branch 2: Recreated Mirage copy — killing an Astral Warden severs its anchor beam & pulls the Astral Chain
+        // Branch 2: Recreated Mirage copy — Astral Warden anchor break, Ridan miniboss kill, and Wish on-death triggers
         if (_mirageRuns.TryGetValue(instance, out var run))
         {
             MirageChainAnchor? matchedAnchor = null;
+            bool ridanSlainNow = false;
+            bool hasWishKillTriggers = false;
             lock (run.Gate)
             {
                 if (run.AnchorsByWardenId.TryGetValue(kill.Monster.ObjectId, out var a) && !a.Broken)
                     matchedAnchor = a;
+                if ((run.RidanMonsterId == kill.Monster.ObjectId
+                    || string.Equals(kill.Monster.VarietyId, WildBossId, StringComparison.OrdinalIgnoreCase))
+                    && !run.RidanSlain)
+                {
+                    run.RidanSlain = true;
+                    ridanSlainNow = true;
+                }
+                if (run.Wish is { } w
+                    && (w.ExtraStats.ContainsKey(Stat.MapMonsterChancePctToReviveOnDeath)
+                        || w.ExtraStats.ContainsKey(Stat.MapMonsterGoldenVolatileOnDeathChancePct)))
+                {
+                    hasWishKillTriggers = true;
+                }
             }
-            if (matchedAnchor is not null)
-                return BreakChainAnchorAsync(kill.Player, run, matchedAnchor, cfg);
+            if (matchedAnchor is not null || ridanSlainNow || hasWishKillTriggers)
+                return HandleMirageMonsterKilledAsync(kill.Player, run, kill, matchedAnchor, ridanSlainNow, hasWishKillTriggers, cfg);
         }
 
         return Task.CompletedTask;
+    }
+
+    async Task HandleMirageMonsterKilledAsync(
+        Player player,
+        MirageRunState run,
+        MonsterKill kill,
+        MirageChainAnchor? matchedAnchor,
+        bool ridanSlainNow,
+        bool hasWishKillTriggers,
+        MirageRestoredConfig cfg)
+    {
+        if (matchedAnchor is not null)
+            await BreakChainAnchorAsync(player, run, matchedAnchor, cfg);
+        if (ridanSlainNow)
+        {
+            await TellAsync(player, InGameText.L(
+                "Минибосс Ридан, Командир Афарудов, повержен!",
+                "Miniboss Ridan, Afarud Commander, has been defeated!"));
+        }
+        if (hasWishKillTriggers)
+            await HandleWishOnMonsterKilledAsync(player, run, kill, cfg);
     }
 
     internal void OnDrops(DropRoll roll)
@@ -1792,7 +1901,8 @@ public sealed class MirageRestoredEngine : IDisposable
         bool announce,
         bool[]? reach = null)
     {
-        var wishes = RollWishes(cfg.WishChoicesCount, rng);
+        var activeSigil = RollActiveSigil(rng);
+        var wishes = RollWishes(cfg, areaLevel, activeSigil, rng);
         var nativeChoices = NormalizeNativeWishChoices(wishes);
         var varashtaPos = FindSpacedMainMapCell(
             player.Layout, cx, cy,
@@ -1841,6 +1951,7 @@ public sealed class MirageRestoredEngine : IDisposable
             st.PortalObjectId = 0;
             st.OfferedWishes = wishes;
             st.NativeChoices = nativeChoices;
+            st.ActiveSigil = activeSigil;
             st.SelectedWish = null;
             st.InitiatorActivated = false;
             st.VarashtaSpawned = false;
@@ -1860,6 +1971,7 @@ public sealed class MirageRestoredEngine : IDisposable
         instance.ContentState[ContentKeySource] = $"{cx},{cy}|{varashtaPos.X},{varashtaPos.Y}|{portalPos.X},{portalPos.Y}";
         instance.ContentState[ContentKeySourceGuards] = wardenIds.Count.ToString(CultureInfo.InvariantCulture);
         instance.ContentState[ContentKeySourceFreed] = "0";
+        instance.ContentState[ContentKeySourceSigil] = ((byte)activeSigil).ToString(CultureInfo.InvariantCulture);
         instance.ContentState.TryRemove(ContentKeySourceComplete, out _);
         instance.ContentState.TryRemove(ContentKeySourceTold, out _);
 
@@ -2207,12 +2319,19 @@ public sealed class MirageRestoredEngine : IDisposable
             // 4. Play verified entrance shockwave.ao cleanly once per entering player (if registered in client.db & live viewers)
             await TryPlayMirageEntryShockwaveAsync(player, run);
 
+            // 4b. Ensure Nameless Seer is spawned for entering/re-entering players if already summoned, and apply initial wish buffs
+            await EnsureNamelessSeerSpawnedForPlayerAsync(player, instance, run);
+            RefreshMirageWishBuffs(player, run);
+
             // 5. Compact 1-line Mirage entry chat (no multi-line spam)
             if (run.Wish is { } w)
             {
+                var sigilInfo = GetSigilInfo(run.EffectiveSigil);
+                string sigilRu = sigilInfo is not null ? $" · {sigilInfo.NameRu}" : "";
+                string sigilEn = sigilInfo is not null ? $" · {sigilInfo.NameEn}" : "";
                 await TellAsync(player, InGameText.L(
-                    $"Мираж: {w.NameRu} · Цепи: {run.BrokenChains}/{Math.Max(1, run.TotalChains)} · Возврат к порталу: T",
-                    $"Mirage: {w.NameEn} · Chains: {run.BrokenChains}/{Math.Max(1, run.TotalChains)} · Return skill: T"));
+                    $"Мираж: {w.NameRu}{sigilRu} · Цепи: {run.BrokenChains}/{Math.Max(1, run.TotalChains)} · Возврат к порталу: T",
+                    $"Mirage: {w.NameEn}{sigilEn} · Chains: {run.BrokenChains}/{Math.Max(1, run.TotalChains)} · Return skill: T"));
             }
         }
     }
@@ -2277,11 +2396,20 @@ public sealed class MirageRestoredEngine : IDisposable
             }
             if (instance.ContentState.TryGetValue(ContentKeyRealmDone, out var doneFlag) && doneFlag == "1")
                 bound.CompletionRewarded = true;
+            if (instance.ContentState.TryGetValue(ContentKeyRealmSigil, out var sigilFlag)
+                && byte.TryParse(sigilFlag, NumberStyles.Integer, CultureInfo.InvariantCulture, out byte parsedSigil)
+                && parsedSigil is >= 1 and <= 3)
+            {
+                bound.ActiveSigil = (MirageDjinnSigil)parsedSigil;
+                bound.EffectiveSigil = ResolveEffectiveSigil(bound.Wish, bound.ActiveSigil);
+            }
         }
         else if (bound.ReturnAreaHash != 0 && bound.ReturnInstanceNumber != 0)
         {
             instance.ContentState[ContentKeyRealmReturn] =
                 $"{bound.ReturnAreaHash},{bound.ReturnInstanceNumber},{bound.ReturnX},{bound.ReturnY}";
+            if (bound.EffectiveSigil != MirageDjinnSigil.None)
+                instance.ContentState[ContentKeyRealmSigil] = ((byte)bound.EffectiveSigil).ToString(CultureInfo.InvariantCulture);
         }
 
         _mirageRuns.AddOrUpdate(instance, bound);
@@ -2409,9 +2537,9 @@ public sealed class MirageRestoredEngine : IDisposable
                 }
             }
 
-            // On the final chain, also spawn Ridan, Afarud Commander nearby (canonical Restored Maraketh / Black Barya boss)
+            // On the final chain, roll/spawn miniboss Ridan, Afarud Commander & elite guard (100% under Wish for Rust, else RidanBossChancePct)
             if (i == chainCount - 1)
-                await TrySpawnSingleMonsterAsync(player, WildBossId, level, MonsterRarity.Unique, cx + 4, cy + 4, reach);
+                await SpawnRidanMinibossAsync(player, run, cfg, cx, cy, level, reach, rng);
 
             await SpawnAfarudPackAtAsync(player, cx, cy, level, rng, reach);
 
@@ -2419,7 +2547,7 @@ public sealed class MirageRestoredEngine : IDisposable
         }
         lock (run.Gate) run.TotalChains = placedChains;
 
-        // 3. Place Fountain of Wealth (always 1 inside Mirage, boosted by Wish for Gold)
+        // 3. Place Fountain of Wealth (always 1 inside Mirage, boosted by Wish for Gold / Prosperity)
         var fountainSpot = PickMainMapSpot(player.Layout, area, placedSpots, rng, preferNearSpawn: false, reach: reach);
         if (fountainSpot is var (fx, fy))
         {
@@ -2437,9 +2565,9 @@ public sealed class MirageRestoredEngine : IDisposable
                 interactionFlags: 1, "Mirage Fountain of Wealth");
         }
 
-        // 4. Place configurable Zarokh Anomaly Spawners (0..30, default 8) on reachable main-map spots;
+        // 4. Place configurable Zarokh Anomaly Spawners (scaled by Wish for Meddling and Sigil of Ruzhan);
         //    woken automatically by proximity (~25 cells) in AreaTick (with click fallback preserved).
-        int anomalyTarget = Math.Clamp(cfg.ZarokhAnomaliesCount, MirageRestoredConfig.MinZarokhAnomaliesCount, MirageRestoredConfig.MaxZarokhAnomaliesCount);
+        int anomalyTarget = ComputeEffectiveAnomalyCount(cfg, run);
         int placedAnomalies = 0;
         for (int z = 0; z < anomalyTarget; z++)
         {
@@ -2484,7 +2612,10 @@ public sealed class MirageRestoredEngine : IDisposable
             await SpawnAfarudPackAtAsync(player, ax, ay, level, rng, reach);
         }
 
-        _log($"[mirage] {player.Layout.Id} (lv{level}): recreated Mirage populated (chains={placedChains}, beams={(canSpawnBeam ? placedChains * 3 : 0)}, anomalies={placedAnomalies}, return=({returnPos.X},{returnPos.Y}))");
+        // 6. Populate Wish 2.0 area extras (Oasis ground patches, AtlasUber risk packs, Faridun Frog packs, Standalone Atlas bosses, enhanced Fountain)
+        await PopulateWishExtrasAsync(player, area, run, cfg, placedSpots, reach, level, rng);
+
+        _log($"[mirage] {player.Layout.Id} (lv{level}): recreated Mirage populated (chains={placedChains}, beams={(canSpawnBeam ? placedChains * 3 : 0)}, anomalies={placedAnomalies}, sigil={run.EffectiveSigil}, ridan={run.RidanSpawned}, return=({returnPos.X},{returnPos.Y}))");
     }
 
     async Task SpawnMirageReturnPortalAsync(Player player, uint portalId, int x, int y, ushort destAreaHash)
@@ -2737,8 +2868,8 @@ public sealed class MirageRestoredEngine : IDisposable
             }
         }
 
-        string wishAudioId = WishAudioByWishId.TryGetValue(chosen.Id, out var specific) && ResolveTextAudioRow(specific).HasValue
-            ? specific
+        string wishAudioId = !string.IsNullOrEmpty(chosen.AudioId) && ResolveTextAudioRow(chosen.AudioId).HasValue
+            ? chosen.AudioId
             : AudioVarashtaWishGenericId;
 
         for (int i = 0; i < targets.Count; i++)
@@ -2879,12 +3010,14 @@ public sealed class MirageRestoredEngine : IDisposable
         }
 
         MirageWishDefinition? wish;
+        MirageDjinnSigil activeSigil;
         int px, py, vx, vy;
         byte areaLevel;
         List<MirageWishDefinition> nativeChoices;
         lock (st.Gate)
         {
             wish = st.SelectedWish;
+            activeSigil = st.ActiveSigil;
             px = st.PortalX;
             py = st.PortalY;
             vx = st.VarashtaX;
@@ -3014,7 +3147,8 @@ public sealed class MirageRestoredEngine : IDisposable
                 areaLevel,
                 wish,
                 Environment.TickCount64,
-                sourceInstance);
+                sourceInstance,
+                activeSigil);
             if (!string.IsNullOrEmpty(charKey))
                 _pendingHandoffs[charKey] = handoff;
 
@@ -3030,7 +3164,9 @@ public sealed class MirageRestoredEngine : IDisposable
                     if (!r.Ok && !string.IsNullOrEmpty(charKey))
                         _pendingHandoffs.TryRemove(charKey, out _);
                     CompleteInFlight(instId);
-                });
+                },
+                activeSigil: activeSigil,
+                rng: new Random(unchecked((int)player.Seed ^ 0x57495348)));
 
             _ = player.Connection.Ended.Task.ContinueWith(_ => CompleteInFlight(0), TaskScheduler.Default);
             _ = Task.Delay(CoOpEntryWaitTimeoutMs).ContinueWith(_ => CompleteInFlight(0), TaskScheduler.Default);
@@ -3568,6 +3704,36 @@ public sealed class MirageRestoredEngine : IDisposable
                     spawner, cacheId, spec, cachePos.X, cachePos.Y,
                     $"Mirage reward cache #{i + 1} ({spec.ChestId})");
             }
+
+            // P5.6 Special Encounters & Pinnacle Boss on final Astral Chain completion
+            if (allComplete && wish is not null && inst is not null)
+            {
+                var rng = Game.AreaRng(spawner);
+                var arrival = ResolveArrivalCell(spawner.Layout);
+                var reach = ComputeReachable(spawner.Layout, arrival);
+                byte level = run.AreaLevel > 0 ? run.AreaLevel : (byte)Math.Clamp(ResolveAreaLevel(spawner), 1, 100);
+
+                if (cfg.EnableSpecialEncounters && wish.ExtraStats.ContainsKey(Stat.FaridunSpawnNamelessSeerOnBreakingChain))
+                {
+                    await SpawnNamelessSeerForRunAsync(spawner, inst, run, chainX, chainY, usedSpots, reach, rng);
+                    lock (run.Gate)
+                    {
+                        if (run.SeerSpawned) usedSpots.Add((run.SeerX, run.SeerY));
+                    }
+                }
+
+                if (cfg.EnableSpecialEncounters && wish.ExtraStats.ContainsKey(Stat.FaridunSpawnReflectingMistOnBreakingChain))
+                {
+                    await SpawnReflectingMistForRunAsync(spawner, inst, run, chainX, chainY, usedSpots, reach, rng);
+                    lock (run.Gate)
+                    {
+                        if (run.ReflectingMistSpawned) usedSpots.Add((run.ReflectingMistX, run.ReflectingMistY));
+                    }
+                }
+
+                if (wish.ExtraStats.ContainsKey(Stat.MapBossSpawnStandalonePinnacle))
+                    await TrySpawnWishTerrorBossAsync(spawner, run, chainX, chainY, level, rng);
+            }
         }
 
         // Remove the broken FaridunAstralChain + anchors (0x01a8 DestroyObject + 0x02bd RemoveObject) so the active chain
@@ -3720,6 +3886,7 @@ public sealed class MirageRestoredEngine : IDisposable
         int fx, fy;
         byte areaLevel;
         bool goldWish;
+        bool enhancedFountain;
         lock (run.Gate)
         {
             if (run.FountainUsed) return true;
@@ -3727,6 +3894,7 @@ public sealed class MirageRestoredEngine : IDisposable
             fy = run.FountainY;
             areaLevel = run.AreaLevel > 0 ? run.AreaLevel : (byte)Math.Clamp(ResolveAreaLevel(player), 1, 100);
             goldWish = string.Equals(run.Wish?.BonusCacheKind, "gold", StringComparison.Ordinal);
+            enhancedFountain = run.EnhancedGoldFountain || run.Wish?.ExtraStats.ContainsKey(Stat.MapContainsGoldFountain) == true;
         }
 
         if (!Game.TryBeginObjectWalk(player, requestedAt, fx, fy, ObjectInteractReach, out var walk))
@@ -3763,8 +3931,8 @@ public sealed class MirageRestoredEngine : IDisposable
 
             if (items.ById(ItemDrops.GoldId) is { Supported: true } goldType)
             {
-                int piles = goldWish ? 7 : 4;
-                double mult = cfg.RewardMultiplier * (goldWish ? 2.0 : 1.0);
+                int piles = enhancedFountain ? 9 : (goldWish ? 7 : 4);
+                double mult = cfg.RewardMultiplier * (enhancedFountain ? 2.5 : (goldWish ? 2.0 : 1.0));
                 for (int i = 0; i < piles; i++)
                 {
                     ushort amt = (ushort)Math.Clamp((int)Math.Round(rng.Next(areaLevel * 18, areaLevel * 36 + 1) * mult), 1, Math.Max(1, (int)goldType.MaxStack));
@@ -3774,6 +3942,21 @@ public sealed class MirageRestoredEngine : IDisposable
                     uint id = instance.Ground.Add(ground, player, shared: true);
                     if (id != 0)
                         await Game.SendGroundItem(player, id, ground, $"Fountain of Wealth ({amt} gold)", justDropped: true);
+                }
+            }
+
+            if (enhancedFountain)
+            {
+                // Wish for Prosperity: unleash Opulent Volatiles around the Fountain of Wealth
+                int volatileCount = rng.Next(3, 5);
+                for (int v = 0; v < volatileCount; v++)
+                {
+                    var vSpot = FindNearbyWalkable(player.Layout, fx, fy, rng.Next(-6, 7), rng.Next(-6, 7));
+                    uint vid = await TrySpawnSingleMonsterAsync(player, GoldenVolatileMonsterId, areaLevel, MonsterRarity.Normal, vSpot.X, vSpot.Y);
+                    if (vid != 0)
+                    {
+                        lock (run.Gate) run.VolatileMonsterIds.Add(vid);
+                    }
                 }
             }
         }
@@ -3856,12 +4039,24 @@ public sealed class MirageRestoredEngine : IDisposable
                 await SendMirageTextAudioAsync(recipients[i], 0, ZarokhNpcId, audioId, "0x01c7 Zarokh anomaly wakes");
         }
 
-        // Spawn validated FaridunWishZarokhMonsters1..3 pack from client.db
+        // Spawn validated FaridunWishZarokhMonsters1..3 pack from client.db (respecting Sigil of Navira Magic/Rare floor and tracking IDs for Kelari/Sigil drops)
         var rng = Game.AreaRng(player);
         string packId = ZarokhMonsterPackIds[rng.Next(ZarokhMonsterPackIds.Length)];
-        int spawned = await SpawnPackVarietiesAtAsync(player, packId, anomaly.X, anomaly.Y, areaLevel, packCount: rng.Next(4, 7), rng);
+        var anomalyIds = new List<uint>(8);
+        int spawned = await SpawnPackVarietiesAtAsync(
+            player, packId, anomaly.X, anomaly.Y, areaLevel, packCount: rng.Next(4, 7), rng,
+            raritySelector: (idx, r) => ComputeAnomalyMemberRarity(cfg, run, idx, r),
+            spawnedIds: anomalyIds);
         if (spawned == 0)
             await SpawnGuardPackAsync(player, anomaly.X, anomaly.Y, areaLevel, ChainWardenId, packSize: 4, rng);
+        if (anomalyIds.Count > 0)
+        {
+            lock (run.Gate)
+            {
+                for (int i = 0; i < anomalyIds.Count; i++)
+                    run.AnomalyMonsterIds.Add(anomalyIds[i]);
+            }
+        }
 
         // Roll configurable chance (ZarokhCacheChancePct, default 50%) to leave a validated MinorCache{Bronze|Silver|Gold}* chest
         double cacheChance = Math.Clamp(cfg.ZarokhCacheChancePct / 100.0, 0.0, 1.0);
@@ -3986,6 +4181,8 @@ public sealed class MirageRestoredEngine : IDisposable
         var player = roll.Player;
         var items = Game.ItemsFor(player);
         var uniques = Game.UniquesFor(player);
+        var rolls = Game.RollsFor(player);
+        var itemDrops = Game.DropsFor(player);
         var rng = Game.AreaRng(player);
         byte ilvl = (byte)Math.Clamp(roll.Monster.Level > 0 ? roll.Monster.Level : ResolveAreaLevel(player), 1, 100);
 
@@ -3996,11 +4193,24 @@ public sealed class MirageRestoredEngine : IDisposable
         bool canDropAfarud = cfg.AfarudUniqueDropMultiplier > 0.0 && IsAfarudUniqueSourceVariety(varietyId);
         bool canDropRestored = cfg.AfarudUniqueDropMultiplier > 0.0 && IsRestoredMarakethUniqueSourceVariety(varietyId);
 
-        if (!isUnique && !isRare && !canDropAfarud && !canDropRestored) return;
+        MirageRunState? activeRun = null;
+        bool ridanEmpowered = false;
+        if (player.Instance is { } dropInst && _mirageRuns.TryGetValue(dropInst, out var foundRun))
+        {
+            activeRun = foundRun;
+            lock (foundRun.Gate)
+                ridanEmpowered = foundRun.RidanEmpoweredByWish || foundRun.Wish?.ExtraStats.ContainsKey(Stat.MapContainsFaridunMiniboss) == true;
+        }
+
+        if (!isUnique && !isRare && !canDropAfarud && !canDropRestored && activeRun is null) return;
 
         roll.AddPlacing(drops =>
         {
             if (_disposed != 0 || roll.Cancel || roll.Quantity <= 0) return;
+
+            // P5.6 Wishes 2.0 drop transformations (Quality Gems, Scroll->Currency, Jewellery->Jewels, +100% Maps, Opulent Volatiles, Sigil Anomaly Gold/Coins)
+            if (activeRun is not null)
+                ApplyWishDropTransformationsAndSigilDrops(roll, activeRun, cfg, items, rolls, uniques, itemDrops, ilvl, rng, drops);
 
             // Roll 5 canonical Afarud uniques from Afarud packs/monsters inside Mirage
             if (canDropAfarud)
@@ -4015,11 +4225,16 @@ public sealed class MirageRestoredEngine : IDisposable
                 }
             }
 
-            // Roll 5 canonical Restored Maraketh uniques from Astral monsters / Chain Wardens / Ridan
-            if (canDropRestored)
+            // Miniboss Ridan: elevated Restored Maraketh unique + signature Coin of Skill/Restoration/Desecration drops
+            if (isFaridunBoss)
             {
+                RollRidanMinibossDrops(items, uniques, cfg, ridanEmpowered, ilvl, rng, drops);
+            }
+            else if (canDropRestored)
+            {
+                // Roll 5 canonical Restored Maraketh uniques from Astral monsters / Chain Wardens
                 double chance = Math.Clamp(
-                    ComputeAfarudUniqueBaseChance(roll.Monster.Rarity, isRidan: isFaridunBoss) * cfg.AfarudUniqueDropMultiplier * cfg.RewardMultiplier,
+                    ComputeAfarudUniqueBaseChance(roll.Monster.Rarity, isRidan: false) * cfg.AfarudUniqueDropMultiplier * cfg.RewardMultiplier,
                     0.0, 1.0);
                 if (chance >= 1.0 || rng.NextDouble() < chance)
                 {
@@ -4042,12 +4257,12 @@ public sealed class MirageRestoredEngine : IDisposable
                 if (roll.Monster.ObjectId != 0 && !_seenMirageBossKills.TryAdd(roll.Monster.ObjectId, 1))
                     return;
 
-                if (player.Instance is { } inst && _mirageRuns.TryGetValue(inst, out var run))
+                if (activeRun is not null)
                 {
-                    lock (run.Gate)
+                    lock (activeRun.Gate)
                     {
-                        if (run.BossKeyRolledOnBoss) return;
-                        run.BossKeyRolledOnBoss = true;
+                        if (activeRun.BossKeyRolledOnBoss) return;
+                        activeRun.BossKeyRolledOnBoss = true;
                     }
                 }
 
@@ -4070,25 +4285,13 @@ public sealed class MirageRestoredEngine : IDisposable
         var drops = new List<ItemDrops.Drop>();
         int rolls = Math.Clamp((int)Math.Round((isFinalCache ? 3 : 2) * cfg.RewardMultiplier), 1, 16);
 
-        // 1. Wish-specific reward guarantee on final cache
+        // 1. Wish-specific reward guarantee on final cache (Coins, Scarabs, Stacked Decks, Jewels, Maps, Unique Maps, Astrolabes, Gold, Fishing Rod)
         if (isFinalCache && wish is not null)
         {
-            if (!string.IsNullOrEmpty(wish.GuaranteedItemId)
-                && items.ById(wish.GuaranteedItemId) is { Supported: true } guaranteedType)
-            {
-                drops.Add(new ItemDrops.Drop(ItemCatalog.Create(guaranteedType) with { ItemLevel = areaLevel }, guaranteedType));
-            }
-            else if (string.Equals(wish.BonusCacheKind, "astrolabe", StringComparison.Ordinal))
-            {
-                if (PickRandomAstrolabe(items, rng) is { } astro)
-                    drops.Add(new ItemDrops.Drop(ItemCatalog.Create(astro) with { ItemLevel = areaLevel }, astro));
-            }
-            else if (string.Equals(wish.BonusCacheKind, "gold", StringComparison.Ordinal)
-                && items.ById(ItemDrops.GoldId) is { Supported: true } goldType)
-            {
-                ushort amount = (ushort)Math.Clamp((int)Math.Round(areaLevel * 40 * cfg.RewardMultiplier), 1, Math.Max(1, (int)goldType.MaxStack));
-                drops.Add(new ItemDrops.Drop(ItemCatalog.Create(goldType) with { StackSize = amount }, goldType));
-            }
+            var rollsCatalog = player is not null ? Game.RollsFor(player) : null;
+            var uniquesCatalog = player is not null ? Game.UniquesFor(player) : Game.Uniques;
+            var dropsCatalog = player is not null ? Game.DropsFor(player) : null;
+            AddWishSpecificCacheDrops(player, items, rollsCatalog, uniquesCatalog, dropsCatalog, cfg, wish, areaLevel, rng, drops);
         }
 
         // 2. Roll active Mirage currencies (5 Wish Coins, Djinn-Touched Vaal Orb, Crystallised Rancour, Astrolabes)
@@ -4677,19 +4880,23 @@ public sealed class MirageRestoredEngine : IDisposable
     internal static string FormatMirageRunStatus(MirageRunState activeRun, (int X, int Y)? playerPos, bool ru)
     {
         string wName;
+        MirageDjinnSigil sigil;
         int broken, total, rx, ry;
         lock (activeRun.Gate)
         {
             wName = ru ? activeRun.Wish?.NameRu ?? "—" : activeRun.Wish?.NameEn ?? "—";
+            sigil = activeRun.EffectiveSigil;
             broken = activeRun.BrokenChains;
             total = Math.Max(1, activeRun.TotalChains);
             rx = activeRun.ReturnPortalX;
             ry = activeRun.ReturnPortalY;
         }
+        var sigilInfo = GetSigilInfo(sigil);
+        string sigilPart = sigilInfo is null ? "" : (ru ? $" · {sigilInfo.NameRu}" : $" · {sigilInfo.NameEn}");
         string retLoc = FormatTargetLocation(playerPos, rx, ry, ru);
         return InGameText.L(ru,
-            $"Мираж активен · Желание: {wName} · Цепи: {broken}/{total} · Портал возврата: {retLoc} · Выход: /bs_mirage leave",
-            $"Inside Mirage · Wish: {wName} · Chains: {broken}/{total} · Return portal: {retLoc} · Exit: /bs_mirage leave");
+            $"Мираж активен · Желание: {wName}{sigilPart} · Цепи: {broken}/{total} · Портал возврата: {retLoc} · Выход: /bs_mirage leave",
+            $"Inside Mirage · Wish: {wName}{sigilPart} · Chains: {broken}/{total} · Return portal: {retLoc} · Exit: /bs_mirage leave");
     }
 
     internal static string FormatSourceStatus(SourceEncounterState st, MirageRestoredConfig cfg, (int X, int Y)? playerPos, bool ru)
@@ -4974,7 +5181,10 @@ public sealed class MirageRestoredEngine : IDisposable
             var packIdByRow = new Dictionary<int, string>();
             foreach (var row in mpTable)
             {
-                if (row.TextOrNull("Id") is { Length: > 0 } id && id.StartsWith("Faridun", StringComparison.OrdinalIgnoreCase))
+                if (row.TextOrNull("Id") is { Length: > 0 } id
+                    && (id.StartsWith("Faridun", StringComparison.OrdinalIgnoreCase)
+                        || id.StartsWith("AtlasUber", StringComparison.OrdinalIgnoreCase)
+                        || id.StartsWith("AllFlame", StringComparison.OrdinalIgnoreCase)))
                     packIdByRow[row.Index] = id;
             }
             var varietyIdByRow = new Dictionary<int, string>();
@@ -5012,6 +5222,75 @@ public sealed class MirageRestoredEngine : IDisposable
             }
         }
 
+        var rulesetRows = new Dictionary<string, byte>(StringComparer.Ordinal);
+        if (ClientTables.TableOrNull("Rulesets") is { } rsTable)
+        {
+            foreach (var row in rsTable)
+            {
+                if (row.Index >= 0 && row.Index <= byte.MaxValue && row.TextOrNull("Id") is { Length: > 0 } id)
+                    rulesetRows[id] = (byte)row.Index;
+            }
+        }
+
+        var wishSigilById = new Dictionary<string, int>(StringComparer.Ordinal);
+        if (ClientTables.TableOrNull("FaridunWishes") is { } fwTable)
+        {
+            foreach (var row in fwTable)
+            {
+                if (row.TextOrNull("Id") is { Length: > 0 } id)
+                    wishSigilById[id] = row.IntOrNull("__col13") ?? 0;
+            }
+        }
+
+        var buffTemplateIds = new HashSet<string>(StringComparer.Ordinal);
+        if (ClientTables.TableOrNull("BuffTemplates") is { } btTable)
+        {
+            foreach (var row in btTable)
+            {
+                if (row.TextOrNull("Id") is { Length: > 0 } id)
+                    buffTemplateIds.Add(id);
+            }
+        }
+
+        var groundEffectTypeIds = new HashSet<string>(StringComparer.Ordinal);
+        if (ClientTables.TableOrNull("GroundEffectTypes") is { } getTable)
+        {
+            foreach (var row in getTable)
+            {
+                if (row.TextOrNull("Id") is { Length: > 0 } id)
+                    groundEffectTypeIds.Add(id);
+            }
+        }
+
+        var clientStringIds = new HashSet<string>(StringComparer.Ordinal);
+        if (ClientTables.TableOrNull("ClientStrings") is { } csTable)
+        {
+            foreach (var row in csTable)
+            {
+                if (row.TextOrNull("Id") is { Length: > 0 } id)
+                    clientStringIds.Add(id);
+            }
+        }
+
+        var seerTalkRows = new HashSet<int>();
+        if (ClientTables.TableOrNull("NPCTalk") is { } talkTable)
+        {
+            var seerNpcRows = new HashSet<int>();
+            if (npcRows.TryGetValue(NamelessSeerPrimaryId, out ushort r1)) seerNpcRows.Add(r1);
+            if (npcRows.TryGetValue(NamelessSeerFallbackId, out ushort r2)) seerNpcRows.Add(r2);
+            foreach (var row in talkTable)
+            {
+                int npcKey = row.IntOrNull("NPCKey") ?? -1;
+                string? opt = row.TextOrNull("DialogueOption");
+                if (seerNpcRows.Contains(npcKey) && string.Equals(opt, "Choose Gift", StringComparison.OrdinalIgnoreCase))
+                    seerTalkRows.Add(row.Index);
+            }
+        }
+
+        StateMachineData? mistSm = null;
+        if (ClientTables.TableOrNull("object_types") is { Count: > 0 } otTable && otTable.First("type", ReflectingMistObjectId) is { } mistOtRow)
+            mistSm = ObjectTypes.StateMachine(mistOtRow, ObjectTypes.SharedStates());
+
         var built = new ClientRegisterCache(
             key,
             miscPaths,
@@ -5025,7 +5304,14 @@ public sealed class MirageRestoredEngine : IDisposable
             grantedEffectIds,
             portalVariations,
             packMembers,
-            townAndHideouts);
+            townAndHideouts,
+            rulesetRows,
+            wishSigilById,
+            buffTemplateIds,
+            groundEffectTypeIds,
+            clientStringIds,
+            seerTalkRows,
+            mistSm);
         _registerCache = built;
         return built;
     }
@@ -5062,6 +5348,37 @@ public sealed class MirageRestoredEngine : IDisposable
     public static bool IsTownOrHideoutArea(ushort areaHash) =>
         areaHash != 0 && GetRegisterCache().TownAndHideoutHashes.Contains(areaHash);
 
+    public static bool IsClientRegisteredBuffTemplate(string templateId) =>
+        !string.IsNullOrEmpty(templateId) && GetRegisterCache().BuffTemplateIds.Contains(templateId);
+
+    public static bool IsClientRegisteredGroundEffectType(string groundTypeId) =>
+        !string.IsNullOrEmpty(groundTypeId) && GetRegisterCache().GroundEffectTypeIds.Contains(groundTypeId);
+
+    public static bool IsClientRegisteredClientString(string clientStringId) =>
+        !string.IsNullOrEmpty(clientStringId) && GetRegisterCache().ClientStringIds.Contains(clientStringId);
+
+    public static bool TryGetFaridunWishSigilRow(string wishId, out int sigil) =>
+        GetRegisterCache().WishSigilById.TryGetValue(wishId, out sigil);
+
+    public static IReadOnlyList<string> ResolvePackIdsByPrefixes(IReadOnlyList<string> prefixes)
+    {
+        var cache = GetRegisterCache();
+        var list = new List<string>();
+        foreach (var (packId, members) in cache.MonsterPackMembers)
+        {
+            if (members.Length == 0) continue;
+            for (int i = 0; i < prefixes.Count; i++)
+            {
+                if (packId.StartsWith(prefixes[i], StringComparison.OrdinalIgnoreCase))
+                {
+                    list.Add(packId);
+                    break;
+                }
+            }
+        }
+        return list;
+    }
+
     public static string PickRandomMinorCacheChestId(Random rng)
     {
         double roll = rng.NextDouble();
@@ -5086,7 +5403,17 @@ public sealed class MirageRestoredEngine : IDisposable
         return list;
     }
 
-    async Task<int> SpawnPackVarietiesAtAsync(Player player, string packId, int cx, int cy, byte level, int packCount, Random rng, bool[]? reach = null)
+    async Task<int> SpawnPackVarietiesAtAsync(
+        Player player,
+        string packId,
+        int cx,
+        int cy,
+        byte level,
+        int packCount,
+        Random rng,
+        bool[]? reach = null,
+        Func<int, Random, MonsterRarity>? raritySelector = null,
+        List<uint>? spawnedIds = null)
     {
         var members = ResolveMonsterPackVarieties(packId);
         if (members.Count == 0) return 0;
@@ -5112,9 +5439,15 @@ public sealed class MirageRestoredEngine : IDisposable
             }
             int angle = (baseAngle + i * (360 / Math.Max(1, packCount)) + rng.Next(-20, 21) + 360) % 360;
             var pos = FindSpacedMainMapCell(player.Layout, cx, cy, minDist: 4, maxDist: 10, [(cx, cy)], minAvoidDist: 3, reach, angle);
-            var rarity = i == 0 ? MonsterRarity.Rare : (i <= 2 ? MonsterRarity.Magic : MonsterRarity.Normal);
-            if (await TrySpawnSingleMonsterAsync(player, varietyId, level, rarity, pos.X, pos.Y, reach) != 0)
+            var rarity = raritySelector is not null
+                ? raritySelector(i, rng)
+                : (i == 0 ? MonsterRarity.Rare : (i <= 2 ? MonsterRarity.Magic : MonsterRarity.Normal));
+            uint monsterId = await TrySpawnSingleMonsterAsync(player, varietyId, level, rarity, pos.X, pos.Y, reach);
+            if (monsterId != 0)
+            {
                 spawned++;
+                spawnedIds?.Add(monsterId);
+            }
         }
         return spawned;
     }
@@ -5191,8 +5524,15 @@ public sealed class MirageRestoredEngine : IDisposable
             {
                 "scarab" => WishCacheScarabsId,
                 "card" => WishCacheStackedDecksId,
+                "maps" => WishCacheMapsId,
+                "unique_map" => WishCacheUniqueMapId,
                 "astrolabe" => WishCacheMapsId,
+                "jewel_bronze" => DjinnJewelCacheBronzeId,
+                "jewel_silver" => DjinnJewelCacheSilverId,
+                "jewel_gold" => DjinnJewelCacheGoldId,
+                "unique_jewel" => WishCacheUniqueJewelId,
                 "unique" => WishCacheUniqueJewelId,
+                "fishes" => WishCacheUniqueWeaponId,
                 "gold" => DjinnJewelCacheGoldId,
                 _ => RewardCacheChestId,
             };

@@ -193,7 +193,7 @@ public sealed class ChallengesEngine : IDisposable
             bool ru = InGameText.IsRu;
             foreach (var (ch, pending, autoMtx) in challenges)
             {
-                await _cosmeticsDrops.NotifyCollectionAsync(player, autoMtx).ConfigureAwait(false);
+                await _cosmeticsDrops.NotifyCollectionAsync(player, autoMtx);
                 var grantedMtxNames = autoMtx.Select(e => e.Name).ToList();
                 string chTitle = ru ? ch.TitleRu : (!string.IsNullOrWhiteSpace(ch.TitleEn) ? ch.TitleEn : ch.Id);
                 string rewardHint = "";
@@ -210,18 +210,18 @@ public sealed class ChallengesEngine : IDisposable
                 {
                     await Program.PlayerOf(player).Tell(InGameText.L(ru,
                         $"[Достижение] Выполнено: «{chTitle}» (+{ch.Points} очк.)!{rewardHint}",
-                        $"[Challenge] Completed: \"{chTitle}\" (+{ch.Points} pts)!{rewardHint}")).ConfigureAwait(false);
+                        $"[Challenge] Completed: \"{chTitle}\" (+{ch.Points} pts)!{rewardHint}"));
                 }
 
                 if (announceGlobally)
                     await BroadcastExceptAsync(player, InGameText.L(ru,
                         $"[Достижение] {charName} выполнил(а) «{chTitle}» ({ch.Difficulty.ToUpperInvariant()}, +{ch.Points} очк.)!",
-                        $"[Challenge] {charName} completed \"{chTitle}\" ({ch.Difficulty.ToUpperInvariant()}, +{ch.Points} pts)!")).ConfigureAwait(false);
+                        $"[Challenge] {charName} completed \"{chTitle}\" ({ch.Difficulty.ToUpperInvariant()}, +{ch.Points} pts)!"));
             }
 
             foreach (var (ms, pending, autoMtx) in milestones)
             {
-                await _cosmeticsDrops.NotifyCollectionAsync(player, autoMtx).ConfigureAwait(false);
+                await _cosmeticsDrops.NotifyCollectionAsync(player, autoMtx);
                 var grantedMtxNames = autoMtx.Select(e => e.Name).ToList();
                 string msTitle = ru ? ms.TitleRu : (!string.IsNullOrWhiteSpace(ms.TitleEn) ? ms.TitleEn : ms.Id);
                 string rewardHint = "";
@@ -238,13 +238,13 @@ public sealed class ChallengesEngine : IDisposable
                 {
                     await Program.PlayerOf(player).Tell(InGameText.L(ru,
                         $"[Веха] Открыта веха «{msTitle}»!{rewardHint}",
-                        $"[Milestone] Unlocked milestone \"{msTitle}\"!{rewardHint}")).ConfigureAwait(false);
+                        $"[Milestone] Unlocked milestone \"{msTitle}\"!{rewardHint}"));
                 }
 
                 if (announceGlobally)
                     await BroadcastExceptAsync(player, InGameText.L(ru,
                         $"[Веха] {charName} открыл(а) веху «{msTitle}»!",
-                        $"[Milestone] {charName} unlocked milestone \"{msTitle}\"!")).ConfigureAwait(false);
+                        $"[Milestone] {charName} unlocked milestone \"{msTitle}\"!"));
             }
         }
         catch (Exception ex)
@@ -258,7 +258,7 @@ public sealed class ChallengesEngine : IDisposable
         foreach (var peer in Program.InGame.Keys.ToList())
         {
             if (ReferenceEquals(peer, origin) || peer.Closed || !peer.Connection.PlayerSent) continue;
-            try { await Program.PlayerOf(peer).Tell(message).ConfigureAwait(false); }
+            try { await Program.PlayerOf(peer).Tell(message); }
             catch { }
         }
     }
@@ -611,7 +611,7 @@ public sealed class ChallengesEngine : IDisposable
             }
         }
 
-        await _cosmeticsDrops.NotifyCollectionAsync(player, unlocked).ConfigureAwait(false);
+        await _cosmeticsDrops.NotifyCollectionAsync(player, unlocked);
         grantedSummary.AddRange(unlocked.Select(e => $"MTX: {e.Name}"));
         if (totalGoldGranted > 0) grantedSummary.Add($"{totalGoldGranted:N0} Gold");
 
@@ -628,12 +628,12 @@ public sealed class ChallengesEngine : IDisposable
                             inv.NextRevision(PlayerInventories.MainInventory),
                             change.RemovedIds,
                             change.AddedItems),
-                        "0x00bf challenge reward").ConfigureAwait(false);
+                        "0x00bf challenge reward");
                 }
                 if (totalGoldGranted > 0)
-                    await Program.Send(player, InstanceEntities.Gold(stash.Gold), "balance-studio: challenge gold").ConfigureAwait(false);
+                    await Program.Send(player, InstanceEntities.Gold(stash.Gold), "balance-studio: challenge gold");
                 if (inventoryChanges.Count > 0)
-                    await GameEvents.RunInventoryChanged(player, PlayerInventories.MainInventory).ConfigureAwait(false);
+                    await GameEvents.RunInventoryChanged(player, PlayerInventories.MainInventory);
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
         }

@@ -137,7 +137,7 @@ public sealed class AutoLevelGemsEngine : IDisposable
             async (player, args) =>
             {
                 string reply = ExecuteGemCapCommand(player, args);
-                await Program.PlayerOf(player).Tell(reply).ConfigureAwait(false);
+                await Program.PlayerOf(player).Tell(reply);
             }));
 
         _subs.Add(GameEvents.Command(ownerId, "bs_gemlock",
@@ -145,7 +145,7 @@ public sealed class AutoLevelGemsEngine : IDisposable
             async (player, args) =>
             {
                 string reply = ExecuteGemCapCommand(player, args);
-                await Program.PlayerOf(player).Tell(reply).ConfigureAwait(false);
+                await Program.PlayerOf(player).Tell(reply);
             }));
 
         _subs.Add(GameEvents.Command(ownerId, "bs_autolevel",
@@ -153,7 +153,7 @@ public sealed class AutoLevelGemsEngine : IDisposable
             async (player, args) =>
             {
                 string reply = ExecuteAutoLevelCommand(player, args);
-                await Program.PlayerOf(player).Tell(reply).ConfigureAwait(false);
+                await Program.PlayerOf(player).Tell(reply);
             }));
     }
 

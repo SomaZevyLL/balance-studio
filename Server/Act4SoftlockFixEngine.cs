@@ -192,7 +192,7 @@ public sealed class Act4SoftlockFixEngine : IDisposable
         if (string.Equals(areaId, GrandArenaAreaId, StringComparison.OrdinalIgnoreCase))
         {
             if (!GrandArenaEnabled) return;
-            await RepairGrandArenaTransitionsForPlayerAsync(player).ConfigureAwait(false);
+            await RepairGrandArenaTransitionsForPlayerAsync(player);
             return;
         }
 
@@ -249,7 +249,7 @@ public sealed class Act4SoftlockFixEngine : IDisposable
         bool recreatedAny = false;
         try
         {
-            recreatedAny = await RecreateAscentPortalForPlayerAsync(player).ConfigureAwait(false);
+            recreatedAny = await RecreateAscentPortalForPlayerAsync(player);
         }
         finally
         {
@@ -277,7 +277,7 @@ public sealed class Act4SoftlockFixEngine : IDisposable
                     player,
                     id,
                     updated,
-                    $"balance-studio: Act 4 Grand Arena door 0x{id:x} opened").ConfigureAwait(false);
+                    $"balance-studio: Act 4 Grand Arena door 0x{id:x} opened");
             }
         }
         if (repaired > 0)
@@ -297,7 +297,7 @@ public sealed class Act4SoftlockFixEngine : IDisposable
                 player,
                 id,
                 openPortal,
-                $"balance-studio: Act 4 Ascent Oriath Portal 0x{id:x} live respawn").ConfigureAwait(false);
+                $"balance-studio: Act 4 Ascent Oriath Portal 0x{id:x} live respawn");
             if (sent) any = true;
         }
         if (any)
@@ -318,7 +318,7 @@ public sealed class Act4SoftlockFixEngine : IDisposable
         Program.ViewOf.Value = player;
         try
         {
-            await Game.TrySendWorldRemoval(player, id, $"0x02bd remove transition 0x{id:x} ({reason})").ConfigureAwait(false);
+            await Game.TrySendWorldRemoval(player, id, $"0x02bd remove transition 0x{id:x} ({reason})");
             bool created = await Game.SendWorldCreate(
                 player,
                 id,
@@ -328,7 +328,7 @@ public sealed class Act4SoftlockFixEngine : IDisposable
                     global::VaalSideAreas.TransitionBlob(player, transition)),
                 $"0x02bb create transition 0x{id:x} ({reason})",
                 wake: true,
-                awaitBirth: false).ConfigureAwait(false);
+                awaitBirth: false);
             if (created)
             {
                 lock (player.Connection.ShownTransitions)

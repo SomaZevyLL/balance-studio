@@ -43,29 +43,32 @@ public sealed partial class CampaignProgressionEngine : IDisposable
 
     internal bool IsRegistered { get; private set; }
 
+    readonly List<IDisposable> _subs = [];
+
     public void Register(string ownerId)
     {
+        if (Volatile.Read(ref _disposed) != 0) return;
         IsRegistered = true;
         _ownerId = ownerId;
         _state.DifficultyChanged += SyncAll;
         _state.FastCampaignChanged += SyncFastCampaign;
         _state.V14Changed += SyncAll;
-        GameEvents.Experience.Add(ownerId, OnExperience);
+        _subs.Add(GameEvents.Experience.Add(ownerId, OnExperience));
         SyncFastCampaign();
-        GameEvents.Drops.Add(ownerId, OnDrops);
-        GameEvents.PlayerStatSources.Add(ownerId, new HookGuard("campaign.PlayerStatSources", _log).Stats(OnPlayerStatSources));
-        GameEvents.DeathPenaltyPct.Add(ownerId, OnDeathPenaltyPct);
-        GameEvents.CharacterCreated.Add(ownerId, OnCharacterCreated);
-        GameEvents.PlayerEntered.Add(ownerId, OnPlayerEntered);
-        GameEvents.MapCompleted.Add(ownerId, OnMapCompleted);
+        _subs.Add(GameEvents.Drops.Add(ownerId, OnDrops));
+        _subs.Add(GameEvents.PlayerStatSources.Add(ownerId, new HookGuard("campaign.PlayerStatSources", _log).Stats(OnPlayerStatSources)));
+        _subs.Add(GameEvents.DeathPenaltyPct.Add(ownerId, OnDeathPenaltyPct));
+        _subs.Add(GameEvents.CharacterCreated.Add(ownerId, OnCharacterCreated));
+        _subs.Add(GameEvents.PlayerEntered.Add(ownerId, OnPlayerEntered));
+        _subs.Add(GameEvents.MapCompleted.Add(ownerId, OnMapCompleted));
         var objectiveGuard = new HookGuard("campaign.MapObjectiveCompleted", _log);
-        GameEvents.MapObjectiveCompleted.Add(ownerId, async (player, objective) =>
+        _subs.Add(GameEvents.MapObjectiveCompleted.Add(ownerId, async (player, objective) =>
         {
             try { await OnMapObjectiveCompleted(player, objective); }
             catch (Exception ex) { objectiveGuard.Report(ex); }
-        });
-        GameEvents.Kill.Add(ownerId, new HookGuard("campaign.Kill", _log).Wrap<KillContext>(OnKill));
-        GameEvents.CharacterAtRest.Add(ownerId, OnCharacterAtRest);
+        }));
+        _subs.Add(GameEvents.Kill.Add(ownerId, new HookGuard("campaign.Kill", _log).Wrap<KillContext>(OnKill)));
+        _subs.Add(GameEvents.CharacterAtRest.Add(ownerId, OnCharacterAtRest));
         _paragonTimer = new Timer(_ => FlushParagon(), null, 5000, 5000);
         SyncAll();
     }
@@ -137,9 +140,9 @@ public sealed partial class CampaignProgressionEngine : IDisposable
                 // Balance Studio may be listed in only some of the running leagues.
                 if (!GameEvents.Experience.Subscribers(player).Any(h => h.Owner == _ownerId)) continue;
                 if (progression)
-                    await SyncPlayerProgressionAsync(player, grantWaypoints: false).ConfigureAwait(false);
+                    await SyncPlayerProgressionAsync(player, grantWaypoints: false);
                 Game.InvalidatePlayerStatSources(player);
-                await Game.SendPlayerStatSnapshot(player, () => Game.PlayerStatsOffFrames(player), null).ConfigureAwait(false);
+                await Game.SendPlayerStatSnapshot(player, () => Game.PlayerStatsOffFrames(player), null);
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
             catch (Exception ex)
@@ -285,20 +288,20 @@ public sealed partial class CampaignProgressionEngine : IDisposable
     async Task OnPlayerEntered(Player player)
     {
         if (Volatile.Read(ref _disposed) != 0) return;
-        await RefreshFastCampaignAreaAsync(player).ConfigureAwait(false);
-        await SyncPlayerProgressionAsync(player, grantWaypoints: true).ConfigureAwait(false);
+        await RefreshFastCampaignAreaAsync(player);
+        await SyncPlayerProgressionAsync(player, grantWaypoints: true);
     }
 
     async Task OnMapCompleted(Player player)
     {
         if (Volatile.Read(ref _disposed) != 0) return;
-        await SyncAtlasBonusPointsAsync(player).ConfigureAwait(false);
+        await SyncAtlasBonusPointsAsync(player);
     }
 
     async Task OnMapObjectiveCompleted(Player player, string _)
     {
         if (Volatile.Read(ref _disposed) != 0) return;
-        await SyncAtlasBonusPointsAsync(player).ConfigureAwait(false);
+        await SyncAtlasBonusPointsAsync(player);
     }
 
     async Task SyncPlayerProgressionAsync(Player player, bool grantWaypoints)
@@ -313,7 +316,7 @@ public sealed partial class CampaignProgressionEngine : IDisposable
                 var wpAreas = SkipCampaignService.ResolveAllCampaignWaypoints()
                     .Where(id => IsActAreaId(id) || id == WaypointCatalog.LabyrinthPlaza).ToList();
                 if (wpAreas.Count > 0)
-                    await Program.WorldOf(Program.PlayerOf(player)).GrantWaypointsAsync(wpAreas, "balance-studio campaign waypoints").ConfigureAwait(false);
+                    await Program.WorldOf(Program.PlayerOf(player)).GrantWaypointsAsync(wpAreas, "balance-studio campaign waypoints");
             }
             catch (Exception ex)
             {
@@ -321,9 +324,9 @@ public sealed partial class CampaignProgressionEngine : IDisposable
             }
         }
 
-        await SyncCharacterRefundPointsAsync(player, camp).ConfigureAwait(false);
-        await SyncCharacterPassivePointsAsync(player).ConfigureAwait(false);
-        await SyncAtlasBonusPointsAsync(player).ConfigureAwait(false);
+        await SyncCharacterRefundPointsAsync(player, camp);
+        await SyncCharacterPassivePointsAsync(player);
+        await SyncAtlasBonusPointsAsync(player);
     }
 
     async Task SyncCharacterRefundPointsAsync(Player player, CampaignProgressionConfig camp)
@@ -342,7 +345,7 @@ public sealed partial class CampaignProgressionEngine : IDisposable
         if (delta <= 0) return;
 
         ushort nextRefund = (ushort)Math.Clamp(world.RefundPoints + delta, 0, ushort.MaxValue);
-        await world.SetRefundPointsAsync(nextRefund).ConfigureAwait(false);
+        await world.SetRefundPointsAsync(nextRefund);
         SaveJson(charData, RefundBonusKey, new RefundBonusState(wantNewChar, wantFlat));
     }
 
@@ -404,7 +407,7 @@ public sealed partial class CampaignProgressionEngine : IDisposable
         CharacterSaves.SetExtraPassivePoints(charName, nextExtra);
         character.ExtraPassivePoints = nextExtra;
         SaveJson(charData, PassiveBonusKey, new PassiveBonusState(granted));
-        await Game.SendPassives(player).ConfigureAwait(false);
+        await Game.SendPassives(player);
     }
 
     // Mirrors AdjustPassiveBonus: never withdraw already-allocated Atlas points, and persist the
@@ -460,7 +463,7 @@ public sealed partial class CampaignProgressionEngine : IDisposable
         player.Character.AtlasPassivePoints = targetPoints;
         Game.SaveAccountAtlasPassives(player, player.Character.AtlasPassives, player.Character.AtlasPassivePoints);
         SaveJson(accountData, AtlasBonusKey, new AtlasBonusState(actualGranted));
-        await Game.SendAtlasSlots(player, "balance-studio atlas bonus").ConfigureAwait(false);
+        await Game.SendAtlasSlots(player, "balance-studio atlas bonus");
     }
 
     int ComputeExpectedAtlasPoints(Player player, ISavedData accountData, int previousBonus)
@@ -572,10 +575,10 @@ public sealed partial class CampaignProgressionEngine : IDisposable
             bool announce = pg.AnnounceLevelUp;
             ctx.Later(async () =>
             {
-                await SyncCharacterPassivePointsAsync(player).ConfigureAwait(false);
+                await SyncCharacterPassivePointsAsync(player);
                 SourceRevisionClock.Bump();
                 Game.InvalidatePlayerStatSources(player);
-                await Game.SendPlayerStatSnapshot(player, () => Game.PlayerStatsOffFrames(player), null).ConfigureAwait(false);
+                await Game.SendPlayerStatSnapshot(player, () => Game.PlayerStatsOffFrames(player), null);
                 if (announce)
                 {
                     bool ru = InGameText.IsRu;
@@ -586,7 +589,7 @@ public sealed partial class CampaignProgressionEngine : IDisposable
                         : "";
                     await Program.PlayerOf(player).Tell(InGameText.L(ru,
                         $"[Paragon] Уровень 100 (+{newParagon}) — Сверх-уровень {displayLevel}!{ptsNote}",
-                        $"[Paragon] Level 100 (+{newParagon}) — Paragon Level {displayLevel}!{ptsNote}")).ConfigureAwait(false);
+                        $"[Paragon] Level 100 (+{newParagon}) — Paragon Level {displayLevel}!{ptsNote}"));
                 }
             });
         }
@@ -755,6 +758,8 @@ public sealed partial class CampaignProgressionEngine : IDisposable
         _state.DifficultyChanged -= SyncAll;
         _state.FastCampaignChanged -= SyncFastCampaign;
         _state.V14Changed -= SyncAll;
+        foreach (var sub in _subs) { try { sub.Dispose(); } catch { } }
+        _subs.Clear();
         _paragonTimer?.Dispose();
         FlushParagon();
         SourceRevisionClock.Bump();

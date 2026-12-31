@@ -2088,6 +2088,8 @@ const leaguesHubMirrors = (() => {
       toggles.append(
         mkChk('enabled', mt.enabled || 'Restore Mirage encounter in maps'),
         mkChk('guaranteeOnMaps', mt.guaranteeOnMaps || '100% guarantee on maps'),
+        mkChk('enableExtendedWishes', mt.enableExtendedWishes || 'Wishes 2.0 (49 canonical wishes)'),
+        mkChk('enableSpecialEncounters', mt.enableSpecialEncounters || 'Special encounters (Nameless Seer & Reflecting Mist)'),
         mkChk('enableFaridunDaemon', mt.enableFaridunDaemon || 'Astral Daemon map boss'),
         mkChk('enableWishCoins', mt.enableWishCoins || 'Enable 5 CurrencyWish* coins')
       );
@@ -2098,6 +2100,8 @@ const leaguesHubMirrors = (() => {
         mkNum('baseChancePct', mt.baseChancePct || 'Map spawn chance, %', 0, 100, 1),
         mkNum('minAreaLevel', mt.minAreaLevel || 'Min map area level', 1, 100, 1),
         mkNum('wishChoicesCount', mt.wishChoicesCount || 'Wish choices (1-5)', 1, 5, 1),
+        mkNum('sigilWeightBonusPct', mt.sigilWeightBonusPct || 'Djinn sigil bonus (0-300%)', 0, 300, 5),
+        mkNum('ridanBossChancePct', mt.ridanBossChancePct || 'Ridan miniboss chance, %', 0, 100, 5),
         mkNum('astralChainCount', mt.astralChainCount || 'Astral chains (1-3)', 1, 3, 1),
         mkNum('zarokhAnomaliesCount', mt.zarokhAnomaliesCount || 'Zarokh anomalies (0-30)', 0, 30, 1),
         mkNum('zarokhCacheChancePct', mt.zarokhCacheChancePct || 'Zarokh cache chance, %', 0, 100, 5),

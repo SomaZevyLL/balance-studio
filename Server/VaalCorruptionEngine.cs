@@ -45,13 +45,22 @@ public sealed class VaalCorruptionEngine : IDisposable
         _log = log;
     }
 
+    readonly List<IDisposable> _subs = [];
+    int _disposed;
+
     public void Register(string ownerId)
     {
-        GameEvents.CurrencyUse.Add(ownerId, OnCurrencyUse);
-        GameEvents.GroundItemPreparing.Add(ownerId, OnGroundItemPreparing);
+        if (Volatile.Read(ref _disposed) != 0) return;
+        _subs.Add(GameEvents.CurrencyUse.Add(ownerId, OnCurrencyUse));
+        _subs.Add(GameEvents.GroundItemPreparing.Add(ownerId, OnGroundItemPreparing));
     }
 
-    public void Dispose() { }
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        foreach (var sub in _subs) { try { sub.Dispose(); } catch { } }
+        _subs.Clear();
+    }
 
     Task OnCurrencyUse(CurrencyUseContext ctx)
     {

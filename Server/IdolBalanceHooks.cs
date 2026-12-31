@@ -25,14 +25,17 @@ public sealed class IdolBalanceHooks : IDisposable
 
     internal bool IsRegistered { get; private set; }
 
+    readonly List<IDisposable> _subs = [];
+
     public void Register(string ownerId)
     {
+        if (Volatile.Read(ref _disposed) != 0) return;
         IsRegistered = true;
         _state.IdolsChanged += SyncRanges;
         SyncRanges();
-        GameEvents.GroundItemPreparing.Add(ownerId, OnGroundItemPreparing);
-        GameEvents.CurrencyCrafted.Add(ownerId, OnCurrencyCrafted);
-        GameEvents.MapOpening.Add(ownerId, OnMapOpening);
+        _subs.Add(GameEvents.GroundItemPreparing.Add(ownerId, OnGroundItemPreparing));
+        _subs.Add(GameEvents.CurrencyCrafted.Add(ownerId, OnCurrencyCrafted));
+        _subs.Add(GameEvents.MapOpening.Add(ownerId, OnMapOpening));
     }
 
     public void SyncRanges()
@@ -67,6 +70,8 @@ public sealed class IdolBalanceHooks : IDisposable
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         IsRegistered = false;
         _state.IdolsChanged -= SyncRanges;
+        foreach (var sub in _subs) { try { sub.Dispose(); } catch { } }
+        _subs.Clear();
         lock (_rangeLock)
         {
             ModRangeCoordinator.ClearLayer("idols");

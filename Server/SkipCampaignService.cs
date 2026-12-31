@@ -538,7 +538,7 @@ public sealed class SkipCampaignService : IDisposable
         }
 
         // Small delay so co-op / joining clients finish local area UI initialization before opening 0x007b.
-        await Task.Delay(350).ConfigureAwait(false);
+        await Task.Delay(350);
         if (player.Closed || player.LeavingArea || player.Character.MainAscendancy.Selection is not null)
             return;
 
@@ -950,9 +950,9 @@ public sealed class SkipCampaignService : IDisposable
                             inv.NextRevision(PlayerInventories.MainInventory),
                             change.RemovedIds,
                             change.AddedItems),
-                        "0x00bf skip-campaign extra reward").ConfigureAwait(false);
+                        "0x00bf skip-campaign extra reward");
                 }
-                await GameEvents.RunInventoryChanged(player, PlayerInventories.MainInventory).ConfigureAwait(false);
+                await GameEvents.RunInventoryChanged(player, PlayerInventories.MainInventory);
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
         }

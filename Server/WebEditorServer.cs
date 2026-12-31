@@ -86,6 +86,7 @@ public sealed partial class WebEditorServer : IDisposable
     ListenerGroup? _mainGroup;
     ListenerGroup? _portalGroup;
     CancellationToken _stopping;
+    CancellationTokenRegistration _stoppingRegistration;
     bool _listeningExternal;
     bool _usingTcpFallback;
     string _boundPrefix = "";
@@ -221,7 +222,8 @@ public sealed partial class WebEditorServer : IDisposable
     public void Start(CancellationToken stopping)
     {
         _stopping = stopping;
-        stopping.Register(Dispose);
+        _stoppingRegistration.Dispose();
+        _stoppingRegistration = stopping.Register(Dispose);
         var cfg = _access.Current;
         ApplyListenerMode(cfg.ListenExternal, cfg.PortalPortEnabled, cfg.PortalPort);
     }
@@ -814,6 +816,10 @@ public sealed partial class WebEditorServer : IDisposable
         {
             try { await WriteJsonAsync(ctx, 413, new { Ok = false, Code = "too_large" }); } catch { }
         }
+        catch (JsonException)
+        {
+            try { await WriteJsonAsync(ctx, 400, new { Ok = false, Code = "invalid_json", Error = "Invalid JSON payload" }).ConfigureAwait(false); } catch { }
+        }
         catch (Exception ex) when (ctx.Request.Url?.AbsolutePath.StartsWith("/api/trees/", StringComparison.Ordinal) == true)
         {
             try { await TreeFailure(ctx, ex); } catch { }
@@ -932,6 +938,10 @@ public sealed partial class WebEditorServer : IDisposable
         catch (BodyTooLargeException)
         {
             try { await WriteJsonAsync(ctx, 413, new { Ok = false, Code = "too_large" }); } catch { }
+        }
+        catch (JsonException)
+        {
+            try { await WriteJsonAsync(ctx, 400, new { Ok = false, Code = "invalid_json", Error = "Invalid JSON payload" }).ConfigureAwait(false); } catch { }
         }
         catch (Exception ex) when (ctx.Request.Url?.AbsolutePath.StartsWith("/api/trees/", StringComparison.Ordinal) == true)
         {
@@ -1264,6 +1274,8 @@ public sealed partial class WebEditorServer : IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        try { _stoppingRegistration.Dispose(); } catch { }
+        _stoppingRegistration = default;
         _shutdown.Cancel();
         var listener = Interlocked.Exchange(ref _mainGroup, null);
         listener?.StopAndClose();

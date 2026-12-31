@@ -278,12 +278,15 @@ public sealed partial class WebEditorServer
         combinedRules.AddRange(allRules);
         if (mirageCfg.Enabled)
         {
+            int activePoolSize = MirageRestoredEngine.GetActiveWishCatalog(mirageCfg).Count;
+            string specialsRu = mirageCfg.EnableSpecialEncounters ? "Nameless Seer / Reflecting Mist: да" : "Nameless Seer / Reflecting Mist: нет";
+            string specialsEn = mirageCfg.EnableSpecialEncounters ? "Nameless Seer / Reflecting Mist: on" : "Nameless Seer / Reflecting Mist: off";
             string spawnValRu = mirageCfg.GuaranteeOnMaps
-                ? $"100% на картах ур. {mirageCfg.MinAreaLevel}+ · желаний: {mirageCfg.WishChoicesCount} · цепей: {mirageCfg.AstralChainCount} · Зарох: {mirageCfg.ZarokhAnomaliesCount} ({mirageCfg.ZarokhCacheChancePct:0.#}%)"
-                : $"{mirageCfg.BaseChancePct:0.#}% на картах ур. {mirageCfg.MinAreaLevel}+ · желаний: {mirageCfg.WishChoicesCount} · цепей: {mirageCfg.AstralChainCount} · Зарох: {mirageCfg.ZarokhAnomaliesCount} ({mirageCfg.ZarokhCacheChancePct:0.#}%)";
+                ? $"100% на картах ур. {mirageCfg.MinAreaLevel}+ · желаний: {mirageCfg.WishChoicesCount} (пул {activePoolSize}, сигилы +{mirageCfg.SigilWeightBonusPct:0.#}%) · цепей: {mirageCfg.AstralChainCount} · Зарох: {mirageCfg.ZarokhAnomaliesCount} ({mirageCfg.ZarokhCacheChancePct:0.#}%) · Ridan: {mirageCfg.RidanBossChancePct:0.#}% · {specialsRu}"
+                : $"{mirageCfg.BaseChancePct:0.#}% на картах ур. {mirageCfg.MinAreaLevel}+ · желаний: {mirageCfg.WishChoicesCount} (пул {activePoolSize}, сигилы +{mirageCfg.SigilWeightBonusPct:0.#}%) · цепей: {mirageCfg.AstralChainCount} · Зарох: {mirageCfg.ZarokhAnomaliesCount} ({mirageCfg.ZarokhCacheChancePct:0.#}%) · Ridan: {mirageCfg.RidanBossChancePct:0.#}% · {specialsRu}";
             string spawnValEn = mirageCfg.GuaranteeOnMaps
-                ? $"100% in level {mirageCfg.MinAreaLevel}+ maps · wishes: {mirageCfg.WishChoicesCount} · chains: {mirageCfg.AstralChainCount} · Zarokh: {mirageCfg.ZarokhAnomaliesCount} ({mirageCfg.ZarokhCacheChancePct:0.#}%)"
-                : $"{mirageCfg.BaseChancePct:0.#}% in level {mirageCfg.MinAreaLevel}+ maps · wishes: {mirageCfg.WishChoicesCount} · chains: {mirageCfg.AstralChainCount} · Zarokh: {mirageCfg.ZarokhAnomaliesCount} ({mirageCfg.ZarokhCacheChancePct:0.#}%)";
+                ? $"100% in level {mirageCfg.MinAreaLevel}+ maps · wishes: {mirageCfg.WishChoicesCount} (pool {activePoolSize}, sigils +{mirageCfg.SigilWeightBonusPct:0.#}%) · chains: {mirageCfg.AstralChainCount} · Zarokh: {mirageCfg.ZarokhAnomaliesCount} ({mirageCfg.ZarokhCacheChancePct:0.#}%) · Ridan: {mirageCfg.RidanBossChancePct:0.#}% · {specialsEn}"
+                : $"{mirageCfg.BaseChancePct:0.#}% in level {mirageCfg.MinAreaLevel}+ maps · wishes: {mirageCfg.WishChoicesCount} (pool {activePoolSize}, sigils +{mirageCfg.SigilWeightBonusPct:0.#}%) · chains: {mirageCfg.AstralChainCount} · Zarokh: {mirageCfg.ZarokhAnomaliesCount} ({mirageCfg.ZarokhCacheChancePct:0.#}%) · Ridan: {mirageCfg.RidanBossChancePct:0.#}% · {specialsEn}";
             combinedRules.Add(new V14PublicRule(
                 "mirage",
                 "Восстановленный Мираж (Faridun)",
