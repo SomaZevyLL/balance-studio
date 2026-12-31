@@ -39,7 +39,7 @@ public sealed record StashGrantRequest
 /// Admin service for inspecting account stashes and granting stash tabs (online live-sync + offline SQLite).
 /// All database reads go through the Gateway's own SaveDatabase lock (no direct SQLite contention).
 /// </summary>
-public sealed class StashAdminService
+public sealed partial class StashAdminService
 {
     public const int MaxGrantCount = 20;
 
@@ -179,7 +179,7 @@ public sealed class StashAdminService
     public static List<Player> GetOnlinePlayers()
     {
         var result = new List<Player>();
-        var seen = new HashSet<uint>();
+        var seen = new HashSet<Player>(ReferenceEqualityComparer.Instance);
         try
         {
             foreach (var instance in Program.Instances.Snapshot())
@@ -187,12 +187,14 @@ public sealed class StashAdminService
                 foreach (var player in instance.Presence.InGamePlayers())
                 {
                     if (player.Closed || player.LeavingArea) continue;
-                    if (seen.Add(player.Id))
+                    if (seen.Add(player))
                         result.Add(player);
                 }
             }
         }
         catch { }
+        foreach (var player in Program.InGame.Keys)
+            if (!player.Closed && !player.LeavingArea && seen.Add(player)) result.Add(player);
         return result;
     }
 
@@ -473,6 +475,8 @@ public sealed class StashAdminService
             return new { Ok = false, Error = "Account is required." };
 
         var (stashKey, league) = ResolveStashTarget(account, stashKeyOrLeague);
+        if (!PersonalKey(account.Trim(), stashKey, league))
+            return new { Ok = false, Code = "stash_target", Error = "Invalid personal stash." };
         var onlinePlayers = GetOnlinePlayers();
         var onlineSameAccount = onlinePlayers
             .Where(p => string.Equals(p.Character.Account ?? Program.CharacterName(p), account.Trim(), StringComparison.OrdinalIgnoreCase))
@@ -527,28 +531,13 @@ public sealed class StashAdminService
             };
         }
 
-        // Gather item counts safely: in-memory AccountStash if player is online in this stash, else single read-only SQL query
-        Dictionary<int, int> itemCounts;
-        if (onlineSameStash.Count > 0 && Program.Items is not null)
-        {
-            itemCounts = [];
-            try
-            {
-                var liveStash = AccountStash.For(stashKey, Program.Items);
-                int liveCount = liveStash.Count;
-                for (int i = 0; i < liveCount; i++)
-                    itemCounts[i] = liveStash.Inventory(i).Items.Count;
-            }
-            catch
-            {
-                itemCounts = ReadOfflineStashItemCounts(stashKey);
-            }
-        }
-        else
-        {
-            itemCounts = ReadOfflineStashItemCounts(stashKey);
-        }
-
+        // Reading the list must never initialise or repair a stash via AccountStash.For.
+        var itemCounts = onlineSameStash.Count > 0
+            ? Enumerable.Range(0, save.Tabs.Count).ToDictionary(i => i, i => (Saves.LoadStashTab(stashKey, i) ?? save.Tabs[i].Items).Count)
+            : ReadOfflineStashItemCounts(stashKey);
+        var published = PublicTabs(save);
+        var populatedFolders = save.Tabs.Where(t => Shown(t) && t.Parent != ushort.MaxValue).Select(t => (int)t.Parent).ToHashSet();
+        int nonFolders = save.Tabs.Count(t => Shown(t) && t.Type != StashRules.Folder);
         int hiddenChildCount = 0;
         int mapChildCount = 0;
         int uniqueChildCount = 0;
@@ -619,7 +608,11 @@ public sealed class StashAdminService
                 DirectItemCount = directItems,
                 ChildItemCount = childItems,
                 ChildPageCount = childPages,
-                IsPublic = tab.Public,
+                IsPublic = IsPublished(tab, idx, published),
+                Parent = tab.Parent == ushort.MaxValue ? (int?)null : tab.Parent,
+                tab.Affinities,
+                CanRemove = directItems + childItems == 0 && (isFolder ? !populatedFolders.Contains(idx) : nonFolders > 1),
+                Stamp = TabStamp(stashKey, idx, tab),
                 IsFolder = isFolder,
             });
         }
@@ -635,6 +628,7 @@ public sealed class StashAdminService
             Online = onlineSameStash.Count > 0,
             OnlineCharacter = onlineSameStash.FirstOrDefault() is { } liveP ? Program.CharacterName(liveP) : null,
             VisibleCount = tabsOut.Count,
+            UndoStamp = UndoStamp(UndoPath(account.Trim(), league)),
             HiddenChildCount = hiddenChildCount,
             MapChildCount = mapChildCount,
             UniqueChildCount = uniqueChildCount,
@@ -645,19 +639,23 @@ public sealed class StashAdminService
         };
     }
 
-    public async Task<object> GrantTabsAsync(StashGrantRequest req, string actorAccount, string actorSource)
+    // Keep the original public signature for existing consumers.
+    public async Task<object> GrantTabsAsync(StashGrantRequest req, string actorAccount, string actorSource) =>
+        await GrantAsync(req, actorAccount, actorSource);
+
+    internal async Task<StashEditResult> GrantAsync(StashGrantRequest req, string actorAccount, string actorSource)
     {
         if (string.IsNullOrWhiteSpace(req.Account))
-            return new { Ok = false, Error = "Account name is required." };
+            return new(false, "stash_target");
 
         if (!TryResolveTabType(req.Type, req.TypeId, out var typeInfo))
-            return new { Ok = false, Error = $"Unknown stash tab type: {req.Type ?? req.TypeId?.ToString() ?? "(empty)"}." };
+            return new(false, "stash_type");
 
         if (req.Count < 1 || req.Count > MaxGrantCount)
-            return new { Ok = false, Error = $"Count must be between 1 and {MaxGrantCount}." };
+            return new(false, "stash_count");
 
         if (!Saves.IsOpen || Program.Items is null)
-            return new { Ok = false, Error = "Save database or item catalog is not initialized." };
+            return new(false, "stash_missing");
 
         string account = req.Account.Trim();
         string? keyOrLeague = !string.IsNullOrWhiteSpace(req.StashKey) ? req.StashKey : req.League;
@@ -667,7 +665,7 @@ public sealed class StashAdminService
         if (!string.IsNullOrWhiteSpace(req.ColorHex))
         {
             if (!TryParseHexColor(req.ColorHex, out byte cr, out byte cg, out byte cb))
-                return new { Ok = false, Code = "stash_color", Error = "Invalid tab color." };
+                return new(false, "stash_color");
             r = cr;
             g = cg;
             b = cb;
@@ -677,139 +675,8 @@ public sealed class StashAdminService
         if (customName.Length > 48) customName = customName[..48];
         string namePrefix = customName.Length > 0 ? customName : typeInfo.DefaultPrefix;
 
-        bool existedBefore = Saves.LoadStash(stashKey) is not null;
-        AccountStash stash;
-        var addedTabs = new List<(int Index, string Name)>();
-        bool uniqueNeedsReloadNote = false;
-
-        try
-        {
-            stash = AccountStash.For(stashKey, Program.Items);
-
-            // Capture existing names before adding so single custom-named premium tabs can drop the " 1" suffix if unique
-            HashSet<string>? existingNames = null;
-            if (req.Count == 1 && customName.Length > 0 && typeInfo.IsPremium)
-            {
-                existingNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                int beforeCount = stash.Count;
-                for (int i = 0; i < beforeCount; i++)
-                    existingNames.Add(stash.NameOf(i));
-            }
-
-            var addedIndices = Saves.Atomically(() =>
-            {
-                var created = stash.AddTabs(typeInfo.Type, req.Count, namePrefix, r, g, b);
-
-                if (req.Count == 1 && customName.Length > 0 && typeInfo.IsPremium && created.Count == 1
-                    && existingNames is not null && !existingNames.Contains(customName))
-                {
-                    stash.Rename(created[0], customName);
-                }
-
-                if (typeInfo.Type == StashRules.Map)
-                    stash.EnsureMapChildren();
-                if (typeInfo.Type == StashRules.Breach)
-                    stash.EnsureBreachChildren();
-                return created;
-            });
-
-            foreach (int idx in addedIndices)
-                addedTabs.Add((idx, stash.NameOf(idx)));
-
-            if (typeInfo.Type == StashRules.Unique && addedIndices.Count > 0 && stash.UniqueChildren(addedIndices[0]).Count == 0)
-                uniqueNeedsReloadNote = true;
-        }
-        catch (Exception ex)
-        {
-            _log($"stash grant failed for {account} ({league}): {ex.Message}");
-            return new { Ok = false, Error = ex.Message };
-        }
-
-        // Sync to online player(s) in real time + chat notification
-        var onlinePlayers = GetOnlinePlayers();
-        var sameAccountOnline = onlinePlayers
-            .Where(p => string.Equals(p.Character.Account ?? Program.CharacterName(p), account, StringComparison.OrdinalIgnoreCase))
-            .ToList();
-        var sameStashOnline = sameAccountOnline
-            .Where(p => AccountStash.Key(p.Character.Account ?? Program.CharacterName(p), p.Character.League)
-                .Equals(stashKey, StringComparison.OrdinalIgnoreCase))
-            .ToList();
-
-        bool liveSynced = false;
-        string? syncedChar = null;
-        string namesJoined = string.Join(", ", addedTabs.Select(x => x.Name));
-
-        foreach (var player in sameStashOnline)
-        {
-            try
-            {
-                await Game.SendTabListAgain(player, InstanceStash.Personal).ConfigureAwait(false);
-                liveSynced = true;
-                syncedChar ??= Program.CharacterName(player);
-            }
-            catch (Exception ex)
-            {
-                _log($"live stash tab sync failed for {account} ({Program.CharacterName(player)}): {ex.Message}");
-            }
-
-            try
-            {
-                await Program.PlayerOf(player).Tell(InGameText.L(
-                    $"[balance-studio] Администратор выдал вам {req.Count}× «{typeInfo.LabelRu}» ({namesJoined}) в тайник ({league}).",
-                    $"[balance-studio] Admin granted you {req.Count}× {typeInfo.LabelEn} stash tab(s) ({namesJoined}) in {league}.")).ConfigureAwait(false);
-            }
-            catch { }
-        }
-
-        // If the player is online on another league, still notify them in chat
-        if (!liveSynced && sameAccountOnline.Count > 0)
-        {
-            syncedChar = Program.CharacterName(sameAccountOnline[0]);
-            foreach (var player in sameAccountOnline)
-            {
-                try
-                {
-                    await Program.PlayerOf(player).Tell(InGameText.L(
-                        $"[balance-studio] Администратор выдал вам {req.Count}× «{typeInfo.LabelRu}» ({namesJoined}) в лигу {league}.",
-                        $"[balance-studio] Admin granted you {req.Count}× {typeInfo.LabelEn} stash tab(s) ({namesJoined}) in {league}.")).ConfigureAwait(false);
-                }
-                catch { }
-            }
-        }
-
-        string deliveryStatus = liveSynced
-            ? "online_synced"
-            : sameAccountOnline.Count > 0
-                ? "online_other_league"
-                : "offline_saved";
-
-        _access.RecordLogRaw(
-            actorAccount,
-            actorSource,
-            $"stash:grant {account} ({league}) +{req.Count} {typeInfo.Code}",
-            "admin",
-            deliveryStatus);
-
-        _log($"granted {req.Count}x {typeInfo.EngineName} ({namesJoined}) to {account} [{stashKey}] ({deliveryStatus})");
-
-        return new
-        {
-            Ok = true,
-            Account = account,
-            StashKey = stashKey,
-            League = league,
-            ExistedBefore = existedBefore,
-            Type = typeInfo.Type,
-            TypeCode = typeInfo.Code,
-            TypeLabelRu = typeInfo.LabelRu,
-            TypeLabelEn = typeInfo.LabelEn,
-            AddedCount = addedTabs.Count,
-            AddedTabs = addedTabs.Select(t => new { t.Index, t.Name }).ToList(),
-            DeliveryStatus = deliveryStatus,
-            OnlineCharacter = syncedChar,
-            UniqueChildrenNote = uniqueNeedsReloadNote,
-            Stash = GetStashTabs(account, stashKey),
-        };
+        return await EditAsync(new() { Account = account, League = league, StashKey = stashKey, Confirm = true },
+            "grant", actorAccount, actorSource, new(typeInfo, req.Count, namePrefix, customName, r, g, b));
     }
 
     static bool TryParseHexColor(string hex, out byte r, out byte g, out byte b)

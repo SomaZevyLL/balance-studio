@@ -44,7 +44,7 @@ public sealed class ExcitingHooks : IDisposable
     internal void OnDrops(DropRoll roll)
     {
         var cfg = _state.Current.Exciting;
-        if (!cfg.AnyActive && !_forced.TryGetValue(roll.Player, out _)) return;
+        if (!cfg.HasItemEffects && !_forced.TryGetValue(roll.Player, out _)) return;
 
         AttachTransform(roll, cfg);
     }
@@ -71,7 +71,7 @@ public sealed class ExcitingHooks : IDisposable
     void OnChestDrops(Player player, string kind, string id, List<ItemDrops.Drop> drops)
     {
         var cfg = _state.Current.Exciting;
-        if (!cfg.AnyActive && !_forced.TryGetValue(player, out _)) return;
+        if (!cfg.HasItemEffects && !_forced.TryGetValue(player, out _)) return;
 
         double mult = ChestMultiplier(cfg.Scaling, kind);
         var rng = Game.AreaRng(player);
@@ -88,7 +88,7 @@ public sealed class ExcitingHooks : IDisposable
     Item OnGroundItemPreparing(Player player, Item item)
     {
         var cfg = _state.Current.Exciting;
-        if (!cfg.AnyActive && !_forced.TryGetValue(player, out _)) return item;
+        if (!cfg.HasItemEffects && !_forced.TryGetValue(player, out _)) return item;
         if (_processed.TryGetValue(item, out _)) return item;
 
         return TryProcess(player, item, cfg, cfg.Scaling.LeagueDropMultiplier, Game.AreaRng(player));
@@ -141,6 +141,7 @@ public sealed class ExcitingHooks : IDisposable
             var tw = cfg.AffixTierWindow;
             parts.Add($"AffixTierWindow(T{tw.MinTier}-T{tw.MaxTier}, ilvl {tw.MinItemLevel}+)");
         }
+        if (cfg.PerfectRolls.IsActive) parts.Add($"PerfectRolls(ilvl {cfg.PerfectRolls.MinItemLevel}+)");
         if (cfg.SpecialMods.Fractured.Enabled) parts.Add($"Fractured(1/{cfg.SpecialMods.Fractured.ChanceOneIn})");
         if (cfg.SpecialMods.Alva.Enabled) parts.Add($"Alva(1/{cfg.SpecialMods.Alva.ChanceOneIn})");
         if (cfg.SpecialMods.Veiled.Enabled) parts.Add($"Syndicate(1/{cfg.SpecialMods.Veiled.ChanceOneIn})");
@@ -164,6 +165,18 @@ public sealed class ExcitingHooks : IDisposable
             lines.Add(ru
                 ? $"• Умный лут (Well-Rolled): {cfg.WellRolled.RerollCount} переролл(ов), отсечение нижних {cfg.WellRolled.CutBottomTiersPct}% тиров (ilvl {cfg.WellRolled.MinItemLevel}+)"
                 : $"• Smart Loot (Well-Rolled): {cfg.WellRolled.RerollCount} reroll(s), cut bottom {cfg.WellRolled.CutBottomTiersPct}% tiers (ilvl {cfg.WellRolled.MinItemLevel}+)");
+        }
+
+        if (cfg.PerfectRolls.IsActive)
+        {
+            var p = cfg.PerfectRolls;
+            var sources = string.Join(", ", new[] {
+                (p.ApplyToCurrencyCrafting, ru ? "валюта" : "currency"),
+                (p.ApplyToGroundDrops, ru ? "дроп" : "drops"),
+                (p.ApplyToCraftingBench && p.PerfectExplicitMods, ru ? "верстак" : "bench"),
+                (p.ApplyToGamble, ru ? "азартные игры" : "gambling"),
+            }.Where(x => x.Item1).Select(x => x.Item2));
+            lines.Add((ru ? "• Лучшие значения свойств" : "• Perfect rolls") + $" (ilvl {p.MinItemLevel}+ · {sources})");
         }
 
         if (cfg.AffixTierWindow.IsActive)

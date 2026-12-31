@@ -4,6 +4,77 @@ using System.Text.Json;
 
 namespace BalanceStudio;
 
+public sealed record DropSocketsConfig
+{
+    public bool Enabled { get; init; }
+    public string Mode { get; init; } = "raise";
+    public int MinSockets { get; init; } = 4;
+    public int MaxSockets { get; init; } = 6;
+    public int MinItemLevel { get; init; } = 1;
+    public string LinkMode { get; init; } = "range";
+    public int MinLinks { get; init; } = 4;
+    public int MaxLinks { get; init; } = 6;
+    public bool Normal { get; init; } = true;
+    public bool Magic { get; init; } = true;
+    public bool Rare { get; init; } = true;
+    public bool Unique { get; init; }
+    public bool AllWhite { get; init; }
+    public bool ApplyToChests { get; init; } = true;
+    public bool ApplyToLeagueDrops { get; init; } = true;
+
+    internal static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+    static readonly HashSet<string> Fields = new(StringComparer.Ordinal)
+    {
+        "enabled", "mode", "minSockets", "maxSockets", "minItemLevel", "linkMode", "minLinks", "maxLinks",
+        "normal", "magic", "rare", "unique", "allWhite", "applyToChests", "applyToLeagueDrops",
+    };
+
+    internal bool Active => Enabled && (Normal || Magic || Rare || Unique);
+
+    internal static bool TryRead(JsonElement raw, out DropSocketsConfig config)
+    {
+        config = new();
+        if (raw.ValueKind != JsonValueKind.Object || !V14JsonStrict.CheckAllowedKeys(raw, Fields, out _)) return false;
+        try
+        {
+            if (raw.Deserialize<DropSocketsConfig>(Json) is not { } v
+                || v.Mode is not ("raise" or "replace" or "cap" or "links_only")
+                || v.LinkMode is not ("retail" or "range" or "full" or "none")
+                || v.MinItemLevel is < 1 or > 100
+                || v.MinSockets is < 1 or > 6 || v.MaxSockets is < 1 or > 6
+                || v.MinLinks is < 1 or > 6 || v.MaxLinks is < 1 or > 6
+                || v.Mode != "cap" && (v.MinSockets > v.MaxSockets || v.MinLinks > v.MaxLinks)) return false;
+            config = v.Mode == "cap" ? v with
+            {
+                MinSockets = Math.Min(v.MinSockets, v.MaxSockets),
+                MinLinks = Math.Min(v.MinLinks, v.MaxLinks),
+            } : v;
+            return true;
+        }
+        catch (JsonException) { return false; }
+    }
+
+    internal string Describe(bool ru)
+    {
+        string range = Mode switch
+        {
+            "links_only" => ru ? "только связи" : "links only",
+            "cap" => ru ? $"до {MaxSockets} гнёзд" : $"up to {MaxSockets} sockets",
+            "replace" => ru ? $"заново {MinSockets}–{MaxSockets} гнёзд" : $"reroll {MinSockets}–{MaxSockets} sockets",
+            _ => ru ? $"повышать до {MinSockets}–{MaxSockets} гнёзд" : $"raise to {MinSockets}–{MaxSockets} sockets",
+        };
+        string links = LinkMode switch
+        {
+            "range" => ru ? $"связи {MinLinks}–{MaxLinks}" : $"links {MinLinks}–{MaxLinks}",
+            "full" => ru ? "полная связь" : "fully linked",
+            "none" => ru ? "без связей" : "unlinked",
+            _ => ru ? "обычные связи" : "standard links",
+        };
+        return (ru ? "дроп" : "drops") + $" · ilvl {MinItemLevel}+ · {range} · {links}"
+            + (AllWhite && Mode != "links_only" ? (ru ? " · белые" : " · white") : "");
+    }
+}
+
 public sealed record SocketsRowSpec(
     string Key,
     string LabelRu,
@@ -26,6 +97,7 @@ public sealed record SocketsConfig(
     ImmutableDictionary<string, int> Values,
     int ColorPercent)
 {
+    public DropSocketsConfig DropSockets { get; init; } = new();
     public const string SectionSlug = "sockets";
     public const string SheetRoute = "crafting/sockets";
     public const string ColorFormulaId = "socket_non_white_chance";
@@ -79,7 +151,7 @@ public sealed record SocketsConfig(
     public static readonly IReadOnlyDictionary<string, SocketsRowSpec> ByKey =
         Rows.ToDictionary(r => r.Key, StringComparer.Ordinal);
 
-    static readonly HashSet<string> RootKeys = new(StringComparer.Ordinal) { "enabled", "values", "colorPercent" };
+    static readonly HashSet<string> RootKeys = new(StringComparer.Ordinal) { "enabled", "values", "colorPercent", "dropSockets" };
 
     public static readonly FormulaSheetSpec SheetSpec = new(
         Slug: SectionSlug,
@@ -97,7 +169,8 @@ public sealed record SocketsConfig(
 
     public bool HasActiveFormula => Enabled && ColorPercent != DefaultColorPercent;
     public bool HasActiveSystem => Enabled && Values.Count > 0;
-    public bool HasActiveEffect => HasActiveFormula || HasActiveSystem;
+    public bool HasActiveDrops => Enabled && DropSockets.Active;
+    public bool HasActiveEffect => HasActiveFormula || HasActiveSystem || HasActiveDrops;
 
     public JsonElement ToCanonicalJsonElement()
     {
@@ -119,6 +192,11 @@ public sealed record SocketsConfig(
             w.WriteEndObject();
 
             w.WriteNumber("colorPercent", Math.Clamp(ColorPercent, MinColorPercent, MaxColorPercent));
+            if (DropSockets != new DropSocketsConfig())
+            {
+                w.WritePropertyName("dropSockets");
+                JsonSerializer.Serialize(w, DropSockets, DropSocketsConfig.Json);
+            }
             w.WriteEndObject();
         }
         using var doc = JsonDocument.Parse(ms.ToArray());
@@ -199,6 +277,7 @@ public sealed record SocketsConfig(
 
         bool enabled = false;
         int colorPercent = DefaultColorPercent;
+        var drops = new DropSocketsConfig();
         var valuesBuilder = ImmutableDictionary.CreateBuilder<string, int>(StringComparer.Ordinal);
 
         foreach (var prop in raw.EnumerateObject())
@@ -219,6 +298,15 @@ public sealed record SocketsConfig(
                     }
                     break;
 
+                case "dropSockets":
+                    if (!DropSocketsConfig.TryRead(prop.Value, out drops) && strict)
+                    {
+                        errorStatus = 422;
+                        errorCode = "range";
+                        errorMessage = "Invalid dropSockets mode, rarity or range (sockets/links 1–6, item level 1–100).";
+                        return false;
+                    }
+                    break;
                 case "colorPercent":
                     if (prop.Value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
                     {
@@ -382,7 +470,7 @@ public sealed record SocketsConfig(
             }
         }
 
-        config = new SocketsConfig(enabled, valuesBuilder.ToImmutable(), colorPercent);
+        config = new SocketsConfig(enabled, valuesBuilder.ToImmutable(), colorPercent) { DropSockets = drops };
         return true;
     }
 
@@ -396,6 +484,12 @@ public sealed record SocketsConfig(
         {
             ru.Add($"цветные гнёзда {ColorPercent}%");
             en.Add($"coloured sockets {ColorPercent}%");
+        }
+
+        if (HasActiveDrops)
+        {
+            ru.Add(DropSockets.Describe(true));
+            en.Add(DropSockets.Describe(false));
         }
 
         int affixCount = 0;

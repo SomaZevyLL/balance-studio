@@ -114,6 +114,8 @@ public sealed record SmartIdentifyConfig
     public bool Enabled { get; init; } = false;
     public bool IdentifyRare { get; init; } = true;
     public bool IdentifyMagic { get; init; } = false;
+    public bool IdentifyUnique { get; init; }
+    public bool EnableScoreCommand { get; init; }
     public int MinAreaLevel { get; init; } = DefaultMinAreaLevel;
     public int MinUpgradePct { get; init; } = DefaultMinUpgradePct;
     public bool IdentifyIfSlotEmpty { get; init; } = true;
@@ -124,7 +126,7 @@ public sealed record SmartIdentifyConfig
     public bool IsEmpty => !Enabled;
 
     [JsonIgnore]
-    public int ActiveCount => Enabled ? 1 : 0;
+    public int ActiveCount => Enabled ? 1 + (IdentifyUnique ? 1 : 0) + (EnableScoreCommand ? 1 : 0) : 0;
 
     public static SmartIdentifyConfig Normalize(SmartIdentifyConfig? cfg)
     {
@@ -134,6 +136,8 @@ public sealed record SmartIdentifyConfig
             Enabled = cfg.Enabled,
             IdentifyRare = cfg.IdentifyRare,
             IdentifyMagic = cfg.IdentifyMagic,
+            IdentifyUnique = cfg.IdentifyUnique,
+            EnableScoreCommand = cfg.EnableScoreCommand,
             MinAreaLevel = Math.Clamp(cfg.MinAreaLevel, MinAreaLevelLimit, MaxAreaLevelLimit),
             MinUpgradePct = Math.Clamp(cfg.MinUpgradePct, MinUpgradePctLimit, MaxUpgradePctLimit),
             IdentifyIfSlotEmpty = cfg.IdentifyIfSlotEmpty,

@@ -10,7 +10,9 @@ const [admin, portal] = process.argv.slice(2).map(Number);
 const routeChecks = [
   ['qol/acts', '#dcQuestGems', ['#dcQuestGemsTitle', '#dcQuestGemsStatus']],
   ['qol/qol', '#qolRing3', ['#qolRing3Label', '#qolRescueRing3Label', '#qolRing3Hint', '#qolCounterLabel', '#qolCounterHint']],
+  ['qol/qol', '#btnSimSmartId', ['#lblLSiUnique', '#lblLSiScore', '#lblLSiBaseline', '#lSiClass', '#hlpLSiSim', '#btnSimSmartId']],
   ['qol/limits', '#v1421Backpack', ['#v1421BackpackLabel', '#v1421BackpackHint']],
+  ['cosmetics/pets', '#cPickupDelay', ['#lblCPickupDelay', '#hlpCPickupDelay', '#lblCNoPetInstant', '#cAddPetRule', '#hlpCPetRules']],
   ['cosmetics/collection', '#cModelEnabled', ['#cModelTitle', '#cModelDefaultLabel', '#cModelHint', '#cModelUsage', '#cModelDefault']],
   ['leagues', '#v1439Noble', ['#v1439Second', '#v1439CompCard']],
   ['qol/skip', '#scRequireLeagueCompletion', ['#lblScRequireLeagueCompletion', '#lblScCompletionMinLevel']],
@@ -20,15 +22,18 @@ const routeChecks = [
   ['content', '#iFragmentSummary', ['#iFragmentSummary', '#iFragmentHint']],
   ['qol/deposit', '#v1448Title', ['#v1448Title']],
   ['cosmetics/drops', '#cDropsEnabled', ['#lblCDropsTitle']],
+  ['loot/exciting', '#ePrEnabled', ['#lblPrTitle', '#lblPrEnabled', '#lblPrCategories', '#hlpPrNote', '#lblPrDefence']],
+  ['crafting/sockets', '#v1420DropEnabled', ['#v1420DropTitle', '#v1420DropRules']],
   ['loot/exciting', '#eEmpEnabled', ['#lblEEmpMag']],
   ['crafting/synthesis', '#cSynthEnabled', ['#lblCSynthTitle']],
+  ['server/stash', '#btnAStashOrganise', ['#lblAStashOrganise', '#hlpAStashOrganise', '#btnAStashOrganise', '#btnAStashUndo', '#thAStashManage']],
   ['server/access', '#aBugAccess', ['#aBugStatus', '#lblABugAccess', '#hlpABugAccess']],
   ['server/compatibility', '#panelCore', []],
   ['players/ladder', '#chSubBtnLadder', ['#chSubBtnLadder']],
 ];
 
 // Exercise real event handlers and draft serializers. Revert every change before navigating.
-function checkPlayerDrafts(route) {
+function checkPlayerDrafts(route, selector) {
   const el = id => document.getElementById(id);
   function toggle(id, read) {
     const prior = el(id).checked;
@@ -38,11 +43,45 @@ function checkPlayerDrafts(route) {
     finally { el(id).click(); }
     return ok && read() === prior;
   }
+  if (selector === '#btnSimSmartId')
+    return toggle('lSiUnique', () => collectSmartIdentifyConfig().identifyUnique)
+      && toggle('lSiScore', () => collectSmartIdentifyConfig().enableScoreCommand);
+  if (selector === '#ePrEnabled') return toggle('ePrEnabled', () => collectExcitingConfig().perfectRolls.enabled);
+  if (route === 'crafting/sockets') return toggle('v1420DropEnabled', () => v14Sockets.readDraft().dropEnabled);
   if (route === 'qol/acts') return toggle('dcQuestGems', () => collectCampaignForm().questGemsAllClasses);
   if (route === 'qol/qol') return toggle('qolRing3', () => collectQolConveniencePayload().unlockThirdRingSlot)
     && toggle('qolCounter', () => collectQolConveniencePayload().universalMapKillCounter);
   if (route === 'qol/limits') return toggle('v1421Backpack', () => readV14LimitsDraft().backpack);
   if (route === 'leagues') return toggle('v1439Noble', () => v14Mercenaries.getState().draft.removeNobleBloodPenalty);
+  if (route === 'cosmetics/pets') {
+    const enabled = el('cPetsEnabled'), wait = el('cPickupDelay'), aura = el('cNoPetInstant'), rows = el('cPetRules');
+    const currency = el('cNoPetCatsGrid').querySelector('[data-nopetcat="basicCurrency"]');
+    const dirty = () => studioNav.dirty('cosmetics');
+    if (dirty() || enabled.checked || !wait.disabled || wait.valueAsNumber || aura.checked || rows.childElementCount) return false;
+    enabled.click();
+    try {
+      if (wait.disabled || aura.disabled || !dirty()) return false;
+      aura.click();
+      if (!aura.checked || !currency.checked) return false;
+      aura.click();
+      currency.click();
+      el('cAddPetRule').click();
+      const row = rows.firstElementChild;
+      if (!row || !row.firstElementChild.placeholder || !row.lastElementChild.textContent) return false;
+      row.children[0].value = 'Chaos Orb';
+      row.children[1].value = 0;
+      wait.value = 1.5;
+      enabled.click();
+      if (!dirty() || !wait.disabled) return false;
+      enabled.click();
+      row.lastElementChild.click();
+      if (rows.childElementCount || !dirty()) return false;
+    } finally {
+      wait.value = 0;
+      if (enabled.checked) enabled.click();
+    }
+    return !dirty();
+  }
   if (route === 'cosmetics/collection') {
     const input = el('cModelDefault'), initial = input.value;
     // Cosmetics keeps its serializer private. Read its serialized state through studioNav's baseline.
@@ -140,7 +179,25 @@ async function main() {
         } else {
           await js('location.hash = ' + q('#' + route));
         }
-        if (route === 'cosmetics/collection')
+        if (route === 'server/stash') {
+          assert(await until("Array.from(document.querySelector('#aStashAccount').options).some(o => o.value==='P6StashQA')"), current + ' test account');
+          await js("document.querySelector('#aStashAccount').value='P6StashQA';document.querySelector('#aStashAccount').dispatchEvent(new Event('change'))");
+          assert(await until("!document.querySelector('#btnAStashOrganise').disabled && document.querySelector('#aStashTableBody [data-stash-remove]:disabled')"), current + ' stash loaded');
+          const dialog = async (selector, commit, pattern) => {
+            await js('document.querySelector(' + q(selector) + ').click()');
+            assert(await until("document.querySelector('dialog[open] #bsConfirmMsg')?.textContent.includes('P6StashQA')"), current + ' preview ' + selector);
+            const msg = await js("document.querySelector('#bsConfirmMsg').textContent");
+            assert(pattern.test(msg) && (lang !== 'en' || !/[\u0400-\u04ff]/.test(msg)), current + ' prompt ' + msg);
+            await js("document.querySelector('#bsConfirm" + (commit ? "Ok" : "Cancel") + "').click()");
+            assert(await until("!document.querySelector('#btnAStashOrganise').disabled"), current + ' completed ' + selector);
+          };
+          await dialog('#btnAStashOrganise', true, /Dump/);
+          assert(await js("document.querySelectorAll('#aStashTableBody .stash-folder').length === 9 && !document.querySelector('#btnAStashUndo').disabled"), current + ' nine folders');
+          await dialog('#btnAStashUndo', true, /прогресс|progress/i);
+          assert(await js("document.querySelectorAll('#aStashTableBody .stash-folder').length === 0 && document.querySelector('#btnAStashUndo').disabled"), current + ' undo');
+          await dialog('#aStashTableBody [data-stash-remove]:enabled', false, /удалить|delete/i);
+        }
+        if (route === 'cosmetics/collection' || route === 'cosmetics/pets')
           assert(await until("studioNav.canBaseline('cosmetics')"), current + ' cosmetics loaded');
         if (route === 'leagues') {
           assert(await until("document.querySelector('[data-lg-tile=mercenary]')?.getClientRects().length"), current + ' mercenary tile');
@@ -148,7 +205,11 @@ async function main() {
           assert(await until("document.querySelector('[data-lg-inner=trarthus]')?.getClientRects().length"), current + ' Trarthus');
           await js("document.querySelector('[data-lg-inner=trarthus]').click()");
         }
-        if (route === 'loot/exciting') {
+        if (selector === '#ePrEnabled') {
+          assert(await until("document.querySelector('#eSubWellRolled')?.onclick != null && excitingLoaded"), current);
+          await js("document.querySelector('#eSubWellRolled').click()");
+        }
+        if (selector === '#eEmpEnabled') {
           assert(await until("document.querySelector('#eSubExciting')?.getClientRects().length && document.querySelector('#eSubExciting').onclick != null"), current);
           await js("document.querySelector('#eSubExciting').click()");
         }
@@ -169,8 +230,14 @@ async function main() {
           problems.push(current + ' missing model choices');
         if (ready && route === 'qol/qol' && !(await js("document.querySelector('#qolRescueRing3').checked && !document.querySelector('#qolCounter').checked")))
           problems.push(current + ' default QoL settings');
-        if (ready && !(await js('(' + checkPlayerDrafts.toString() + ')(' + q(route) + ')')))
+        if (ready && !(await js('(' + checkPlayerDrafts.toString() + ')(' + q(route) + ',' + q(selector) + ')')))
           problems.push(current + ' player options draft round trip');
+        if (ready && selector === '#btnSimSmartId') {
+          await js("document.querySelector('#btnSimSmartId').click()");
+          if (!await until("document.querySelector('#lootSiResult strong')?.textContent.includes('/500)')", 12000)
+              || lang === 'en' && await js("/[\\u0400-\\u04ff]/.test(document.querySelector('#lootSiResult').textContent)"))
+            problems.push(current + ' Smart ID simulation did not render 500 samples');
+        }
         if (ready && route === 'content' && await js("document.querySelectorAll('#iFragmentRows li').length") !== 9)
           problems.push(current + ' missing fragment rows');
         if (ready && route === 'combat/flasks' && !(await until("document.querySelector('#v1410')?.textContent.includes(" +
@@ -191,16 +258,24 @@ async function main() {
         if ((!ok || (width === 1366 && lang === 'ru' && theme === 'default')) && process.env.BS_P6_SHOTS) {
           await js('document.querySelector(' + q(selector) + ')?.scrollIntoView({block:"center"})');
           await delay(60);
-          await shot(label + '-' + route.replaceAll('/', '-'));
+          await shot(label + '-' + route.replaceAll('/', '-') + (selector === '#ePrEnabled' ? '-perfect' : selector === '#btnSimSmartId' ? '-smart' : ''));
         }
         examined++;
       }
       current = label + ' portal';
       await send('Page.navigate', { url: 'http://localhost:' + portal + '/?p6portal=' + label });
       assert(await until("location.search === '?p6portal=" + label + "' && document.readyState === 'complete'", 25000), current);
+      // The document load event can precede boot visibility and the asynchronous header.
+      const visible = await until("!document.documentElement.classList.contains('bs-booting') && " +
+        "document.querySelector('#pReadOnlyBadge')?.innerText.includes(" + q(lang === 'ru' ? 'Только просмотр' : 'View only') +
+        ") && document.querySelectorAll('#pTabs [data-ptab]').length > 0 && " +
+        "performance.getEntriesByType('resource').some(x => x.name.includes('/api/portal/summary?view=header')) && " +
+        "document.body.innerText.length >= 30", 15000);
+      if (!visible) await shot(label + '-portal-not-ready');
+      assert(visible, current + ' guest header and visible navigation');
       const guest = await js("({lang:document.documentElement.lang,theme:document.documentElement.dataset.theme," +
-        "visible:document.body.innerText.length,admin:!!document.querySelector('#aBugAccess,#scRequireLeagueCompletion,#faustusPatientRange,#qolRing3,#cModelEnabled,#v1421Backpack,#dcQuestGems,#v1439Noble'),w:document.documentElement.scrollWidth})");
-      if (guest.lang !== lang || guest.theme !== theme || guest.visible < 30 || guest.admin || guest.w > width + 1)
+        "visible:document.body.innerText.length,admin:!!document.querySelector('#aBugAccess,#scRequireLeagueCompletion,#faustusPatientRange,#qolRing3,#cModelEnabled,#v1421Backpack,#dcQuestGems,#v1439Noble,#ePrEnabled,#v1420DropEnabled,#cAddPetRule,#btnSimSmartId,#btnAStashOrganise,#btnAStashUndo'),offline:!!document.querySelector('#pTabs[data-portal-offline]'),w:document.documentElement.scrollWidth})");
+      if (guest.lang !== lang || guest.theme !== theme || guest.visible < 30 || guest.admin || guest.offline || guest.w > width + 1)
         problems.push(current + ' ' + JSON.stringify(guest));
       await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: init.identifier });
       console.log('[P6 Chrome] ' + label + ' checked ' + routeChecks.length + ' routes + guest');

@@ -570,7 +570,7 @@ async function saveQolAll() {
     if (!qolLootSaved.smartIdentify || JSON.stringify(collectSmartIdentifyConfig()) !== JSON.stringify(qolLootSaved.smartIdentify)) {
       dirtyTasks.push({
         key: 'smartIdentify',
-        validate: () => typeof validNumbers !== 'function' || validNumbers($('lootSmartIdCard').querySelectorAll('input[type="number"]')),
+        validate: () => typeof validNumbers !== 'function' || validNumbers($('lootSiPanel').querySelectorAll('input[type="number"]')),
         run: opts => saveLootSmartIdSection(opts),
       });
     }

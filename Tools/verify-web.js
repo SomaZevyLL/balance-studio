@@ -23,14 +23,22 @@ const overview = read('../README.md');
 exact(Object.keys(settings), ['webEditorEnabled','port'], 'Waypoint');
 check(manifest.compatibleClientVersions.includes('0.10.0-beta') && settings.webEditorEnabled.description.includes('portal'), 'Waypoint metadata');
 check(manifest.author === 'SomaZevyLL' && settings.webEditorEnabled.default === true && settings.port.default === 7075, 'Release author and local editor defaults');
+for (const control of ['btnAStashOrganise', 'btnAStashUndo', 'aStashActionStatus', 'thAStashManage', 'hlpAStashOrganise'])
+  check(ids.has(control), 'P6.2b stash control ' + control);
+for (const control of ['lSiUnique', 'lSiScore', 'lSiClass', 'lSiBaseline', 'btnSimSmartId', 'lootSiResult'])
+  check(ids.has(control), 'P6.2b identification control ' + control);
+for (const control of ['cPickupDelay', 'cNoPetInstant', 'cPetRules', 'cAddPetRule', 'lblCPetRules', 'hlpCPickupDelay'])
+  check(ids.has(control), 'P6.2b pet control ' + control);
 for (const control of ['qolRing3', 'qolRescueRing3', 'qolCounter', 'qolCounterCommand', 'qolCounterLarge',
   'v1421Backpack', 'cModelEnabled', 'cModelDefault', 'cModelCommand', 'cModelReload']) {
   check(ids.has(control), 'P6.2a admin control ' + control);
 }
 for (const [script, fields] of [
+  ['tab-access', ['stashWillMove', 'stashWillUndo', 'stashWillRemove', 'dryRun: true', 'confirm: true', 'btnAStashOrganise']],
+  ['tab-loot', ['identifyUnique', 'enableScoreCommand', '/bs_score', '/api/loot/smartid/simulate', 'top5Cutoff']],
   ['qol-convenience', ['unlockThirdRingSlot', 'autoRescueRing3OnDisable', 'universalMapKillCounter', 'allowKillCounterCommand']],
   ['tab-difficulty', ['questGemsAllClasses', 'questGemsStatus']],
-  ['tab-cosmetics', ['characterModel', 'allowPlayerCommand', 'instantReloadInHub', 'defaultModel']],
+  ['tab-cosmetics', ['pickupDelaySeconds', 'itemRules', 'noPetAura', 'validPetRules', '/pet nearby', 'characterModel', 'allowPlayerCommand', 'instantReloadInHub', 'defaultModel']],
   ['v14-limits', ['backpack', 'v1421Backpack']],
   ['v14-mercenaries', ['removeNobleBloodPenalty', 'v1439Noble']],
 ]) {
@@ -5567,6 +5575,28 @@ async function runV14FrameworkVmTests() {
     check(c3Ctx.v14Sockets.isDirty() === true && c3Ctx.v14Sockets.getState().draft.colorPercent === '120'
       && c3Ctx.v14Party.isDirty() === true && c3Ctx.v14Party.getState().draft['v:party_monster_life_+%'] === '90',
       'V14-20 and V14-22 preserve sibling unsaved drafts simultaneously without clearing neighbors');
+
+    const dr20 = id => c3Dom.document.getElementById('v1420Drop' + id);
+    check(dr20('Title').textContent === 'Sockets and links on drop' && !dr20('Enabled').checked,
+      'Drop sockets are opt-in and localized');
+    dr20('Enabled').checked = true; dr20('Enabled').onchange();
+    dr20('Mode').value = 'cap'; dr20('Mode').onchange();
+    dr20('MaxSockets').value = '2'; dr20('MaxSockets').oninput();
+    dr20('MaxLinks').value = '2'; dr20('MaxLinks').oninput();
+    check(dr20('Error').hidden && dr20('MinSockets').disabled && dr20('MinLinks').disabled
+      && dr20('MinSockets').value === '2' && dr20('MinLinks').value === '2',
+      'Low caps stay valid without editing disabled minimum fields');
+    dr20('Mode').value = 'replace'; dr20('Mode').onchange();
+    dr20('MinSockets').value = '6'; dr20('MinSockets').oninput();
+    dr20('MaxSockets').value = '5'; dr20('MaxSockets').oninput();
+    check(!await c3Ctx.v14Sockets.save() && !dr20('Error').hidden && !/[а-яё]/i.test(dr20('Error').textContent),
+      'Invalid drop range blocks saving and reports an English error');
+    dr20('MaxSockets').value = '6'; dr20('MaxSockets').oninput();
+    dr20('LinkMode').value = 'full'; dr20('LinkMode').onchange();
+    check(await c3Ctx.v14Sockets.save() && c3Store.sockets.dropSockets.enabled
+      && c3Store.sockets.dropSockets.mode === 'replace' && c3Store.sockets.dropSockets.minSockets === 6
+      && c3Store.sockets.dropSockets.linkMode === 'full' && c3Store.sockets.colorPercent === 120,
+      'Drop sockets round-trip independently of existing colour and affix settings');
 
     // Real BS14 registration order & exact menu positions (#crafting/sockets pos 0, #difficulty/party pos 6)
     const r3Dom = createMiniDom();

@@ -184,10 +184,33 @@ public sealed record AffixTierWindowConfig
     }
 }
 
+public sealed record PerfectRollsConfig
+{
+    public bool Enabled { get; init; }
+    public int MinItemLevel { get; init; } = 1;
+    public bool ApplyToCurrencyCrafting { get; init; } = true;
+    public bool ApplyToGroundDrops { get; init; } = true;
+    public bool ApplyToCraftingBench { get; init; } = true;
+    public bool ApplyToGamble { get; init; } = true;
+    public bool PerfectExplicitMods { get; init; } = true;
+    public bool PerfectImplicitMods { get; init; } = true;
+    public bool PerfectUniqueRolls { get; init; }
+    public bool MaxBaseDefencePercentile { get; init; }
+
+    [JsonIgnore]
+    public bool IsActive => Enabled && (ApplyToCraftingBench && PerfectExplicitMods
+        || (ApplyToCurrencyCrafting || ApplyToGroundDrops || ApplyToGamble)
+        && (PerfectExplicitMods || PerfectImplicitMods || PerfectUniqueRolls || MaxBaseDefencePercentile));
+
+    public static PerfectRollsConfig Normalize(PerfectRollsConfig? cfg) =>
+        cfg is null ? new() : cfg with { MinItemLevel = Math.Clamp(cfg.MinItemLevel, 1, 100) };
+}
+
 public sealed record ExcitingBalanceConfig
 {
     public WellRolledConfig WellRolled { get; init; } = new();
     public AffixTierWindowConfig AffixTierWindow { get; init; } = new();
+    public PerfectRollsConfig PerfectRolls { get; init; } = new();
     public SpecialModsConfig SpecialMods { get; init; } = new();
     public UniqueImplicitsConfig Implicits { get; init; } = new();
     public EmpoweredModConfig Empowered { get; init; } = new();
@@ -196,9 +219,11 @@ public sealed record ExcitingBalanceConfig
     public ExcitingScalingConfig Scaling { get; init; } = new();
 
     [JsonIgnore]
-    public bool AnyActive =>
+    public bool AnyActive => HasItemEffects || AffixTierWindow.IsActive || PerfectRolls.IsActive;
+
+    [JsonIgnore]
+    internal bool HasItemEffects =>
         WellRolled.IsActive
-        || AffixTierWindow.IsActive
         || SpecialMods.AnyEnabled
         || Implicits.Enabled
         || Empowered.Enabled

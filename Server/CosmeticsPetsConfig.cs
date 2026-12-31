@@ -380,6 +380,28 @@ public sealed record PetAutoLootConfig
     public bool ParallelDualPets { get; init; } = true;
     public bool IgnoreScrollsByDefault { get; init; } = true;
 
+    public double PickupDelaySeconds { get; init; }
+    public const int MaxItemRules = 256;
+    public Dictionary<string, int> ItemRules { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+    // Missing in older profiles: infer from the original NoPet and global pickup settings once.
+    public bool? NoPetAura { get; init; }
+
+    internal static bool ValidRule(string key, int value) => value is >= 0 and <= ushort.MaxValue
+        && key.Length is > 0 and <= 256 && !string.IsNullOrWhiteSpace(key) && !key.Any(char.IsControl)
+        && key is not ("__proto__" or "constructor" or "prototype");
+
+    internal static Dictionary<string, int> NormalizeRules(Dictionary<string, int>? rules)
+    {
+        var result = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        if (rules is null) return result;
+        foreach (var (key, value) in rules)
+        {
+            if (result.Count >= MaxItemRules) break;
+            if (ValidRule(key, value)) result[key.Trim()] = value;
+        }
+        return result;
+    }
+
     // Global Pet Auto-Deposit settings (safe defaults: OFF until admin enables)
     public bool AutoDepositEnabled { get; init; } = false;
     public bool AutoDepositAllowInSsf { get; init; } = false;

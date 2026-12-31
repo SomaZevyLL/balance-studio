@@ -899,6 +899,7 @@ public sealed partial class WebEditorServer : IDisposable
             bool skipRevision = mutation
                 && string.Equals(ctx.Request.Headers["X-BS-Skip-Revision"]?.Trim(), "1", StringComparison.Ordinal);
             bool serialize = mutation || path is "/api/revisions/restore" or "/api/revisions/commit"
+                || method == "POST" && path.StartsWith("/api/access/stash/", StringComparison.Ordinal)
                 || (string.Equals(method, "POST", StringComparison.OrdinalIgnoreCase) && path.StartsWith("/api/v14/", StringComparison.Ordinal));
             if (serialize) await _mutationGate.WaitAsync(RequestToken.Value).ConfigureAwait(false);
             try

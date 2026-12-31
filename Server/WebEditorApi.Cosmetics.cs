@@ -354,6 +354,14 @@ public sealed partial class WebEditorServer
                 await WriteJsonAsync(ctx, 400, new { Ok = false, Error = "Invalid cosmetics config payload" }).ConfigureAwait(false);
                 return true;
             }
+            if (req.Pets is { } pets && (pets.PickupDelaySeconds is < 0 or > 10 || !double.IsFinite(pets.PickupDelaySeconds)
+                || pets.ItemRules is { } rules && (rules.Count > PetAutoLootConfig.MaxItemRules
+                    || rules.Any(pair => !PetAutoLootConfig.ValidRule(pair.Key, pair.Value))
+                    || PetAutoLootConfig.NormalizeRules(rules).Count != rules.Count)))
+            {
+                await WriteJsonAsync(ctx, 400, new { Ok = false, Error = "Invalid pickup delay or item rules.", Code = "pet_rules_invalid" });
+                return true;
+            }
             _state.SetCosmeticsConfig(req);
             var saved = _state.Current.Cosmetics;
             await WriteJsonAsync(ctx, 200, new
@@ -753,6 +761,9 @@ public sealed partial class WebEditorServer
                     d.FirstPetBoost.StrongboxChanceOneIn,
                 },
                 PetsEnabled = p.Enabled,
+                PickupDelaySeconds = p.Enabled ? p.PickupDelaySeconds : 0,
+                ItemRuleCount = p.Enabled ? p.ItemRules.Count : 0,
+                NoPetAura = p.Enabled && (p.NoPetAura ?? p.NoPet?.AllowInstant == true),
                 ProgressionMode = p.ProgressionMode,
                 PickupMode = p.PickupMode,
                 ParallelDualPets = p.ParallelDualPets,
@@ -910,6 +921,9 @@ public sealed partial class WebEditorServer
                 RollMode = ts.RollMode,
                 AllowMysteryBoxes = dCfg.AllowMysteryBoxes,
                 PetsEnabled = pCfg.Enabled,
+                PickupDelaySeconds = pCfg.Enabled ? pCfg.PickupDelaySeconds : 0,
+                ItemRuleCount = pCfg.Enabled ? pCfg.ItemRules.Count : 0,
+                NoPetAura = pCfg.Enabled && (pCfg.NoPetAura ?? pCfg.NoPet?.AllowInstant == true),
                 ProgressionMode = pCfg.ProgressionMode,
                 AutoDeposit = ProjectAutoDepositGlobalPublic(pCfg),
                 OwnTier = tierSummary.Item1,

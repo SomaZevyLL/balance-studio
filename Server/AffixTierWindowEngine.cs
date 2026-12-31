@@ -119,6 +119,8 @@ public sealed class AffixTierWindowEngine : IDisposable
         return item;
     }
 
+    internal void MarkProcessed(Item item) => _processed.AddOrUpdate(item, SeenMarker);
+
     Item TryApplyDrop(Player player, Item item, AffixTierWindowConfig cfg, Random rng)
     {
         if (_processed.TryGetValue(item, out _)) return item;
@@ -135,7 +137,8 @@ public sealed class AffixTierWindowEngine : IDisposable
     {
         if (Volatile.Read(ref _disposed) != 0) return;
         var cfg = _state.Current.Exciting.AffixTierWindow;
-        if (!cfg.Enabled || !cfg.ApplyToCrafting) return;
+        if (!cfg.Enabled || !cfg.ApplyToCrafting || ctx.Result.Foreseeing
+            || Game.ItemsFor(ctx.Player).ByHash(ctx.CurrencyTypeHash)?.Id == CurrencyEffects.HinekorasLock) return;
 
         var updated = ApplyToCraftedItem(
             Game.ItemsFor(ctx.Player),

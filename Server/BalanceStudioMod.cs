@@ -16,6 +16,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
     SmartIdentifyEngine? _smartIdentify;
     ExcitingHooks? _excitingHooks;
     AffixTierWindowEngine? _affixTierWindow;
+    PerfectRollsEngine? _perfectRolls;
     GambaHooks? _gambaHooks;
     CosmeticsDropsEngine? _cosmeticsDrops;
     PetAutoLootEngine? _petAutoLoot;
@@ -356,6 +357,9 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         mod.Lifetime.Own(_affixTierWindow);
         mod.Lifetime.Own(new BreachTreeEngine(state, id, _affixTierWindow, mod.Log));
         _affixTierWindow.Register(id);
+        _perfectRolls = new PerfectRollsEngine(state, _socketsEngine, _affixTierWindow, _excitingHooks, _synthEngine, mod.Log);
+        mod.Lifetime.Own(_perfectRolls);
+        _perfectRolls.Register(id);
 
         // Register AFTER loot, exciting, and affix-tier-window hooks so final rolled mods are evaluated untouched.
         _smartIdentify = new SmartIdentifyEngine(state, _lootHooks, _antiClutter, mod.Log);
@@ -454,10 +458,10 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _mirageRestored.Register(id);
 
         _campaignEngine.RegisterFastCommands(id, access);
-        RegisterCommands(id, access, stashAdmin, _skipCampaign, catalog, uniqueCatalog, idolCatalog, _idolHooks, _idolSystem, _lootHooks, _excitingHooks, _gambaHooks, _cosmeticsDrops, _petAutoLoot, _synthEngine, _campaignEngine, _challengesEngine, state, labEnchantCatalog, _cadiroFated, _mirageRestored, choices);
+        RegisterCommands(mod, access, stashAdmin, _skipCampaign, catalog, uniqueCatalog, idolCatalog, _idolHooks, _idolSystem, _lootHooks, _excitingHooks, _gambaHooks, _cosmeticsDrops, _petAutoLoot, _synthEngine, _campaignEngine, _challengesEngine, state, labEnchantCatalog, _cadiroFated, _mirageRestored, choices);
 
         var builder = new ItemBuilder(uniqueCatalog, mod.Log);
-        GameEvents.Command(id, "bs_claim", "/bs_claim — claim a queued item from Item Builder", async (player, _) =>
+        mod.Lifetime.Own(GameEvents.Command(id, "bs_claim", "/bs_claim — claim a queued item from Item Builder", async (player, _) =>
         {
             var result = await builder.Claim(player);
             await Program.PlayerOf(player).Tell(result switch
@@ -466,7 +470,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
                 "queued" => InGameText.L("Освободите место в инвентаре и повторите /bs_claim.", "Free inventory space and retry /bs_claim."),
                 _ => InGameText.L("Очередь пуста.", "Queue empty."),
             });
-        });
+        }));
 
         if (choices.WebEditorEnabled)
         {
@@ -494,9 +498,10 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         return false;
     }
 
-    static void RegisterCommands(string ownerId, AccessControl access, StashAdminService stashAdmin, SkipCampaignService skipCampaign, GemCatalogBridge catalog, UniqueCatalogBridge uniqueCatalog, IdolCatalogBridge idolCatalog, IdolBalanceHooks idolHooks, IdolSystemService idolSystem, LootBalanceHooks lootHooks, ExcitingHooks excitingHooks, GambaHooks gambaHooks, CosmeticsDropsEngine cosmeticsDrops, PetAutoLootEngine petAutoLoot, SynthesisEngine synthEngine, CampaignProgressionEngine campaignEngine, ChallengesEngine challengesEngine, BalanceStudioState state, LabEnchantCatalogBridge labEnchantCatalog, CadiroFatedEngine cadiroFated, MirageRestoredEngine mirageRestored, ModChoices choices)
+    static void RegisterCommands(IModContext mod, AccessControl access, StashAdminService stashAdmin, SkipCampaignService skipCampaign, GemCatalogBridge catalog, UniqueCatalogBridge uniqueCatalog, IdolCatalogBridge idolCatalog, IdolBalanceHooks idolHooks, IdolSystemService idolSystem, LootBalanceHooks lootHooks, ExcitingHooks excitingHooks, GambaHooks gambaHooks, CosmeticsDropsEngine cosmeticsDrops, PetAutoLootEngine petAutoLoot, SynthesisEngine synthEngine, CampaignProgressionEngine campaignEngine, ChallengesEngine challengesEngine, BalanceStudioState state, LabEnchantCatalogBridge labEnchantCatalog, CadiroFatedEngine cadiroFated, MirageRestoredEngine mirageRestored, ModChoices choices)
     {
-        GameEvents.Command(ownerId, "bs_gem", "/bs_gem <part of name> [level] [quality] — drop any gem (including Awakened)", async (player, args) =>
+        string ownerId = mod.Manifest.Id;
+        mod.Lifetime.Own(GameEvents.Command(ownerId, "bs_gem", "/bs_gem <part of name> [level] [quality] — drop any gem (including Awakened)", async (player, args) =>
         {
             if (!await RequireAdminAsync(access, player, "bs_gem")) return;
             if (args.Length == 0)
@@ -540,9 +545,9 @@ public sealed class BalanceStudioMod : IMod, IDisposable
 
             string extra = matches.Count > 1 ? $" (+{matches.Count - 1} other matches)" : "";
             await Program.PlayerOf(player).Tell($"[balance-studio] Dropped {chosen.Name} (lvl {Math.Clamp(level, 1, chosen.MaxLevel)}, qual {Math.Clamp(quality, 0, 23)}%){extra}");
-        });
+        }));
 
-        GameEvents.Command(ownerId, "bs_unique", "/bs_unique <part of name> — drop a freshly rolled unique item with active Balance Studio edits", async (player, args) =>
+        mod.Lifetime.Own(GameEvents.Command(ownerId, "bs_unique", "/bs_unique <part of name> — drop a freshly rolled unique item with active Balance Studio edits", async (player, args) =>
         {
             if (!await RequireAdminAsync(access, player, "bs_unique")) return;
             if (args.Length == 0)
@@ -582,9 +587,9 @@ public sealed class BalanceStudioMod : IMod, IDisposable
                 objId = player.Instance.Ground.Add(ground, player);
             await Game.SendGroundItem(player, objId, ground, $"/bs_unique {chosen.Name}", justDropped: true);
             await Program.PlayerOf(player).Tell($"[balance-studio] Dropped {chosen.Name} ({chosen.BaseName})");
-        });
+        }));
 
-        GameEvents.Command(ownerId, "bs_idol", "/bs_idol <part of name or size: minor/kamasan/noble/totemic/burial/conqueror/2x2 or unique name> — drop a test Idol with active Balance Studio settings", async (player, args) =>
+        mod.Lifetime.Own(GameEvents.Command(ownerId, "bs_idol", "/bs_idol <part of name or size: minor/kamasan/noble/totemic/burial/conqueror/2x2 or unique name> — drop a test Idol with active Balance Studio settings", async (player, args) =>
         {
             if (!await RequireAdminAsync(access, player, "bs_idol")) return;
             string query = string.Join(' ', args).Trim();
@@ -605,29 +610,29 @@ public sealed class BalanceStudioMod : IMod, IDisposable
                 ? " (Note: Unique Idols are currently disabled — effects and map load will not apply)"
                 : "";
             await Program.PlayerOf(player).Tell($"[balance-studio] Dropped {label}{uniqWarn}");
-        });
+        }));
 
-        GameEvents.Command(ownerId, "idols", "/idols [status | rescue] — inspect active Idols in your 4x5 Atlas side panel (row 62), or rescue items left in legacy row 89", async (player, args) =>
+        mod.Lifetime.Own(GameEvents.Command(ownerId, "idols", "/idols [status | rescue] — inspect active Idols in your 4x5 Atlas side panel (row 62), or rescue items left in legacy row 89", async (player, args) =>
         {
             await idolSystem.HandleCommandAsync(player, args);
-        });
+        }));
 
-        GameEvents.Command(ownerId, "bs_idol_rescale", "/bs_idol_rescale — rescale non-unique Idols in your 4x5 Atlas side panel (row 62) to active Balance Studio settings", async (player, _) =>
+        mod.Lifetime.Own(GameEvents.Command(ownerId, "bs_idol_rescale", "/bs_idol_rescale — rescale non-unique Idols in your 4x5 Atlas side panel (row 62) to active Balance Studio settings", async (player, _) =>
         {
             if (!await RequireAdminAsync(access, player, "bs_idol_rescale")) return;
             var (updated, skippedUniques, replacedDisabled) = await idolHooks.RescaleBoardIdolsAsync(player);
             string uniqNote = skippedUniques > 0 ? $" (skipped {skippedUniques} unique idol(s) — use Unique overlays / Divine)" : "";
             string disNote = replacedDisabled > 0 ? $", replaced disabled mods on {replacedDisabled} idol(s)" : "";
             await Program.PlayerOf(player).Tell($"[balance-studio] Rescaled {updated} idol(s){disNote}{uniqNote}.");
-        });
+        }));
 
-        GameEvents.Command(ownerId, "bs_loot_info", "/bs_loot_info — show active Balance Studio loot & weight overrides", async (player, _) =>
+        mod.Lifetime.Own(GameEvents.Command(ownerId, "bs_loot_info", "/bs_loot_info — show active Balance Studio loot & weight overrides", async (player, _) =>
         {
             if (!await RequireAdminAsync(access, player, "bs_loot_info")) return;
             await Program.PlayerOf(player).Tell(lootHooks.BuildChatSummary());
-        });
+        }));
 
-        GameEvents.Command(ownerId, "bs_exciting",
+        mod.Lifetime.Own(GameEvents.Command(ownerId, "bs_exciting",
             "/bs_exciting | /bs_exciting next [wellrolled|fractured|alva|veiled|delve|implicit [1-3]|empowered|extra|all]",
             async (player, args) =>
             {
@@ -654,24 +659,24 @@ public sealed class BalanceStudioMod : IMod, IDisposable
                     return;
                 }
                 await mp.Tell(excitingHooks.BuildChatSummary());
-            });
+            }));
 
-        GameEvents.Command(ownerId, "bs_gamba_info", "/bs_gamba_info — show active Balance Studio Gamba rules (Chance, Ancient, Voidborn, Stacked Deck, Valdo's Puzzle Box)", async (player, _) =>
+        mod.Lifetime.Own(GameEvents.Command(ownerId, "bs_gamba_info", "/bs_gamba_info — show active Balance Studio Gamba rules (Chance, Ancient, Voidborn, Stacked Deck, Valdo's Puzzle Box)", async (player, _) =>
         {
             if (!await RequireAdminAsync(access, player, "bs_gamba_info")) return;
             await Program.PlayerOf(player).Tell(gambaHooks.BuildChatSummary());
-        });
+        }));
 
-        GameEvents.Command(ownerId, "bs_url", "/bs_url — show Balance Studio web editor URL", async (player, _) =>
+        mod.Lifetime.Own(GameEvents.Command(ownerId, "bs_url", "/bs_url — show Balance Studio web editor URL", async (player, _) =>
         {
             if (!await RequireAdminAsync(access, player, "bs_url")) return;
             string msg = choices.WebEditorEnabled
                 ? $"[balance-studio] Web editor: http://localhost:{choices.Port}/ (portal: /portal)"
                 : "[balance-studio] Web editor is disabled in settings.";
             await Program.PlayerOf(player).Tell(msg);
-        });
+        }));
 
-        GameEvents.Command(ownerId, "bs_lab_orb", "/bs_lab_orb [count 1-9] — drop Labyrinth Enchant Orb(s) for testing", async (player, args) =>
+        mod.Lifetime.Own(GameEvents.Command(ownerId, "bs_lab_orb", "/bs_lab_orb [count 1-9] — drop Labyrinth Enchant Orb(s) for testing", async (player, args) =>
         {
             if (!await RequireAdminAsync(access, player, "bs_lab_orb")) return;
             var orbType = Game.ItemsFor(player).Find(LabEnchantCatalogBridge.OrbBaseTypeId) ?? labEnchantCatalog.OrbBaseType;
@@ -695,28 +700,28 @@ public sealed class BalanceStudioMod : IMod, IDisposable
                     " (Внимание: Сфера Лабиринта сейчас выключена в админке)",
                     " (Note: Lab Enchant Orb is currently disabled in admin UI)");
             await Program.PlayerOf(player).Tell($"[balance-studio] Dropped {count}x {orbType.Name} (CurrencyLabyrinthEnchant). Right-click -> Left-click on Helmet/Gloves/Boots/Belt in inventory/stash.{statusNote}");
-        });
+        }));
 
-        GameEvents.Command(ownerId, "bs_cadiro", "/bs_cadiro — spawn Cadiro Perandus nearby with rolled Gold offers", async (player, _) =>
+        mod.Lifetime.Own(GameEvents.Command(ownerId, "bs_cadiro", "/bs_cadiro — spawn Cadiro Perandus nearby with rolled Gold offers", async (player, _) =>
         {
             if (!await RequireAdminAsync(access, player, "bs_cadiro")) return;
             await cadiroFated.SpawnCadiroAtPlayerAsync(player);
-        });
+        }));
 
-        GameEvents.Command(ownerId, "bs_fated", "/bs_fated [name] — drop a Fated Unique (random or matching name) for testing", async (player, args) =>
+        mod.Lifetime.Own(GameEvents.Command(ownerId, "bs_fated", "/bs_fated [name] — drop a Fated Unique (random or matching name) for testing", async (player, args) =>
         {
             if (!await RequireAdminAsync(access, player, "bs_fated")) return;
             string? query = args.Length > 0 ? string.Join(" ", args) : null;
             await cadiroFated.SpawnFatedUniqueAtPlayerAsync(player, query);
-        });
+        }));
 
-        GameEvents.Command(ownerId, "bs_mirage", "/bs_mirage [status | 1..5 | wish <n> | enter | leave | spawn] — Mirage (Faridun) wishes, portal entry & return", async (player, args) =>
+        mod.Lifetime.Own(GameEvents.Command(ownerId, "bs_mirage", "/bs_mirage [status | 1..5 | wish <n> | enter | leave | spawn] — Mirage (Faridun) wishes, portal entry & return", async (player, args) =>
         {
             bool isAdmin = access.IsAdmin(player);
             await mirageRestored.HandleCommandAsync(player, args, isAdmin);
-        });
+        }));
 
-        GameEvents.Command(ownerId, "bs_admins", "/bs_admins — show command firewall status and admin account list (admins only)", async (player, _) =>
+        mod.Lifetime.Own(GameEvents.Command(ownerId, "bs_admins", "/bs_admins — show command firewall status and admin account list (admins only)", async (player, _) =>
         {
             if (!await RequireAdminAsync(access, player, "bs_admins", strictAdminOnly: true)) return;
             var cfg = access.Current;
@@ -728,9 +733,9 @@ public sealed class BalanceStudioMod : IMod, IDisposable
             string admins = cfg.AdminAccounts.Count == 0 ? "(none)" : string.Join(", ", cfg.AdminAccounts);
             string you = player.Character?.Account ?? "(unknown)";
             await Program.PlayerOf(player).Tell($"[balance-studio] Command firewall: {status}\nAdmins: {admins}\nYour account: {you} ({(access.IsAdmin(player) ? "admin" : "player")})");
-        });
+        }));
 
-        GameEvents.Command(ownerId, "bs_give_tab", "/bs_give_tab <account> <type> [count] [league] — grant stash tab(s) to an account (strictly admins only)", async (player, args) =>
+        mod.Lifetime.Own(GameEvents.Command(ownerId, "bs_give_tab", "/bs_give_tab <account> <type> [count] [league] — grant stash tab(s) to an account (strictly admins only)", async (player, args) =>
         {
             var who = Program.PlayerOf(player);
             if (!access.IsAdmin(player))
@@ -745,7 +750,9 @@ public sealed class BalanceStudioMod : IMod, IDisposable
             if (args.Length < 2)
             {
                 string types = string.Join(", ", stashAdmin.TabTypes.Select(t => t.Code));
-                await who.Tell($"Usage: /bs_give_tab <account> <type> [count 1..{StashAdminService.MaxGrantCount}] [league]\nTypes: {types}");
+                await who.Tell(InGameText.L(
+                    $"/bs_give_tab <аккаунт> <тип> [количество 1..{StashAdminService.MaxGrantCount}] [лига]\nТипы: {types}",
+                    $"/bs_give_tab <account> <type> [count 1..{StashAdminService.MaxGrantCount}] [league]\nTypes: {types}"));
                 return;
             }
 
@@ -770,7 +777,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
 
             string actorAcc = player.Character?.Account ?? Program.CharacterName(player);
             string actorChar = Program.CharacterName(player);
-            var res = await stashAdmin.GrantTabsAsync(new StashGrantRequest
+            var res = await stashAdmin.GrantAsync(new StashGrantRequest
             {
                 Account = targetAccount,
                 Type = typeArg,
@@ -778,33 +785,32 @@ public sealed class BalanceStudioMod : IMod, IDisposable
                 League = league,
             }, actorAcc, $"chat:{actorChar}");
 
-            var resType = res.GetType();
-            bool ok = resType.GetProperty("Ok")?.GetValue(res) is true;
-            if (!ok)
+            if (!res.Ok)
             {
-                string err = resType.GetProperty("Error")?.GetValue(res)?.ToString() ?? "Unknown error";
-                await who.Tell($"[balance-studio] Failed to grant tab: {err}");
+                await who.Tell(InGameText.L(
+                    $"[balance-studio] Не удалось выдать вкладку ({res.Code}).",
+                    $"[balance-studio] Failed to grant a tab ({res.Code})."));
                 return;
             }
+            string deliveryNote = res.DeliveryStatus switch
+            {
+                "online_synced" => InGameText.L("список обновлён", "synced live"),
+                "online_other_league" => InGameText.L("игрок в другой лиге", "online in another league"),
+                "saved_pending_refresh" => InGameText.L("обновление при смене зоны", "refresh on next area change"),
+                _ => InGameText.L("сохранено для офлайн-игрока", "saved for offline player"),
+            };
+            await who.Tell(InGameText.L(
+                $"[balance-studio] Аккаунт {targetAccount} получил {count}× «{res.TypeLabelRu}» ({res.League}, {deliveryNote}).",
+                $"[balance-studio] Granted {count}× {res.TypeLabelEn} to {targetAccount} ({res.League}, {deliveryNote})."));
+        }));
 
-            string resolvedLeague = resType.GetProperty("League")?.GetValue(res)?.ToString() ?? "Standard";
-            string delivery = resType.GetProperty("DeliveryStatus")?.GetValue(res)?.ToString() ?? "offline_saved";
-            string label = resType.GetProperty("TypeLabelEn")?.GetValue(res)?.ToString() ?? typeArg;
-            string deliveryNote = delivery == "online_synced"
-                ? "online — synced live"
-                : delivery == "online_other_league"
-                    ? "saved (player online in another league)"
-                    : "offline — saved to DB";
-            await who.Tell($"[balance-studio] Granted {count}× {label} to {targetAccount} ({resolvedLeague}) [{deliveryNote}].");
-        });
-
-        GameEvents.Command(ownerId, "bs_cosmetics", "/bs_cosmetics — show active Cosmetics & Pets module status (admins only)", async (player, _) =>
+        mod.Lifetime.Own(GameEvents.Command(ownerId, "bs_cosmetics", "/bs_cosmetics — show active Cosmetics & Pets module status (admins only)", async (player, _) =>
         {
             if (!await RequireAdminAsync(access, player, "bs_cosmetics")) return;
             await Program.PlayerOf(player).Tell(petAutoLoot.BuildAdminSummary());
-        });
+        }));
 
-        GameEvents.Command(ownerId, "cosmetics",
+        mod.Lifetime.Own(GameEvents.Command(ownerId, "cosmetics",
             "/cosmetics [summary | where <name> | sources | source <id> | missing [source] | owned [filter]] (admins: give|unlock|lock|reset)",
             async (player, args) =>
             {
@@ -960,16 +966,21 @@ public sealed class BalanceStudioMod : IMod, IDisposable
                 }
 
                 await who.Tell("/cosmetics [summary | where <name> | sources | source <id> | missing [source] | owned [filter]]");
-            });
+            }));
 
-        GameEvents.Command(ownerId, "pet",
-            "/pet [status | list [T0-T6] | deposit [on|off] | on | off | toggle <category> | scrolls on|off | instant on|off|auto | range <N> | help]",
+        mod.Lifetime.Own(GameEvents.Command(ownerId, "pet",
+            "/pet [status | nearby | list [T0-T6] | deposit [on|off] | on | off | toggle <category> | scrolls on|off | instant on|off|auto | range <N> | help]",
             async (player, args) =>
             {
                 var who = Program.PlayerOf(player);
                 var cfg = petAutoLoot.Cfg;
                 var dropsCfg = cosmeticsDrops.Cfg;
                 string action = args.Length > 0 ? args[0].ToLowerInvariant() : "status";
+                if (action == "nearby")
+                {
+                    await who.Tell(petAutoLoot.NearbyText(player, InGameText.IsRu));
+                    return;
+                }
                 var prefs = petAutoLoot.PrefsOf(player);
 
                 List<(string Name, int Value, int Tier, string? SourceLabel, bool Equipped)> GatherOwnedPets(EffectivePetProfile prof)
@@ -996,6 +1007,8 @@ public sealed class BalanceStudioMod : IMod, IDisposable
                 if (action == "help")
                 {
                     await who.Tell("/pet status — equipped pet tier, auto-deposit status & active categories\n"
+                        + InGameText.L(InGameText.IsRu, "/pet nearby — видимая добыча и правила подбора\n",
+                            "/pet nearby — visible drops and pickup rules\n")
                         + "/pet list [T0-T6] — list your unlocked pets with [T0]..[T6] tiers\n"
                         + "/pet deposit [on|off] — inspect or toggle personal-stash auto-deposit for your account\n"
                         + "/pet on | off — pause or resume your pet auto-loot\n"
@@ -1101,39 +1114,39 @@ public sealed class BalanceStudioMod : IMod, IDisposable
                     return;
                 }
 
-                await who.Tell("Usage: /pet [status | list [T0-T6] | deposit [on|off] | on | off | toggle <category> | scrolls on|off | instant on|off|auto | range <N> | help]");
-            });
+                await who.Tell("Usage: /pet [status | nearby | list [T0-T6] | deposit [on|off] | on | off | toggle <category> | scrolls on|off | instant on|off|auto | range <N> | help]");
+            }));
 
-        GameEvents.Command(ownerId, "synth_reroll", "/synth_reroll — reroll Synthesis implicits on the Synthesised item held on your cursor (costs configured currency)", async (player, _) =>
+        mod.Lifetime.Own(GameEvents.Command(ownerId, "synth_reroll", "/synth_reroll — reroll Synthesis implicits on the Synthesised item held on your cursor (costs configured currency)", async (player, _) =>
         {
             string msg = await synthEngine.RerollCursorSynthesisedAsync(player);
             await Program.PlayerOf(player).Tell(msg);
-        });
+        }));
 
-        GameEvents.Command(ownerId, "paragon", "/paragon — show your Paragon super-level (101–120), XP progress, and active bonuses", async (player, _) =>
+        mod.Lifetime.Own(GameEvents.Command(ownerId, "paragon", "/paragon — show your Paragon super-level (101–120), XP progress, and active bonuses", async (player, _) =>
         {
             string msg = campaignEngine.BuildParagonChatMessage(player);
             await Program.PlayerOf(player).Tell(msg);
-        });
+        }));
 
-        GameEvents.Command(ownerId, "challenges", "/challenges — show your active Challenges progress, points, and pending rewards", async (player, _) =>
+        mod.Lifetime.Own(GameEvents.Command(ownerId, "challenges", "/challenges — show your active Challenges progress, points, and pending rewards", async (player, _) =>
         {
             string msg = challengesEngine.BuildChallengesChatSummary(player);
             await Program.PlayerOf(player).Tell(msg);
-        });
+        }));
 
-        GameEvents.Command(ownerId, "claim", "/claim — safely claim all pending Challenge & Milestone rewards into your inventory / account", async (player, _) =>
+        mod.Lifetime.Own(GameEvents.Command(ownerId, "claim", "/claim — safely claim all pending Challenge & Milestone rewards into your inventory / account", async (player, _) =>
         {
             string msg = await challengesEngine.ClaimRewardsAsync(player);
             await Program.PlayerOf(player).Tell(msg);
-        });
+        }));
 
-        GameEvents.Command(ownerId, "skipcampaign", "/skipcampaign [apply|ascend <class>|status] — skip Acts 1–10 with the current server settings, travel to Karui Shores and choose Ascendancy", async (player, args) =>
+        mod.Lifetime.Own(GameEvents.Command(ownerId, "skipcampaign", "/skipcampaign [apply|ascend <class>|status] — skip Acts 1–10 with the current server settings, travel to Karui Shores and choose Ascendancy", async (player, args) =>
         {
             await skipCampaign.HandleCommandAsync(player, args);
-        });
+        }));
 
-        GameEvents.Command(ownerId, "bs_respec", "/bs_respec — grant missing passive skill refund points for the current character", async (player, _) =>
+        mod.Lifetime.Own(GameEvents.Command(ownerId, "bs_respec", "/bs_respec — grant missing passive skill refund points for the current character", async (player, _) =>
         {
             if (!access.CanRunRespecCommand(player, out string reason))
             {
@@ -1213,9 +1226,9 @@ public sealed class BalanceStudioMod : IMod, IDisposable
             await Program.PlayerOf(player).Tell(InGameText.L(
                 $"[balance-studio] /bs_respec: начислено +{added} очк. сброса (итого {after} / нужно {totalNeeded} для полного сброса дерева).",
                 $"[balance-studio] /bs_respec: granted +{added} refund points (total {after}/{totalNeeded})."));
-        });
+        }));
 
-        GameEvents.Command(ownerId, "bs_respec_atlas", "/bs_respec_atlas — grant missing Atlas passive respec points for the active Atlas tree", async (player, _) =>
+        mod.Lifetime.Own(GameEvents.Command(ownerId, "bs_respec_atlas", "/bs_respec_atlas — grant missing Atlas passive respec points for the active Atlas tree", async (player, _) =>
         {
             if (!access.CanRunRespecCommand(player, out string reason))
             {
@@ -1269,7 +1282,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
             await Program.PlayerOf(player).Tell(InGameText.L(
                 $"[balance-studio] /bs_respec_atlas: начислено +{added} очк. сброса Атласа для дерева #{preset + 1} (итого {target} / нужно {allocated}).",
                 $"[balance-studio] /bs_respec_atlas: granted +{added} Atlas respec points for preset #{preset + 1} (total {target}/{allocated})."));
-        });
+        }));
     }
 
     public void Dispose()
@@ -1410,6 +1423,8 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _petAutoLoot = null;
         _cosmeticsDrops?.Dispose();
         _cosmeticsDrops = null;
+        _perfectRolls?.Dispose();
+        _perfectRolls = null;
         _affixTierWindow?.Dispose();
         _affixTierWindow = null;
         _excitingHooks?.Dispose();

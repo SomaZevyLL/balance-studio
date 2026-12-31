@@ -24,6 +24,12 @@ const EXC_UI_I18N = {
     baseBtn: 'Базовые',
     editsN: n => `Правок: ${n}`,
     unitRolls: '×',
+    prTitle: 'Лучшие значения свойств', prEnabled: 'Включить улучшение',
+    prDesc: 'Выбирает лучший край диапазона внутри тира. Для затрат и получаемого урона это может быть минимум.',
+    prCurrency: 'Валюта', prBench: 'Верстак', prCategories: 'Что улучшать',
+    prExplicit: 'Явные свойства', prImplicit: 'Собственные свойства', prUnique: 'Уникальные предметы',
+    prDefence: 'Максимальная базовая защита',
+    prNote: 'Для уников используются их собственные диапазоны. Верстак меняет только новое явное свойство. Базовая защита применяется при выпадении, покупке наугад и использовании Sacred Orb. Усиленные значения за пределами тира сохраняются.',
     twTitle: 'Окно тиров аффиксов',
     twDesc: 'Ограничивает ролл явных аффиксов заданным окном тиров (T1 = лучший доступный на предмете).',
     twEnabled: 'Включить окно тиров',
@@ -36,7 +42,7 @@ const EXC_UI_I18N = {
     twCrafting: 'Крафт (валюта)',
     twGamble: 'Гамба (Фауст и вендоры)',
     twNoteTitle: 'Безопасность и ограничения',
-    twNoteBody: 'Сохраняет стороны префиксов/суффиксов и семейства модов. Пропускает уники, флаконы, квестовые, осквернённые, зеркальные, расколотые и станочные (Domain 9) моды. Для верстака хук пост-обработки в текущей версии ядра отсутствует; крафт покрывает валюту (включая Hinekora\'s Lock).'
+    twNoteBody: 'Сохраняет стороны префиксов/суффиксов и семейства модов. Пропускает уники, флаконы, квестовые, осквернённые, зеркальные, расколотые и станочные (Domain 9) моды. Окно тиров не меняет свойства с верстака; крафт покрывает валюту (включая Hinekora\'s Lock).'
   },
   en: {
     wrScopeTitle: 'Target Scope',
@@ -48,6 +54,12 @@ const EXC_UI_I18N = {
     baseBtn: 'Default',
     editsN: n => `Edits: ${n}`,
     unitRolls: '×',
+    prTitle: 'Perfect numeric rolls', prEnabled: 'Enable perfect rolls',
+    prDesc: 'Picks the best value within a tier. For costs and damage taken, the lowest value can be best.',
+    prCurrency: 'Currency', prBench: 'Crafting bench', prCategories: 'What to improve',
+    prExplicit: 'Explicit modifiers', prImplicit: 'Implicit modifiers', prUnique: 'Unique items',
+    prDefence: 'Maximum base defence',
+    prNote: 'Unique items use their own ranges. The bench affects only the new explicit modifier. Base defence applies to drops, gambles and Sacred Orbs. Empowered values outside the tier range are preserved.',
     twTitle: 'Affix Tier Window',
     twDesc: 'Constrains explicit affix rolls to the chosen tier window (T1 = best eligible tier for the item).',
     twEnabled: 'Enable tier window',
@@ -60,7 +72,7 @@ const EXC_UI_I18N = {
     twCrafting: 'Crafting (currency)',
     twGamble: 'Gamble (Faustus & vendors)',
     twNoteTitle: 'Safety & scope',
-    twNoteBody: 'Preserves prefix/suffix sides and modifier families. Skips uniques, flasks, quest, corrupted, mirrored, fractured, and bench-crafted (Domain 9) mods. Crafting bench actions do not emit a post-craft event in this core version; currency crafting (including Hinekora\'s Lock previews) is covered.'
+    twNoteBody: 'Preserves prefix/suffix sides and modifier families. Skips uniques, flasks, quest, corrupted, mirrored, fractured, and bench-crafted (Domain 9) mods. The tier window skips bench crafts; currency crafting (including Hinekora\'s Lock previews) is covered.'
   }
 };
 
@@ -90,6 +102,7 @@ const EXC_STATIC_DEFAULTS = {
   eWrCutPct: { def: 0, unit: '%' },
   eWrMinIlvl: { def: 68, unit: '' },
   eTwMinIlvl: { def: 80, unit: '' },
+  ePrMinIlvl: { def: 1, unit: '' },
   eImpC1: { def: 500, unit: '' },
   eImpC2: { def: 25000, unit: '' },
   eImpC3: { def: 250000, unit: '' },
@@ -197,6 +210,14 @@ function applyLangExciting() {
   $('lblWrMagic').textContent = t.eMagic;
   $('lblWrRare').textContent = t.eRare;
 
+  const perfectLabels = {
+    lblPrTitle: et.prTitle, hlpPrDesc: et.prDesc, lblPrEnabled: et.prEnabled, lblPrMinIlvl: et.twMinIlvl,
+    lblPrSources: et.twSources, lblPrCurrency: et.prCurrency, lblPrDrops: et.twDrops, lblPrBench: et.prBench,
+    lblPrGamble: et.twGamble, lblPrCategories: et.prCategories, lblPrExplicit: et.prExplicit,
+    lblPrImplicit: et.prImplicit, lblPrUnique: et.prUnique, lblPrDefence: et.prDefence, hlpPrNote: et.prNote,
+  };
+  for (const [id, value] of Object.entries(perfectLabels)) $(id).textContent = value;
+
   // Sub 1: Affix Tier Window
   $('lblTwTitle').textContent = et.twTitle;
   $('hlpTwDesc').textContent = et.twDesc;
@@ -298,6 +319,7 @@ function syncExcitingDisabledStates() {
   setExcCardEnabled($('excCardWr'), wrToggle);
   setExcCardEnabled($('excCardWrScope'), wrToggle);
   setExcCardEnabled($('excCardTierWindow'), $('eTwEnabled'));
+  setExcCardEnabled($('excCardPerfect'), $('ePrEnabled'));
   setExcCardEnabled($('excCardImp'), $('eImpEnabled'));
   setExcCardEnabled($('excCardEmp'), $('eEmpEnabled'));
   setExcCardEnabled($('excCardExp'), $('eExpEnabled'));
@@ -339,6 +361,17 @@ function fillExcitingInputs(cfg) {
   $('eTwDrops').checked = tw.applyToDrops !== false;
   $('eTwCrafting').checked = tw.applyToCrafting !== false;
   $('eTwGamble').checked = tw.applyToGamble !== false;
+  const pr = cfg.perfectRolls || {};
+  $('ePrEnabled').checked = !!pr.enabled;
+  $('ePrMinIlvl').value = pr.minItemLevel ?? 1;
+  $('ePrCurrency').checked = pr.applyToCurrencyCrafting !== false;
+  $('ePrDrops').checked = pr.applyToGroundDrops !== false;
+  $('ePrBench').checked = pr.applyToCraftingBench !== false;
+  $('ePrGamble').checked = pr.applyToGamble !== false;
+  $('ePrExplicit').checked = pr.perfectExplicitMods !== false;
+  $('ePrImplicit').checked = pr.perfectImplicitMods !== false;
+  $('ePrUnique').checked = !!pr.perfectUniqueRolls;
+  $('ePrDefence').checked = !!pr.maxBaseDefencePercentile;
 
   const imp = cfg.implicits || {};
   $('eImpEnabled').checked = !!imp.enabled;
@@ -768,6 +801,18 @@ function collectExcitingConfig() {
       rerollCount: intOr('eWrRerolls', 1),
       cutBottomTiersPct: intOr('eWrCutPct', 0)
     },
+    perfectRolls: {
+      enabled: $('ePrEnabled').checked,
+      minItemLevel: Math.min(100, Math.max(1, intOr('ePrMinIlvl', 1))),
+      applyToCurrencyCrafting: $('ePrCurrency').checked,
+      applyToGroundDrops: $('ePrDrops').checked,
+      applyToCraftingBench: $('ePrBench').checked,
+      applyToGamble: $('ePrGamble').checked,
+      perfectExplicitMods: $('ePrExplicit').checked,
+      perfectImplicitMods: $('ePrImplicit').checked,
+      perfectUniqueRolls: $('ePrUnique').checked,
+      maxBaseDefencePercentile: $('ePrDefence').checked,
+    },
     affixTierWindow: (() => {
       const minTier = Math.min(15, Math.max(1, intOr('eTwMinTier', 1)));
       const maxTier = Math.min(15, Math.max(minTier, intOr('eTwMaxTier', 3)));
@@ -851,7 +896,7 @@ function wireExcitingEvents() {
     btn.onclick = () => switchExcSub(btn.dataset.esub, true);
   });
 
-  ['eWrEnabled', 'eTwEnabled', 'eImpEnabled', 'eEmpEnabled', 'eExpEnabled'].forEach(id => {
+  ['eWrEnabled', 'eTwEnabled', 'ePrEnabled', 'eImpEnabled', 'eEmpEnabled', 'eExpEnabled'].forEach(id => {
     $(id).addEventListener('change', syncExcitingDisabledStates);
   });
 

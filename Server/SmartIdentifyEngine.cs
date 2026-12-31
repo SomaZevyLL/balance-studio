@@ -61,7 +61,8 @@ internal static class SmartIdentifyEvaluator
         ItemCatalog.BaseType type,
         ItemCatalog? catalog,
         SkillCatalog? skills,
-        SmartIdentifyWeights weights)
+        SmartIdentifyWeights weights,
+        List<(string Ru, string En, double Points)>? contributions = null)
     {
         double baseArmour = 0, baseEvasion = 0, baseEs = 0;
         if (catalog?.Defences(type) is { } def)
@@ -424,21 +425,29 @@ internal static class SmartIdentifyEvaluator
             + (globalCritMulti + localCritMulti) / 8.0;
         double rarityUnits = rarityPct / 10.0;
 
+        // Keep the command breakdown and the actual evaluator on one formula.
+        double Part(double points, string ru, string en)
+        {
+            if (contributions is not null && double.IsFinite(points) && points != 0)
+                contributions.Add((ru, en, points));
+            return points;
+        }
+
         double score =
-            lifeUnits * weights.Life
-            + esUnits * weights.EnergyShield
-            + defUnits * weights.Defences
-            + eleResUnits * weights.ElementalRes
-            + chaosResUnits * weights.ChaosRes
-            + suppUnits * weights.SpellSuppression
-            + attrUnits * weights.Attributes
-            + msUnits * weights.MovementSpeed
-            + weaponUnits * weights.WeaponDps
-            + spellUnits * weights.SpellDamage
-            + speedUnits * weights.AttackCastSpeed
-            + critUnits * weights.Crit
-            + gemLevelUnits * weights.GemLevels
-            + rarityUnits * weights.Rarity;
+            Part(lifeUnits * weights.Life, "Жизнь", "Life")
+            + Part(esUnits * weights.EnergyShield, "Энергощит", "ES")
+            + Part(defUnits * weights.Defences, "Защита", "Defences")
+            + Part(eleResUnits * weights.ElementalRes, "Сопр. стихиям", "Elemental res")
+            + Part(chaosResUnits * weights.ChaosRes, "Хаос", "Chaos res")
+            + Part(suppUnits * weights.SpellSuppression, "Подавление", "Suppression")
+            + Part(attrUnits * weights.Attributes, "Атрибуты", "Attributes")
+            + Part(msUnits * weights.MovementSpeed, "Движение", "Movement")
+            + Part(weaponUnits * weights.WeaponDps, "Оружие", "Weapon")
+            + Part(spellUnits * weights.SpellDamage, "Чары", "Spells")
+            + Part(speedUnits * weights.AttackCastSpeed, "Скорость", "Speed")
+            + Part(critUnits * weights.Crit, "Крит", "Crit")
+            + Part(gemLevelUnits * weights.GemLevels, "Камни", "Gems")
+            + Part(rarityUnits * weights.Rarity, "Редкость", "Rarity");
 
         return double.IsFinite(score) && score > 0 ? score : 0.0;
     }
@@ -644,6 +653,8 @@ internal static class SmartIdentifyEvaluator
         }
     }
 
+    internal static double Threshold(double baseline, SmartIdentifyConfig cfg) => baseline * (1.0 + cfg.MinUpgradePct / 100.0);
+
     internal static bool IsEligibleCandidate(Item item, ItemCatalog.BaseType type, int areaLevel, bool playerDropped, SmartIdentifyConfig? cfg)
     {
         if (cfg is null || !cfg.Enabled) return false;
@@ -656,6 +667,10 @@ internal static class SmartIdentifyEvaluator
         {
             if (!cfg.IdentifyMagic) return false;
         }
+        else if (item.Rarity == ItemRarity.Unique)
+        {
+            if (!cfg.IdentifyUnique) return false;
+        }
         else
         {
             return false;
@@ -663,7 +678,8 @@ internal static class SmartIdentifyEvaluator
 
         if (areaLevel < cfg.MinAreaLevel) return false;
         if (type.MaxStack > 1 || type.Quest is not null || type.QuestContract is not null) return false;
-        return ClassifyItemClass(type.Class) != SmartIdentifySlotKind.None;
+        // Unique effects are not reliably represented by the equipment score.
+        return item.Rarity == ItemRarity.Unique || ClassifyItemClass(type.Class) != SmartIdentifySlotKind.None;
     }
 
     internal static bool ShouldIdentify(
@@ -680,6 +696,7 @@ internal static class SmartIdentifyEvaluator
         if (!IsEligibleCandidate(item, type, areaLevel, playerDropped, cfg))
             return false;
 
+        if (item.Rarity == ItemRarity.Unique) return true;
         if (!TryResolveBaseline(type.Class, equipped, cfg!, out bool slotEmpty, out double baselineScore))
             return false;
 
@@ -687,8 +704,7 @@ internal static class SmartIdentifyEvaluator
             return true;
 
         double dropScore = precomputedDropScore ?? Evaluate(item, type, catalog, skills, cfg!.Weights);
-        double threshold = baselineScore * (1.0 + cfg!.MinUpgradePct / 100.0);
-        return dropScore > threshold;
+        return dropScore > Threshold(baselineScore, cfg!);
     }
 
     internal static Item TryIdentify(
@@ -745,10 +761,82 @@ public sealed class SmartIdentifyEngine : IDisposable
         _log = log;
     }
 
+    readonly object _gate = new();
+    IDisposable? _score;
+    string? _owner;
+
     public void Register(string ownerId)
     {
-        if (Volatile.Read(ref _disposed) != 0) return;
-        _subscriptions.Add(GameEvents.GroundItemPreparing.Add(ownerId, OnGroundItemPreparing));
+        lock (_gate)
+        {
+            if (_disposed != 0 || _owner is not null) return;
+            _owner = ownerId;
+            _subscriptions.Add(GameEvents.GroundItemPreparing.Add(ownerId, OnGroundItemPreparing));
+            _state.LootChanged += SyncCommand;
+            SyncCommand();
+        }
+    }
+
+    void SyncCommand()
+    {
+        lock (_gate)
+        {
+            if (_disposed != 0 || _owner is null) return;
+            bool enable = _state.Current.Loot.SmartIdentify is { Enabled: true, EnableScoreCommand: true };
+            if (enable == (_score is not null)) return;
+            if (enable) _score = GameEvents.Command(_owner, "bs_score", "/bs_score", ScoreCommand);
+            else Interlocked.Exchange(ref _score, null)?.Dispose();
+            PlayerRuleRefresh.Online(p => { Program.ForgetCommands(p); return Task.CompletedTask; }, _log);
+        }
+    }
+
+    async Task ScoreCommand(Player p, string[] args)
+    {
+        if (Volatile.Read(ref _disposed) != 0 || p.Closed || p.LeavingArea || p.PendingTransfer is not null
+            || _state.Current.Loot.SmartIdentify is not { Enabled: true, EnableScoreCommand: true } cfg) return;
+        var cursor = Game.ItemsOf(p).Items(PlayerInventories.Cursor);
+        var who = Program.PlayerOf(p);
+        bool ru = InGameText.IsRu;
+        if (cursor.Count != 1)
+        {
+            await who.Tell(InGameText.L(ru, "Возьмите предмет на курсор и введите /bs_score.", "Hold an item on the cursor and use /bs_score."));
+            return;
+        }
+        var catalog = Game.ItemsFor(p);
+        if (!TryGetEquippedScores(p, catalog, cfg.Weights, out var slots)) return;
+        await who.Tell(ScoreText(cursor[0].Item, catalog, slots, cfg, ru));
+    }
+
+    internal static string ScoreText(Item item, ItemCatalog catalog, IReadOnlyDictionary<byte, EquippedSlotInfo> slots,
+        SmartIdentifyConfig cfg, bool ru)
+    {
+        string T(string r, string e) => InGameText.L(ru, r, e);
+        if (!item.Identified && item.Rarity != ItemRarity.Normal)
+            return T("Сначала опознайте предмет на курсоре.", "Identify the item on the cursor first.");
+        if (catalog.ByHash(item.TypeHash) is not { } type
+            || SmartIdentifyEvaluator.ClassifyItemClass(type.Class) == SmartIdentifySlotKind.None)
+            return T("У этого предмета нет сравнимого слота.", "This item has no comparable equipment slot.");
+        var parts = new List<(string Ru, string En, double Points)>(14);
+        double value = SmartIdentifyEvaluator.Evaluate(item, type, catalog, Program.Skills, cfg.Weights, parts);
+        string first = $"{T("Курсор", "Cursor")} · {type.Name} · {value:0.##}";
+        bool accepted = SmartIdentifyEvaluator.TryResolveBaseline(type.Class, slots, cfg, out bool empty, out double baseline);
+        bool blockedUnique = !accepted && !empty && !cfg.CompareUniqueEquipped
+            && SmartIdentifyEvaluator.TryResolveBaseline(type.Class, slots, cfg with { CompareUniqueEquipped = true }, out empty, out baseline);
+        string compare;
+        if (empty) compare = accepted ? T("Слот пуст · подходит", "Empty slot · eligible")
+            : T("Пустые слоты пропускаются", "Empty slots are skipped");
+        else if (!accepted && !blockedUnique) compare = T("Несовместимо с экипировкой", "Incompatible equipment");
+        else
+        {
+            double threshold = SmartIdentifyEvaluator.Threshold(baseline, cfg);
+            string matched = blockedUnique ? T("уник защищён", "unique protected")
+                : value > threshold ? T("выше порога", "above threshold") : T("ниже или равен", "at or below");
+            compare = $"{T("Надето", "Equipped")} {baseline:0.##} · {T("порог", "threshold")} (+{cfg.MinUpgradePct}%) > {threshold:0.##} · {matched}";
+        }
+        var top = parts.OrderByDescending(x => Math.Abs(x.Points)).Take(3)
+            .Select(x => $"{T(x.Ru, x.En)} {x.Points:+0.##;-0.##;0}");
+        string detail = parts.Count == 0 ? T("Нет учитываемых свойств", "No weighted stats") : string.Join(" · ", top);
+        return first + "\n" + compare + "\n" + detail;
     }
 
     static int AreaLevelOf(Player player) =>
@@ -810,7 +898,8 @@ public sealed class SmartIdentifyEngine : IDisposable
         var snap = _state.Current;
         var cfg = snap.Loot.SmartIdentify;
         if (cfg is null || !cfg.Enabled) return item;
-        if (item.Identified || item.Rarity is not (ItemRarity.Magic or ItemRarity.Rare)) return item;
+        if (item.Identified || item.Rarity is not (ItemRarity.Magic or ItemRarity.Rare or ItemRarity.Unique)) return item;
+        if (item.Rarity == ItemRarity.Unique && !cfg.IdentifyUnique) return item;
         if (item.Rarity == ItemRarity.Rare && !cfg.IdentifyRare) return item;
         if (item.Rarity == ItemRarity.Magic && !cfg.IdentifyMagic) return item;
 
@@ -827,6 +916,7 @@ public sealed class SmartIdentifyEngine : IDisposable
 
         if (_antiClutter is not null && _antiClutter.WillDeleteItem(player, snap, item, type, areaLevel, catalog))
             return item;
+        if (item.Rarity == ItemRarity.Unique) return item with { Identified = true };
 
         try
         {
@@ -863,6 +953,12 @@ public sealed class SmartIdentifyEngine : IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        lock (_gate)
+        {
+            _state.LootChanged -= SyncCommand;
+            Interlocked.Exchange(ref _score, null)?.Dispose();
+            _owner = null;
+        }
         for (int i = 0; i < _subscriptions.Count; i++)
         {
             try { _subscriptions[i].Dispose(); }

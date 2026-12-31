@@ -183,6 +183,7 @@ public sealed class RevisionHistoryService
             int lootItems = snap.Loot.ItemWeights.Count + snap.Loot.UniqueWeights.Count;
             int fullStackEdits = snap.Loot.FullStackDrops?.ActiveRuleCount ?? 0;
             int antiClutterEdits = snap.Loot.AntiClutter?.ActiveCount ?? 0;
+            // Smart ID counts the base policy and the unique / cursor options only while enabled.
             int smartIdEdits = snap.Loot.SmartIdentify?.ActiveCount ?? 0;
             int lootSpecific = snap.Loot.BossTables.Count + lootItems + fullStackEdits + antiClutterEdits + smartIdEdits;
             total += lootSpecific > 0 ? lootSpecific : 1;
@@ -192,6 +193,7 @@ public sealed class RevisionHistoryService
         {
             int excEdits = (snap.Exciting.WellRolled.IsActive ? 1 : 0)
                 + (snap.Exciting.AffixTierWindow.IsActive ? 1 : 0)
+                + (snap.Exciting.PerfectRolls.IsActive ? 1 : 0)
                 + (snap.Exciting.SpecialMods.Fractured.Enabled ? 1 : 0)
                 + (snap.Exciting.SpecialMods.Alva.Enabled ? 1 : 0)
                 + (snap.Exciting.SpecialMods.Veiled.Enabled ? 1 : 0)
@@ -218,6 +220,12 @@ public sealed class RevisionHistoryService
 
         if (snap.Cosmetics.Drops.Enabled || snap.Cosmetics.Pets.Enabled) total++;
         if (snap.Cosmetics.CharacterModel.Enabled) total++;
+        if (snap.Cosmetics.Pets is { Enabled: true } pets)
+        {
+            if (pets.PickupDelaySeconds > 0) total++;
+            if (pets.NoPetAura == true) total++;
+            total += pets.ItemRules.Count;
+        }
         if (snap.HasAnyCraftingOverrides)
         {
             int craftEdits = (snap.Crafting.Vaal.Enabled ? 1 : 0)

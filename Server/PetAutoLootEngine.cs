@@ -108,6 +108,44 @@ public sealed class PetAutoLootEngine : IDisposable
         public double Seconds, NextScan;
         public EffectivePetProfile? CachedProfile;
         public long CachedPrefsVersion;
+        public Dictionary<uint, double>? FirstSeen;
+        public double NextSweep;
+        object? _instance;
+
+        internal void BindInstance(object instance)
+        {
+            if (ReferenceEquals(instance, _instance)) return;
+            _instance = instance;
+            FirstSeen = null;
+            NextScan = NextSweep = 0;
+            ScannedProfile = null;
+            RetryAfter.Clear();
+            ReportedGroundFallbacks.Clear();
+            Nearby.Clear();
+            Instant.Clear();
+            PetTasks.Clear();
+            Previous.Clear();
+            Claimed.Clear();
+            LivePets.Clear();
+        }
+
+        internal bool DelayElapsed(uint id, double delay)
+        {
+            if (delay <= 0) return true;
+            FirstSeen ??= [];
+            if (FirstSeen.TryGetValue(id, out double since)) return Seconds - since >= delay;
+            FirstSeen[id] = Seconds;
+            return false;
+        }
+
+        internal void Sweep(Player player, double delay)
+        {
+            if (delay <= 0) { FirstSeen = null; return; }
+            if (FirstSeen is null || Seconds < NextSweep) return;
+            NextSweep = Seconds + 5;
+            foreach (var entry in FirstSeen)
+                if (player.Instance.Ground.Get(entry.Key) is null) FirstSeen.Remove(entry.Key);
+        }
     }
 
     internal sealed record GroundCandidate(uint Id, WorldItemObject Item, ItemCatalog.BaseType Type, string Category, bool IsThematic);
@@ -203,6 +241,7 @@ public sealed class PetAutoLootEngine : IDisposable
         }));
         _subs.Add(GameEvents.PlayerLeaving.Add(ownerId, (player, _) =>
         {
+            _states.Remove(player);
             var account = CosmeticsDropsEngine.AccountOf(player);
             if (_onlineByAccount.TryGetValue(account, out var wr) &&
                 (!wr.TryGetTarget(out var current) || ReferenceEquals(current, player)))
@@ -221,6 +260,8 @@ public sealed class PetAutoLootEngine : IDisposable
         foreach (var sub in _subs) { try { sub.Dispose(); } catch { } }
         _subs.Clear();
         _drops.AccountCollectionChanged -= OnAccountCollectionChanged;
+        _states.Clear();
+        _onlineByAccount.Clear();
     }
 
     void OnAccountCollectionChanged(string account)
@@ -415,7 +456,8 @@ public sealed class PetAutoLootEngine : IDisposable
             range = Math.Min(range, cap);
         range = Math.Clamp(range, 5, 120);
 
-        bool instant = UsesInstantPickup(cfg, effectiveProfile, prefs.PreferInstant);
+        bool instant = bestWornOwnTier is null && cfg.NoPetAura is bool aura
+            ? aura : UsesInstantPickup(cfg, effectiveProfile, prefs.PreferInstant);
         bool ignoreScrolls = prefs.PickupScrolls.HasValue ? !prefs.PickupScrolls.Value : cfg.IgnoreScrollsByDefault;
 
         HashSet<string> disabled;
@@ -739,6 +781,8 @@ public sealed class PetAutoLootEngine : IDisposable
             return "scarabs";
 
         if (cls.Equals("MapFragment", StringComparison.OrdinalIgnoreCase)
+            || cls.Equals("Breachstone", StringComparison.OrdinalIgnoreCase)
+            || cls.Equals("NecropolisPack", StringComparison.OrdinalIgnoreCase)
             || cls.Equals("VaultKey", StringComparison.OrdinalIgnoreCase)
             || cls.Equals("MiscMapItem", StringComparison.OrdinalIgnoreCase))
             return "fragments";
@@ -854,6 +898,57 @@ public sealed class PetAutoLootEngine : IDisposable
         return true;
     }
 
+    internal static int MinimumStack(PetAutoLootConfig cfg, ItemCatalog.BaseType type)
+    {
+        if (cfg.ItemRules is not { Count: > 0 } rules) return 1;
+        if (rules.TryGetValue(type.Id, out int minimum) || rules.TryGetValue(type.Name, out minimum)) return minimum;
+        return 1;
+    }
+
+    internal static bool MeetsRule(PetAutoLootConfig cfg, ItemCatalog.BaseType type, int stack)
+    {
+        int min = MinimumStack(cfg, type);
+        return min > 0 && Math.Max(1, stack) >= min;
+    }
+
+    internal string NearbyText(Player player, bool ru)
+    {
+        var cfg = Cfg;
+        if (!cfg.Enabled || !IsPlayerActive(player)) return ru ? "Автосбор недоступен." : "Auto-loot is unavailable.";
+        var profile = GetProfile(player);
+        var pos = player.Walk.Position(Game.AreaTime(player));
+        var items = Game.ItemsFor(player);
+        bool thematic = cfg.ThematicBonusEnabled && IsAreaThematic(player, profile);
+        int radius = cfg.ThematicBonusEnabled
+            ? Math.Clamp((int)Math.Ceiling(profile.EffectiveRange * (1 + cfg.ThematicRangeBonusPct / 100)), 5, 160)
+            : profile.EffectiveRange;
+        var nearby = new List<(double Distance, string Text)>(9);
+        foreach (var (id, ground) in player.Instance.Ground.Within(pos.X, pos.Y, radius, _ => true))
+        {
+            if (ground.PlayerDropped || !IsVisibleAndAllowed(player, id) || !Game.IsGroundItemPublishedTo(player, id)
+                || !Game.CanClaimGroundItem(player, id) || items.ByHash(ground.Item.TypeHash) is not { Quest: null } type) continue;
+            double distance = Distance(pos.X, pos.Y, ground.GridX, ground.GridY);
+            if (distance > radius || distance > profile.EffectiveRange
+                && !thematic && !(cfg.ThematicBonusEnabled && IsItemThematic(type, profile))) continue;
+            if (nearby.Count == 8 && distance >= nearby[^1].Distance) continue;
+            string? category = ClassifyItem(ground, type, profile.IgnoreScrolls);
+            if (category is null) continue;
+            int stack = Math.Max(1, (int)ground.Item.StackSize);
+            int min = MinimumStack(cfg, type);
+            string status = !profile.PlayerEnabled || !IsCategoryAllowed(category, profile)
+                || !profile.HasPet && !profile.InstantPickup ? (ru ? "выкл." : "off")
+                : min <= 0 ? (ru ? "запрет" : "blocked")
+                : stack < min ? (ru ? $"нужно {min}" : $"min {min}") : (ru ? "подбор" : "eligible");
+            string text = $"{type.Name} ×{stack} · {status}";
+            nearby.Add((distance, text));
+            nearby.Sort(static (a, b) => a.Distance.CompareTo(b.Distance));
+            if (nearby.Count > 8) nearby.RemoveAt(8);
+        }
+        if (nearby.Count == 0) return ru ? "Поблизости нет видимой добычи для автосбора." : "No visible auto-loot drops nearby.";
+        return (ru ? $"Добыча рядом · задержка {cfg.PickupDelaySeconds:0.##} с" : $"Nearby drops · delay {cfg.PickupDelaySeconds:0.##} s")
+            + "\n" + string.Join("\n", nearby.Select(x => x.Text));
+    }
+
     void ScanNearby(Player player, EffectivePetProfile profile, PetAutoLootConfig cfg, RunState state)
     {
         var pos = player.Walk.Position(Game.AreaTime(player));
@@ -866,16 +961,19 @@ public sealed class PetAutoLootEngine : IDisposable
         state.Nearby.Clear();
         state.Instant.Clear();
         state.InstantIndex = 0;
+        state.Sweep(player, cfg.PickupDelaySeconds);
         foreach (var (id, ground) in player.Instance.Ground.Within(pos.X, pos.Y, maxSearchRange, _ => true))
         {
             if (!IsVisibleAndAllowed(player, id)) continue;
             if (items.ByHash(ground.Item.TypeHash) is not { } type) continue;
             string? cat = ClassifyItem(ground, type, profile.IgnoreScrolls);
-            if (cat is null || !IsCategoryAllowed(cat, profile)) continue;
+            if (cat is null || !IsCategoryAllowed(cat, profile) || !MeetsRule(cfg, type, ground.Item.StackSize)) continue;
 
             bool thematic = areaThematic || (cfg.ThematicBonusEnabled && IsItemThematic(type, profile));
             int allowedRange = thematic ? maxSearchRange : baseRange;
             if (Distance(pos.X, pos.Y, ground.GridX, ground.GridY) > allowedRange) continue;
+            if (cfg.PickupDelaySeconds > 0 && (!Game.IsGroundItemPublishedTo(player, id)
+                || !state.DelayElapsed(id, cfg.PickupDelaySeconds))) continue;
 
             var candidate = new GroundCandidate(id, ground, type, cat, thematic);
             if (profile.InstantPickup) state.Instant.Add(candidate);
@@ -889,7 +987,7 @@ public sealed class PetAutoLootEngine : IDisposable
     internal Task TickAsync(Player player, double seconds)
     {
         var cfg = Cfg;
-        return cfg.Enabled ? TickEnabledAsync(player, seconds, cfg) : Task.CompletedTask;
+        return cfg.Enabled && Volatile.Read(ref _disposed) == 0 ? TickEnabledAsync(player, seconds, cfg) : Task.CompletedTask;
     }
 
     Task<bool> WalkTo(Player player, uint id, (int X, int Y) destination) =>
@@ -902,10 +1000,13 @@ public sealed class PetAutoLootEngine : IDisposable
         try
         {
             var profile = GetProfile(player);
-            if (!profile.PlayerEnabled || !profile.EffectiveProfile.AnyCategoryEnabled || !IsPlayerActive(player))
+            state.BindInstance(player.Instance);
+            if (!profile.PlayerEnabled || !profile.EffectiveProfile.AnyCategoryEnabled || !IsPlayerActive(player)
+                || !profile.HasPet && !profile.InstantPickup)
             {
                 if (!state.PetTasks.IsEmpty) state.PetTasks.Clear();
                 state.ScannedProfile = null;
+                state.FirstSeen = null;
                 return;
             }
 
@@ -1083,7 +1184,8 @@ public sealed class PetAutoLootEngine : IDisposable
         AutoDepositHooks? hooks = null)
     {
         // 1. O(1) early exit — zero allocations, zero AccountStash lookups when off or ineligible
-        if (Game.IsGold(expectedItem) || !ShouldAttemptAutoDeposit(player, cfg, profile, lootCategory))
+        if (Game.IsGold(expectedItem) || !ShouldAttemptAutoDeposit(player, cfg, profile, lootCategory)
+            || !MeetsRule(cfg, type, expectedItem.Item.StackSize))
             return AutoDepositOutcome.Skipped;
 
         if (hooks is null && !IsPlayerActive(player))
@@ -1306,7 +1408,10 @@ public sealed class PetAutoLootEngine : IDisposable
         var range = drop.IsThematic
             ? Math.Clamp((int)Math.Ceiling(profile.EffectiveRange * (1 + cfg.ThematicRangeBonusPct / 100.0)), 5, 160)
             : profile.EffectiveRange;
-        if (!cfg.Enabled || !profile.PlayerEnabled || !IsCategoryAllowed(drop.Category, profile)
+        if (!cfg.Enabled || !profile.PlayerEnabled || !profile.HasPet && !profile.InstantPickup
+            || !IsCategoryAllowed(drop.Category, profile)
+            || !MeetsRule(cfg, drop.Type, drop.Item.Item.StackSize)
+            || cfg.PickupDelaySeconds > 0 && (runState is null || !runState.DelayElapsed(drop.Id, cfg.PickupDelaySeconds))
             || Distance(pos.X, pos.Y, drop.Item.GridX, drop.Item.GridY) > range) return false;
 
         // Try transactional auto-deposit first (O(1) instant skip when disabled / NoPet / Gold / ineligible)

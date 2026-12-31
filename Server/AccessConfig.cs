@@ -40,7 +40,7 @@ public sealed record AccessConfig
         "bs_gemlock",
         "bs_autolevel",
         "skipcampaign",
-        "bs_unequip_ring3", "model", "killcounter",
+        "bs_unequip_ring3", "model", "killcounter", "bs_score",
         "saresh",
         "barya",
     ];

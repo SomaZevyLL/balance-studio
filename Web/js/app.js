@@ -936,6 +936,21 @@ function apiErrorMessage(status, body) {
     invalid_boss: ['Проверьте предмет, веса и режим защиты.', 'Check the item, weights and protection mode.'],
     portal_range: ['Порт должен быть от 1024 до 65535.', 'Port must be between 1024 and 65535.'],
     portal_conflict: ['Гостевому порталу нужен отдельный порт.', 'The guest portal needs a separate port.'],
+    stash_target: ['Выберите личный тайник аккаунта и лиги.', 'Choose the personal stash for this account and league.'],
+    stash_missing: ['Тайник или база сохранений недоступны.', 'Stash or save database unavailable.'],
+    stash_busy: ['Игрок меняет зону или тайник занят. Повторите позже.', 'The player is travelling or the stash is busy. Try again shortly.'],
+    stash_confirm: ['Требуется подтверждение операции.', 'Confirm this stash operation.'],
+    stash_not_empty: ['Можно удалить только пустую видимую вкладку или пустую папку. Оставьте хотя бы одну вкладку.', 'Only empty visible tabs and empty folders can be removed. Keep at least one tab.'],
+    stash_changed: ['Тайник изменился. Обновите список. Откат после перемещения предметов заблокирован.', 'The stash changed. Refresh the list. Undo is blocked after items move.'],
+    stash_overflow: ['В частных вкладках Dump не хватает места. Освободите место или добавьте обычную вкладку. Изменений нет.', 'Not enough private Dump space. Free some space or grant a grid tab. No changes were made.'],
+    stash_invalid: ['Данные тайника или снимка повреждены. Операция отменена.', 'Invalid stash or snapshot data. Operation cancelled.'],
+    stash_item: ['Предмет нельзя безопасно переместить в обычную вкладку. Изменений нет.', 'An item cannot safely move to a grid tab. No changes were made.'],
+    stash_no_undo: ['Нет сохранённого шага для отката.', 'No saved step to undo.'],
+    stash_size: ['Снимок тайника превышает лимит 32 МБ. Изменений нет.', 'The stash snapshot exceeds 32 MB. No changes were made.'],
+    stash_write: ['Не удалось записать тайник или снимок. Операция отменена.', 'Could not write the stash or its snapshot. Operation cancelled.'],
+    stash_verify: ['Проверка содержимого не прошла. Изменения отменены.', 'Stash verification failed. Changes were rolled back.'],
+    stash_type: ['Выберите допустимый тип вкладки.', 'Choose a valid stash tab type.'],
+    stash_count: ['Можно выдать от 1 до 20 вкладок за раз.', 'Grant between 1 and 20 tabs at a time.'],
     stash_color: ['Укажите цвет вкладки в формате #RRGGBB.', 'Use #RRGGBB for the stash tab color.'],
     console_invalid: ['Введите одну команду.', 'Enter a single command.'],
     console_offline: ['Персонаж вышел из игры. Обновите список.', 'Character offline. Refresh the player list.'],
@@ -952,6 +967,8 @@ function apiErrorMessage(status, body) {
   if (body?.code === 'invalid_preset') return T().presetInvalid;
   if (body?.code === 'affliction_range') return lang === 'ru' ? 'Проверьте настройки Affliction.' : 'Check Affliction settings.';
   if (body?.code === 'fast_range') return lang === 'ru' ? 'Множитель опыта от 1 до 100, скорость от 0 до 300%.' : 'XP must be 1–100 and speed 0–300%.';
+  if (body?.code === 'pet_rules_invalid') return lang === 'ru'
+    ? 'Проверьте задержку подбора и правила для предметов.' : 'Check the pickup delay and per-item rules.';
   if (body?.code && /^(simulation_|invalid_simulation)/.test(body.code)) return lootGenerator.error(body.code) || T().connectionError;
   if (!status) return T().connectionError;
   if (status < 400 && body == null)
@@ -1042,7 +1059,7 @@ async function apiRequest(url, options, isCurrent = () => true) {
     }
     const isPost = String(fetchOpts?.method || 'GET').toUpperCase() === 'POST';
     const skip = !url || url.startsWith('/api/changes') || url.startsWith('/api/console') || url.startsWith('/api/auth')
-      || url.startsWith('/api/filter/') || url.startsWith('/api/builder') || url.startsWith('/api/loot/simulate') || url.startsWith('/api/gamba/simulate') || url.startsWith('/api/gem/preview')
+      || url.startsWith('/api/filter/') || url.startsWith('/api/builder') || url.startsWith('/api/loot/simulate') || url === '/api/loot/smartid/simulate' || url.startsWith('/api/access/stash/') || url.startsWith('/api/gamba/simulate') || url.startsWith('/api/gem/preview')
       || url.startsWith('/api/trees/format') || (url.startsWith('/api/trees/') && fetchOpts?.signal);
     if (isPost && !skip) scheduleChangesRefresh();
     else if (studioChangesState === null && url === '/api/gems') scheduleChangesRefresh();

@@ -984,6 +984,34 @@ internal static class StudioChecks
         for (int i = 0; i < 1000; i++) pets.TickAsync(player, .033).GetAwaiter().GetResult();
         Check(GC.GetAllocatedBytesForCurrentThread() == start && pets.TryGetOnlinePlayer(account) is null,
             "Disabled pet ticks allocate nothing and do not track online players");
+        Check(pets.NearbyText(player, false) == "Auto-loot is unavailable." && HasCyrillic(pets.NearbyText(player, true))
+            && !pets.Cfg.Enabled && pets.Cfg.NoPetAura == false && pets.Cfg.PickupDelaySeconds == 0 && pets.Cfg.ItemRules.Count == 0,
+            "Pet rules, delay and No-Pet Aura default to off, with localized nearby status");
+        var visit = new PetAutoLootEngine.RunState();
+        visit.BindInstance(player.Instance);
+        _ = visit.DelayElapsed(77, 0);
+        long noDelay = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 2000; i++) _ = visit.DelayElapsed((uint)i, 0);
+        Check(noDelay == GC.GetAllocatedBytesForCurrentThread() && visit.FirstSeen is null, "Delay zero does no dictionary work");
+        visit.Seconds = 0.125;
+        Check(!visit.DelayElapsed(77, 1.5), "First sight starts the per-drop delay");
+        visit.Seconds += 1.49;
+        Check(!visit.DelayElapsed(77, 1.5), "No premature pickup");
+        visit.Seconds += 0.01;
+        Check(visit.DelayElapsed(77, 1.5) && !visit.DelayElapsed(78, 1.5), "Per-id timing is independent");
+        visit.Sweep(player, 1.5);
+        Check(visit.FirstSeen is { Count: 0 } && !visit.DelayElapsed(77, 1.5), "Prune absent drops");
+        visit.Seconds += 4.9;
+        visit.Sweep(player, 1.5);
+        Check(visit.DelayElapsed(77, 1.5), "Cleanup is throttled");
+        visit.Seconds += 0.2;
+        visit.Sweep(player, 1.5);
+        Check(visit.FirstSeen is { Count: 0 }, "Five second cleanup");
+        visit.DelayElapsed(77, 1.5);
+        visit.BindInstance(new object());
+        Check(visit.FirstSeen is null && !visit.DelayElapsed(77, 1.5), "Zone-local ids never reuse old pickup timers");
+        visit.Sweep(player, 0);
+        Check(visit.FirstSeen is null, "Delay off releases old timers");
         int code = cosmetics.PickFrom(player, null, true, new Random(42), petsOnly: true);
         Check(code > 0 && CosmeticsDropsEngine.IsPet(cosmetics.Cosmetics[code - 1]), "Indexed pet pool");
         var pet = cosmetics.Cosmetics[code - 1];
@@ -2224,6 +2252,12 @@ internal static class StudioChecks
                 PlayerOptionsChecks().GetAwaiter().GetResult();
                 Console.WriteLine($"[OK] {_count - beforeWave} P6.2a player options and QuestRewards checks passed.");
                 beforeWave = _count;
+                StashClientRefreshChecks().GetAwaiter().GetResult();
+                Console.WriteLine($"[OK] {_count - beforeWave} P6.2b native stash refresh and folder reuse checks passed.");
+                beforeWave = _count;
+                CraftQualityChecks().GetAwaiter().GetResult();
+                Console.WriteLine($"[OK] {_count - beforeWave} P6.2b numeric rolls, bench and drop sockets checks passed.");
+                beforeWave = _count;
                 AuditFixPack3Checks(args[0]).GetAwaiter().GetResult();
                 Console.WriteLine($"[OK] {_count - beforeWave} AuditFixPack3 checks passed.");
                 beforeWave = _count;
@@ -2994,6 +3028,23 @@ internal static class StudioChecks
             && PetAutoLootEngine.CanDispatch(3, claimed, retry), "Second pet skips claimed and cooling-down drops");
 
         var def = new PetAutoLootConfig { Enabled = true };
+        PetAutoLootConfig NormalizePet(PetAutoLootConfig value) => BalanceStudioState.NormalizeCosmetics(new() { Pets = value }).Pets;
+        var aura = NormalizePet(def with
+        {
+            NoPetAura = true, PickupDelaySeconds = 12, AutoDepositEnabled = true,
+            ItemRules = new() { ["  Chaos Orb "] = 2, ["bad"] = -1, [""] = 1, ["high"] = 65536, ["max"] = 65535, ["off"] = 0 },
+        });
+        Check(aura.NoPet.AllowInstant && aura.NoPet.BasicCurrency && !aura.NoPet.EffectiveAutoDeposit.Enabled
+            && aura.PickupDelaySeconds == 10 && aura.ItemRules.Count == 3 && aura.ItemRules["cHaOs orb"] == 2
+            && aura.ItemRules["off"] == 0 && aura.ItemRules["max"] == 65535, "Pet rule bounds and primary No-Pet Aura toggle");
+        Check(NormalizePet(def with { PickupDelaySeconds = double.NaN }).PickupDelaySeconds == 0
+            && NormalizePet(def with { PickupDelaySeconds = -7 }).PickupDelaySeconds == 0
+            && NormalizePet(def with { PickupDelaySeconds = 1.5 }).PickupDelaySeconds == 1.5, "Bounded finite delay");
+        var legacyAura = NormalizePet(def with { PickupMode = "instant", NoPet = def.NoPet with { Gold = true } });
+        Check(legacyAura.NoPetAura == true && legacyAura.NoPet.AllowInstant && !legacyAura.NoPet.BasicCurrency
+            && !NormalizePet(legacyAura with { NoPetAura = false }).NoPet.AllowInstant, "Explicit aura preserves legacy instant profile and selected categories");
+        Check(NormalizePet(def with { ItemRules = Enumerable.Range(1, 270).ToDictionary(i => $"item{i}") }).ItemRules.Count == 256,
+            "Pet rule table is bounded");
         Check(PetAutoLootEngine.UsesInstantPickup(def, def.Profiles[0], null)
             && !PetAutoLootEngine.UsesInstantPickup(def, def.Profiles[2], null)
             && PetAutoLootEngine.UsesInstantPickup(def with { PickupMode = "instant" }, def.Profiles[6], false)
@@ -7618,6 +7669,8 @@ internal static class StudioChecks
         var weakRing = MakeRing(life: 40);
         var strongRing = MakeRing(life: 80, fireRes: 40);
         var borderlineRing = MakeRing(life: 41); // +2.5% over life=40, below MinUpgradePct=5
+        Check(!siOn.IdentifyUnique && !siOn.EnableScoreCommand && new SmartIdentifyConfig().ActiveCount == 0,
+            "Smart ID unique and score opt-ins default off");
         var magicStrongRing = MakeRing(life: 90, fireRes: 45, rarity: ItemRarity.Magic);
         var uniqueRing = MakeRing(life: 100, fireRes: 45, rarity: ItemRarity.Unique);
         var normalRing = MakeRing(life: 100, rarity: ItemRarity.Normal);
@@ -7651,6 +7704,35 @@ internal static class StudioChecks
             && ReferenceEquals(identifiedOut.Sockets, strongRing.Sockets),
             "Stronger rare drop is identified without mutating mods, ilvl, rarity, or sockets");
 
+        var siExpanded = siOn with { IdentifyUnique = true, EnableScoreCommand = true };
+        var uniqueOut = SmartIdentifyEvaluator.TryIdentify(uniqueRing, ringType, 83, false, siExpanded, pairedStrong, Program.Items, Program.Skills);
+        Check(uniqueOut == (uniqueRing with { Identified = true }) && !uniqueRing.Identified
+            && !SmartIdentifyEvaluator.ShouldIdentify(uniqueRing, ringType, 83, false, siOn, pairedStrong, Program.Items, Program.Skills)
+            && !SmartIdentifyEvaluator.ShouldIdentify(uniqueRing, ringType, 83, true, siExpanded, pairedStrong, Program.Items, Program.Skills)
+            && !SmartIdentifyEvaluator.IsEligibleCandidate(uniqueRing with { Corrupted = true }, ringType, 83, false, siExpanded)
+            && !SmartIdentifyEvaluator.IsEligibleCandidate(uniqueRing with { Mirrored = true }, ringType, 83, false, siExpanded)
+            && !SmartIdentifyEvaluator.IsEligibleCandidate(uniqueRing, ringType, 0, false, siExpanded),
+            "Unidentified uniques are opt-in, protected and independent of weighted thresholds");
+        string scoreEn = SmartIdentifyEngine.ScoreText(identifiedOut, Program.Items, pairedOneWeak, siExpanded, false);
+        string scoreRu = SmartIdentifyEngine.ScoreText(identifiedOut, Program.Items, pairedOneWeak, siExpanded, true);
+        Check(!HasCyrillic(scoreEn) && scoreEn.Contains("Life") && scoreEn.Contains("Equipped") && scoreEn.Contains("+5%")
+            && scoreRu.Contains("Надето") && scoreRu.Contains("Жизнь") && scoreRu.Contains("+5%")
+            && !SmartIdentifyEngine.ScoreText(strongRing, Program.Items, pairedOneWeak, siExpanded, false).Contains("Life"),
+            "Cursor score shows weighted contributions and threshold without revealing hidden rolls");
+        foreach (string cls in new[] { "Ring", "Amulet", "Belt", "Helmet", "Body Armour", "Gloves", "Boots",
+            "Shield", "Bow", "Quiver", "Claw", "Dagger", "Rune Dagger", "Wand", "Sceptre", "One Hand Sword",
+            "Thrusting One Hand Sword", "One Hand Axe", "One Hand Mace", "Staff", "Warstaff", "Two Hand Sword",
+            "Two Hand Axe", "Two Hand Mace" })
+            Check(SmartIdentifySimulation.Run(new() { ItemClass = cls }, siExpanded) is { Count: 500, ItemLevel: 84 },
+                $"Smart ID preview supports UI class {cls}");
+        var simReq = new SmartIdentifySimulationRequest { ItemClass = "Body Armour", Baseline = 45, Config = siExpanded };
+        var sim = SmartIdentifySimulation.Run(simReq, emptySi);
+        Check(sim is { Count: 500, ItemLevel: 84, Examples.Length: 3 } && sim.Top5Cutoff >= sim.Median
+            && sim.Threshold == 45 * 1.05 && sim.PassPct == sim.Passed / 5d && sim.Examples.All(e => e.Score >= sim.Top5Cutoff)
+            && JsonSerializer.Serialize(sim) == JsonSerializer.Serialize(SmartIdentifySimulation.Run(simReq, emptySi))
+            && SmartIdentifySimulation.Run(simReq with { ItemClass = "Map" }, siOn) is null
+            && SmartIdentifySimulation.Run(simReq with { Baseline = double.NaN }, siOn) is null,
+            "Smart ID uses fixed RNG, request weights, real classes and a strict 500-sample bound");
         var idAgainstWeakR1 = SmartIdentifyEvaluator.TryIdentify(strongRing, ringType, 83, false, siOn, pairedOneWeakOnly, Program.Items, Program.Skills);
         Check(idAgainstWeakR1.Identified, "Paired ring slot compares against the weaker of Ring1 and Ring2");
 
@@ -7809,6 +7891,9 @@ internal static class StudioChecks
         var savedLoot = testState.Current.Loot;
         try
         {
+            testState.SetSmartIdentifyConfig(siExpanded);
+            Check(new BalanceStudioState(_ => { }).Current.Loot.SmartIdentify == siExpanded && siExpanded.ActiveCount == 3,
+                "Expanded smart identification settings survive reload");
             testState.SetSmartIdentifyConfig(activeSi);
             var reloaded = new BalanceStudioState(_ => { });
             Check(reloaded.Current.Loot.SmartIdentify == activeSi,
@@ -12040,6 +12125,213 @@ internal static class StudioChecks
         Console.WriteLine("[OK] QoL Wave 3 HTTP published economy ru/en 200.");
     }
 
+    static async Task StashAdminChecks(HttpClient http, string admin, string guest, AccessControl access)
+    {
+        const string route = "access/stash/";
+        const string account = "P6StashQA";
+        string path = StashAdminService.UndoPath(account, "Standard");
+        string other = AccountStash.Key(account, "Hardcore");
+        var catalog = Program.Items;
+        Check(Path.GetDirectoryName(StashAdminService.UndoPath("../foo", @"..\A/B")) == Path.GetDirectoryName(path)
+            && StashAdminService.UndoPath("A_B", "C") != StashAdminService.UndoPath("A", "B_C")
+            && StashAdminService.UndoPath("x", "a") == StashAdminService.UndoPath("X", "A"),
+            "Undo filenames are safely encoded, case-stable and league-scoped");
+        foreach (string op in new[] { "grant", "organise", "remove-tab", "undo" })
+        {
+            using var denied = await http.PostAsync(guest + route + op, new StringContent("{}"));
+            Check((int)denied.StatusCode == 403, $"Guest cannot POST stash/{op}");
+        }
+        foreach (string op in new[] { "meta", "list?account=" + account, "undo" })
+        {
+            using var denied = await http.GetAsync(guest + route + op);
+            Check(!denied.IsSuccessStatusCode, $"Guest cannot GET stash/{op}");
+        }
+        async Task<JsonElement> Action(string operation, object body, string? error = null)
+        {
+            using var response = await http.PostAsync(admin + route + operation,
+                new StringContent(JsonSerializer.Serialize(body), System.Text.Encoding.UTF8, "application/json"));
+            string raw = await response.Content.ReadAsStringAsync();
+            var value = JsonSerializer.Deserialize<JsonElement>(raw);
+            Check(error is null
+                ? response.IsSuccessStatusCode && value.GetProperty("ok").GetBoolean()
+                : !response.IsSuccessStatusCode && value.GetProperty("code").GetString() == error,
+                $"Unexpected {operation} HTTP {(int)response.StatusCode} expected {error ?? "success"}: {raw[..Math.Min(200, raw.Length)]}");
+            return value;
+        }
+        async Task<JsonElement> ListTabs() => JsonSerializer.Deserialize<JsonElement>(
+            await http.GetStringAsync(admin + route + "list?account=" + account));
+        async Task<string> Stamp() => (await ListTabs()).GetProperty("undoStamp").GetString()!;
+        string Contents(string acc = account) => JsonSerializer.Serialize(StashAdminService.Capture(acc).Tabs);
+        var live = AccountStash.For(account, catalog);
+        var sibling = AccountStash.For(other, catalog);
+        sibling.AddGold(81);
+        string originalOther = Contents(other);
+        var coin = catalog.All.First(t => t.Name == "Chaos Orb" && t.Class == "StackableCurrency");
+        var header = Saves.LoadStash(account)!;
+        int currency = header.Tabs.FindIndex(t => t.Type == StashRules.Currency);
+        int map = header.Tabs.FindIndex(t => t.Type == StashRules.Map);
+        int page = header.Tabs.FindIndex(t => t.Parent == map && t.UniqueCategory != 0);
+        Check(page >= 0 && currency >= 0, "Real map pages and currency tab in starter stash");
+        uint start = header.NextItemId;
+        var stack = new CharacterSaves.SavedItem(coin.Hash, StackSize: (ushort)(coin.MaxStack * 2 + 1)) { Note = "qa-note" };
+        var basic = new CharacterSaves.SavedItem(coin.Hash);
+        var body = catalog.All.First(t => t.Id.EndsWith("/BodyStr1", StringComparison.Ordinal));
+        var armor = CharacterSaves.ToSaved(ItemCatalog.Create(body, random: new Random(35)), catalog.Mods);
+        var mapBase = catalog.ById("Metadata/Items/Maps/MapKeyTier1")!;
+        var mapItem = CharacterSaves.ToSaved(ItemCatalog.Create(mapBase, random: new Random(4)), catalog.Mods);
+        Saves.Atomically(() =>
+        {
+            Saves.PutStash(account, header with { NextItemId = start + 3 });
+            Saves.PutStashTab(account, 0, [new(start, 0, 0, armor)]);
+            Saves.PutStashTab(account, currency, [new(start + 1, 0, 0, stack)]);
+            Saves.PutStashTab(account, page, [new(start + 2, 0, 0, mapItem)]);
+        });
+        AccountStash.Forget(account);
+        live = AccountStash.For(account, catalog);
+        string before = Contents();
+        await Action("organise", new { account = "guild:Other", dryRun = true }, "stash_target");
+        await Action("organise", new { account }, "stash_confirm");
+        await Action("remove-tab", new { account, tab = 0, confirm = true }, "stash_not_empty");
+        await Action("remove-tab", new { account, tab = map, confirm = true }, "stash_not_empty");
+        await Action("remove-tab", new { account, tab = page, confirm = true }, "stash_not_empty");
+        var preview = await Action("organise", new { account, dryRun = true });
+        string plan = preview.GetProperty("stamp").GetString()!;
+        Check(preview.GetProperty("folders").GetInt32() == 9 && preview.GetProperty("stacks").GetInt32() == 5
+            && !File.Exists(path) && before == Contents(), "Dry-run reads all pages, splits large stacks and writes nothing");
+        await Action("organise", new { account, confirm = true, expected = "stale" }, "stash_changed");
+        Check(!File.Exists(path) && before == Contents(), "Expired dry run cannot write stash data");
+        var done = await Action("organise", new { account, confirm = true, expected = plan });
+        Check(done.GetProperty("dumpTabs").GetInt32() >= 1 && File.Exists(path)
+            && new FileInfo(path).Length < StashAdminService.MaxUndoBytes, "Organise writes one bounded external step");
+        var after = StashAdminService.Capture(account);
+        var folders = after.Tabs.Where(t => t.Type == StashRules.Folder && !t.Hidden).OrderBy(t => t.Position).ToArray();
+        Check(folders.Select(t => t.Name).SequenceEqual(new[] { "Currency", "Fragments/Maps", "League Mechanics",
+            "Crafting/Essences", "Gems", "Flasks/Jewels", "Uniques", "Gear", "Dump" })
+            && folders.Select(t => (t.R, t.G, t.B)).Distinct().Count() == 9, "Nine ordered RGB folders survive database round trip");
+        Check(after.Tabs[currency].Affinities == 1u << 3 && after.Tabs[map].Affinities == 1u << 5
+            && after.Tabs.Any(t => t.Type == StashRules.Breach && t.Affinities == 1u << 16)
+            && after.Tabs[page].Parent == map && after.Tabs[page].Items.Count == 0, "Native affinities keep page parentage");
+        var inventory = after.Tabs.SelectMany(t => t.Items).ToArray();
+        Check(inventory.Length == 5 && inventory.Select(p => p.Id).Distinct().Count() == 5
+            && inventory.Where(p => p.Item.Type == coin.Hash).Sum(p => p.Item.StackSize) == stack.StackSize
+            && inventory.Where(p => p.Item.Type == coin.Hash).All(p => p.Item.Note == "qa-note" && p.Item.StackSize <= coin.MaxStack)
+            && after.Tabs.All(t => t.Items.Count == 0 || !t.Public && after.Tabs[t.Parent].Name == "Dump")
+            && after.NextItemId > inventory.Max(p => p.Id), "Dump preserves placement IDs, stack totals, notes and the next id");
+        live = AccountStash.For(account, catalog);
+        live.AddGold(99);
+        live.ChangeModuleData("qa-outside", _ => "keep");
+        live.ApplyLeagueQuestFlags([263], true);
+        uint highWater = after.NextItemId + 100;
+        Saves.PutStash(account, Saves.LoadStash(account)! with { NextItemId = highWater });
+        var undo = await Stamp();
+        await Action("undo", new { account, confirm = true, expected = undo });
+        var restored = Saves.LoadStash(account)!;
+        Check(Contents() == before && !File.Exists(path) && restored.NextItemId == highWater
+            && restored.Gold == 99 && restored.ModuleData!["qa-outside"] == "keep" && restored.LeagueQuestFlags!.Contains(263),
+            "Undo restores only inventories, retains wallet, flags and monotonic NextItemId");
+        await Action("undo", new { account, confirm = true, expected = undo }, "stash_no_undo");
+
+        await Action("grant", new { account, type = "not-a-tab" }, "stash_type");
+        await Action("grant", new { account, type = "premium", count = 21 }, "stash_count");
+        await Action("grant", new { account, type = "premium", colorHex = "none" }, "stash_color");
+        Check(!File.Exists(path) && before == Contents(), "Rejected grants create neither a tab nor an undo snapshot");
+        var granted = await Action("grant", new { account, type = "premium", count = 1, name = "Undo QA" });
+        int extra = granted.GetProperty("addedTabs")[0].GetProperty("index").GetInt32();
+        string grantUndo = await File.ReadAllTextAsync(path);
+        string withExtra = Contents();
+        await File.WriteAllTextAsync(path, grantUndo.Replace("qa-note", "changed-note", StringComparison.Ordinal));
+        await Action("undo", new { account, confirm = true, expected = await Stamp() }, "stash_invalid");
+        Check(Contents() == withExtra && File.Exists(path), "Tampered undo data never replaces a player's stash");
+        await File.WriteAllTextAsync(path, grantUndo);
+        var freshPlan = (await Action("organise", new { account, dryRun = true })).GetProperty("stamp").GetString();
+        int writes = 0;
+        Saves.FailWrite = k => k == account && ++writes == 3;
+        try { await Action("organise", new { account, confirm = true, expected = freshPlan }, "stash_write"); }
+        finally { Saves.FailWrite = null; }
+        Check(writes == 3 && Contents() == withExtra && await File.ReadAllTextAsync(path) == grantUndo,
+            "A failed native edit rolls back both data and the previous undo step");
+        await Action("undo", new { account, confirm = true, expected = await Stamp() });
+        Check(Contents() == before && !File.Exists(path), "Ordinary grant has its own one-step undo");
+
+        var tabsBefore = (await ListTabs()).GetProperty("tabs");
+        var target = tabsBefore.EnumerateArray().First(x => x.GetProperty("canRemove").GetBoolean());
+        int index = target.GetProperty("index").GetInt32();
+        string tabStamp = target.GetProperty("stamp").GetString()!;
+        await Action("remove-tab", new { account, tab = index, expected = "bad", confirm = true }, "stash_changed");
+        await Action("remove-tab", new { account, tab = index, expected = tabStamp, confirm = true });
+        Check(StashAdminService.Capture(account).Tabs[index].Hidden && extra > index, "Empty tab removal keeps stable indices");
+        string last = await Stamp();
+        var originalRow = Saves.LoadStashTab(account, 0)!;
+        Saves.PutStashTab(account, 0, [.. originalRow, new(highWater, 4, 4, basic)]);
+        await Action("undo", new { account, confirm = true, expected = last }, "stash_changed");
+        Check(Saves.LoadStashTab(account, 0)!.Count == originalRow.Count + 1 && File.Exists(path),
+            "Undo never overwrites an intervening item deposit");
+        Saves.PutStashTab(account, 0, originalRow);
+        await Action("undo", new { account, confirm = true, expected = last });
+        Check(Contents() == before && Contents(other) == originalOther && Saves.LoadStash(other)!.Gold == 81,
+            "Empty tab undo is exact and isolated by league");
+
+        // Exercise the pinned save path used in an active session as well as a fresh
+        // reload after its flush. The player is server-driven and has no network socket.
+        var peer = new Player(new AreaLayout(1, "1_1_1", 50, 50, 1, 1, (_, _) => true, []), 2, 2)
+        {
+            Instance = new(), LeagueModule = new LeagueRuntime(
+                new GameServer.Core.Accounts.League("Standard", "Standard", false, false), new HashSet<string>())
+        };
+        Program.DriveByServer(peer, "stash-refresh", new ServerDriven(EarnsProgress: true));
+        peer.Character.Account = account;
+        peer.Character.Name = "P6PinnedStash";
+        peer.Character.League = "Standard";
+        peer.Connection.PlayerSent = true;
+        Saves.PinSession(peer.Character.Name, account, "Standard");
+        try
+        {
+            var initial = Game.PersonalStashOf(peer);
+            initial.AddGold(5);
+            Program.InGame[peer] = 0;
+            try { await Action("organise", new { account, dryRun = true }, "stash_busy"); }
+            finally { Program.InGame.TryRemove(peer, out _); }
+            string currentPlan = (await Action("organise", new { account, dryRun = true })).GetProperty("stamp").GetString()!;
+            await Action("organise", new { account, confirm = true, expected = currentPlan });
+            var refreshed = Game.PersonalStashOf(peer);
+            Check(!ReferenceEquals(initial, refreshed) && refreshed.Gold == 104,
+                "Organise reloads the pinned stash while retaining the in-memory gold change");
+            await Action("undo", new { account, confirm = true, expected = await Stamp() });
+            Check(!ReferenceEquals(refreshed, Game.PersonalStashOf(peer)) && Contents() == before,
+                "Undo replaces the pinned personal stash, including its child rows");
+        }
+        finally
+        {
+            Saves.UnpinAndFlushSession(peer.Character.Name, account, "Standard");
+            AccountStash.Forget(account);
+        }
+        Check(!File.Exists(path) && Contents() == before && Game.PersonalStashOf(peer).Gold == 104,
+            "Undo persists after the pinned session has flushed and been forgotten");
+
+        const string full = "P6Overflow";
+        var rows = Enumerable.Range(0, 144).Select(i =>
+            new CharacterSaves.SavedPlacement(start + (uint)i, (byte)(i % 12), (byte)(i / 12), basic)).ToList();
+        Saves.Atomically(() =>
+        {
+            Saves.PutStash(full, new([new("Grid", 0, 0, 0, 0, []), new("Currency", 3, 0, 0, 0, [])], NextItemId: start + 145));
+            Saves.PutStashTab(full, 0, rows);
+            Saves.PutStashTab(full, 1, [new(start + 144, 0, 0, basic)]);
+        });
+        string tooLarge = Contents(full);
+        int overflowWrites = 0;
+        Saves.FailWrite = key => { if (key == full) overflowWrites++; return false; };
+        try
+        {
+            await Action("organise", new { account = full, dryRun = true }, "stash_overflow");
+            await Action("organise", new { account = full, expected = plan, confirm = true }, "stash_overflow");
+        }
+        finally { Saves.FailWrite = null; }
+        Check(overflowWrites == 0 && Contents(full) == tooLarge
+            && !File.Exists(StashAdminService.UndoPath(full, "Standard")), "Overflow aborts before writes or cold-start repairs");
+        Check(!Directory.EnumerateFiles(Path.GetDirectoryName(path)!).Any(s => s.EndsWith(".pending") || s.EndsWith(".previous"))
+            && JsonSerializer.Serialize(access.GetAuditLog()).Contains("stash:organise"), "One-step snapshot cleanup and admin audit log");
+    }
+
     static async Task QolChecks(string root, UniqueCatalogBridge unique)
     {
         string mod = Path.Combine(root, "Mods/Binaries/balance-studio");
@@ -12529,6 +12821,47 @@ internal static class StudioChecks
                 .GetProperty("ok").GetBoolean(), "Admin listener status contract");
             using var forbidden = await live.PostAsync(guestUrl + "loot/smartid/reset", new StringContent("{}"));
             Check((int)forbidden.StatusCode == 403, "Guest listener refuses writes");
+            const string simRoute = "loot/smartid/simulate";
+            using var publicSim = await live.PostAsync(guestUrl + simRoute, new StringContent("{}"));
+            using var publicSimGet = await live.GetAsync(guestUrl + simRoute);
+            Check((int)publicSim.StatusCode == 403 && !publicSimGet.IsSuccessStatusCode, "Smart ID simulation is never public");
+            using var invalidSim = await live.PostAsync(adminUrl + simRoute, new StringContent("""{"count":5000}"""));
+            Check((int)invalidSim.StatusCode == 400, "Simulation cannot override the fixed iteration count");
+            long preSim = qolState.Version;
+            using var editorSim = await live.PostAsync(adminUrl + simRoute, new StringContent("""{"itemClass":"Ring","baseline":50}"""));
+            var simJson = JsonSerializer.Deserialize<JsonElement>(await editorSim.Content.ReadAsStringAsync());
+            Check(editorSim.IsSuccessStatusCode && simJson.GetProperty("ok").GetBoolean()
+                && simJson.GetProperty("count").GetInt32() == 500 && simJson.GetProperty("itemLevel").GetInt32() == 84
+                && simJson.GetProperty("examples").GetArrayLength() == 3 && preSim == qolState.Version,
+                "Private Smart ID simulation is read-only and returns 500 native ilvl 84 rares");
+            using var badPet = await live.PostAsync(adminUrl + "cosmetics/save",
+                new StringContent("""{"pets":{"pickupDelaySeconds":11,"itemRules":{"Chaos Orb":-1}}}"""));
+            Check((int)badPet.StatusCode == 400 && preSim == qolState.Version, "Invalid pet rule leaves config untouched");
+            var priorCosmetics = qolState.Current.Cosmetics;
+            try
+            {
+                const string marker = "PrivatePetFilterQA";
+                qolState.SetCosmeticsConfig(priorCosmetics with { Pets = priorCosmetics.Pets with
+                {
+                    Enabled = true, NoPetAura = true, PickupDelaySeconds = 1.5,
+                    ItemRules = new() { [marker] = 11 },
+                } });
+                foreach (string page in new[] { "accounts", "tracker?view=collection" })
+                {
+                    string json = await live.GetStringAsync(guestUrl + "portal/cosmetics/" + page);
+                    var model = JsonSerializer.Deserialize<JsonElement>(json);
+                    var rules = page == "accounts" ? model.GetProperty("rules") : model;
+                    Check(rules.GetProperty("itemRuleCount").GetInt32() == 1
+                        && rules.GetProperty("pickupDelaySeconds").GetDouble() == 1.5
+                        && rules.GetProperty("noPetAura").GetBoolean() && !json.Contains(marker)
+                        && !json.Contains("\"itemRules\"", StringComparison.OrdinalIgnoreCase),
+                        "Public pet summary reports only the number of private filters: " + page);
+                }
+            }
+            finally { qolState.SetCosmeticsConfig(priorCosmetics); }
+            int stashBefore = _count;
+            await StashAdminChecks(live, adminUrl, guestUrl, qolAccess);
+            Console.WriteLine($"[OK] {_count - stashBefore} P6.2b private stash, undo and transaction checks passed.");
             using var checkBuild = await live.PostAsync(guestUrl + "core-status/check-build", new StringContent("Spark"));
             Check((int)checkBuild.StatusCode == 200, "Public build calculation remains enabled");
             using var oversized = await live.PostAsync(adminUrl + "auth/login", new ByteArrayContent(new byte[8388609]));
@@ -14915,10 +15248,7 @@ internal static class StudioChecks
                     _ => null,
                 };
                 using var webSrv = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(Arg).ToArray());
-                using var listener = new System.Net.HttpListener();
-                string baseUrl = $"http://localhost:{Random.Shared.Next(30000, 48000)}/";
-                listener.Prefixes.Add(baseUrl);
-                listener.Start();
+                using var listener = StartStatsListener(out string baseUrl);
                 using var http = new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler { UseProxy = false })
                     { Timeout = TimeSpan.FromSeconds(5) };
 
@@ -15350,10 +15680,7 @@ internal static class StudioChecks
                     _ => null,
                 };
                 using var webSrv = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(Arg).ToArray());
-                using var listener = new System.Net.HttpListener();
-                string baseUrl = $"http://localhost:{Random.Shared.Next(30000, 48000)}/";
-                listener.Prefixes.Add(baseUrl);
-                listener.Start();
+                using var listener = StartStatsListener(out string baseUrl);
                 using var http = new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler { UseProxy = false })
                     { Timeout = TimeSpan.FromSeconds(5) };
 
@@ -15741,10 +16068,7 @@ internal static class StudioChecks
                     _ => null,
                 };
                 using var webSrv = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(Arg).ToArray());
-                using var listener = new System.Net.HttpListener();
-                string baseUrl = $"http://localhost:{Random.Shared.Next(30000, 48000)}/";
-                listener.Prefixes.Add(baseUrl);
-                listener.Start();
+                using var listener = StartStatsListener(out string baseUrl);
                 using var http = new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler { UseProxy = false })
                     { Timeout = TimeSpan.FromSeconds(5) };
 
@@ -18235,6 +18559,20 @@ internal static class StudioChecks
             Check(PetAutoLootEngine.ClassifyDrop(bt!, ItemRarity.Normal, isGold: false, playerDropped: false, ignoreScrolls: true) == "maps",
                 $"PetAutoLootEngine.ClassifyDrop classifies {mkId} (Class={bt!.Class}) as 'maps'");
         }
+        foreach (string cls in new[] { "Breachstone", "NecropolisPack" })
+        {
+            var fragment = Program.Items.All.First(b => b.Class == cls && b.Name.Length > 0);
+            Check(PetAutoLootEngine.ClassifyDrop(fragment, ItemRarity.Normal, false, false, true) == "fragments"
+                && PetAutoLootEngine.ClassifyDrop(fragment, ItemRarity.Normal, false, true, true) is null,
+                $"Pet auto-loot includes {cls} without claiming player drops");
+            var rules = new PetAutoLootConfig();
+            Check(PetAutoLootEngine.MeetsRule(rules, fragment, 0), "Unconfigured single item allowed");
+            rules.ItemRules[fragment.Name.ToUpperInvariant()] = 0;
+            Check(!PetAutoLootEngine.MeetsRule(rules, fragment, 9), "Per-name block");
+            rules.ItemRules[fragment.Id.ToLowerInvariant()] = 3;
+            Check(!PetAutoLootEngine.MeetsRule(rules, fragment, 2) && PetAutoLootEngine.MeetsRule(rules, fragment, 3),
+                "MetadataId overrides name, minimum inclusive");
+        }
         var legacyMapBase = Program.Items.All.FirstOrDefault(b => b.Class == "Map");
         Check(legacyMapBase is not null
             && PetAutoLootEngine.ClassifyDrop(legacyMapBase, ItemRarity.Rare, isGold: false, playerDropped: false, ignoreScrolls: true) == "maps",
@@ -19013,6 +19351,292 @@ internal static class StudioChecks
                 "Quest gems never replace another provider's rewards");
         }
         finally { ClientTables.ApplyOverlay(original, identity); }
+    }
+
+    // Game.SendTabListAgain needs the fully initialised Game/Skills runtime in the native pass.
+    static async Task StashClientRefreshChecks()
+    {
+        const string account = "P6ClientSync";
+        var peer = new Player(new AreaLayout(1, "1_1_1", 50, 50, 1, 1, (_, _) => true, []), 2, 2)
+        {
+            Instance = new(), LeagueModule = new LeagueRuntime(
+                new GameServer.Core.Accounts.League("Standard", "Standard", false, false), new HashSet<string>())
+        };
+        Program.DriveByServer(peer, "stash-refresh", new ServerDriven(EarnsProgress: true));
+        peer.Character.Account = account;
+        peer.Character.Name = "SyncStashQA";
+        peer.Character.League = "Standard";
+        peer.Connection.PlayerSent = true;
+        var log = new Action<string>(Console.WriteLine);
+        var service = new StashAdminService(new AccessControl(log), log);
+        var stash = Game.PersonalStashOf(peer);
+        stash.AddGold(34);
+        int count = stash.Count;
+        for (int iteration = 0; iteration < 2; iteration++)
+        {
+            var preview = await service.OrganiseStashAsync(new() { Account = account, DryRun = true }, "qa", "test");
+            Check(preview.Ok && preview.Stamp is not null, $"Repeated organise dry run: {preview.Code}");
+            var done = await service.OrganiseStashAsync(new() { Account = account, Confirm = true, Expected = preview.Stamp! }, "qa", "test");
+            Check(done.Ok, $"Repeated organise: {done.Code}");
+            peer.Connection.StashTabsSent.UnionWith([0, 1, 2]);
+            peer.Connection.StashTabsPreloadedOnly.Add(1);
+            peer.Connection.GuildStashTabsSent.Add(2);
+            peer.Connection.TradeStashTabsSent.Add(3);
+            await StashAdminService.RefreshClient(peer);
+            var next = Game.PersonalStashOf(peer);
+            Check(!ReferenceEquals(stash, next) && next.Gold == 34 && next.Count == count + 9
+                && peer.Connection.StashTabsSent.Count == 0 && peer.Connection.StashTabsPreloadedOnly.Count == 0
+                && peer.Connection.GuildStashTabsSent.SetEquals([2]) && peer.Connection.TradeStashTabsSent.SetEquals([3]),
+                "Native refresh clears only personal pages and reuses the same nine folders");
+            stash = next;
+        }
+        string path = StashAdminService.UndoPath(account, "Standard");
+        Check(File.Exists(path) && Directory.EnumerateFiles(Path.GetDirectoryName(path)!, Path.GetFileName(path) + "*").Count() == 1,
+            "Two organisation passes leave exactly one external restore point");
+    }
+
+    static async Task CraftQualityChecks()
+    {
+        const string owner = "p62b-gear";
+        var state = new BalanceStudioState(Console.WriteLine);
+        var snapshot = state.Current;
+        var log = new Action<string>(Console.WriteLine);
+        using var v14 = new V14Engine(state, owner, log);
+        v14.Start();
+        using var lab = new FormulaLabEngine(owner, log);
+        lab.Register(v14);
+        using var settings = new SystemSettingsCoordinator(log);
+        using var sockets = new SocketsEngine(lab, settings, log);
+        sockets.Register(v14);
+        using var tiers = new AffixTierWindowEngine(state, log);
+        using var exciting = new ExcitingHooks(state, log);
+        using var bridge = new ModCatalogBridge(StatDescriptionFormatter.Load(), log);
+        using var synth = new SynthesisEngine(state, bridge, log);
+        using var engine = new PerfectRollsEngine(state, sockets, tiers, exciting, synth, log);
+        var p = new Player(new AreaLayout(1, "1_1_2", 50, 50, 1, 1, (_, _) => true, []), 3, 3)
+        {
+            Instance = new(),
+            LeagueModule = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+                new HashSet<string> { owner }),
+        };
+        string name = "GearQA" + Guid.NewGuid().ToString("N")[..8];
+        Program.DriveByServer(p, "gear", new ServerDriven(EarnsProgress: true));
+        p.Character.Id = Guid.NewGuid();
+        p.Character.Name = name;
+        p.Character.Account = "QA" + name;
+        p.PlayerLife = 100;
+        CharacterSaves.Write(name, new CharacterSaves.Save([]));
+        var cat = Game.ItemsFor(p);
+        var rng = new Random(47281);
+        var body = cat.All.First(t => t.Class == "Body Armour" && t.Components.Contains("Sockets")
+            && t.Components.Contains("Armour") && t.Id.EndsWith("/BodyStr1", StringComparison.Ordinal));
+        var item = ItemCatalog.Create(body) with
+        {
+            ItemLevel = 84, Rarity = ItemRarity.Rare, Mods = [], DefenceBaseRoll = 1,
+            Sockets = [new(SocketColour.Red), new(SocketColour.Blue)], Links = [1, 1],
+        };
+        var life = cat.Mods.All.First(m => m.Domain == 1 && m.GenerationType == 1 && m.Stats.Count == 1
+            && m.Stats[0].Name == "base_maximum_life" && m.RangeAt(0).Max > m.RangeAt(0).Min && m.RangeAt(0).Min > 0);
+        var (lo, hi) = life.RangeAt(0);
+        var first = new ItemMod(ModSection.Explicit, life.Hash, [lo]);
+        var implicitLine = first with { Section = ModSection.Implicit };
+        var pair = item with { Mods = [first, implicitLine] };
+        var perfect = new PerfectRollsConfig { Enabled = true, MaxBaseDefencePercentile = true };
+        var six = new DropSocketsConfig { Enabled = true, Mode = "replace", MinSockets = 6, LinkMode = "full", AllWhite = true, Unique = true };
+        var desc = V14Registry.Shared.Find("sockets")!;
+        JsonElement Rules(DropSocketsConfig d) => (SocketsConfig.Default with { Enabled = true, DropSockets = d }).ToCanonicalJsonElement();
+        Item Socket(Item x, DropSocketsConfig? c = null) => DropSocketsEngine.Apply(cat, x, c ?? six, rng);
+        var roll = new DropRoll(p, new MonsterInfo("", "", 1, MonsterRarity.Normal, 0, 0));
+        var gamble = new GambleWindow(p, "Faustus", 84);
+        gamble.Offers.Add(new(body, 12345, _ => pair));
+        var currency = new CurrencyCraftedContext(p, item, pair, cat.Find(CurrencyEffects.DivineOrb)!.Hash, rng);
+        try
+        {
+            state.SetExcitingConfig(new());
+            engine.Register(owner);
+            var empty = new List<ItemDrops.Drop>();
+            void Neutral()
+            {
+                engine.OnDrops(roll);
+                engine.OnChests(p, "", "", empty);
+                engine.OnGround(p, pair);
+                engine.OnCurrency(currency);
+                engine.OnGambles(gamble);
+            }
+            for (int i = 0; i < 1000; i++) Neutral();
+            long bytes = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 10000; i++) Neutral();
+            Check(bytes == GC.GetAllocatedBytesForCurrentThread() && !roll.HasTransforms
+                && !GameEvents.MessagesHandled.For(p).Contains(engine.OnMessages), "Disabled quality rules allocate nothing and ignore packets");
+
+            state.SetExcitingConfig(new() { PerfectRolls = perfect });
+            Check(GameEvents.MessagesHandled.For(p).Contains(engine.OnMessages), "Bench subscription only when requested");
+            foreach (var source in Enum.GetValues<RollSource>())
+            {
+                var off = source switch
+                {
+                    RollSource.Gamble => perfect with { ApplyToGamble = false },
+                    RollSource.Bench => perfect with { ApplyToCraftingBench = false },
+                    RollSource.Drops => perfect with { ApplyToGroundDrops = false },
+                    _ => perfect with { ApplyToCurrencyCrafting = false },
+                };
+                Check(!PerfectRollsEngine.Accepts(off, source) && PerfectRollsEngine.Accepts(perfect, source),
+                    "Independent numeric roll source " + source);
+            }
+            var all = PerfectRollsEngine.Apply(perfect, RollSource.Drops, p, pair);
+            Check(all.Mods.All(line => line.Values[0] == hi) && all.DefenceBaseRoll == Item.MaximumDefenceBaseRoll
+                && all.Mods.All(line => line.Hash == life.Hash) && pair.DefenceBaseRoll == 1, "Perfect values preserve tiers and input");
+            var explicitOnly = PerfectRollsEngine.Apply(perfect with { PerfectImplicitMods = false }, RollSource.Drops, p, pair);
+            Check(explicitOnly.Mods[0].Values[0] == hi && explicitOnly.Mods[1].Values[0] == lo, "Implicit opt-out");
+            var empowered = first with { Values = [hi + 10] };
+            Check(ReferenceEquals(PerfectRollsEngine.Improve(empowered, life, null), empowered), "OutsideRollRange survives perfecting");
+            var cost = cat.Mods.All.First(m => m.Stats.Count == 1 && ExcitingEngine.LessIsBetter(m.Stats[0].Name)
+                && m.RangeAt(0).Min > -70 && m.RangeAt(0).Max > m.RangeAt(0).Min && !StatBounds.IsProtectedStat(m, 0));
+            var lower = new ItemMod(ModSection.Explicit, cost.Hash, [cost.RangeAt(0).Max]);
+            Check(PerfectRollsEngine.Improve(lower, cost, null).Values[0] == cost.RangeAt(0).Min, "Lower-is-better selects the low endpoint");
+            Item Orb(string id, bool preview = false)
+            {
+                var ctx = new CurrencyCraftedContext(p, pair, pair, cat.Find(id)!.Hash, new Random(23), preview: preview);
+                engine.OnCurrency(ctx);
+                return ctx.Result;
+            }
+            var divine = Orb(CurrencyEffects.DivineOrb);
+            var blessed = Orb(CurrencyEffects.BlessedOrb);
+            var sacred = Orb(CurrencyEffects.SacredOrb);
+            Check(divine.Mods[0].Values[0] == hi && divine.Mods[1].Values[0] == lo
+                && blessed.Mods[0].Values[0] == lo && blessed.Mods[1].Values[0] == hi, "Divine and Blessed are section-scoped");
+            Check(sacred.DefenceBaseRoll == Item.MaximumDefenceBaseRoll && sacred.Mods[0].Values[0] == lo
+                && divine.DefenceBaseRoll == 1, "Sacred Orb improves only the armour percentile");
+            Check(ReferenceEquals(Orb(CurrencyEffects.HinekorasLock), pair)
+                && Orb(CurrencyEffects.DivineOrb, true).Mods[0].Values[0] == hi, "Skip Lock and match its preview without spending");
+            Check(ReferenceEquals(Orb(CurrencyEffects.OrbOfFusing), pair), "Socket currency never perfects old values");
+            var fractured = pair with { FracturedCount = 1, DefenceBaseRoll = Item.SpecialDefenceBaseRoll };
+            var kept = PerfectRollsEngine.Apply(perfect, RollSource.Drops, p, fractured);
+            Check(kept.Mods[0].Values[0] == lo && kept.DefenceBaseRoll == Item.SpecialDefenceBaseRoll, "Keep fractured and special defence values");
+            engine.OnGambles(gamble);
+            Check(gamble.Offers[0].Gold == 12345 && gamble.Offers[0].Roll(rng)!.Mods[0].Values[0] == hi, "Gamble adjusts result only");
+            var uniques = Game.UniquesFor(p);
+            bool testedUnique = false;
+            foreach (var d in uniques.All.Where(x => x.Ranges is { Length: > 0 }))
+            {
+                if (uniques.Create(d, rng) is not { } u || u.Corrupted || u.Mirrored || uniques.RollsOf(u) is not { } own) continue;
+                var changed = PerfectRollsEngine.Apply(perfect with { PerfectUniqueRolls = true }, RollSource.Drops, p, u with { ItemLevel = 84 });
+                for (int i = 0; i < u.Mods.Count; i++)
+                {
+                    var line = u.Mods[i];
+                    if (cat.Mods.ByHash(line.Hash) is not { } mod) continue;
+                    for (int j = 0; j < line.Values.Count; j++)
+                        if (own(mod, line.Section, j) is { } range && range.Min < range.Max && range != mod.RangeAt(j)
+                            && changed.Mods[i].Values[j] != line.Values[j])
+                        {
+                            int best = ExcitingEngine.LessIsBetter(mod.Stats[j].Name) ? range.Min : range.Max;
+                            Check(changed.Mods[i].Values[j] == best, "Actual unique item uses its own range");
+                            testedUnique = true;
+                        }
+                }
+                if (testedUnique) break;
+            }
+            Check(testedUnique, "Exercise an actual unique-specific numeric range");
+
+            var craft = cat.Mods.All.First(m => m.Domain == 9 && m.Stats.Count == 1 && m.Stats[0].Name == "base_maximum_life"
+                && m.RangeAt(0).Max > m.RangeAt(0).Min);
+            var crafted = new ItemMod(ModSection.Explicit, craft.Hash, [craft.RangeAt(0).Min]);
+            var other = cat.Mods.All.First(m => m.Domain == 9 && m.Hash != craft.Hash && m.Stats.Count == 1
+                && m.RangeAt(0).Max > m.RangeAt(0).Min && m.Stats[0].Name.Contains("resistance"));
+            var previous = new ItemMod(ModSection.Explicit, other.Hash, [other.RangeAt(0).Min]);
+            const byte bench = PlayerInventories.CraftingBench;
+            var inv = Game.ItemsOf(p);
+            p.BenchOpen = true;
+            var old = inv.Add(bench, 0, 0, item with { Mods = [previous] });
+            await engine.OnMessages(p, [InstanceBench.MoveId]);
+            inv.Change(bench, old.Id, v => v with { Mods = [previous, first, crafted] });
+            await engine.OnMessages(p, [InstanceBench.CraftId]);
+            var result = inv.Items(bench).Single();
+            Check(result.Id == old.Id && result.Item.Mods[0].Values[0] == previous.Values[0]
+                && result.Item.Mods[1].Values[0] == lo && result.Item.Mods[2].Values[0] == craft.RangeAt(0).Max,
+                "Bench perfects only fresh domain 9 mods");
+            await engine.OnMessages(p, [InstanceBench.CraftId]);
+            Check(ReferenceEquals(result, inv.Items(bench).Single()), "Refused or repeated bench craft is a no-op");
+            var moved = inv.Change(bench, old.Id, v => v with { Mods = [crafted] });
+            await engine.OnMessages(p, [InstanceBench.MoveId, InstanceBench.CraftId]);
+            Check(ReferenceEquals(moved, inv.Items(bench).Single()), "Never touch a moved item in a mixed bench batch");
+
+            int partitions = 0;
+            for (int n = 1; n <= 6; n++)
+            for (int k = 1; k <= n; k++)
+            {
+                var layouts = DropSocketsEngine.LayoutsByMax[n][k];
+                Check(layouts.Length != 0 && layouts.All(layout => layout.Sum(x => (int)x) == n && layout.Max() == k && layout.Min() >= 1),
+                    "Legal partition with exact largest link group");
+                partitions += layouts.Length;
+            }
+            Check(partitions == 63, "Every socket partition 1..6 covered");
+            var white = Socket(item);
+            Check(white.Sockets.Count == 6 && white.Links is [6] && white.Sockets.All(x => x.Colour == SocketColour.White),
+                "Six-linked all-white roll");
+            var cap = Socket(white, six with { Mode = "cap", LinkMode = "range", MinSockets = 1, MaxSockets = 4, MinLinks = 1, MaxLinks = 2 });
+            Check(cap.Sockets.Count == 4 && cap.Links!.Max() == 2, "Cap bounds sockets and links");
+            Check(ReferenceEquals(white, Socket(white, six with { Mode = "raise", MinSockets = 3, MaxSockets = 4, LinkMode = "range", MaxLinks = 4 })),
+                "Raise never downgrades a better layout");
+            var linked = Socket(item, six with { Mode = "links_only" });
+            Check(linked.Sockets.SequenceEqual(item.Sockets) && linked.Links is [2], "Links-only keeps existing sockets and colours");
+            foreach (string mode in new[] { "raise", "replace", "cap", "links_only" })
+            foreach (string links in new[] { "retail", "range", "full", "none" })
+            for (int n = 1; n <= 6; n++)
+            {
+                var c = six with { Mode = mode, MinSockets = n, MaxSockets = n, LinkMode = links, MinLinks = n, MaxLinks = n };
+                var x = Socket(item, c);
+                Check(x.Sockets.Count is >= 1 and <= 6 && x.Links!.Sum(s => (int)s) == x.Sockets.Count
+                    && x.Links!.All(s => s > 0 && s <= x.Sockets.Count), "Valid links under all controls");
+            }
+            var gem = ItemCatalog.Create(cat.All.First(t => t.Components.Contains("SkillGem")));
+            foreach (var protectedItem in new[]
+            {
+                item with { Sockets = [new(SocketColour.Red, gem)] }, item with { Sockets = [new(SocketColour.Abyss)] },
+                item with { Sockets = [new(SocketColour.Delve)] }, item with { Foreseeing = true }, item with { Mirrored = true },
+                ItemCatalog.Create(cat.Find(AbyssJewels.StygianVise)!), ItemCatalog.Create(cat.All.First(t => ItemCatalog.ResonatorSockets(t) > 0)),
+                uniques.Create("Tabula Rasa", rng)!, uniques.Create("Kaom's Heart", rng)!,
+            })
+                Check(ReferenceEquals(protectedItem, Socket(protectedItem)), "Protected socket layout " + protectedItem.TypeHash);
+            var dialla = uniques.Create("Dialla's Malefaction", rng)!;
+            Check(Socket(dialla).Sockets.All(s => s.Colour != SocketColour.White), "LocalSocketsCannotBeWhite defeats AllWhite");
+            Check(ReferenceEquals(item, Socket(item, six with { Rare = false })) && ReferenceEquals(item, Socket(item, six with { MinItemLevel = 85 })),
+                "Rarity and level restrictions");
+            foreach (var invalid in new[] { """{"mode":"bad"}""", """{"minSockets":0}""", """{"maxLinks":7}""", """{"minLinks":5,"maxLinks":2}""",
+                """{"unique":"false"}""", """{"allWite":true}""" })
+                Check(!SocketsConfig.TryParse(JsonSerializer.Deserialize<JsonElement>("{\"dropSockets\":" + invalid + "}"), true, out _, out _, out _, out _),
+                    "Strict rejection of invalid socket control " + invalid);
+            var rules = Rules(six with { ApplyToChests = false });
+            var update = v14.ApplySectionUpdate(desc, state.Version, rules);
+            Check(update.Ok && sockets.DropRules is { Enabled: true } && sockets.HasActiveOverrides &&
+                SocketsConfig.ReadFromV14(state.Current.EffectiveV14).BuildPublicRules().Single().ValueEn.Contains("fully linked")
+                && StudioSubsystemState.FromSnapshot(state.Current) is { DropSockets: true, PerfectRolls: true },
+                "Drop socket rules activate independently of system settings and are visible to the portal");
+            var drops = new List<ItemDrops.Drop> { new(pair, body) };
+            engine.OnDrops(roll);
+            roll.ApplyTransforms(drops, rng);
+            var finished = drops[0].Item;
+            Check(finished.Links is [6] && finished.Mods[0].Values[0] == hi
+                && ReferenceEquals(engine.OnGround(p, finished), finished), "Monster and ground handlers compose exactly once");
+            var chest = new List<ItemDrops.Drop> { new(pair with { }, body) };
+            engine.OnChests(p, "strongbox", "test", chest);
+            Check(chest[0].Item.Links is [1, 1] && ReferenceEquals(engine.OnGround(p, chest[0].Item), chest[0].Item)
+                && engine.OnGround(p, pair with { }).Links is [6], "Chest opt-out cannot fall through into league rules");
+            state.SetExcitingConfig(new());
+            Check(!GameEvents.MessagesHandled.For(p).Contains(engine.OnMessages) && ReferenceEquals(gamble.Offers[0].Roll(rng), pair),
+                "Bench detaches and outstanding offers read the live config");
+            engine.Dispose();
+            engine.Dispose();
+            Check(!GameEvents.Drops.For(p).Contains(engine.OnDrops) && !GameEvents.CurrencyCrafted.For(p).Contains(engine.OnCurrency)
+                && !GameEvents.GroundItemPreparing.For(p).Contains(engine.OnGround), "Drop quality hooks released");
+        }
+        finally
+        {
+            engine.Dispose();
+            state.SetExcitingConfig(snapshot.Exciting);
+            v14.ApplySectionUpdate(desc, state.Version, SocketsConfig.ReadFromV14(snapshot.EffectiveV14).ToCanonicalJsonElement());
+            GameEventOwners.Release(owner, GameEventOwners.ModuleRank);
+        }
     }
 
     static async Task PlayerOptionsChecks()
@@ -32437,10 +33061,7 @@ internal static class StudioChecks
                     _ => null,
                 };
                 using var webSrv = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(Arg).ToArray());
-                using var listener = new System.Net.HttpListener();
-                string baseUrl = $"http://localhost:{Random.Shared.Next(30000, 48000)}/";
-                listener.Prefixes.Add(baseUrl);
-                listener.Start();
+                using var listener = StartStatsListener(out string baseUrl);
                 using var http = new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler { UseProxy = false })
                     { Timeout = TimeSpan.FromSeconds(5) };
 
@@ -35689,6 +36310,17 @@ internal static class StudioChecks
                 "MirageRestoredEngine.cs",
                 "MirageRestoredEngine.Specials.cs",
                 "MirageRestoredEngine.Wishes.cs",
+                "PerfectRollsEngine.cs",
+                "DropSocketsEngine.cs",
+                "StashAdminService.Organise.cs",
+                "StashAdminService.Transactions.cs",
+                "StashAdminService.Snapshots.cs",
+                "PlayerRuleRefresh.cs",
+                "PlayerVisualRules.cs",
+                "QuestGemsAllClassesEngine.cs",
+                "ThirdRingSlotEngine.cs",
+                "SmartIdentifyEngine.cs",
+                "SmartIdentifySimulation.cs",
                 "PetAutoLootEngine.cs",
                 "SkipCampaignService.cs",
                 "WombgiftDropEngine.cs",

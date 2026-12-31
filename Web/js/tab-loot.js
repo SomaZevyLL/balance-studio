@@ -196,7 +196,11 @@ const LOOT_UI_I18N = {
     acResetDone: 'Настройки очистки и слияния лута сброшены в ваниль.',
     acResetConfirm: 'Сбросить настройки очистки и слияния лута в ваниль?',
     siTitle: 'Умное опознавание дропа',
-    siHelp: 'Опознаёт на земле только магические и редкие предметы, которые по весам статов лучше экипировки персонажа (по умолчанию выключено).',
+    siHelp: 'Сравнивает редкие и магические предметы с экипировкой. Уникальные можно опознавать без порога. Команда /bs_score сравнивает опознанный предмет на курсоре с надетым.',
+    siUnique: 'Уникальные без порога', siScore: 'Разрешить /bs_score',
+    siClass: 'Класс предмета', siBaseline: 'Оценка надетого предмета', siSim: 'Симулировать 500 редких (ilvl 84)',
+    siSimHelp: 'Проверка черновика весов и порога. Выборка одинакова для каждого класса. Симуляция доступна и при выключенном опознавании.',
+    siWait: 'Считаем выборку…', siPass: 'Выше порога', siCutoff: 'Порог', siMedian: 'Медиана', siTop: 'Лучшие 5% от', siExamples: 'Лучшие предметы',
     siSave: 'Сохранить опознавание',
     siReset: 'Сбросить опознавание',
     siEnabled: 'Включить умное опознавание',
@@ -228,7 +232,7 @@ const LOOT_UI_I18N = {
     siW_crit: 'Крит',
     siW_gemLevels: '+ур. камней',
     siW_rarity: 'Редкость (IIR)',
-    siNote: 'Предохранители: при выключении поведение строго ванильное. Предмет не перероллится (меняется только флаг опознанности). Валюта, карты, камни, флаконы, самоцветы, квестовые, уникальные, осквернённые, отзеркаленные и выброшенные игроком предметы пропускаются, как и предметы, заблокированные весами лута или скрытые активной очисткой и слиянием лута. Несовместимые классы (например, 2H при надетом щите или колчан без лука) пропускаются.',
+    siNote: 'Меняется только флаг опознавания. Уровень зоны, блокировки лута и очистка действуют для всех редкостей. Квестовые, стопочные, осквернённые, отзеркаленные и выброшенные игроком предметы пропускаются. Уникальные эффекты не оцениваются при автоматическом опознавании.',
     siSaved: 'Настройки умного опознавания сохранены!',
     siResetDone: 'Настройки умного опознавания сброшены в ваниль.',
     siResetConfirm: 'Сбросить настройки умного опознавания дропа в ваниль?',
@@ -373,7 +377,11 @@ const LOOT_UI_I18N = {
     acResetDone: 'Loot Cleanup & Merging settings reset to vanilla.',
     acResetConfirm: 'Reset all Loot Cleanup & Merging settings to vanilla?',
     siTitle: 'Smart Drop Identification',
-    siHelp: 'Automatically identifies only magic/rare ground drops that beat the character’s equipped item in the matching slot by stat weights (off by default).',
+    siHelp: 'Compares rare and magic drops with equipped items. Uniques can be identified without a threshold. Use /bs_score to compare an identified item on your cursor with the equipped slot.',
+    siUnique: 'Uniques without a threshold', siScore: 'Enable /bs_score',
+    siClass: 'Item class', siBaseline: 'Equipped item score', siSim: 'Simulate 500 rares (ilvl 84)',
+    siSimHelp: 'Tests draft weights and the upgrade threshold on a fixed sample per class. Available even when identification is off.',
+    siWait: 'Scoring the sample…', siPass: 'Above threshold', siCutoff: 'Threshold', siMedian: 'Median', siTop: 'Top 5% from', siExamples: 'Best items',
     siSave: 'Save Smart ID',
     siReset: 'Reset Smart ID',
     siEnabled: 'Enable smart identification',
@@ -405,7 +413,7 @@ const LOOT_UI_I18N = {
     siW_crit: 'Crit',
     siW_gemLevels: 'Gem Levels',
     siW_rarity: 'Rarity (IIR)',
-    siNote: 'Safety guards: strictly vanilla when disabled. Never rerolls modifiers (only sets the identified flag). Currency, maps, gems, flasks, jewels, quest items, uniques, corrupted, mirrored, player-dropped items, loot-blocked items, and drops marked for deletion by Loot Cleanup & Merging are skipped. Incompatible classes (e.g. 2H weapon with a shield or quiver without a bow) are skipped cleanly.',
+    siNote: 'Only the identified flag changes. Area level, loot exclusions and cleanup apply to every rarity. Quest, stackable, corrupted, mirrored and player-dropped items are skipped. Unique effects bypass scoring for automatic identification.',
     siSaved: 'Smart Drop Identification settings saved!',
     siResetDone: 'Smart Drop Identification settings reset to vanilla.',
     siResetConfirm: 'Reset all Smart Drop Identification settings to vanilla?',
@@ -1131,15 +1139,28 @@ function renderSmartIdentifyWeights(weights = {}) {
   if (!host) return;
   const ltu = LTU();
   const base = LOOT_SI_PRESETS.balanced;
-  host.innerHTML = LOOT_SI_WEIGHT_KEYS.map(k => {
+  host.replaceChildren(...LOOT_SI_WEIGHT_KEYS.map(k => {
     const raw = weights?.[k];
     const v = Number.isFinite(Number(raw)) ? Math.max(0, Math.min(100, Math.round(Number(raw)))) : base[k];
-    const lbl = ltu['siW_' + k] || k;
-    return `<div class="loot-si-wcell">
-      <label for="lSiW_${k}" data-si-wlbl="${k}" title="${esc(lbl)}">${esc(lbl)}</label>
-      <input type="number" class="input-sm" id="lSiW_${k}" data-si-w="${k}" min="0" max="100" step="1" value="${v}" aria-label="${esc(lbl)}">
-    </div>`;
-  }).join('');
+    const text = ltu['siW_' + k] || k;
+    const cell = document.createElement('div'), label = document.createElement('label'), field = document.createElement('input');
+    cell.className = 'loot-si-wcell';
+    field.type = 'number';
+    field.className = 'input-sm';
+    field.id = 'lSiW_' + k;
+    field.dataset.siW = k;
+    field.min = '0';
+    field.max = '100';
+    field.step = '1';
+    field.value = String(v);
+    field.setAttribute('aria-label', text);
+    label.htmlFor = field.id;
+    label.dataset.siWlbl = k;
+    label.textContent = text;
+    label.title = text;
+    cell.append(label, field);
+    return cell;
+  }));
   host.querySelectorAll('input[data-si-w]').forEach(inp => {
     inp.addEventListener('input', updateSmartIdentifyCardState);
   });
@@ -1149,9 +1170,14 @@ function renderSmartIdentifyPresets() {
   const host = $('lootSiPresets');
   if (!host) return;
   const ltu = LTU();
-  host.innerHTML = Object.keys(LOOT_SI_PRESETS).map(key =>
-    `<button type="button" class="qchip" data-si-preset="${key}">${esc(ltu['siPreset_' + key] || key)}</button>`
-  ).join('');
+  host.replaceChildren(...Object.keys(LOOT_SI_PRESETS).map(key => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'qchip';
+    button.dataset.siPreset = key;
+    button.textContent = ltu['siPreset_' + key] || key;
+    return button;
+  }));
   host.querySelectorAll('[data-si-preset]').forEach(btn => {
     btn.onclick = () => {
       const p = LOOT_SI_PRESETS[btn.dataset.siPreset];
@@ -1177,6 +1203,63 @@ function updateSmartIdentifyPresetHighlights() {
   });
 }
 
+const smartIdClasses = [
+  ['Ring', 'Кольцо'], ['Amulet', 'Амулет'], ['Belt', 'Пояс'], ['Helmet', 'Шлем'],
+  ['Body Armour', 'Нагрудник'], ['Gloves', 'Перчатки'], ['Boots', 'Ботинки'], ['Shield', 'Щит'],
+  ['Bow', 'Лук'], ['Quiver', 'Колчан'], ['Claw', 'Коготь'], ['Dagger', 'Кинжал'],
+  ['Rune Dagger', 'Рунический кинжал'], ['Wand', 'Жезл'], ['Sceptre', 'Скипетр'],
+  ['One Hand Sword', 'Одноручный меч'], ['Thrusting One Hand Sword', 'Колющее оружие'],
+  ['One Hand Axe', 'Одноручный топор'], ['One Hand Mace', 'Одноручная булава'],
+  ['Staff', 'Посох'], ['Warstaff', 'Боевой посох'], ['Two Hand Sword', 'Двуручный меч'],
+  ['Two Hand Axe', 'Двуручный топор'], ['Two Hand Mace', 'Двуручная булава']
+];
+let smartIdResult = null, smartIdPending = false;
+
+function smartIdRequest() {
+  return JSON.stringify({ itemClass: $('lSiClass').value, baseline: $('lSiBaseline').valueAsNumber, config: collectSmartIdentifyConfig() });
+}
+
+function showSmartIdResult() {
+  const host = $('lootSiResult');
+  if (!host) return;
+  const t = LTU();
+  if (smartIdPending) { host.textContent = t.siWait; return; }
+  if (!smartIdResult || smartIdResult.key !== smartIdRequest()) { host.replaceChildren(); return; }
+  const data = smartIdResult.data;
+  const format = n => Number(n).toLocaleString(lang, { maximumFractionDigits: 2 });
+  function line(tag, text) {
+    const el = document.createElement(tag);
+    el.textContent = text;
+    return el;
+  }
+  host.replaceChildren(
+    line('strong', t.siPass + ' · ' + format(data.passPct) + '% (' + data.passed + '/' + data.count + ')'),
+    line('span', t.siCutoff + ' > ' + format(data.threshold)),
+    line('span', t.siMedian + ' · ' + format(data.median)),
+    line('span', t.siTop + ' ' + format(data.top5Cutoff)),
+    line('small', t.siExamples + ' · ' + data.examples.map(x => x.name + ' (' + format(x.score) + ')').join(' · '))
+  );
+}
+
+async function simulateSmartId() {
+  if (smartIdPending || !validNumbers($('lootSmartIdCard').querySelectorAll('input[type="number"]'))) return;
+  const key = smartIdRequest();
+  smartIdPending = true;
+  smartIdResult = null;
+  $('btnSimSmartId').disabled = true;
+  showSmartIdResult();
+  try {
+    const res = await apiRequest('/api/loot/smartid/simulate', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: key
+    });
+    if (res.ok) smartIdResult = { key, data: res.data };
+  } finally {
+    smartIdPending = false;
+    $('btnSimSmartId').disabled = false;
+    showSmartIdResult();
+  }
+}
+
 function applyLangSmartIdentify() {
   const ltu = LTU();
   const titleEl = $('lblLootSiTitle');
@@ -1191,6 +1274,20 @@ function applyLangSmartIdentify() {
   $('lblLSiMinUpgrade').textContent = ltu.siMinUpgrade;
   $('lblLSiRare').textContent = ltu.siRare;
   $('lblLSiMagic').textContent = ltu.siMagic;
+  $('lblLSiUnique').textContent = ltu.siUnique;
+  $('lblLSiScore').textContent = ltu.siScore;
+  $('lblLSiClass').textContent = ltu.siClass;
+  $('lblLSiBaseline').textContent = ltu.siBaseline;
+  $('btnSimSmartId').textContent = ltu.siSim;
+  $('hlpLSiSim').textContent = ltu.siSimHelp;
+  const current = $('lSiClass').value || 'Ring';
+  $('lSiClass').replaceChildren(...smartIdClasses.map(([key, ru]) => {
+    const option = document.createElement('option');
+    option.value = key;
+    option.textContent = lang === 'ru' ? ru : key;
+    return option;
+  }));
+  $('lSiClass').value = current;
   $('lblLSiEmptySlot').textContent = ltu.siEmptySlot;
   $('lblLSiCompareUnique').textContent = ltu.siCompareUnique;
   $('lblLSiPresets').textContent = ltu.siPresetsLbl;
@@ -1227,6 +1324,8 @@ function fillSmartIdentifyInputs(si = {}) {
   $('lSiEnabled').checked = !!si.enabled;
   $('lSiRare').checked = si.identifyRare !== false;
   $('lSiMagic').checked = !!si.identifyMagic;
+  $('lSiUnique').checked = !!si.identifyUnique;
+  $('lSiScore').checked = !!si.enableScoreCommand;
   $('lSiMinLvl').value = Number.isFinite(Number(si.minAreaLevel)) ? Math.max(0, Math.min(100, Math.round(Number(si.minAreaLevel)))) : 1;
   $('lSiMinUpgrade').value = Number.isFinite(Number(si.minUpgradePct)) ? Math.max(0, Math.min(100, Math.round(Number(si.minUpgradePct)))) : 5;
   $('lSiEmptySlot').checked = si.identifyIfSlotEmpty !== false;
@@ -1245,6 +1344,8 @@ function collectSmartIdentifyConfig() {
     enabled: !!$('lSiEnabled')?.checked,
     identifyRare: $('lSiRare')?.checked !== false,
     identifyMagic: !!$('lSiMagic')?.checked,
+    identifyUnique: !!$('lSiUnique')?.checked,
+    enableScoreCommand: !!$('lSiScore')?.checked,
     minAreaLevel: numOr('lSiMinLvl', 1, 0, 100),
     minUpgradePct: numOr('lSiMinUpgrade', 5, 0, 100),
     identifyIfSlotEmpty: $('lSiEmptySlot')?.checked !== false,
@@ -1269,6 +1370,7 @@ function updateSmartIdentifyCardState() {
   const rstBtn = $('btnResetSmartId');
   if (rstBtn) rstBtn.disabled = !on;
   updateSmartIdentifyPresetHighlights();
+  showSmartIdResult();
 }
 
 function parseFullStackOverrideJs(raw, maxLimit = 65535) {
@@ -2647,7 +2749,7 @@ async function saveLootAntiClutterSection(opts = null) {
 }
 
 async function saveLootSmartIdSection(opts = null) {
-  const fields = $('lootSmartIdCard').querySelectorAll('input[type="number"]');
+  const fields = $('lootSiPanel').querySelectorAll('input[type="number"]');
   if (!validNumbers(fields)) return false;
   const payload = collectSmartIdentifyConfig();
   const headers = { 'Content-Type': 'application/json' };
@@ -2807,7 +2909,7 @@ function wireLootEvents() {
 
   renderSmartIdentifyWeights(LOOT_SI_PRESETS.balanced);
   renderSmartIdentifyPresets();
-  ['lSiEnabled', 'lSiRare', 'lSiMagic', 'lSiEmptySlot', 'lSiCompareUnique'].forEach(id => {
+  ['lSiEnabled', 'lSiRare', 'lSiMagic', 'lSiUnique', 'lSiScore', 'lSiEmptySlot', 'lSiCompareUnique'].forEach(id => {
     $(id)?.addEventListener('change', () => {
       if (!lootLoaded && id === 'lSiEnabled')
         lootEarlyToggleEdits.set(id, !!$(id).checked);
@@ -2817,6 +2919,9 @@ function wireLootEvents() {
   ['lSiMinLvl', 'lSiMinUpgrade'].forEach(id => {
     $(id)?.addEventListener('input', updateSmartIdentifyCardState);
   });
+  $('btnSimSmartId').onclick = simulateSmartId;
+  $('lSiClass').onchange = showSmartIdResult;
+  $('lSiBaseline').oninput = showSmartIdResult;
   $('btnSaveSmartId').onclick = () => saveLootSmartIdSection();
   $('btnResetSmartId').onclick = async () => {
     if (!(await bsConfirm(LTU().siResetConfirm))) return;

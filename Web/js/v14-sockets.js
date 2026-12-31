@@ -4,6 +4,17 @@ const V14_SOCKETS_I18N = {
   ru: {
     btn: 'Гнёзда и свойства',
     title: 'Гнёзда и свойства',
+    dropTitle: 'Гнёзда и связи при выпадении', dropEnabled: 'Изменять новые предметы',
+    dropHint: 'Включите раздел и это правило. Действует на добычу с монстров. Особые базы, фиксированные гнёзда и вставленные камни защищены.',
+    dropMode: 'Число гнёзд', dropLinkMode: 'Связи', dropMinItemLevel: 'Мин. уровень предмета',
+    dropMinSockets: 'Мин. гнёзд', dropMaxSockets: 'Макс. гнёзд', dropMinLinks: 'Мин. в группе', dropMaxLinks: 'Макс. в группе',
+    dropNormal: 'Обычные', dropMagic: 'Магические', dropRare: 'Редкие', dropUnique: 'Уникальные',
+    dropAllWhite: 'Все гнёзда белые, если разрешено', dropApplyToChests: 'Сундуки', dropApplyToLeagueDrops: 'Награды лиг',
+    dropRaise: 'Повысить до диапазона', dropReplace: 'Задать заново', dropCap: 'Ограничить сверху', dropLinksOnly: 'Только связи',
+    dropRetail: 'Обычный бросок', dropRange: 'Размер наибольшей группы', dropFull: 'Связать все', dropNone: 'Без связей',
+    dropBadRange: 'Проверьте диапазоны. Гнёзда и группы от 1 до 6, уровень от 1 до 100. Минимум не должен превышать максимум.',
+    dropRarity: 'Редкость', dropExtras: 'Дополнительно',
+    dropKeep: 'При повышении сохраняются лучшие результаты. Верхнее ограничение только уменьшает число гнёзд и размер группы. В режиме «Только связи» сохраняются число и цвет гнёзд.',
     main: 'Цветные гнёзда',
     second: 'Префиксы',
     more: 'Суффиксы',
@@ -96,6 +107,17 @@ const V14_SOCKETS_I18N = {
   en: {
     btn: 'Sockets and affixes',
     title: 'Sockets and affixes',
+    dropTitle: 'Sockets and links on drop', dropEnabled: 'Modify new drops',
+    dropHint: 'Enable this section and the rule. Monster drops are included. Special bases, fixed sockets and socketed gems are protected.',
+    dropMode: 'Socket count', dropLinkMode: 'Links', dropMinItemLevel: 'Minimum item level',
+    dropMinSockets: 'Min sockets', dropMaxSockets: 'Max sockets', dropMinLinks: 'Min group size', dropMaxLinks: 'Max group size',
+    dropNormal: 'Normal', dropMagic: 'Magic', dropRare: 'Rare', dropUnique: 'Unique',
+    dropAllWhite: 'All white where allowed', dropApplyToChests: 'Chests', dropApplyToLeagueDrops: 'League rewards',
+    dropRaise: 'Raise to range', dropReplace: 'Replace', dropCap: 'Cap at maximum', dropLinksOnly: 'Links only',
+    dropRetail: 'Standard roll', dropRange: 'Largest group size', dropFull: 'Fully linked', dropNone: 'Unlinked',
+    dropBadRange: 'Check the ranges. Use 1 to 6 for sockets and group sizes, 1 to 100 for item level. Minimum cannot exceed maximum.',
+    dropRarity: 'Rarity', dropExtras: 'Additional options',
+    dropKeep: 'Raise preserves better results. Cap only lowers socket counts and group sizes. Links only preserves socket count and colours.',
     main: 'Coloured sockets',
     second: 'Prefixes',
     more: 'Suffixes',
@@ -259,8 +281,120 @@ const v14Sockets = (() => {
   const classFilterBtns = [];
   const classItemEls = new Map();
 
+  const dropDefaults = {
+    enabled: false, mode: 'raise', minSockets: 4, maxSockets: 6, minItemLevel: 1, linkMode: 'range',
+    minLinks: 4, maxLinks: 6, normal: true, magic: true, rare: true, unique: false,
+    allWhite: false, applyToChests: true, applyToLeagueDrops: true,
+  };
+  const dropOptions = { mode: ['raise', 'replace', 'cap', 'links_only'], linkMode: ['retail', 'range', 'full', 'none'] };
+  const dropControls = new Map();
+  const dropLabels = new Map();
+  const dropKey = key => 'drop' + key[0].toUpperCase() + key.slice(1);
+  const dropId = key => 'v1420Drop' + key[0].toUpperCase() + key.slice(1);
+
+  function readDropRules(flat, errors) {
+    const rules = {};
+    const labels = st();
+    for (const [key, def] of Object.entries(dropDefaults)) {
+      const value = flat[dropKey(key)];
+      if (typeof def === 'number') {
+        const n = Number(value);
+        if (!Number.isInteger(n) || n < 1 || n > (key === 'minItemLevel' ? 100 : 6)) errors.drops = labels.dropBadRange;
+        rules[key] = n;
+      } else rules[key] = value;
+    }
+    if (rules.minSockets > rules.maxSockets || rules.minLinks > rules.maxLinks) errors.drops = labels.dropBadRange;
+    return rules;
+  }
+
+  function syncDrops(locked = saving) {
+    const t = st();
+    for (const [label, key] of dropLabels) label.textContent = t[key];
+    const mode = draftFlat.dropMode;
+    for (const [key, input] of dropControls) {
+      const value = draftFlat[dropKey(key)];
+      if (typeof dropDefaults[key] === 'boolean') input.checked = !!value;
+      else if (input.value !== String(value)) input.value = String(value);
+      input.disabled = locked || (!fieldErrors.drops && ((mode === 'links_only' && ['minSockets','maxSockets','allWhite'].includes(key))
+        || (mode === 'cap' && ['minSockets','minLinks'].includes(key))
+        || (draftFlat.dropLinkMode !== 'range' && ['minLinks','maxLinks'].includes(key))));
+    }
+    const error = byId('v1420DropError');
+    if (error) {
+      error.textContent = fieldErrors.drops || '';
+      error.hidden = !fieldErrors.drops;
+      if (fieldErrors.drops) byId('v1420DropRules').open = true;
+    }
+  }
+
+  function buildDropRules() {
+    const card = BSUI.el('details', 'bsu-table-details p6-drop-rules');
+    card.id = 'v1420DropRules';
+    function text(tag, cls, key) {
+      const label = BSUI.el(tag, cls);
+      dropLabels.set(label, key);
+      return label;
+    }
+    const summary = text('summary', '', 'dropTitle');
+    summary.id = 'v1420DropTitle';
+    const body = BSUI.el('div', 'p6-drop-body');
+    function field(key) {
+      const def = dropDefaults[key], check = typeof def === 'boolean';
+      const label = BSUI.el('label', check ? 'chk-label' : 'bsu-field');
+      const caption = text('span', check ? '' : 'bsu-param-lbl', dropKey(key));
+      const node = document.createElement(dropOptions[key] ? 'select' : 'input');
+      node.id = dropId(key);
+      if (dropOptions[key]) {
+        for (const option of dropOptions[key]) {
+          const opt = text('option', '', dropKey(option === 'links_only' ? 'linksOnly' : option));
+          opt.value = option;
+          node.append(opt);
+        }
+      } else if (check) {
+        node.type = 'checkbox';
+        if (key === 'enabled') node.className = 'bs-toggle';
+      } else {
+        node.type = 'number'; node.min = '1'; node.max = key === 'minItemLevel' ? '100' : '6'; node.step = '1';
+      }
+      const changed = () => {
+        draftFlat[dropKey(key)] = check ? !!node.checked : node.value;
+        if (draftFlat.dropMode === 'cap') {
+          for (const suffix of ['Sockets', 'Links']) {
+            const min = 'dropMin' + suffix, max = 'dropMax' + suffix;
+            const ceiling = Number(draftFlat[max]);
+            if (Number.isInteger(ceiling) && ceiling >= 1 && ceiling <= 6 && Number(draftFlat[min]) > ceiling)
+              draftFlat[min] = draftFlat[max];
+          }
+        }
+        validateFlat(draftFlat, true);
+        syncDrops(); updateStatus(); syncNav();
+      };
+      if (typeof def === 'number') node.oninput = changed;
+      else node.onchange = changed;
+      dropControls.set(key, node);
+      if (check) label.append(node, caption);
+      else label.append(caption, node);
+      return label;
+    }
+    const grid = BSUI.el('div', 'p6-drop-grid');
+    grid.append(...['mode','minSockets','maxSockets','minItemLevel','linkMode','minLinks','maxLinks'].map(field));
+    const error = BSUI.el('div', 'bsu-param-err');
+    error.id = 'v1420DropError'; error.setAttribute('role', 'alert'); error.hidden = true;
+    body.append(field('enabled'), text('p', 'bsu-group-desc', 'dropHint'), grid, error);
+    for (const [label, keys] of [['dropRarity', ['normal','magic','rare','unique']],
+      ['dropExtras', ['applyToChests','applyToLeagueDrops','allWhite']]]) {
+      const row = BSUI.el('div', 'p6-drop-options');
+      row.append(text('strong', '', label), ...keys.map(field));
+      body.append(row);
+    }
+    body.append(text('p', 'bsu-param-hint', 'dropKeep'));
+    card.append(summary, body);
+    return card;
+  }
+
   function makeDefaultFlat() {
     const f = { enabled: false, colorPercent: '' };
+    for (const [key, def] of Object.entries(dropDefaults)) f[dropKey(key)] = typeof def === 'number' ? String(def) : def;
     for (const r of WRITABLE_ROWS) f['v:' + r.key] = '';
     return f;
   }
@@ -300,6 +434,10 @@ const v14Sockets = (() => {
     const out = makeDefaultFlat();
     const c = cfg && typeof cfg === 'object' ? cfg : {};
     out.enabled = Boolean(c.enabled);
+    for (const [key, def] of Object.entries(dropDefaults)) {
+      const value = c.dropSockets?.[key] ?? def;
+      out[dropKey(key)] = typeof def === 'number' ? String(value) : value;
+    }
     if (c.colorPercent !== undefined && c.colorPercent !== null) {
       const cp = Number(c.colorPercent);
       if (Number.isInteger(cp) && cp >= 50 && cp <= 150 && cp !== 100) {
@@ -357,6 +495,7 @@ const v14Sockets = (() => {
       }
     }
 
+    const dropSockets = readDropRules(flat, errs);
     if (commitErrors) fieldErrors = errs;
     return {
       ok: Object.keys(errs).length === 0,
@@ -365,6 +504,7 @@ const v14Sockets = (() => {
         enabled: Boolean(flat.enabled),
         values,
         colorPercent,
+        dropSockets,
       },
     };
   }
@@ -390,6 +530,7 @@ const v14Sockets = (() => {
 
   function setControlsLocked(locked, keys) {
     if (!keys) {
+      syncDrops(locked);
       if (hdr) hdr.setLocked(locked);
       for (const [k, c] of ctrlMap.entries()) {
         c.ui.sync(draftFlat[k] ?? '', fieldErrors[k] || '', locked);
@@ -463,6 +604,7 @@ const v14Sockets = (() => {
   }
 
   function syncInputsFromDraft() {
+    syncDrops();
     if (hdr?.onInput) hdr.onInput.checked = Boolean(draftFlat.enabled);
     for (const [k, c] of ctrlMap.entries()) {
       c.ui.sync(draftFlat[k] ?? '', fieldErrors[k] || '', saving);
@@ -477,7 +619,8 @@ const v14Sockets = (() => {
   function updateStatus() {
     const t = st();
     const v = validateFlat(draftFlat, false).payload;
-    const hasEdits = v.colorPercent !== 100 || Object.keys(v.values).length > 0;
+    const hasEdits = v.colorPercent !== 100 || Object.keys(v.values).length > 0
+      || v.dropSockets.enabled && ['normal','magic','rare','unique'].some(k => v.dropSockets[k]);
     const isAct = Boolean(draftFlat.enabled) && hasEdits;
 
     if (hdr) {
@@ -940,7 +1083,7 @@ const v14Sockets = (() => {
     allDet.append(allSum, filterRow, beltTableNotice.el, region, pagerUi.el);
     tableCard.append(allDet);
 
-    root.replaceChildren(hdr.el, loadErrNotice.el, liveSummary.el, grid, tableCard);
+    root.replaceChildren(hdr.el, loadErrNotice.el, liveSummary.el, buildDropRules(), grid, tableCard);
 
     ilvlIn.oninput = () => { previewIlvl = Math.max(0, Math.min(100, Number(ilvlIn.value) || 0)); updatePreview(); };
     qualIn.oninput = () => { previewQual = Math.max(0, Math.min(30, Number(qualIn.value) || 0)); updatePreview(); };

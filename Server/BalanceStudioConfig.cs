@@ -346,6 +346,7 @@ public sealed class BalanceStudioState
     internal event Action? DeathRecapChanged;
     internal event Action? CurrencyExchangeChanged;
     internal event Action? ConvenienceChanged;
+    internal event Action? ExcitingChanged;
     internal event Action? CosmeticsChanged;
     internal event Action? LootChanged;
     internal event Action? GambaChanged;
@@ -1056,6 +1057,7 @@ public sealed class BalanceStudioState
             Volatile.Write(ref _snapshot, prev with { Exciting = cleaned });
             Interlocked.Increment(ref _version);
         }
+        ExcitingChanged?.Invoke();
     }
 
     public void ResetAllExciting()
@@ -1068,6 +1070,7 @@ public sealed class BalanceStudioState
             Volatile.Write(ref _snapshot, prev with { Exciting = fresh });
             Interlocked.Increment(ref _version);
         }
+        ExcitingChanged?.Invoke();
     }
 
     internal static ExcitingBalanceConfig NormalizeExciting(ExcitingBalanceConfig? cfg)
@@ -1193,6 +1196,7 @@ public sealed class BalanceStudioState
         {
             WellRolled = cleanWr,
             AffixTierWindow = AffixTierWindowConfig.Normalize(cfg.AffixTierWindow),
+            PerfectRolls = PerfectRollsConfig.Normalize(cfg.PerfectRolls),
             SpecialMods = cleanSm,
             Implicits = cleanImp,
             Empowered = cleanEmp,
@@ -1804,6 +1808,10 @@ public sealed class BalanceStudioState
 
         var cleanFree = CleanProfile(p.FreeMode, null, defFree, isNoPet: false);
 
+        bool aura = p.NoPetAura ?? (cleanNoPet.AnyCategoryEnabled && (cleanNoPet.AllowInstant || pickupMode == "instant"));
+        cleanNoPet = cleanNoPet with { AllowInstant = aura, BasicCurrency = cleanNoPet.BasicCurrency
+            || p.NoPetAura == true && !cleanNoPet.AnyCategoryEnabled };
+
         var cleanPets = new PetAutoLootConfig
         {
             Enabled = p.Enabled,
@@ -1812,6 +1820,9 @@ public sealed class BalanceStudioState
             AllowPlayerInstantToggle = p.AllowPlayerInstantToggle,
             ParallelDualPets = p.ParallelDualPets,
             IgnoreScrollsByDefault = p.IgnoreScrollsByDefault,
+            PickupDelaySeconds = CleanFinite(p.PickupDelaySeconds, 0, 0, 10, 2),
+            ItemRules = PetAutoLootConfig.NormalizeRules(p.ItemRules),
+            NoPetAura = aura,
             // Never auto-enable Auto-Deposit during legacy v1 -> v2 migration.
             AutoDepositEnabled = isLegacy ? false : p.AutoDepositEnabled,
             AutoDepositAllowInSsf = isLegacy ? false : p.AutoDepositAllowInSsf,
@@ -3786,6 +3797,7 @@ public sealed class BalanceStudioState
         bool Has(string path) => all || changedFiles!.ContainsKey(path);
 
         if (Has(ConvenienceFilePath)) ConvenienceChanged?.Invoke();
+        if (Has(ExcitingFilePath)) ExcitingChanged?.Invoke();
         if (Has(CosmeticsFilePath)) CosmeticsChanged?.Invoke();
         if (Has(LootFilePath)) LootChanged?.Invoke();
         if (Has(UniquesFilePath)) UniquesChanged?.Invoke();

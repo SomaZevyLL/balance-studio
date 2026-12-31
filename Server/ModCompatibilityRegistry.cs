@@ -43,7 +43,9 @@ public sealed record StudioSubsystemState(
     bool QuestGems = false,
     bool KillCounter = false,
     bool CharacterModel = false,
-    bool NobleBlood = false)
+    bool NobleBlood = false,
+    bool PerfectRolls = false,
+    bool DropSockets = false)
 {
     public static StudioSubsystemState FromSnapshot(BalanceSnapshot snap)
     {
@@ -71,6 +73,8 @@ public sealed record StudioSubsystemState(
         VaalGems: (snap.Crafting.Vaal?.Enabled ?? false) && !(snap.Crafting.Vaal?.Gems?.IsDefault ?? true),
         CraftingBenchUnlock: (snap.Crafting.Bench?.Enabled ?? false) && (snap.Crafting.Bench?.UnlockAllRecipes ?? false),
         FullStackDrops: !(snap.Loot.FullStackDrops?.IsEmpty ?? true),
+        PerfectRolls: snap.Exciting.PerfectRolls.IsActive,
+        DropSockets: SocketsConfig.ReadFromV14(snap.EffectiveV14).HasActiveDrops,
         AffixTierWindow: snap.Exciting.AffixTierWindow.IsActive,
         SuppressShroudWalker: snap.EffectiveConvenience.SuppressShroudWalker,
         AutoOpenCampaignDoors: snap.EffectiveConvenience.AutoOpenCampaignDoors,
@@ -118,6 +122,8 @@ public sealed record StudioSubsystemState(
         "vaalGems" => VaalGems,
         "craftingBenchUnlock" => CraftingBenchUnlock,
         "fullStackDrops" => FullStackDrops,
+        "perfectRolls" => PerfectRolls,
+        "dropSockets" => DropSockets,
         "affixTierWindow" => AffixTierWindow,
         "suppressShroudWalker" => SuppressShroudWalker,
         "autoOpenCampaignDoors" => AutoOpenCampaignDoors,

@@ -230,7 +230,14 @@ const COSM_I18N = {
     noPetBadge: 'Без питомца',
     noPetRange: 'Радиус (5–120)',
     noPetSpeed: 'Скорость (×)',
-    noPetInstant: 'Мгновенный подбор',
+    noPetInstant: 'Аура без питомца',
+    noPetInstantHlp: 'Мгновенный сбор без питомца, без авто-депозита. Если категории пусты, включится базовая валюта.',
+    pickupDelay: 'Задержка подбора (с)',
+    pickupDelayHlp: 'От 0 до 10 с после появления предмета. Проверить добычу рядом можно командой /pet nearby.',
+    petRules: 'Правила для отдельных предметов',
+    petRulesHlp: 'Имя или MetadataId и минимальный размер стопки. 0 запрещает подбор. ID важнее имени. Действуют выбранные категории.',
+    petRuleAdd: '+ Правило', petRuleRemove: 'Удалить', petRuleName: 'Имя или MetadataId', petRuleMin: 'Минимум (0–65535)',
+    petRuleBad: 'Укажите разные непустые имена или MetadataId и целые значения от 0 до 65535. Допускается до 256 правил.',
     tiersTitle: 'Профили питомцев T0 (лучший) → T6 (базовый)',
     tiersHlp: 'Пороги цены питомцев настраиваются независимо от остальной косметики (ручные оверрайды отдельных питомцев сохраняют высший приоритет). Автосбор и авто-депозит определяются строго тиром надетого питомца.',
     thTier: 'Тир',
@@ -553,7 +560,14 @@ const COSM_I18N = {
     noPetBadge: 'No pet',
     noPetRange: 'Range (5–120)',
     noPetSpeed: 'Speed (×)',
-    noPetInstant: 'Instant pickup',
+    noPetInstant: 'No-Pet Aura',
+    noPetInstantHlp: 'Instant pickup without a pet. No auto-deposit. If no category is selected, basic currency is enabled.',
+    pickupDelay: 'Pickup delay (s)',
+    pickupDelayHlp: 'Wait 0 to 10 seconds after a drop appears. Use /pet nearby to check visible loot.',
+    petRules: 'Per-item rules',
+    petRulesHlp: 'Name or MetadataId and minimum stack size. Set 0 to block pickup. ID takes priority over name. Selected categories still apply.',
+    petRuleAdd: '+ Rule', petRuleRemove: 'Remove', petRuleName: 'Item name or MetadataId', petRuleMin: 'Minimum (0–65535)',
+    petRuleBad: 'Enter distinct, non-empty names or MetadataIds and whole numbers from 0 to 65535. Up to 256 rules.',
     tiersTitle: 'Pet Profiles T0 (Best) → T6 (Base)',
     tiersHlp: 'Pet price thresholds are configured independently from other cosmetics (manual per-pet overrides retain highest priority). Auto-loot and auto-deposit follow strictly the equipped pet tier.',
     thTier: 'Tier',
@@ -866,6 +880,8 @@ function applyLangCosmetics() {
     lblCAutoDepNormalTab: ct.autoDepNormalTab, lblCAutoDepFallback: ct.autoDepFallback,
     optCAutoDepFbInv: ct.autoDepFbInv, optCAutoDepFbGround: ct.autoDepFbGround,
     lblCNoPetTitle: ct.noPetTitle, hlpCNoPetDesc: ct.noPetDesc, hlpCNoPetAutoDep: ct.noPetAutoDepNote, badgeCNoPet: ct.noPetBadge,
+    lblCPickupDelay: ct.pickupDelay, hlpCPickupDelay: ct.pickupDelayHlp, hlpCNoPetInstant: ct.noPetInstantHlp,
+    lblCPetRules: ct.petRules, hlpCPetRules: ct.petRulesHlp, cAddPetRule: ct.petRuleAdd,
     lblCNoPetRange: ct.noPetRange, lblCNoPetSpeed: ct.noPetSpeed, lblCNoPetInstant: ct.noPetInstant, lblCNoPetCats: ct.thCats,
     lblCTiersTitle: ct.tiersTitle, hlpCTiers: ct.tiersHlp,
     thCTier: ct.thTier, thCMinVal: ct.thMinVal,
@@ -923,7 +939,8 @@ function applyLangCosmetics() {
     renderBulkChips();
     renderCosmChancesTable();
     updateFpbChancePcts();
-    renderCosmNoPetCats();
+    renderCosmNoPetCats(true);
+    for (const row of $('cPetRules').children) translatePetRule(row);
     renderCosmTiersTable();
     renderCosmFreeCats();
     renderCosmFreeAutoDepCats();
@@ -1044,7 +1061,9 @@ function populateCosmeticsForm() {
 
   $('cNoPetRange').value = np.range ?? 20;
   $('cNoPetSpeed').value = np.speedMultiplier ?? 1.0;
-  $('cNoPetInstant').checked = !!np.allowInstant;
+  $('cNoPetInstant').checked = p.noPetAura ?? !!np.allowInstant;
+  $('cPickupDelay').value = p.pickupDelaySeconds ?? 0;
+  $('cPetRules').replaceChildren(...Object.entries(p.itemRules || {}).map(([name, min]) => petRuleRow(name, min)));
 
   $('cFreeRange').value = fm.range ?? 60;
   $('cFreeSpeed').value = fm.speedMultiplier ?? 2.5;
@@ -1853,11 +1872,52 @@ function renderPetTierDistribution(overrideCounts) {
   );
 }
 
-function renderCosmNoPetCats() {
+function translatePetRule(row) {
+  const ct = COSM_T();
+  const [name, size, remove] = row.children;
+  name.placeholder = ct.petRuleName;
+  name.setAttribute('aria-label', ct.petRuleName);
+  size.title = ct.petRuleMin;
+  size.setAttribute('aria-label', ct.petRuleMin);
+  remove.textContent = ct.petRuleRemove;
+}
+
+function petRuleRow(name = '', min = 1) {
+  const row = mkEl('div', { className: 'cosm-pet-rule' },
+    mkEl('input', { type: 'text', value: name, attrs: { maxlength: 256, autocomplete: 'off' } }),
+    mkEl('input', { type: 'number', value: min, attrs: { min: 0, max: 65535, step: 1 } }),
+    mkEl('button', { type: 'button', className: 'secondary', on: { click() {
+      row.remove();
+      studioNav.checkDirty?.('cosmetics');
+    } } })
+  );
+  translatePetRule(row);
+  return row;
+}
+
+function petRuleEntries() {
+  return Array.from($('cPetRules').children, row =>
+    [row.children[0].value.trim(), row.children[1].valueAsNumber]);
+}
+
+function validPetRules() {
+  const seen = new Set();
+  for (const [key, min] of petRuleEntries()) {
+    if (!key || key.length > 256 || /[\u0000-\u001f\u007f-\u009f]/.test(key)
+        || ['__proto__', 'constructor', 'prototype'].includes(key) || seen.has(key.toUpperCase())
+        || !Number.isInteger(min) || min < 0 || min > 65535 || seen.size >= 256) return false;
+    seen.add(key.toUpperCase());
+  }
+  return true;
+}
+
+function renderCosmNoPetCats(preserve = false) {
   const host = $('cNoPetCatsGrid');
   if (!host || !cosmConfig) return;
   const ct = COSM_T();
-  const np = cosmConfig?.pets?.noPet || {};
+  const np = preserve && host.childElementCount
+    ? Object.fromEntries(Array.from(host.querySelectorAll('[data-nopetcat]'), el => [el.dataset.nopetcat, el.checked]))
+    : cosmConfig?.pets?.noPet || {};
   host.replaceChildren(...CAT_FIELDS.map(cf =>
     mkEl('label', { className: 'chk-label' },
       mkEl('input', { type: 'checkbox', checked: !!np[cf], dataset: { nopetcat: cf } }),
@@ -2148,6 +2208,9 @@ function readCosmeticsFromForm() {
     enabled: $('cPetsEnabled').checked,
     progressionMode: $('cProgMode').value,
     pickupMode: $('cPickupMode').value,
+    pickupDelaySeconds: $('cPickupDelay').valueAsNumber,
+    noPetAura: $('cNoPetInstant').checked,
+    itemRules: Object.fromEntries(petRuleEntries()),
     allowPlayerInstantToggle: $('cAllowPlayerInstant').checked,
     parallelDualPets: $('cParallelDual').checked,
     ignoreScrollsByDefault: $('cIgnoreScrolls').checked,
@@ -2183,6 +2246,7 @@ async function discardCosmetics() {
 }
 
 async function saveCosmetics() {
+  if (!validPetRules()) { toast(COSM_T().petRuleBad, 'err'); return; }
   if (!validNumbers($('panelCosmetics').querySelectorAll('input[type="number"]'))) return;
   const payload = readCosmeticsFromForm();
   const res = await apiRequest('/api/cosmetics/save', {
@@ -2456,6 +2520,19 @@ function wireCosmeticsEvents() {
   $('cMbDefaultTier').onchange = () => { renderMbTable(); recalcLiveTiers(); if (catLastData) renderCatalogBrowserRows(catLastData); };
   $('cFpbEnabled').onchange = syncCosmDisabledStates;
   $('cPetsEnabled').onchange = syncCosmDisabledStates;
+  $('cAddPetRule').onclick = () => {
+    if ($('cPetRules').childElementCount >= 256) { toast(COSM_T().petRuleBad, 'err'); return; }
+    const row = petRuleRow();
+    $('cPetRules').append(row);
+    row.firstElementChild.focus();
+    studioNav.checkDirty?.('cosmetics');
+  };
+  $('cNoPetInstant').onchange = () => {
+    const grid = $('cNoPetCatsGrid');
+    if ($('cNoPetInstant').checked && !grid.querySelector('input:checked'))
+      grid.querySelector('[data-nopetcat="basicCurrency"]').checked = true;
+    studioNav.checkDirty?.('cosmetics');
+  };
   $('cAutoDepEnabled').onchange = syncCosmDisabledStates;
   $('cFreeAutoDepOn').onchange = syncCosmDisabledStates;
   $('cThematicOn').onchange = syncCosmDisabledStates;

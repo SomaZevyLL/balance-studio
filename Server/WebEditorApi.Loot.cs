@@ -202,6 +202,38 @@ public sealed partial class WebEditorServer
             return true;
         }
 
+        // Private simulation. This handler runs only after the editor's access checks.
+        if (method == "POST" && path == "/api/loot/smartid/simulate")
+        {
+            SmartIdentifySimulationRequest? request;
+            try { request = await ReadJsonAsync<SmartIdentifySimulationRequest>(ctx); }
+            catch (System.Text.Json.JsonException) { request = null; }
+            if (request is not { Valid: true })
+            {
+                await WriteJsonAsync(ctx, 400, new { Ok = false, Code = "invalid_simulation" });
+                return true;
+            }
+            if (!_simulationGate.Wait(0))
+            {
+                await WriteJsonAsync(ctx, 429, new { Ok = false, Code = "simulation_busy" });
+                return true;
+            }
+            object result;
+            try
+            {
+                long generation = ModHost.ReloadGeneration;
+                var snap = _state.Current;
+                var simulation = SmartIdentifySimulation.Run(request, snap.Loot.SmartIdentify);
+                if (generation != ModHost.ReloadGeneration || !ReferenceEquals(snap, _state.Current))
+                    result = new { Ok = false, Code = "simulation_changed" };
+                else if (simulation is null) result = new { Ok = false, Code = "invalid_simulation" };
+                else result = simulation;
+            }
+            finally { _simulationGate.Release(); }
+            await WriteJsonAsync(ctx, 200, result);
+            return true;
+        }
+
         if (method == "POST" && path == "/api/loot/smartid/save")
         {
             SmartIdentifyConfig? req;

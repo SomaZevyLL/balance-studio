@@ -688,16 +688,18 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             var rarities = new List<string>(2);
             if (si.IdentifyRare) rarities.Add(L("редкие", "rare"));
             if (si.IdentifyMagic) rarities.Add(L("магические", "magic"));
+            if (si.IdentifyUnique) rarities.Add(L("уникальные без порога", "uniques without threshold"));
             string rarTxt = rarities.Count > 0 ? string.Join(" + ", rarities) : L("нет", "none");
             string emptyTxt = si.IdentifyIfSlotEmpty ? L("пустой слот: да", "empty slot: on") : L("пустой слот: нет", "empty slot: off");
             string uniqTxt = si.CompareUniqueEquipped ? L("сравнивать уники: да", "compare uniques: on") : L("сравнивать уники: нет", "compare uniques: off");
             string after = $"{rarTxt} · +{si.MinUpgradePct}% · {L($"зона {si.MinAreaLevel}+", $"area {si.MinAreaLevel}+")} · {emptyTxt} · {uniqTxt}";
+            if (si.EnableScoreCommand) after += " · /bs_score";
             string lbl = L("Автоопознавание улучшений", "Auto-identify upgrades");
             Sections[^1].Entries.Add(new(lbl, L("Выкл.", "Off"), after, "new", null, siEntity));
             AddAdmin("campaign", "qol", "", "SmartIdentify", $"{siEntity} · {lbl}", after, "new");
         }
         Group("exciting", L("Необычный и умный лут", "Exciting and Smart Loot"), "✧");
-        Compare(new ExcitingBalanceConfig(), s.Exciting);
+        Compare(new ExcitingBalanceConfig(), s.Exciting.PerfectRolls.IsActive ? s.Exciting : s.Exciting with { PerfectRolls = new() });
         Group("gamba", L("Азартные игры", "Gambling"), "⚄");
         var gambaForDiff = s.Gamba.Valdo.Enabled ? s.Gamba : s.Gamba with { Valdo = new ValdoGambaConfig() };
         Compare(new GambaBalanceConfig(), gambaForDiff);
@@ -1202,8 +1204,12 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                 Compare(defCosm.Drops, s.Cosmetics.Drops, L("Выпадение косметики", "Cosmetic Drops"));
             if (s.Cosmetics.CharacterModel.Enabled)
                 Compare(defCosm.CharacterModel, s.Cosmetics.CharacterModel, L("Модель персонажа", "Character model"));
-            if (s.Cosmetics.Pets.Enabled)
-                Compare(defCosm.Pets, s.Cosmetics.Pets, L("Питомцы и автосбор", "Pets & Auto-Loot"));
+            if (s.Cosmetics.Pets is { Enabled: true } pets)
+            {
+                Compare(defCosm.Pets with { NoPetAura = false }, pets with { ItemRules = new() },
+                    L("Питомцы и автосбор", "Pets & Auto-Loot"));
+                Compare(0, pets.ItemRules.Count, L("Автосбор · число правил", "Auto-loot · item rule count"));
+            }
         }
         if (s.Challenges.Enabled)
         {
@@ -1921,6 +1927,17 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         if (key == "GuaranteeLevelPlusOne") return L("Гарантированный +1 к уровню", "Guaranteed +1 level");
         if (key == "GuaranteeQuality23") return L("Гарантированные 23% качества", "Guaranteed 23% quality");
         if (key == "GuaranteeVaalGem") return L("Гарантированная Vaal-версия", "Guaranteed Vaal variant");
+        if (key == "NoPetAura") return L("Аура без питомца", "No-Pet Aura");
+        if (key == "PickupDelaySeconds") return L("Задержка подбора (с)", "Pickup delay (s)");
+        if (key == "ItemRules") return L("Правила отдельных предметов", "Per-item rules");
+        if (key == "PerfectRolls") return L("Лучшие значения свойств", "Perfect rolls");
+        if (key == "ApplyToCurrencyCrafting") return L("Крафт валютой", "Currency crafting");
+        if (key == "ApplyToGroundDrops") return L("Предметы на земле", "Ground drops");
+        if (key == "ApplyToCraftingBench") return L("Крафт на верстаке", "Crafting bench");
+        if (key == "PerfectExplicitMods") return L("Явные свойства", "Explicit modifiers");
+        if (key == "PerfectImplicitMods") return L("Собственные свойства", "Implicit modifiers");
+        if (key == "PerfectUniqueRolls") return L("Уникальные предметы", "Unique items");
+        if (key == "MaxBaseDefencePercentile") return L("Максимальная базовая защита", "Maximum base defence");
         if (key == "AffixTierWindow") return L("Окно тиров аффиксов", "Affix Tier Window");
         if (key == "MinTier") return L("Мин. тир", "Min Tier");
         if (key == "MaxTier") return L("Макс. тир", "Max Tier");

@@ -23,7 +23,7 @@ public sealed class SocketsEngine : IDisposable
     IDisposable? _sheetRegistration;
     IDisposable? _v14Registration;
     V14Engine? _attachedV14;
-    SocketsConfig _lastCommitted = SocketsConfig.Default;
+    volatile SocketsConfig _lastCommitted = SocketsConfig.Default;
     long _activationGen;
     int _activeFlag;
     int _disposed;
@@ -45,6 +45,7 @@ public sealed class SocketsEngine : IDisposable
 
     /// <summary>Zero-allocation status check for hot-path callers.</summary>
     public bool HasActiveOverrides => Volatile.Read(ref _activeFlag) != 0;
+    internal DropSocketsConfig? DropRules => !IsDisposed && _lastCommitted is { HasActiveDrops: true } cfg ? cfg.DropSockets : null;
 
     public IDisposable Register(V14Engine v14Engine)
     {

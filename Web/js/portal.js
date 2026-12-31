@@ -264,6 +264,9 @@
       cAdOn: 'Авто-депозит: ВКЛ',
       cAdOff: 'Авто-депозит: ВЫКЛ',
       cAdTierBadge: 'В сундук:',
+      cAura: 'Аура без питомца',
+      cLootDelay: n => 'Задержка подбора · ' + n + ' с',
+      cItemRules: n => 'Правила подбора · ' + n,
       cAdNoPet: 'Авто-депозит недоступен без питомца',
       cAdBannerTiers: list => `Активен на тирах: ${list}`,
       cAdBannerNone: 'Не включён ни на одном тире',
@@ -632,6 +635,9 @@
       cAdOn: 'Auto-Deposit: ON',
       cAdOff: 'Auto-Deposit: OFF',
       cAdTierBadge: 'To stash:',
+      cAura: 'No-Pet Aura',
+      cLootDelay: n => 'Pickup delay · ' + n + ' s',
+      cItemRules: n => 'Item rules · ' + n,
       cAdNoPet: 'Auto-deposit unavailable without a pet',
       cAdBannerTiers: list => `Active tiers: ${list}`,
       cAdBannerNone: 'Not enabled on any tier',
@@ -1551,7 +1557,7 @@
       }
     }
 
-    function render({ items, dropsEnabled, rollMode, allowMysteryBoxes, characterModel, petsEnabled, autoDeposit, petProfiles, petTiers, noPet, tierRules, progressionMode, freeMode, ownTier, effectiveTier }) {
+    function render({ items, dropsEnabled, rollMode, allowMysteryBoxes, characterModel, petsEnabled, pickupDelaySeconds, itemRuleCount, noPetAura, autoDeposit, petProfiles, petTiers, noPet, tierRules, progressionMode, freeMode, ownTier, effectiveTier }) {
       const profiles = petProfiles || petTiers || [];
       let boxesTotal = 0;
       let boxesSaved = 0;
@@ -1595,6 +1601,12 @@
       modePills.push(dm('span', { className: 'mtx-mode-pill', text: rollMode === 'legacy' ? d.cRollLegacy : d.cRollTiered }));
       modePills.push(dm('span', { className: `mtx-mode-pill ${allowMysteryBoxes ? 'is-on' : ''}`, text: allowMysteryBoxes ? d.cBoxesOn : d.cBoxesOff }));
       modePills.push(dm('span', { className: `mtx-mode-pill ${petsEnabled ? 'is-on' : ''}`, text: petsEnabled ? d.cPetsOn : d.cPetsOff }));
+      if (petsEnabled) {
+        if (noPetAura) modePills.push(dm('span', { className: 'mtx-mode-pill is-on', text: d.cAura }));
+        if (pickupDelaySeconds > 0) modePills.push(dm('span', { className: 'mtx-mode-pill', text: d.cLootDelay(pickupDelaySeconds) }));
+        if (itemRuleCount > 0) modePills.push(dm('span', { className: 'mtx-mode-pill', text: d.cItemRules(itemRuleCount) }));
+        modePills.push(dm('span', { className: 'mtx-mode-pill', text: '/pet nearby' }));
+      }
       if (characterModel?.enabled) modePills.push(dm('span', { className: 'mtx-mode-pill is-on',
         text: characterModel.allowPlayerCommand ? d.cModel + ' · /model' : d.cModelServer }));
       if (account.value && petsEnabled) {

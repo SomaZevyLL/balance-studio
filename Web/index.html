@@ -1196,6 +1196,47 @@
             <div class="loot-card-note-body" id="hlpTwNoteBody"></div>
           </div>
         </div>
+
+        <div class="card loot-card u-mt-12" id="excCardPerfect">
+          <div class="loot-card-heading">
+            <div class="loot-card-head-main">
+              <span class="loot-group-ico" data-exc-ico="tierwindow" aria-hidden="true"></span>
+              <div><h3 id="lblPrTitle"></h3><div id="hlpPrDesc" class="loot-rule-hint"></div></div>
+            </div>
+            <label class="chk-label loot-hdr-toggle"><input type="checkbox" class="bs-toggle" id="ePrEnabled"><span id="lblPrEnabled"></span></label>
+          </div>
+          <div class="loot-param-list exc-card-body">
+            <div class="exc-param-row" data-exc-row="ePrMinIlvl">
+              <label id="lblPrMinIlvl" for="ePrMinIlvl" class="loot-param-lbl"></label>
+              <div class="exc-param-ctrl">
+                <input type="range" class="lg-slider" data-erange="ePrMinIlvl" min="1" max="100" step="1" value="1" aria-labelledby="lblPrMinIlvl">
+                <input type="number" class="input-sm exc-num" min="1" max="100" step="1" id="ePrMinIlvl" value="1">
+                <span class="loot-param-unit">ilvl</span>
+                <span class="loot-param-base" data-ebase="ePrMinIlvl"></span>
+                <button type="button" class="btn sm loot-row-reset" data-ereset="ePrMinIlvl" hidden>↺</button>
+              </div>
+            </div>
+            <div class="exc-param-row exc-param-checks">
+              <span id="lblPrSources" class="loot-param-lbl"></span>
+              <div class="exc-chk-group" role="group" aria-labelledby="lblPrSources">
+                <label class="chk-label"><input type="checkbox" id="ePrCurrency" checked><span id="lblPrCurrency"></span></label>
+                <label class="chk-label"><input type="checkbox" id="ePrDrops" checked><span id="lblPrDrops"></span></label>
+                <label class="chk-label"><input type="checkbox" id="ePrBench" checked><span id="lblPrBench"></span></label>
+                <label class="chk-label"><input type="checkbox" id="ePrGamble" checked><span id="lblPrGamble"></span></label>
+              </div>
+            </div>
+            <div class="exc-param-row exc-param-checks">
+              <span id="lblPrCategories" class="loot-param-lbl"></span>
+              <div class="exc-chk-group" role="group" aria-labelledby="lblPrCategories">
+                <label class="chk-label"><input type="checkbox" id="ePrExplicit" checked><span id="lblPrExplicit"></span></label>
+                <label class="chk-label"><input type="checkbox" id="ePrImplicit" checked><span id="lblPrImplicit"></span></label>
+                <label class="chk-label"><input type="checkbox" id="ePrUnique"><span id="lblPrUnique"></span></label>
+                <label class="chk-label"><input type="checkbox" id="ePrDefence"><span id="lblPrDefence"></span></label>
+              </div>
+            </div>
+          </div>
+          <div class="loot-card-note"><div class="loot-card-note-body" id="hlpPrNote"></div></div>
+        </div>
       </div>
 
       <!-- SUB 2: SPECIAL MODS (3+3) -->
@@ -4204,6 +4245,14 @@
                 <span id="lblLSiMagic"></span>
               </label>
               <label class="chk-label">
+                <input type="checkbox" id="lSiUnique">
+                <span id="lblLSiUnique"></span>
+              </label>
+              <label class="chk-label">
+                <input type="checkbox" id="lSiScore">
+                <span id="lblLSiScore"></span>
+              </label>
+              <label class="chk-label">
                 <input type="checkbox" id="lSiEmptySlot" checked>
                 <span id="lblLSiEmptySlot"></span>
               </label>
@@ -4222,6 +4271,19 @@
             <div class="loot-si-weights-grid" id="lootSiWeightsGrid"></div>
           </div>
         </div>
+        <div class="loot-si-sim">
+          <div class="loot-si-field">
+            <label for="lSiClass" id="lblLSiClass"></label>
+            <select id="lSiClass"></select>
+          </div>
+          <div class="loot-si-field">
+            <label for="lSiBaseline" id="lblLSiBaseline"></label>
+            <input type="number" class="input-sm" id="lSiBaseline" min="0" max="1000000" step="any" value="50">
+          </div>
+          <button type="button" class="btn sm" id="btnSimSmartId"></button>
+        </div>
+        <div class="loot-rule-hint" id="hlpLSiSim"></div>
+        <div class="loot-si-result" id="lootSiResult" role="status" aria-live="polite"></div>
         <div class="loot-card-note" id="lootSiNote">
           <div class="loot-card-note-body" id="hlpLootSiNote"></div>
         </div>
@@ -5158,6 +5220,26 @@
             </div>
           </div>
 
+          <div class="cosm-nopet-grid cosm-pickup-grid">
+            <div class="field">
+              <label id="lblCPickupDelay" for="cPickupDelay"></label>
+              <input type="number" min="0" max="10" step="0.5" id="cPickupDelay" value="0">
+              <small id="hlpCPickupDelay"></small>
+            </div>
+            <div class="field">
+              <label class="chk-label"><input type="checkbox" class="bs-toggle" id="cNoPetInstant"><span id="lblCNoPetInstant"></span></label>
+              <small id="hlpCNoPetInstant"></small>
+            </div>
+          </div>
+
+          <div class="cosm-card-head cosm-card-head-tight">
+            <div>
+              <h4 class="cosm-card-title" id="lblCPetRules"></h4>
+              <div class="cosm-card-desc" id="hlpCPetRules"></div>
+            </div>
+            <button type="button" class="secondary" id="cAddPetRule"></button>
+          </div>
+          <div id="cPetRules" role="group" aria-labelledby="lblCPetRules"></div>
           <div class="cosm-flag-row">
             <label class="chk-label"><input type="checkbox" class="bs-toggle" id="cParallelDual"><span id="lblCParallelDual"></span></label>
             <label class="chk-label"><input type="checkbox" class="bs-toggle" id="cThematicOn"><span id="lblCThematicOn"></span></label>
@@ -5212,9 +5294,6 @@
         <div class="cosm-nopet-grid">
           <div class="field"><label id="lblCNoPetRange" for="cNoPetRange"></label><input type="number" min="5" max="120" id="cNoPetRange" value="20"></div>
           <div class="field"><label id="lblCNoPetSpeed" for="cNoPetSpeed"></label><input type="number" min="0.25" max="10" step="0.01" id="cNoPetSpeed" value="1"></div>
-          <div class="field cosm-center-field">
-            <label class="chk-label"><input type="checkbox" class="bs-toggle" id="cNoPetInstant"><span id="lblCNoPetInstant"></span></label>
-          </div>
         </div>
         <div class="cosm-sub-label" id="lblCNoPetCats"></div>
         <div id="cNoPetCatsGrid" class="cosm-free-cats"></div>
@@ -5948,6 +6027,17 @@
           <h3 id="lblAStashListTitle" style="margin:0;font-size:14.5px;color:var(--accent)"></h3>
           <div id="aStashSummaryBadges" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"></div>
         </div>
+        <div class="stash-actions">
+          <div class="stash-actions-copy">
+            <strong id="lblAStashOrganise"></strong>
+            <div class="studio-explainer" id="hlpAStashOrganise"></div>
+          </div>
+          <div class="stash-actions-buttons">
+            <button type="button" class="btn primary" id="btnAStashOrganise" disabled></button>
+            <button type="button" class="btn" id="btnAStashUndo" disabled></button>
+          </div>
+        </div>
+        <div id="aStashActionStatus" role="status" aria-live="polite" class="hidden"></div>
         <div id="aStashEmptyNote" class="studio-empty-note"></div>
         <div id="aStashTableWrap" class="hidden" style="overflow-x:auto">
           <table class="stat-table" style="width:100%">
@@ -5958,6 +6048,7 @@
                 <th id="thAStashName"></th>
                 <th id="thAStashType"></th>
                 <th style="width:140px;text-align:right" id="thAStashItems"></th>
+                <th id="thAStashManage"></th>
               </tr>
             </thead>
             <tbody id="aStashTableBody"></tbody>

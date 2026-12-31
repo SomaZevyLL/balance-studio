@@ -34,6 +34,17 @@ const ACCESS_I18N = {
     stashColor: 'Цвет вкладки (опционально)',
     stashColorDefault: 'По умолчанию',
     stashBtnGrant: 'Выдать вкладки',
+    stashLayout: '9 цветных папок и привязки предметов',
+    stashLayoutHelp: 'Сначала проверяем, поместятся ли все предметы в закрытые вкладки Dump. Подтверждение заменит прежние папки. Доступен один откат на тайник, включая выдачу вкладок.',
+    stashOrganise: 'Организовать тайник', stashUndo: 'Откатить изменение', stashActions: 'Действие',
+    stashRemove: 'Удалить', stashRemoveHelp: 'Можно удалить только пустую вкладку или пустую папку. Нужна хотя бы одна вкладка.',
+    stashNoUndo: 'Нет доступного отката', stashCalc: 'Проверка вместимости…', stashWorking: 'Сохраняем изменения…',
+    stashWillMove: (key, p) => 'Заменить папки и привязки в тайнике «' + key + '»? Все предметы перейдут в Dump.\n\nСтопки · ' + p.originalStacks + ' → ' + p.stacks + '\nЯчейки · ' + p.cells + ' из ' + p.capacity + '\nВкладки Dump · ' + p.dumpTabs + '\nВкладки с привязками · ' + p.affinityTabs + (p.listed ? '\nС публичных и ценовых вкладок будет убрано стопок · ' + p.listed : '') + '\nПредыдущий шаг отката будет заменён.',
+    stashWillUndo: key => 'Восстановить тайник «' + key + '» до последнего действия администратора? Золото и прогресс лиги сохранятся. Повторный откат недоступен.',
+    stashWillRemove: (key, name) => 'Удалить пустую вкладку или папку «' + name + '» из тайника «' + key + '»? Предыдущий шаг отката будет заменён.',
+    stashOrganised: 'Тайник организован. Создано 9 папок, привязки обновлены.', stashUndone: 'Последнее изменение отменено.', stashRemoved: 'Пустая вкладка или папка удалена.',
+    stashRefreshLater: 'Изменения сохранены. Клиент обновит вкладки при следующем входе в зону.',
+    stashAffinities: 'Привязки', stashAffinityLabels: ['','Инкубаторы','','Валюта','Уники','Карты','Гадальные карты','Поселенцы','Сущности','Фрагменты','Святилище','Наёмники','Спуск','Скверна','Ультиматум','Делириум','Разлом','Флаконы','Камни','Вставки','Экспедиция','Ритуал'],
     stashListTitle: 'Текущие вкладки тайника',
     stashThNum: '#',
     stashThColor: 'Цвет',
@@ -241,6 +252,17 @@ const ACCESS_I18N = {
     stashColor: 'Tab Color (optional)',
     stashColorDefault: 'Default',
     stashBtnGrant: 'Grant Tabs',
+    stashLayout: '9 colour-coded folders and item affinities',
+    stashLayoutHelp: 'Checks that all items fit in private Dump tabs before confirmation. This replaces existing folders. One undo step is kept per stash, including tab grants.',
+    stashOrganise: 'Organise stash', stashUndo: 'Undo stash change', stashActions: 'Action',
+    stashRemove: 'Remove', stashRemoveHelp: 'Only empty tabs and folders can be removed. Keep at least one tab.',
+    stashNoUndo: 'No undo available', stashCalc: 'Checking capacity…', stashWorking: 'Saving changes…',
+    stashWillMove: (key, p) => 'Replace folders and affinities in "' + key + '"? All items will move to Dump.\n\nStacks · ' + p.originalStacks + ' → ' + p.stacks + '\nCells · ' + p.cells + ' of ' + p.capacity + '\nDump tabs · ' + p.dumpTabs + '\nTabs with affinities · ' + p.affinityTabs + (p.listed ? '\nStacks removed from public or priced tabs · ' + p.listed : '') + '\nThis replaces the previous undo step.',
+    stashWillUndo: key => 'Restore "' + key + '" to its state before the last admin change? Gold and league progress are preserved. This consumes the undo step.',
+    stashWillRemove: (key, name) => 'Delete empty tab or folder "' + name + '" from "' + key + '"? This replaces the previous undo step.',
+    stashOrganised: 'Stash organised. Created 9 folders and updated affinities.', stashUndone: 'Last change undone.', stashRemoved: 'Empty tab or folder removed.',
+    stashRefreshLater: 'Changes saved. The client will refresh its tab list on the next area entry.',
+    stashAffinities: 'Affinities', stashAffinityLabels: ['','Incubators','','Currency','Uniques','Maps','Divination cards','Settlers','Essences','Fragments','Sanctum','Mercenaries','Delve','Blight','Ultimatum','Delirium','Breach','Flasks','Gems','Socketables','Expedition','Ritual'],
     stashListTitle: 'Current Stash Tabs',
     stashThNum: '#',
     stashThColor: 'Color',
@@ -1219,6 +1241,12 @@ function applyLangAccess() {
   $('thAStashName').textContent = t.stashThName;
   $('thAStashType').textContent = t.stashThType;
   $('thAStashItems').textContent = t.stashThItems;
+  $('thAStashManage').textContent = t.stashActions;
+  $('lblAStashOrganise').textContent = t.stashLayout;
+  $('hlpAStashOrganise').textContent = t.stashLayoutHelp;
+  $('btnAStashOrganise').textContent = t.stashOrganise;
+  $('btnAStashUndo').textContent = t.stashUndo;
+  if (!stashBusy) stashMessage('');
 
   const logoutBtn = $('btnLogoutHdr');
   if (logoutBtn) logoutBtn.textContent = t.logoutBtn;
@@ -1280,7 +1308,7 @@ function renderStashSelectors() {
   if (!accSel || !lgSel) return;
 
   const accounts = stashMeta?.accounts || [];
-  accSel.innerHTML = '';
+  accSel.replaceChildren();
   if (accounts.length === 0) {
     const opt = document.createElement('option');
     opt.value = '';
@@ -1338,7 +1366,7 @@ function renderStashSelectors() {
     stashSelectedLeague = leagues[0]?.league || 'Standard';
   }
 
-  lgSel.innerHTML = '';
+  lgSel.replaceChildren();
   leagues.forEach(l => {
     const opt = document.createElement('option');
     opt.value = l.league;
@@ -1366,7 +1394,7 @@ function renderStashTypeOptions() {
   const sel = $('aStashType');
   if (!sel || !stashMeta?.tabTypes) return;
   const prev = sel.value;
-  sel.innerHTML = '';
+  sel.replaceChildren();
   stashMeta.tabTypes.forEach(tt => {
     const opt = document.createElement('option');
     opt.value = tt.code;
@@ -1384,7 +1412,7 @@ function renderStashColorChips() {
   const wrap = $('aStashColorChips');
   if (!wrap || !stashMeta?.colorPresets) return;
   const t = AT();
-  wrap.innerHTML = '';
+  wrap.replaceChildren();
 
   const defBtn = document.createElement('button');
   defBtn.type = 'button';
@@ -1432,9 +1460,10 @@ function renderStashTable() {
   const wrap = $('aStashTableWrap');
   const tbody = $('aStashTableBody');
   if (!badges || !empty || !wrap || !tbody) return;
+  syncStashActions();
 
-  badges.innerHTML = '';
-  tbody.innerHTML = '';
+  badges.replaceChildren();
+  tbody.replaceChildren();
 
   if (!stashSelectedAccount) {
     empty.textContent = t.stashEmptySelect;
@@ -1486,6 +1515,7 @@ function renderStashTable() {
 
   tabs.forEach(tab => {
     const tr = document.createElement('tr');
+    if (tab.isFolder) tr.classList.add('stash-folder');
     const tdNum = document.createElement('td');
     tdNum.style.color = 'var(--muted)';
     tdNum.textContent = String(tab.order);
@@ -1500,6 +1530,16 @@ function renderStashTable() {
     const tdName = document.createElement('td');
     tdName.style.fontWeight = '600';
     tdName.textContent = tab.name || '';
+    if (tab.parent != null) tdName.classList.add('stash-child');
+    if (tab.affinities) {
+      const hints = t.stashAffinityLabels.filter((title, i) => title && (tab.affinities & (1 << i)));
+      if (hints.length) {
+        const detail = document.createElement('div');
+        detail.className = 'stash-affinities';
+        detail.textContent = t.stashAffinities + ' · ' + hints.join(', ');
+        tdName.append(detail);
+      }
+    }
     if (tab.isPublic) {
       const pub = document.createElement('span');
       pub.className = 'badge';
@@ -1529,8 +1569,84 @@ function renderStashTable() {
     tr.appendChild(tdName);
     tr.appendChild(tdType);
     tr.appendChild(tdItems);
+    const edit = document.createElement('td');
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'btn sm ghost';
+    remove.textContent = t.stashRemove;
+    remove.setAttribute('aria-label', t.stashRemove + ' · ' + tab.name);
+    remove.title = tab.canRemove ? remove.getAttribute('aria-label') : t.stashRemoveHelp;
+    remove.disabled = stashBusy || !tab.canRemove;
+    remove.dataset.stashRemove = String(tab.index);
+    remove.onclick = () => editStash('remove-tab', tab);
+    edit.append(remove);
+    tr.append(edit);
     tbody.appendChild(tr);
   });
+}
+
+function syncStashActions() {
+  const active = !!stashListData?.exists && !!stashListData.savesOpen && !stashPending && !stashBusy;
+  $('btnAStashOrganise').disabled = !active;
+  $('btnAStashUndo').disabled = !active || !stashListData?.undoStamp;
+  $('btnAStashUndo').title = stashListData?.undoStamp ? AT().stashUndo : AT().stashNoUndo;
+  for (const id of ['aStashAccount', 'aStashLeague', 'btnAStashRefresh', 'btnAStashGrant']) $(id).disabled = stashBusy;
+  document.querySelectorAll('#aSubStash [id^="btnAStashQuick"]').forEach(btn => { btn.disabled = stashBusy; });
+}
+
+function stashMessage(text, error = false) {
+  const box = $('aStashActionStatus');
+  box.className = text ? (error ? 'warn-banner' : 'ok-banner') : 'hidden';
+  box.textContent = text;
+}
+
+async function editStash(op, tab = null) {
+  if (stashBusy || stashPending || !stashListData?.exists || !stashSelectedAccount) return;
+  const state = stashListData, account = stashSelectedAccount, league = stashSelectedLeague || 'Standard';
+  const sameTarget = () => account === stashSelectedAccount && league === (stashSelectedLeague || 'Standard');
+  const title = op === 'organise' ? AT().stashOrganise : op === 'undo' ? AT().stashUndo : AT().stashRemove;
+  const url = '/api/access/stash/' + op;
+  const post = fields => apiRequest(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ account, league, ...fields }), silentError: true });
+  let expected = tab?.stamp || state.undoStamp;
+  stashBusy = true;
+  stashMessage('');
+  $('aStashResultBanner').classList.add('hidden');
+  renderStashTable();
+  try {
+    let prompt;
+    if (op === 'organise') {
+      stashMessage(AT().stashCalc);
+      const preview = await post({ dryRun: true });
+      if (!sameTarget()) return;
+      if (!preview.ok) { stashMessage(preview.message || AT().stashFailed, true); return; }
+      expected = preview.data.stamp;
+      prompt = AT().stashWillMove(state.stashKey, preview.data);
+      stashMessage('');
+    } else if (op === 'undo') {
+      prompt = AT().stashWillUndo(state.stashKey);
+    } else {
+      if (!tab?.canRemove) return;
+      prompt = AT().stashWillRemove(state.stashKey, tab.name);
+    }
+    if (!expected || !(await bsConfirm(prompt, { title, okText: title })) || !sameTarget() || state !== stashListData) return;
+    stashMessage(AT().stashWorking);
+    const result = await post({ tab: tab?.index, confirm: true, expected });
+    if (!sameTarget()) return;
+    if (!result.ok) {
+      stashMessage(result.message || AT().stashFailed, true);
+      if (result.code === 'stash_changed' || result.code === 'stash_not_empty') await loadStashList();
+      return;
+    }
+    const t = AT();
+    const done = op === 'undo' ? t.stashUndone : op === 'organise' ? t.stashOrganised : t.stashRemoved;
+    stashMessage(done + (result.data.deliveryStatus === 'saved_pending_refresh' ? ' ' + t.stashRefreshLater : ''));
+    if (result.data.stash?.ok) stashListData = result.data.stash;
+    else await loadStashList();
+  } finally {
+    stashBusy = false;
+    renderStashTable();
+  }
 }
 
 async function grantStashTabs(overrideOpts) {
@@ -1551,6 +1667,8 @@ async function grantStashTabs(overrideOpts) {
   const colorHex = overrideOpts ? '' : (stashSelectedColor || '');
 
   stashBusy = true;
+  syncStashActions();
+  stashMessage('');
   const grantBtn = $('btnAStashGrant');
   if (grantBtn) grantBtn.disabled = true;
 
@@ -1589,6 +1707,7 @@ async function grantStashTabs(overrideOpts) {
       : j.deliveryStatus === 'online_other_league'
         ? t.stashGrantOkOtherLeague(j.addedCount, label, names, j.league)
         : t.stashGrantOkOffline(j.addedCount, label, names, j.league);
+    if (j.deliveryStatus === 'saved_pending_refresh') msg = t.stashRefreshLater;
     if (j.uniqueChildrenNote) msg += ' ' + t.stashUniqueNote;
 
     if (banner) {
@@ -1608,6 +1727,7 @@ async function grantStashTabs(overrideOpts) {
     stashBusy = false;
     if (stashPending && account === stashSelectedAccount && league === stashSelectedLeague) loadStashList();
     if (grantBtn) grantBtn.disabled = false;
+    renderStashTable();
   }
 }
 
@@ -1628,15 +1748,19 @@ function wireAccessEvents() {
     const accObj = getSelectedStashAccountObj();
     stashSelectedLeague = accObj?.onlineLeague || accObj?.stashes?.[0]?.league || 'Standard';
     $('aStashResultBanner').classList.add('hidden');
+    stashMessage('');
     renderStashSelectors();
     loadStashList();
   };
   $('aStashLeague').onchange = () => {
     stashSelectedLeague = $('aStashLeague').value || 'Standard';
     $('aStashResultBanner').classList.add('hidden');
+    stashMessage('');
     renderStashSelectors();
     loadStashList();
   };
+  $('btnAStashOrganise').onclick = () => editStash('organise');
+  $('btnAStashUndo').onclick = () => editStash('undo');
   $('btnAStashGrant').onclick = () => grantStashTabs(null);
   $('btnAStashQuickQuad').onclick = () => grantStashTabs({ type: 'quad', count: 1 });
   $('btnAStashQuickPremium').onclick = () => grantStashTabs({ type: 'premium', count: 1 });
