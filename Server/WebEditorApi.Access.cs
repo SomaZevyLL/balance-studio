@@ -267,6 +267,7 @@ public sealed partial class WebEditorServer
                 PortalTitle = req.PortalTitle ?? cur.PortalTitle,
                 PortalWelcome = req.PortalWelcome ?? cur.PortalWelcome,
                 PublicHostHint = req.PublicHostHint ?? cur.PublicHostHint,
+                BugCommandAccess = req.BugCommandAccess ?? cur.BugCommandAccess,
                 RespecCommandAccess = req.RespecCommandAccess ?? cur.RespecCommandAccess,
                 InGameLanguage = req.InGameLanguage ?? cur.InGameLanguage,
             });
@@ -369,6 +370,7 @@ public sealed partial class WebEditorServer
                 cfg.PortalTitle,
                 cfg.PortalWelcome,
                 cfg.PublicHostHint,
+                cfg.BugCommandAccess,
                 cfg.RespecCommandAccess,
                 cfg.InGameLanguage,
             },
@@ -683,6 +685,7 @@ public sealed partial class WebEditorServer
                 OrderSlots = fxCfg.OrderSlots > 0 ? fxCfg.OrderSlots : CurrencyExchangeConfig.VanillaOrderSlots,
                 fxCfg.SpreadScale,
                 fxCfg.VolumeShare,
+                fxCfg.PatientRange, fxCfg.PatientSpeed, fxCfg.CatchUpHours, fxCfg.MaxRateAgeDays,
                 fxCfg.MaxOrdersPerDayPerAccount,
                 fxCfg.MaxQuantityPerOrder,
                 AllowedItems = fxCfg.AllowedItemIds.Select(id =>
@@ -1280,6 +1283,7 @@ public sealed partial class WebEditorServer
         string? PortalTitle,
         string? PortalWelcome,
         string? PublicHostHint,
+        string? BugCommandAccess = null,
         string? RespecCommandAccess = null,
         string? InGameLanguage = null);
 }

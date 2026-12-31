@@ -42,6 +42,17 @@ public sealed record CurrencyExchangeConfig
     public double VolumeShare { get; init; } = 1.0;
 
     [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public double PatientRange { get; init; } = 1;
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public double PatientSpeed { get; init; } = 1;
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public int CatchUpHours { get; init; } = 168;
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public double MaxRateAgeDays { get; init; } = 7;
+
+    bool CustomTiming => PatientRange != 1 || PatientSpeed != 1 || CatchUpHours != 168 || MaxRateAgeDays != 7;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public int MaxOrdersPerDayPerAccount { get; init; } = 0;
 
     [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
@@ -59,7 +70,7 @@ public sealed record CurrencyExchangeConfig
             Math.Abs(GoldFeeMultiplier - 1.0) > 1e-6
             || OrderSlots > 0
             || Math.Abs(SpreadScale - 1.0) > 1e-6
-            || Math.Abs(VolumeShare - 1.0) > 1e-6);
+            || Math.Abs(VolumeShare - 1.0) > 1e-6 || CustomTiming);
 
     [JsonIgnore]
     public bool HasCustomGoldFee => Enabled && Math.Abs(GoldFeeMultiplier - 1.0) > 1e-6;
@@ -74,6 +85,7 @@ public sealed record CurrencyExchangeConfig
         && OrderSlots == 0
         && Math.Abs(SpreadScale - 1.0) < 1e-6
         && Math.Abs(VolumeShare - 1.0) < 1e-6
+        && !CustomTiming
         && MaxOrdersPerDayPerAccount == 0
         && MaxQuantityPerOrder == 0
         && NotifyReasonInChat;
@@ -105,6 +117,10 @@ public sealed record CurrencyExchangeConfig
             OrderSlots = slots,
             SpreadScale = spread,
             VolumeShare = volume,
+            PatientRange = double.IsFinite(cfg.PatientRange) ? Math.Clamp(cfg.PatientRange, 0, 1) : 1,
+            PatientSpeed = double.IsFinite(cfg.PatientSpeed) ? Math.Clamp(cfg.PatientSpeed, 0.01, 100) : 1,
+            CatchUpHours = Math.Clamp(cfg.CatchUpHours, 0, 8760),
+            MaxRateAgeDays = double.IsFinite(cfg.MaxRateAgeDays) ? Math.Clamp(cfg.MaxRateAgeDays, 0, 365) : 7,
             MaxOrdersPerDayPerAccount = maxPerDay,
             MaxQuantityPerOrder = maxQty,
             NotifyReasonInChat = cfg.NotifyReasonInChat,

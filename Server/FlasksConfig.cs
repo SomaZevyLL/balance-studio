@@ -7,7 +7,7 @@ namespace BalanceStudio;
 
 /// <summary>
 /// V14-10 Flasks and tinctures configuration (F-profile section <c>"flasks"</c>).
-/// Owns strictly the 10 flask/tincture <c>fx_quantities</c> rows and validates that scaled
+/// Owns strictly the 11 flask/tincture <c>fx_quantities</c> rows and validates that scaled
 /// charge cost never exceeds scaled flask capacity on any supported flask pair.
 /// </summary>
 public sealed record FlasksConfig(
@@ -21,10 +21,11 @@ public sealed record FlasksConfig(
 
     public static readonly IReadOnlyList<FormulaRowSpec> Rows =
     [
-        // Cost & capacity (3)
+        // Cost, capacity and gain (4)
         new("flask_max_charges", "Вместимость", "Capacity", FormulaMode.I1, "%"),
         new("flask_charges_per_use", "Зарядов за применение", "Charges per use", FormulaMode.Cost, "%", PreserveDecimal: false),
         new("flask_charge_gain_multiplier", "Получение зарядов", "Charge gain", FormulaMode.P, "%"),
+        new("flask_kill_charges", "Заряды за убийство", "Charges on kill", FormulaMode.P, "%"),
         // Recovery & utility effect (3)
         new("flask_effect_multiplier", "Сила флакона", "Flask effect", FormulaMode.P, "%"),
         new("flask_recovery_amount", "Объём восстановления", "Recovery amount", FormulaMode.P, "%"),
@@ -44,6 +45,7 @@ public sealed record FlasksConfig(
         ["flask_max_charges"] = "cost",
         ["flask_charges_per_use"] = "cost",
         ["flask_charge_gain_multiplier"] = "cost",
+        ["flask_kill_charges"] = "cost",
         ["flask_effect_multiplier"] = "recovery",
         ["flask_recovery_amount"] = "recovery",
         ["utility_flask_duration_seconds"] = "recovery",

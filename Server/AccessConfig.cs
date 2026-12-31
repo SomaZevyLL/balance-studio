@@ -59,6 +59,7 @@ public sealed record AccessConfig
         "teleport",
         "quest",
         "currency",
+        "scon", "overlay", "botinvite", "botleave",
     ];
 
     public static readonly string[] ProtectedCoreDevCommands =
@@ -92,6 +93,9 @@ public sealed record AccessConfig
     public string PortalTitle { get; init; } = "LocalExile";
     public string PortalWelcome { get; init; } = "";
     public string PublicHostHint { get; init; } = "";
+    // Inherit existing rules until the administrator chooses a dedicated policy.
+    public string BugCommandAccess { get; init; } = "firewall"; // "firewall" | "off" | "admins" | "all"
+
     public string RespecCommandAccess { get; init; } = "off"; // "off" | "admins" | "all"
     public string InGameLanguage { get; init; } = "en"; // "en" (default) | "ru"
 

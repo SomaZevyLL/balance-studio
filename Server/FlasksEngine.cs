@@ -4,7 +4,7 @@ namespace BalanceStudio;
 
 /// <summary>
 /// V14-10 Flasks and tinctures runtime engine:
-/// - Registers the 10 flask/tincture <c>fx_quantities</c> rows as a sheet in <see cref="FormulaLabEngine"/>;
+/// - Registers the 11 flask/tincture <c>fx_quantities</c> rows as a sheet in <see cref="FormulaLabEngine"/>;
 /// - Enforces <c>scaledCost &lt;= scaledMax</c> across all supported flask pairs (or rejects worsening
 ///   combinations when catalog coverage is incomplete) before publishing any override;
 /// - Zero-allocation disabled path and idempotent <see cref="Dispose"/>.

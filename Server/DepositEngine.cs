@@ -56,8 +56,8 @@ internal sealed class DepositEngine(string owner, Func<InspectEngine.Target,Play
 
     internal static bool Personal(bool open, bool trade, bool guild) => open && !trade && !guild;
     static bool Open(Player p) => Personal(p.StashOpen, p.TradeStashOpen, p.GuildStashOpen);
-    internal static bool Eligible(int index, bool shown, bool isPublic, byte? type) =>
-        PersonalStashRouter.IsEligibleTab(index, shown, isPublic, type);
+    internal static bool Eligible(int index, bool shown, bool isPublic, byte? type, string? name = null) =>
+        PersonalStashRouter.IsEligibleTab(index, shown, isPublic, type, name);
 
     internal static bool Has(uint mask, int affinity) => PersonalStashRouter.HasAffinity(mask, affinity);
 
@@ -69,7 +69,8 @@ internal sealed class DepositEngine(string owner, Func<InspectEngine.Target,Play
         for (int i = 0; i < stash.Count; i++)
         {
             var type = stash.TabType(i);
-            if (!Eligible(i, stash.IsShownTab(i), stash.IsPublic(i), type) || type is not byte t || stash.AffinitiesOfTab(i) == 0) continue;
+            string name = stash.NameOf(i);
+            if (!Eligible(i, stash.IsShownTab(i), stash.IsPublic(i), type, name) || type is not byte t || stash.AffinitiesOfTab(i) == 0) continue;
             if (!supported.TryGetValue(t, out uint real))
             {
                 foreach (var item in Program.Items.All)
@@ -81,7 +82,7 @@ internal sealed class DepositEngine(string owner, Func<InspectEngine.Target,Play
                 supported[t] = real;
             }
             uint mask = real & stash.AffinitiesOfTab(i);
-            if (mask != 0) tabs.Add(new(i, stash.NameOf(i), t, mask, stash.AffinitiesOfTab(i)));
+            if (mask != 0) tabs.Add(new(i, name, t, mask, stash.AffinitiesOfTab(i)));
         }
         return tabs.ToArray();
     }

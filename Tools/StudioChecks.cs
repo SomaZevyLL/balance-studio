@@ -135,6 +135,16 @@ internal static class StudioChecks
         Check(!access.ValidateSession(token), "Logout");
         Check(StashAdminService.ResolveStashTarget("Test", "Test (Hardcore)") == ("Test (Hardcore)", "Hardcore")
             && StashAdminService.ResolveStashTarget("Test", "Standard") == ("Test", "Standard"), "Stash target isolation");
+        var capture = new ConsoleCommandService.ReplyCapture();
+        var outside = ExecutionContext.Capture()!;
+        capture.Start();
+        bool unrelated = true, late = true;
+        ExecutionContext.Run(outside, _ => unrelated = capture.TryCapture("other player chat"), null);
+        var delayed = ExecutionContext.Capture()!;
+        Check(Task.Run(() => capture.TryCapture("own\nreply")).GetAwaiter().GetResult(), "Console capture survives async dispatch");
+        capture.Stop();
+        ExecutionContext.Run(delayed, _ => late = capture.TryCapture("late"), null);
+        Check(!unrelated && !late && capture.Output().SequenceEqual(["own", "reply"]), "Console capture excludes parallel and late messages");
         var c = ConsoleCommandService.BuildInfo("demo", "/demo [on | off] (some text)", []);
         Check(c.Subcommands.SequenceEqual(new[] { "on", "off" }) && c.Description == "some text", "Console arguments and help");
         var console = new ConsoleCommandService(access, _ => { });
@@ -1902,6 +1912,12 @@ internal static class StudioChecks
             "vaalforged-drop", "excitingitems", "qol", "le-trade-bridge", "liveeconomy",
             "cosmeticdrops", "hightieraffixes", "toptieronly", "fullstackdrops", "qolhub",
             "autoidentify", "idols", "afflictionrelics", "fastcampaign", "vaalgemmax",
+            "minionsrebuffed", "harvestcrafts", "transmog-outfits",
+            "globalchat", "le-trade-plus", "skip-campaign", "difficultymodes",
+            "playerbots", "statecontrol", "overlay", "nessadevelopmenttabs",
+            "thirdringslot", "passivemultiplier", "spectremanager", "passiveloadouts",
+            "sockets", "qolcheats", "deathrecap", "charactermodelswitcher",
+            "killcounter", "quest-gems-all-classes",
             "lootweights", "itemquantity", "itemrarity",
         };
         var byId = entries.ToDictionary(e => e.ModId, StringComparer.OrdinalIgnoreCase);
@@ -1990,6 +2006,14 @@ internal static class StudioChecks
         var peerReport = ModCompatibilityRegistry.Evaluate(["le-trade-bridge", "liveeconomy"], allOff);
         Check(peerReport.PartialCount == 2 && peerReport.Detected.All(f => f.PeerConflict && !f.SubsystemActive),
             "Peer co-load detection for le-trade-bridge + liveeconomy");
+        var p6 = ModCompatibilityRegistry.Evaluate(["GLOBALCHAT", "le-trade-plus", "liveeconomy", "skip-campaign", "deathrecap"],
+            allOff with { ChatHub = true, SkipCampaign = true, DeathRecap = true });
+        Check(p6.Detected.Count(m => m.PeerConflict) == 2
+            && p6.Detected.Single(m => m.ModId == "globalchat").Severity == ModCompatibilityRegistry.Conflict
+            && p6.Detected.Single(m => m.ModId == "skip-campaign").Severity == ModCompatibilityRegistry.Conflict
+            && p6.Detected.Single(m => m.ModId == "deathrecap").Severity == ModCompatibilityRegistry.Partial
+            && ModCompatibilityRegistry.Evaluate(["globalchat"], allOff).ConflictCount == 0,
+            "P6.1 route, duplicate grant, death reporter and rate publisher diagnostics");
     }
 
     static async Task CheckDocuments(string root)
@@ -5422,11 +5446,8 @@ internal static class StudioChecks
         var personalText=new LootFilterEngine(personal,Rows()).Generate();
         Check(personalText.Contains("currency:1 (manual)\nHide") && personalText.Contains(" Temp"),"Personal settings");
         Check(LootFilterCatalog.Prepare(Rows(),new(){Balance=false}).All(r=>!r.Changed),"Ignore balance");
-        using var listener=new System.Net.HttpListener();
-        int port=Random.Shared.Next(32000,47000);
-        string url=$"http://localhost:{port}/";
-        listener.Prefixes.Add(url);
-        listener.Start();
+        using var listener = StartStatsListener(out string url);
+        int port = new Uri(url).Port;
         using var http=new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler{UseProxy=false}){Timeout=TimeSpan.FromSeconds(8)};
         foreach(var op in new[]{"save","reset","install","export-local","generate","simulate","patch"})
         {
@@ -7292,6 +7313,30 @@ internal static class StudioChecks
             "Disabled AffixTierWindow is strictly a no-op across all sources");
         Check(ReferenceEquals(lowRare, AffixTierWindowEngine.ApplyToItem(Program.Items, Program.Rolls, lowRare, allSourcesOff, AffixTierSource.Drops, rng)),
             "AffixTierWindow with all source toggles off is a no-op");
+
+        var enhancedLine = lowRare.Mods[0] with { Values = [lifeLow.RangeAt(0).Max + 10] };
+        var enhancedRare = lowRare with { Mods = [enhancedLine] };
+        Check(ReferenceEquals(enhancedRare, AffixTierWindowEngine.ApplyToItem(Program.Items, Program.Rolls, enhancedRare,
+            t1t3, AffixTierSource.Drops, new Random(7))), "P6.1 tier window preserves empowered rolls");
+        Check(ExcitingEngine.CanEmpowerStat("local_socketed_gem_level_+", 1, 1, 1, false)
+            && ExcitingEngine.CanEmpowerStat("number_of_chains", 1, 1, 1, false)
+            && !ExcitingEngine.CanEmpowerStat("cannot_leech", 1, 1, 1, false)
+            && !ExcitingEngine.CanEmpowerStat("local_display_grants_skill", 14, 1, 20, true), "P6.1 empowered counts, switches and granted skill labels");
+        Check(StatBounds.Clamp("local_charges_used_+%", -500) == -80 && StatBounds.Clamp("local_attack_speed_+%", -500) == -90
+            && StatBounds.Clamp("local_physical_damage_+%", int.MinValue) == -99 && StatBounds.Clamp("flask_duration_+%", -500) == -90
+            && StatBounds.Clamp("mana_cost_+%", -500) == -95 && ReferenceEquals(lowRare, StatBounds.SanitizeItemBounds(Program.Items, lowRare)),
+            "P6.1 safe numeric floors and unchanged stock rolls");
+        var armourMod = Program.Items.Mods.All.First(m => m.Stats.Count == 1 && m.Stats[0].Id == Stat.LocalPhysicalDamageReductionRatingPlusPct);
+        var hybridMod = Program.Items.Mods.All.First(m => m.Stats.Count == 1 && m.Stats[0].Id == Stat.LocalArmourAndEvasionPlusPct);
+        var armourLine = armourMod.Roll(ModSection.Explicit, new Random(8)) with { Values = [-70] };
+        var hybridLine = hybridMod.Roll(ModSection.Explicit, new Random(8)) with { Values = [int.MinValue] };
+        var bounded = StatBounds.SanitizeItemBounds(Program.Items, lowRare with { Mods = [armourLine, hybridLine] });
+        Check(bounded.Mods[0].Values[0] == -70 && bounded.Mods[1].Values[0] == -30
+            && hybridLine.Values[0] == int.MinValue && ReferenceEquals(bounded, StatBounds.SanitizeItemBounds(Program.Items, bounded)),
+            "P6.1 aggregate hybrid defence stops at -100% without mutating the source");
+        var nativeRing = ModCatalogBridge.FindSampleBaseType(Program.Items, "ring")!;
+        Check(SynthesisWeights.Native(nativeRing) is { Count: > 0 } ids && ids.SetEquals(SynthesisImplicitClasses.For("Ring")),
+            "P6.1 ring synthesis matches the native pool exactly");
 
         // Upgrades ilvl >= MinItemLevel and preserves prefix/suffix sides & families
         var upgraded = AffixTierWindowEngine.ApplyToItem(Program.Items, Program.Rolls, lowRare, t1t3, AffixTierSource.Drops, new Random(7));
@@ -12176,6 +12221,13 @@ internal static class StudioChecks
             ExecSql($"INSERT INTO account_characters (id, account_id, name, class, level, league, area_id, created_utc, last_played_utc) VALUES ('{Guid.NewGuid()}', '{accId}', 'PlayedHero', 1, 88, 'Standard', '1_1_1', '{created}', '{lastPlayed}')");
             ExecSql($"INSERT INTO account_characters (id, account_id, name, class, level, league, area_id, created_utc, last_played_utc) VALUES ('{Guid.NewGuid()}', '{accId}', 'FreshAlt', 3, 1, 'Standard', '1_1_1', '{lastPlayed}', '{lastPlayed}')");
 
+            string botAccId = Guid.NewGuid().ToString();
+            ExecSql($"INSERT INTO accounts (id, name, account) VALUES ('{botAccId}', 'SimulatedBot', '{{\"PasswordHash\":\"PlayerBots:test\"}}')");
+            ExecSql($"INSERT INTO account_characters (id, account_id, name, class, level, league, area_id, created_utc, last_played_utc) VALUES ('{Guid.NewGuid()}', '{botAccId}', 'SimulatedBotHero', 1, 99, 'Standard', '1_1_1', '{created}', '{lastPlayed}')");
+            int humanCount = -1;
+            StashAdminService.QuerySavesDb("SELECT count(*) FROM (SELECT 'PlayerBots:test' AS password_hash UNION ALL SELECT NULL) AS a WHERE "
+                + AccessControl.HumanAccountFilter(new HashSet<string> { "password_hash" }), [], r => humanCount = r.GetInt32(0));
+            Check(humanCount == 1, "P6.1 dedicated bot marker column preserves NULL accounts");
             CharacterSaves.Write("PlayedHero", new CharacterSaves.Save([]));
             CharacterSaves.ChangeModuleData("PlayedHero", "commands.played-seconds", _ => "1769");
             CharacterSaves.Write("FreshAlt", new CharacterSaves.Save([]));
@@ -12203,6 +12255,10 @@ internal static class StudioChecks
 
             // Capture 1 snapshot ONLY for PlayedHero (FreshAlt stays 0)
             var preRows = ldSvc.BuildAllRows(includeHidden: false);
+            Check(!preRows.Any(x => x.Name == "SimulatedBotHero") && !ldSvc.BuilderTargets().Any(x => x.Account == "SimulatedBot"),
+                "P6.1 JSON bot accounts are hidden in ladder and builder");
+            ExecSql("DELETE FROM account_characters WHERE name = 'SimulatedBotHero'");
+            ExecSql("DELETE FROM accounts WHERE name = 'SimulatedBot'");
             var heroPre = preRows.Single(r => r.Name == "PlayedHero");
             ExecSql("UPDATE account_characters SET level = 89 WHERE name = 'PlayedHero'");
             preRows.Clear();
@@ -12390,6 +12446,16 @@ internal static class StudioChecks
         qolV14.Rates = qolRates;
         using var qolDeposit = new DepositEngine("studio-check-qol-v14");
         qolV14.Deposit = qolDeposit;
+        bool p6Browser = Environment.GetEnvironmentVariable("BS_P6_BROWSER") == "1";
+        var p6Idols = new IdolCatalogBridge(unique.Formatter, unique);
+        using var p6IdolHooks = new IdolBalanceHooks(qolState, p6Idols, Console.WriteLine);
+        using var p6IdolSystem = new IdolSystemService(qolState, p6Idols, unique, p6IdolHooks, Console.WriteLine);
+        using var p6Skip = new SkipCampaignService(qolState, unique, campaignQ, Console.WriteLine);
+        var p6Stash = new StashAdminService(qolAccess, Console.WriteLine);
+        using var p6Catalog = p6Browser ? new ModCatalogBridge(unique.Formatter, Console.WriteLine) : null;
+        using var p6Craft = p6Catalog is null ? null : new CraftingPoolsEngine(qolState, p6Catalog, Console.WriteLine);
+        using var p6Vaal = p6Catalog is null ? null : new VaalCorruptionEngine(qolState, p6Catalog, Console.WriteLine);
+        using var p6Synth = p6Catalog is null ? null : new SynthesisEngine(qolState, p6Catalog, Console.WriteLine);
         object? QolArg(System.Reflection.ParameterInfo p) => p.Name switch
         {
             "port" => qPort,
@@ -12409,7 +12475,16 @@ internal static class StudioChecks
             "access" => qolAccess,
             "catalog" => qolGemCatalog,
             "uniqueHooks" => qolUniqueHooks,
-            "idolCatalog" => new IdolCatalogBridge(unique.Formatter, unique),
+            "idolCatalog" => p6Idols,
+            "idolHooks" => p6IdolHooks,
+            "idolSystem" => p6IdolSystem,
+            "stashAdmin" => p6Stash,
+            "skipCampaign" => p6Skip,
+            "modBridge" => p6Catalog,
+            "craftingEngine" => p6Craft,
+            "vaalEngine" => p6Vaal,
+            "synthEngine" => p6Synth,
+            "console" => new ConsoleCommandService(qolAccess, Console.WriteLine),
             "lootCatalog" => qolLootCatalog,
             "gambaCatalog" => new GambaCatalogBridge(qolLootCatalog),
             "lootHooks" => qolLootHooks,
@@ -12449,6 +12524,25 @@ internal static class StudioChecks
             using var oversized = await live.PostAsync(adminUrl + "auth/login", new ByteArrayContent(new byte[8388609]));
             Check((int)oversized.StatusCode == 413, "Admin JSON byte ceiling");
             Console.WriteLine("[OK] Both production listeners, byte ceiling, public calculation and guest write rejection.");
+            if (p6Browser)
+            {
+                using var chromeChecks = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("node")
+                {
+                    ArgumentList = { Path.Combine(mod, "Tools/verify-p6-browser.js"), adminPort.ToString(), guestPort.ToString() },
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    StandardOutputEncoding = System.Text.Encoding.UTF8,
+                    StandardErrorEncoding = System.Text.Encoding.UTF8
+                })!;
+                var browserOut = chromeChecks.StandardOutput.ReadToEndAsync();
+                var browserError = chromeChecks.StandardError.ReadToEndAsync();
+                await chromeChecks.WaitForExitAsync();
+                Console.Write(await browserOut);
+                Console.Write(await browserError);
+                Check(chromeChecks.ExitCode == 0, "P6 Chrome verification on temporary production listeners");
+            }
         }
 
         // Build deterministic PoB export code & Ladder fixtures for Chrome checks
@@ -12847,8 +12941,8 @@ internal static class StudioChecks
                 Check(revInit.RootElement.GetProperty("revisions").GetArrayLength() == 0, "Initially 0 revisions");
             }
             var saveAccRes = await http.PostAsync($"http://127.0.0.2:{qPort}/api/access/save",
-                new System.Net.Http.StringContent("{\"respecCommandAccess\":\"all\"}", System.Text.Encoding.UTF8, "application/json"));
-            Check((int)saveAccRes.StatusCode == 200 && qolAccess.Current.RespecCommandAccess == "all", "Save RespecCommandAccess = all via HTTP");
+                new System.Net.Http.StringContent("{\"respecCommandAccess\":\"all\",\"bugCommandAccess\":\"admins\"}", System.Text.Encoding.UTF8, "application/json"));
+            Check((int)saveAccRes.StatusCode == 200 && qolAccess.Current.RespecCommandAccess == "all" && qolAccess.Current.BugCommandAccess == "admins", "Save command policies via HTTP");
 
             using var revAfterSave = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.2:{qPort}/api/revisions"));
             var revArr = revAfterSave.RootElement.GetProperty("revisions").EnumerateArray().ToArray();
@@ -12866,7 +12960,7 @@ internal static class StudioChecks
             string baselineId = revArr[1].GetProperty("id").GetString()!;
             var restoreRes = await http.PostAsync($"http://127.0.0.2:{qPort}/api/revisions/restore",
                 new System.Net.Http.StringContent(JsonSerializer.Serialize(new { id = baselineId }), System.Text.Encoding.UTF8, "application/json"));
-            Check((int)restoreRes.StatusCode == 200 && qolAccess.Current.RespecCommandAccess == "off", "HTTP restore reverts access config to baseline off");
+            Check((int)restoreRes.StatusCode == 200 && qolAccess.Current.RespecCommandAccess == "off" && qolAccess.Current.BugCommandAccess == "firewall", "HTTP restore reverts command policies");
 
             using var revAfterRestore = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.2:{qPort}/api/revisions"));
             var revRestArr = revAfterRestore.RootElement.GetProperty("revisions").EnumerateArray().ToArray();
@@ -14343,6 +14437,18 @@ internal static class StudioChecks
                 Check(await engine.OnRequestPartnersPacket(null!, MakeU32Packet(GameServer.Core.Protocol.Instance.InstanceCurrencyExchange.RequestPartnersId, exalted.Hash))
                     && ReadPartnersResponse(sentPackets[0]).OrderBy(x => x).SequenceEqual(new[] { chaos.Hash, divine.Hash }.OrderBy(x => x)),
                     "0x2f1 for Want-only item returns only AllowedPayItemIds");
+
+                Check(new CurrencyExchangeConfig() is { IsDefault: true, HasCustomExchangeOptions: false, PatientRange: 1,
+                    PatientSpeed: 1, CatchUpHours: 168, MaxRateAgeDays: 7 }, "P6.1 stock exchange timing");
+                engine.ApplyConfig(new() { Enabled = true, PatientRange = 0.5, PatientSpeed = 2, CatchUpHours = 0, MaxRateAgeDays = 1.5 });
+                Check(ExchangeRateStore.Options is { PatientRange: 0.5, PatientSpeed: 2, CatchUpHours: 0, MaxRateAgeDays: 1.5 }
+                    && engine.HasActiveExchangeOptions && !engine.HasActiveGoldFeeOverride, "Timing alone installs one market override");
+                engine.ApplyConfig(new() { Enabled = true });
+                Check(!engine.HasActiveExchangeOptions && ExchangeRateStore.Options.CatchUpHours == 168,
+                    "Removing timing overrides restores native market");
+                Check(CurrencyExchangeConfig.Normalize(new() { PatientRange = -2, PatientSpeed = double.NaN,
+                    CatchUpHours = -1, MaxRateAgeDays = double.PositiveInfinity }) is { PatientRange: 0, PatientSpeed: 1, CatchUpHours: 0, MaxRateAgeDays: 7 },
+                    "Exchange bounds and finite defaults");
 
                 // ExchangeRateStore.Use and Quantities.SetScoped("currency_exchange_gold_fee").
                 engine.ApplyConfig(new CurrencyExchangeConfig
@@ -19132,6 +19238,19 @@ internal static class StudioChecks
             string[] expectedMinorPantheon = ["a6q7-KilledBoss", "a6q6-KilledBoss", "a7q9-KilledBoss", "a8q4-KilledBoss", "a9q2-KilledBoss", "a9q5-KilledBoss"];
             Check(expectedMinorPantheon.All(baseFlags.Contains), "SkipCampaign includes all 6 minor Pantheon god flags");
             Check(!baseFlags.Contains("a6q4-QuestRewardTaken"), "SkipCampaign omits non-existent a6q4-QuestRewardTaken flag");
+            Check(new[] { "a6q4-Congratulated", "a6q3-KilledBoss", "a7q4-KilledBoss", "TutorialPanelHideArticlePopups" }.All(baseFlags.Contains)
+                && Enumerable.Range(263, 12).All(SkipCampaignService.EndgameLeagueQuestFlags.Contains), "P6.1 campaign and league trials");
+            Check(!SkipCampaignService.LabyrinthCompletions(8).Any(baseFlags.Contains)
+                && new[] { 0, 2, 4, 6, 8 }.Select(n => SkipCampaignService.LabyrinthCompletions(n).Length).SequenceEqual([0, 2, 3, 4, 5])
+                && SkipCampaignService.LabyrinthCompletions(8).Last() == "LabyrinthCompleteMaps", "Lab completion thresholds");
+            var eligibility = new CharacterSaves.LeagueCharacterInfo(Guid.NewGuid(), "Hero", default, 64, 0,
+                "Standard", "1_1_2", null, default, default, false, false, null);
+            Check(!SkipCampaignService.Qualifies(eligibility, 65) && SkipCampaignService.Qualifies(eligibility with { Level = 65 }, 65)
+                && SkipCampaignService.Qualifies(eligibility with { AreaId = "MapWorldsBeach" }, 65)
+                && SkipCampaignService.Qualifies(eligibility with { LastTown = SkipCampaignService.DefaultStartingAreaId }, 65)
+                && !SkipCampaignService.Qualifies(eligibility with { HardcoreDead = true, Level = 100 }, 65)
+                && BalanceStudioState.NormalizeSkipCampaign(new() { CompletionMinLevel = 222 }).CompletionMinLevel == 100
+                && new SkipCampaignConfig() is { RequireLeagueCompletion: false, CompletionMinLevel: 65, IsDefault: true }, "League gate and bounds");
 
             // RetainExtraPoints preserves legitimate third-party ExtraPassivePoints
             Check(SkipCampaignService.RetainExtraPoints(10, 0, 23, 5, importedCompensation: 0) == 10,
@@ -19173,6 +19292,43 @@ internal static class StudioChecks
                     DefaultBandit = "eramir",
                     ExtraRewards = [new SkipCampaignRewardEntry { Kind = "item", Target = "Metadata/Items/Rings/Ring1", Amount = 1 }],
                 });
+
+                player.PlayerLife = 0;
+                Check(!SkipCampaignService.CanApply(player), "Skip rejects dead characters");
+                player.PlayerLife = 100;
+                player.LeavingArea = true;
+                Check(!SkipCampaignService.CanApply(player), "Skip rejects outgoing characters");
+                player.LeavingArea = false;
+                player.PendingTransfer = new PendingTransfer(1, 0, false);
+                Check(!SkipCampaignService.CanApply(player), "Skip rejects pending travel");
+                player.PendingTransfer = null;
+                Check(SkipCampaignService.CanApply(player), "Eligible alive player");
+                using (GameEvents.TravelRefusal.Add(owner, (_, _) => "test refusal"))
+                    await skipSvc.HandleCommandAsync(player, []);
+                Check(Program.WorldOf(player).Gold == 0 && !player.Character.HasQuestFlag("EndGameAvailable")
+                    && Program.WorldOf(player).CharacterData.Get(SkipCampaignService.ProgressCharacterDataKey) is null, "Refusal before mutation");
+
+                var rollbackWorld = Program.WorldOf(player);
+                rollbackWorld.CharacterData.Change(SkipCampaignService.ProgressCharacterDataKey, _ => "{corrupt");
+                await skipSvc.HandleCommandAsync(player, []);
+                Check(rollbackWorld.Gold == 0 && rollbackWorld.CharacterData.Get(SkipCampaignService.ProgressCharacterDataKey) == "{corrupt",
+                    "Skip fails closed on malformed saved progress");
+                rollbackWorld.CharacterData.Remove(SkipCampaignService.ProgressCharacterDataKey);
+                try
+                {
+                    Saves.Atomically(() =>
+                    {
+                        var award = skipSvc.CommitRewardState(player, rollbackWorld, charName, skipState.Current.SkipCampaign,
+                            new SkipCampaignService.SkipCampaignProgress(), []);
+                        Check(award.Granted == 12345 && rollbackWorld.CharacterData.Get(SkipCampaignService.PendingTravelKey) is not null,
+                            "Staged Skip Campaign gold and pending travel");
+                        throw new InvalidOperationException("P6 forced rollback");
+                    });
+                }
+                catch (InvalidOperationException ex) when (ex.Message == "P6 forced rollback") { }
+                Check(rollbackWorld.Gold == 0 && rollbackWorld.CharacterData.Get(SkipCampaignService.FinalizedCharacterDataKey) is null
+                    && rollbackWorld.CharacterData.Get(SkipCampaignService.PendingTravelKey) is null,
+                    "Skip Campaign rollback restores gold, pending travel and completion together");
 
                 // Simulate intermediate Bandit Delivered state (no reward taken) AND pre-set core story flags (simulating crash after SetQuestFlags)
                 player.Character.QuestFlags.Add("a2b-DeliveredAmulets");
@@ -19217,6 +19373,13 @@ internal static class StudioChecks
                     "Retry delivers preserved overflow extra reward into freed inventory");
                 Check(world.CharacterData.Get(SkipCampaignService.FinalizedCharacterDataKey) == "1",
                     "SkipCampaign marks FinalizedCharacterDataKey once all rewards are delivered");
+                Check(world.CharacterData.Get(SkipCampaignService.ProgressCharacterDataKey) is null
+                    && world.CharacterData.Get(SkipCampaignService.PendingTravelKey) == SkipCampaignService.DefaultStartingAreaId,
+                    "Completed awards leave only pending travel");
+                SkipCampaignService.ConfirmArrival(world);
+                Check(world.CharacterData.Get(SkipCampaignService.PendingTravelKey) is null
+                    && world.Gold == 12345 && world.CharacterData.Get(SkipCampaignService.FinalizedCharacterDataKey) == "1",
+                    "Arrival removes the pending-travel marker only");
             }
             finally
             {
@@ -20915,6 +21078,19 @@ internal static class StudioChecks
             Check(!resetCfg.WhitelistCommands.Contains("petloot", StringComparer.OrdinalIgnoreCase)
                 && normalAllowed.All(c => resetCfg.WhitelistCommands.Contains(c, StringComparer.OrdinalIgnoreCase)),
                 "V14-03 ResetToDefaults omits petloot and keeps regular commands");
+
+            Check(new[] { "scon", "overlay", "botinvite", "botleave" }.All(AccessConfig.DefaultBlacklist.Contains),
+                "P6.1 third-party admin commands in default blacklist");
+            legacyAcl.Update(c => c with { AdminAccounts = ["Boss"], CommandFirewallEnabled = true, WhitelistCommands = [] });
+            Check(!legacyAcl.EvaluateCommand(guest, "/bug").Allowed && legacyAcl.Current.BugCommandAccess == "firewall", "Legacy /bug inherits firewall");
+            legacyAcl.Update(c => c with { BugCommandAccess = "all" });
+            Check(legacyAcl.EvaluateCommand(guest, "/bug").Allowed && AccessControl.GuestCommandAllowed(legacyAcl.Current, "bug"), "Explicit /bug allow");
+            legacyAcl.Update(c => c with { BugCommandAccess = "admins", CommandFirewallEnabled = false });
+            Check(!legacyAcl.EvaluateCommand(guest, "/BUG confirm").Allowed && legacyAcl.EvaluateCommand(admin, "/bug").Allowed,
+                "Admin-only /bug also covers confirm");
+            legacyAcl.Update(c => c with { BugCommandAccess = "off" });
+            Check(!legacyAcl.EvaluateCommand(admin, "/bug").Allowed && !AccessControl.GuestCommandAllowed(legacyAcl.Current, "bug"),
+                "/bug off applies to administrators too");
 
             // 3. Firewall OFF -> neutral for all 7 commands
             var acl = new AccessControl(_ => { });
@@ -26520,7 +26696,7 @@ internal static class StudioChecks
         try
         {
             // =========================================================================
-            // PART 0: Ownership Disjointness (134 unique IDs), Row Counts, Presets & Strict Validators
+            // PART 0: Ownership Disjointness (135 unique IDs), Row Counts, Presets & Strict Validators
             // =========================================================================
             var chgIds = ChargesConfig.Rows.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
             var flkIds = FlasksConfig.Rows.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
@@ -26538,10 +26714,10 @@ internal static class StudioChecks
 
             Check(ChargesConfig.Rows.Count == 7 && chgIds.Count == 7
                 && ChargesConfig.ScaleGroups.Count == 8 && ChargesConfig.ScaleGroups.Sum(g => g.RowCount) == 12
-                && FlasksConfig.Rows.Count == 10 && flkIds.Count == 10
+                && FlasksConfig.Rows.Count == 11 && flkIds.Count == 11
                 && SkillCostsConfig.Rows.Count == 13 && sklIds.Count == 13
                 && SkillCostsConfig.BonusSpecs.Count == 6
-                && allOwned.Count == 13 + 45 + 18 + 19 + 8 + 7 + 10 + 13 + 1
+                && allOwned.Count == 13 + 45 + 18 + 19 + 8 + 7 + 11 + 13 + 1
                 && !chgIds.Overlaps(flkIds) && !chgIds.Overlaps(sklIds) && !flkIds.Overlaps(sklIds)
                 && !chgIds.Overlaps(guardIds) && !flkIds.Overlaps(guardIds) && !sklIds.Overlaps(guardIds)
                 && !chgIds.Overlaps(ailIds) && !flkIds.Overlaps(ailIds) && !sklIds.Overlaps(ailIds)
@@ -26551,7 +26727,7 @@ internal static class StudioChecks
                 && !chgIds.Contains(CurrencyExchangeEngine.GoldFeeQuantityId)
                 && !flkIds.Contains(CurrencyExchangeEngine.GoldFeeQuantityId)
                 && !sklIds.Contains(CurrencyExchangeEngine.GoldFeeQuantityId),
-                "V14-09/10/11 row sets (7/10/13, plus 8/12 charge groups and 6 summon bonuses) are pairwise disjoint across all 134 owned fx_quantities IDs");
+                "V14-09/10/11 row sets (7/11/13, plus 8/12 charge groups and 6 summon bonuses) are pairwise disjoint across all 135 owned fx_quantities IDs");
 
             // Presets contract: Longer = charge_duration_ms 110; Reserve = flask_max_charges 110; Savings = mana_cost_final_multiplied 90
             var pLonger = ChargesConfig.Presets.Single(p => p.Id == "longer");
@@ -26909,6 +27085,7 @@ internal static class StudioChecks
                         "flask_max_charges": 110,
                         "flask_charges_per_use": 10,
                         "flask_charge_gain_multiplier": 120,
+                        "flask_kill_charges": 125,
                         "flask_effect_multiplier": 125,
                         "flask_recovery_amount": 120,
                         "utility_flask_duration_seconds": 150,
@@ -26919,8 +27096,10 @@ internal static class StudioChecks
                     }
                 }
                 """));
-                Check(flkApply.Ok && isoFlk.HasActiveOverrides && isoLab.ActiveOverrideCount == 10,
-                    "V14-10 activates all 10 flask/tincture formulas cleanly");
+                Check(flkApply.Ok && isoFlk.HasActiveOverrides && isoLab.ActiveOverrideCount == 11,
+                    "V14-10 activates all 11 flask/tincture formulas cleanly");
+                Check(Math.Abs(Quantities.OfDouble("flask_kill_charges", 6, ["kill_base", "rarity_increase", "granted_pct"], [1, 500, 0]) - 7.5) < 1e-9,
+                    "P6.1 kill charges apply to fractional rewards independently of charge gain");
 
                 var emptyLocal = new Dictionary<uint, int>();
                 var fZero = FlaskCharges.Of(new Flasks.Flask(100, 0, 4.0, 0, 40), emptyLocal);
@@ -26955,7 +27134,7 @@ internal static class StudioChecks
 
                 Check(isoV14.ApplySectionUpdate(flkDesc, isoState.Version, FlasksConfig.DefaultJsonElement).Ok
                     && !isoFlk.HasActiveOverrides && isoLab.ActiveOverrideCount == 0,
-                    "V14-10 disable clears all 10 flask formulas cleanly");
+                    "V14-10 disable clears all 11 flask formulas cleanly");
 
                 // =========================================================================
                 // PART 4: V14-11 Skills & Summons Live Runtime Tests
@@ -27275,7 +27454,7 @@ internal static class StudioChecks
                     string adminBase = $"http://127.0.0.1:{adminPort}";
                     string guestBase = $"http://127.0.0.1:{guestPort}";
 
-                    // Admin GET endpoints (7/10/13 rows, 8 scales, supportedPairs, 6 bonuses), JS assets, and neutral guest rules=[]
+                    // Admin GET endpoints (7/11/13 rows, 8 scales, supportedPairs, 6 bonuses), JS assets, and neutral guest rules=[]
                     using (var rChg = await http.GetAsync(adminBase + "/api/v14/charges"))
                     using (var rFlk = await http.GetAsync(adminBase + "/api/v14/flasks"))
                     using (var rSkl = await http.GetAsync(adminBase + "/api/v14/skills"))
@@ -27292,7 +27471,7 @@ internal static class StudioChecks
                             && jC.GetProperty("meta").GetProperty("rows").GetArrayLength() == 7
                             && jC.GetProperty("meta").GetProperty("scales").GetArrayLength() == 8
                             && (int)rFlk.StatusCode == 200 && jF.GetProperty("ok").GetBoolean()
-                            && jF.GetProperty("meta").GetProperty("rows").GetArrayLength() == 10
+                            && jF.GetProperty("meta").GetProperty("rows").GetArrayLength() == 11
                             && jF.GetProperty("meta").GetProperty("coverageComplete").GetBoolean()
                             && jF.GetProperty("meta").GetProperty("supportedPairs").GetArrayLength() > 0
                             && (int)rSkl.StatusCode == 200 && jS.GetProperty("ok").GetBoolean()
@@ -27300,7 +27479,7 @@ internal static class StudioChecks
                             && jS.GetProperty("meta").GetProperty("bonus").GetArrayLength() == 6
                             && (int)jsC.StatusCode == 200 && (int)jsF.StatusCode == 200 && (int)jsS.StatusCode == 200
                             && (int)gEmpty.StatusCode == 200 && jE.GetProperty("rows").GetArrayLength() == 0,
-                            $"V14-09/10/11 admin GET (7/10/13 rows, 8 scales, pairs, 6 bonuses), JS assets, and neutral guest rules=[] pass ({modeTag})");
+                            $"V14-09/10/11 admin GET (7/11/13 rows, 8 scales, pairs, 6 bonuses), JS assets, and neutral guest rules=[] pass ({modeTag})");
                     }
 
                     // Formula catalog HTTP links to difficulty/charges, difficulty/flasks, gems/skills
@@ -30040,6 +30219,14 @@ internal static class StudioChecks
             && !DepositEngine.Eligible(1,true,false,null) && !DepositEngine.Eligible(65535,true,false,0)
             && !DepositEngine.Has(uint.MaxValue,0) && !DepositEngine.Has(uint.MaxValue,32) && !DepositEngine.Has(uint.MaxValue,22),
             "V14-48 closed, trade, guild, public, hidden, deleted, folder and locker excluded");
+        Check(new[] { "~price 1 chaos", "  ~B/O 2", "~exact 3 divine" }.All(name => !DepositEngine.Eligible(0, true, false, 0, name))
+            && DepositEngine.Eligible(0, true, false, 0, "Private"), "P6.1 priced tabs excluded individually from snapshot");
+        Check(IdolSystemService.FragmentOverlapIds.SequenceEqual(new uint[] { 10261, 10503, 10555, 13520, 13874, 13888, 13920, 15726, 19935 }),
+            "P6.1 nine audited MapFragmentMods overlaps");
+        Check(new[] { "Bowl Box", "Soul Box" }.All(name =>
+            CosmeticsDropsEngine.IsShopConsumable(new CosmeticEntry { Kind = "Consumable", Name = name })
+            && !CosmeticsDropsEngine.IsShopConsumable(new CosmeticEntry { Kind = "Pet", Name = name })), "P6.1 shop-only boxes");
+
         DepositEngine.Option[] options = [new("one",new(1,"Same",0,8)),new("two",new(2,"Same",0,8))];
         var order = DepositEngine.Compile(options,[new(3,["two","one"])]);
         Check(order.Length == 2 && order[0].Tab == 2 && order[1].Tab == 1 &&
@@ -30123,6 +30310,8 @@ internal static class StudioChecks
             await Call("rates/preview",400,"{\"chaos\":NaN}");
             await Call("rates/preview",413,new {extra=new string('x',65536)});
             var initial = await Call("rates",200);
+            Check(initial.GetProperty("source").GetString() == "baseline" && initial.GetProperty("status").GetString() == "baseline"
+                && RatesEngine.Publisher(id => id == "le-trade-plus") == "le-trade-plus", "P6.1 rate source and publisher guard");
             string stamp = initial.GetProperty("stamp").GetString()!;
             object Edit(string id, double value) => new {stamp,league="Standard",edits=new[]{new {baseId=id,chaos=value,volume=3}}};
             await Call("rates/preview",422,new {stamp,league="Standard",edits=Array.Empty<object>()});
@@ -30136,6 +30325,12 @@ internal static class StudioChecks
             await Call("rates/publish",409,new {stamp,token});
             string old = File.ReadAllText(file);
             var parsed = RatesEngine.Parse(old);
+            var publishedRates = await Call("rates", 200);
+            Check(publishedRates.GetProperty("source").GetString() == "balance-studio"
+                && publishedRates.GetProperty("status").GetString() == "fresh"
+                && publishedRates.GetProperty("ageSeconds").GetInt64() >= 0
+                && !RatesEngine.IsStale(parsed, parsed.SourceHour + 7 * 86400, 7)
+                && RatesEngine.IsStale(parsed, parsed.SourceHour + 7 * 86400 + 1, 7), "P6.1 age threshold matches Faustus");
             Check(parsed.Prices(true)![divine].Chaos == 100 && parsed.Prices(true)![chaos].Chaos == 1, "V14-44 exchange parser round-trip");
 
             // P4 BUG-02: Real multi-league currency-exchange-rates.json with 7 leagues, >900 entries, empty Ruthless league, Mirror >1M chaos, and tiny card prices.

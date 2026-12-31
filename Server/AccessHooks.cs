@@ -53,7 +53,7 @@ public sealed class AccessHooks : IDisposable
         try
         {
             bool ru = InGameText.Normalize(_access.Current.InGameLanguage) == "ru";
-            string notice = result.Reason == "respec_disabled"
+            string notice = result.Reason is "respec_disabled" or "bug_disabled"
                 ? InGameText.L(ru,
                     $"[balance-studio] Команда /{result.CommandName} отключена в настройках сервера.",
                     $"[balance-studio] Command /{result.CommandName} is disabled in server settings.")
@@ -81,6 +81,7 @@ public sealed class AccessHooks : IDisposable
             var cfg = _access.Current;
             if (_access.IsFailClosed)
                 return true;
+            if (cmd == "bug" && cfg.BugCommandAccess != "firewall") return true;
             if (AccessControl.IsStudioAdminCommand(cmd) || AccessControl.IsRespecCommand(cmd))
                 return true;
             if (cfg.CommandFirewallEnabled && AccessControl.IsProtectedCoreDevCommand(cmd))
@@ -89,7 +90,7 @@ public sealed class AccessHooks : IDisposable
         }
         catch
         {
-            return AccessControl.IsProtectedCoreDevCommand(cmd)
+            return cmd == "bug" || AccessControl.IsProtectedCoreDevCommand(cmd)
                 || AccessControl.IsStudioAdminCommand(cmd)
                 || AccessControl.IsRespecCommand(cmd);
         }

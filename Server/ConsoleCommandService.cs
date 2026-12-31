@@ -250,6 +250,34 @@ public sealed class ConsoleCommandService
 
     // ---- execute -------------------------------------------------------------------------------------
 
+    internal sealed class ReplyCapture
+    {
+        readonly AsyncLocal<bool> _ours = new();
+        readonly List<string> _lines = new();
+        bool _closed;
+
+        internal void Start() => _ours.Value = true;
+
+        internal bool TryCapture(string text)
+        {
+            if (!_ours.Value) return false;
+            lock (_lines)
+            {
+                if (_closed) return false;
+                _lines.AddRange(text.Split('\n'));
+                return true;
+            }
+        }
+
+        internal void Stop()
+        {
+            _ours.Value = false;
+            lock (_lines) _closed = true;
+        }
+
+        internal string[] Output() { lock (_lines) return Trim(_lines); }
+    }
+
     public async Task<ConsoleExecuteResult> ExecuteAsync(ConsoleExecuteRequest req)
     {
         string line = (req.Command ?? "").Trim();
@@ -265,10 +293,10 @@ public sealed class ConsoleCommandService
         playerName = Program.CharacterName(player);
 
         var gate = _locks.GetValue(player, static _ => new SemaphoreSlim(1, 1));
-        if (!await gate.WaitAsync(LockWait).ConfigureAwait(false))
+        if (!await gate.WaitAsync(LockWait))
             return new(false, line, playerName, [], "Another command is still running for this player.", "console_busy");
 
-        var lines = new List<string>();
+        var capture = new ReplyCapture();
         string? error = null;
         bool ok = true;
         var previous = player.Commands;
@@ -287,33 +315,35 @@ public sealed class ConsoleCommandService
                 Send = real.Send,
                 Reply = async text =>
                 {
-                    lock (lines) lines.AddRange((text ?? "").Split('\n'));
-                    if (req.EchoToChat && !player.Closed) await real.Reply(text ?? "").ConfigureAwait(false);
+                    bool ours = capture.TryCapture(text ?? "");
+                    // An unrelated chat reply on this player belongs to the game, even with console echo off.
+                    if ((!ours || req.EchoToChat) && !player.Closed) await real.Reply(text ?? "");
                 },
             };
             GameEvents.RunCommandsBuilding(player, captured);
 
             player.Commands = captured;
+            capture.Start();
             if (Client.IsCommand(line))
             {
-                ok = await Client.DispatchCommandAsync(player, line).ConfigureAwait(false);
+                ok = await Client.DispatchCommandAsync(player, line);
                 if (!ok) error = "Command was not handled.";
             }
             else if (BuiltinCommands.Contains(name))
             {
                 // Gateway built-ins live only in Program.Commands(player); their replies go to player.Commands (= captured).
-                ok = await real.RunAsync(line).ConfigureAwait(false);
+                ok = await real.RunAsync(line);
             }
             else if (name.Equals("commands", StringComparison.OrdinalIgnoreCase) || name.Equals("com", StringComparison.OrdinalIgnoreCase))
             {
                 // The captured table holds only module/mod commands: list from the full one, reply through captured.
                 string[] parts = line[1..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
                 string text = parts.Length < 2 ? real.List(1) : int.TryParse(parts[1], out int page) ? real.List(page) : real.Lookup(parts[1]);
-                await captured.Reply(text).ConfigureAwait(false);
+                await captured.Reply(text);
             }
             else
             {
-                ok = await captured.RunAsync(line).ConfigureAwait(false);
+                ok = await captured.RunAsync(line);
             }
         }
         catch (Exception ex)
@@ -324,14 +354,14 @@ public sealed class ConsoleCommandService
         }
         finally
         {
+            capture.Stop();
             // Restore only what we replaced; a reload meanwhile may already have emptied the table.
             // Another in-game command or hot reload can replace the dispatcher during await.
             if (captured is not null && ReferenceEquals(player.Commands, captured)) player.Commands = previous;
             gate.Release();
         }
 
-        string[] output;
-        lock (lines) output = Trim(lines);
+        string[] output = capture.Output();
         if (!ok && error is null && output.Length > 0 && output.Any(l => l.StartsWith("Unknown command", StringComparison.Ordinal)))
             error = output.First(l => l.StartsWith("Unknown command", StringComparison.Ordinal));
         else if (!ok && error is null)

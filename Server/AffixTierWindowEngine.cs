@@ -353,6 +353,17 @@ public sealed class AffixTierWindowEngine : IDisposable
         return ApplyCore(catalog, rolls, item, cfg!, rng, onlyModIndices: null);
     }
 
+    internal static bool OutsideRollRange(ItemMod rolled, ModCatalog.Mod definition, UniqueCatalog.StatRoll? own = null)
+    {
+        if (rolled.Values.Count != definition.Stats.Count) return true;
+        for (int i = 0; i < rolled.Values.Count; i++)
+        {
+            var (min, max) = own?.Invoke(definition, rolled.Section, i) ?? definition.RangeAt(i);
+            if (rolled.Values[i] < Math.Min(min, max) || rolled.Values[i] > Math.Max(min, max)) return true;
+        }
+        return false;
+    }
+
     static Item ApplyCore(
         ItemCatalog catalog,
         ItemRolls rolls,
@@ -386,6 +397,7 @@ public sealed class AffixTierWindowEngine : IDisposable
             if (catalog.Mods.ByHash(mod.Hash) is not { Families.Count: > 0 } current) continue;
             if (current.GenerationType is not (ItemRolls.Prefix or ItemRolls.Suffix)) continue;
             if (current.Domain != type.ModDomain || current.EssenceOnly) continue;
+            if (OutsideRollRange(mod, current)) continue; // Empowered or custom roll
 
             available ??= rolls.Pool(type, item);
             if (available.Count == 0) return item;
@@ -398,7 +410,7 @@ public sealed class AffixTierWindowEngine : IDisposable
         }
 
         if (updatedMods is null) return item;
-        return item with { Mods = updatedMods, RequiredLevel = null };
+        return StatBounds.SanitizeItemBounds(catalog, item with { Mods = updatedMods, RequiredLevel = null });
     }
 
     internal static List<(ModCatalog.Mod Mod, int Weight)> FamilyOf(

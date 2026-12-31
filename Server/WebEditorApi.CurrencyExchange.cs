@@ -8,6 +8,12 @@ public sealed partial class WebEditorServer
     CurrencyExchangeCatalogBridge EffectiveCurrencyExchangeCatalog =>
         _currencyExchangeCatalog ??= new CurrencyExchangeCatalogBridge();
 
+    static object ActiveMarket()
+    {
+        var market = ExchangeRateStore.Options;
+        return new { market.PatientRange, market.PatientSpeed, market.CatchUpHours, market.MaxRateAgeDays };
+    }
+
     object BuildFaustusCatalogPayload()
     {
         var catalog = EffectiveCurrencyExchangeCatalog;
@@ -17,6 +23,7 @@ public sealed partial class WebEditorServer
             Ok = true,
             Version = _state.Version,
             Config = cfg,
+            ActiveMarket = ActiveMarket(),
             TotalItems = catalog.Items.Count,
             Categories = catalog.Categories,
             Items = catalog.Items,
@@ -56,6 +63,7 @@ public sealed partial class WebEditorServer
                 Ok = true,
                 Version = _state.Version,
                 Config = saved,
+                ActiveMarket = ActiveMarket(),
             }).ConfigureAwait(false);
             return true;
         }
@@ -68,6 +76,7 @@ public sealed partial class WebEditorServer
                 Ok = true,
                 Version = _state.Version,
                 Config = _state.Current.EffectiveCurrencyExchange,
+                ActiveMarket = ActiveMarket(),
             }).ConfigureAwait(false);
             return true;
         }

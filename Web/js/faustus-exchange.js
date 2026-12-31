@@ -24,6 +24,15 @@ const FAUSTUS_I18N = {
     orderSlotsHlp: 'Максимальное число активных ордеров на аккаунт.',
     spreadScale: 'Множитель спреда (0–5)',
     spreadScaleHlp: '1.0 = ваниль, 0 = минимальный спред.',
+    patientRange: 'Доля спреда для ожидающих заявок',
+    patientRangeHlp: '0 исключает исполнение с ожиданием. 1 разрешает весь спред.',
+    patientSpeed: 'Скорость исполнения',
+    patientSpeedHlp: 'Время ожидания делится на это число. При 2 оно сокращается вдвое.',
+    catchUpHours: 'Учёт пропущенных часов',
+    catchUpHoursHlp: '0 учитывает только текущий час. По умолчанию учитывается неделя.',
+    maxRateAgeDays: 'Срок действия курсов, дней',
+    maxRateAgeDaysHlp: 'Более старые цены приостанавливают торги. Базовые цены бессрочны.',
+    activeMarket: 'Сейчас в ядре',
     volumeShare: 'Множитель объёма рынка (0.1–10)',
     volumeShareHlp: '1.0 = ванильный объём (10% часового оборота).',
     maxQty: 'Макс. количество на 1 ордер (0 = без лимита)',
@@ -79,6 +88,15 @@ const FAUSTUS_I18N = {
     orderSlotsHlp: 'Maximum active orders per account.',
     spreadScale: 'Spread scale (0-5)',
     spreadScaleHlp: '1.0 = stock, 0 = tightest spread.',
+    patientRange: 'Patient order range',
+    patientRangeHlp: '0 disables delayed fills. 1 allows the full spread.',
+    patientSpeed: 'Patient order speed',
+    patientSpeedHlp: 'Waiting time is divided by this value. Set 2 to halve the wait.',
+    catchUpHours: 'Catch-up hours',
+    catchUpHoursHlp: '0 uses only the current hour. The default covers a week.',
+    maxRateAgeDays: 'Maximum rate age in days',
+    maxRateAgeDaysHlp: 'Older snapshots suspend trading. Baseline prices never expire.',
+    activeMarket: 'Active in the core',
     volumeShare: 'Market volume scale (0.1-10)',
     volumeShareHlp: '1.0 = stock volume (10% of hourly turnover).',
     maxQty: 'Max quantity per order (0 = unlimited)',
@@ -119,6 +137,17 @@ function FT() {
 let faustusLoaded = false;
 let faustusLoading = false;
 let faustusConfig = null;
+let faustusMarket = null;
+
+function renderFaustusMarket() {
+  const el = $('faustusActiveMarket');
+  if (!el) return;
+  const t = FT(), live = faustusMarket;
+  el.textContent = live ? [t.activeMarket, t.patientRange + ' ' + live.patientRange,
+    t.patientSpeed + ' ×' + live.patientSpeed, t.catchUpHours + ' ' + live.catchUpHours,
+    t.maxRateAgeDays + ' ' + live.maxRateAgeDays].join(' · ') : '';
+}
+
 let faustusItems = [];
 let faustusCategories = [];
 let faustusPresets = [];
@@ -151,6 +180,15 @@ function applyLangFaustusExchange() {
   setTxt('hlpFaustusOrderSlots', t.orderSlotsHlp);
   setTxt('lblFaustusSpread', t.spreadScale);
   setTxt('hlpFaustusSpread', t.spreadScaleHlp);
+  setTxt('lblFaustusPatientRange', t.patientRange);
+  setTxt('hlpFaustusPatientRange', t.patientRangeHlp);
+  setTxt('lblFaustusPatientSpeed', t.patientSpeed);
+  setTxt('hlpFaustusPatientSpeed', t.patientSpeedHlp);
+  setTxt('lblFaustusCatchUpHours', t.catchUpHours);
+  setTxt('hlpFaustusCatchUpHours', t.catchUpHoursHlp);
+  setTxt('lblFaustusMaxRateAgeDays', t.maxRateAgeDays);
+  setTxt('hlpFaustusMaxRateAgeDays', t.maxRateAgeDaysHlp);
+  renderFaustusMarket();
   setTxt('lblFaustusVolume', t.volumeShare);
   setTxt('hlpFaustusVolume', t.volumeShareHlp);
   setTxt('lblFaustusMaxQty', t.maxQty);
@@ -264,6 +302,11 @@ function fillFaustusForm(cfg) {
   $('faustusGoldFee').value = c.goldFeeMultiplier ?? 1;
   $('faustusOrderSlots').value = c.orderSlots ?? 0;
   $('faustusSpreadScale').value = c.spreadScale ?? 1;
+  $('faustusPatientRange').value = c.patientRange ?? 1;
+  $('faustusPatientSpeed').value = c.patientSpeed ?? 1;
+  $('faustusCatchUpHours').value = c.catchUpHours ?? 168;
+  $('faustusMaxRateAgeDays').value = c.maxRateAgeDays ?? 7;
+  renderFaustusMarket();
   $('faustusVolumeShare').value = c.volumeShare ?? 1;
   $('faustusMaxQty').value = c.maxQuantityPerOrder ?? 0;
   $('faustusMaxPerDay').value = c.maxOrdersPerDayPerAccount ?? 0;
@@ -290,6 +333,10 @@ function collectFaustusForm() {
     goldFeeMultiplier: num('faustusGoldFee', 1),
     orderSlots: intVal('faustusOrderSlots', 0),
     spreadScale: num('faustusSpreadScale', 1),
+    patientRange: num('faustusPatientRange', 1),
+    patientSpeed: num('faustusPatientSpeed', 1),
+    catchUpHours: intVal('faustusCatchUpHours', 168),
+    maxRateAgeDays: num('faustusMaxRateAgeDays', 7),
     volumeShare: num('faustusVolumeShare', 1),
     maxQuantityPerOrder: intVal('faustusMaxQty', 0),
     maxOrdersPerDayPerAccount: intVal('faustusMaxPerDay', 0),
@@ -392,6 +439,7 @@ async function loadFaustusExchange() {
   faustusLoading = false;
   if (!current() || !res.ok) return;
   const data = res.data || {};
+  faustusMarket = data.activeMarket || null;
   faustusConfig = data.config || {};
   faustusItems = Array.isArray(data.items) ? data.items : [];
   faustusCategories = Array.isArray(data.categories) ? data.categories : [];
@@ -428,6 +476,7 @@ async function saveFaustusExchange() {
     if (btn) btn.disabled = false;
   }
   if (!res.ok) return;
+  faustusMarket = res.data?.activeMarket || null;
   faustusConfig = res.data?.config || payload;
   fillFaustusForm(faustusConfig);
   renderFaustusItems();
@@ -439,6 +488,7 @@ async function resetFaustusExchange() {
   if (!(await bsConfirm(FT().resetConfirm))) return;
   const res = await apiRequest('/api/faustus/reset', { method: 'POST' });
   if (!res.ok) return;
+  faustusMarket = res.data?.activeMarket || null;
   faustusConfig = res.data?.config || {};
   fillFaustusForm(faustusConfig);
   renderFaustusItems();

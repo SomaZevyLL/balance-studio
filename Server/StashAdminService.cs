@@ -228,7 +228,7 @@ public sealed class StashAdminService
     /// using System.Data.Common.DbCommand via reflection so script mods compile without referencing
     /// GameServer.Storage or Microsoft.Data.Sqlite directly.
     /// </summary>
-    static void QuerySavesDb(string sql, (string Name, object Value)[] parameters, Action<DbDataReader> onRow)
+    internal static void QuerySavesDb(string sql, (string Name, object Value)[] parameters, Action<DbDataReader> onRow)
     {
         if (!Saves.IsOpen) return;
         object? db = typeof(Saves).GetProperty("Db", BindingFlags.Public | BindingFlags.Static)?.GetValue(null);

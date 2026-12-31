@@ -17,6 +17,8 @@ public sealed record SkipCampaignRewardEntry
 public sealed record SkipCampaignConfig
 {
     public bool Enabled { get; init; } = false;
+    public bool RequireLeagueCompletion { get; init; }
+    public int CompletionMinLevel { get; init; } = 65;
     public int TargetLevel { get; init; } = 68;
     public long StartingGold { get; init; } = 1_000_000;
     public ushort RefundPoints { get; init; } = 20;
@@ -29,6 +31,7 @@ public sealed record SkipCampaignConfig
     [JsonIgnore]
     public bool IsDefault =>
         !Enabled
+        && !RequireLeagueCompletion && CompletionMinLevel == 65
         && TargetLevel == 68
         && StartingGold == 1_000_000
         && RefundPoints == 20

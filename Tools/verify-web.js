@@ -23,13 +23,25 @@ const overview = read('../README.md');
 exact(Object.keys(settings), ['webEditorEnabled','port'], 'Waypoint');
 check(manifest.compatibleClientVersions.includes('0.10.0-beta') && settings.webEditorEnabled.description.includes('portal'), 'Waypoint metadata');
 check(manifest.author === 'SomaZevyLL' && settings.webEditorEnabled.default === true && settings.port.default === 7075, 'Release author and local editor defaults');
-for (const id of ['aDropsEnabled', 'iSysEnabled', 'scEnabled', 'cfCadiroEnabled', 'cfFatedEnabled', 'mirageEnabled', 'gValdoEnabled', 'gValdoUseLoot', 'v1404On', 'v1421On']) {
+for (const id of ['aDropsEnabled', 'iSysEnabled', 'scEnabled', 'scRequireLeagueCompletion', 'cfCadiroEnabled', 'cfFatedEnabled', 'mirageEnabled', 'gValdoEnabled', 'gValdoUseLoot', 'v1404On', 'v1421On']) {
   const input = html.match(new RegExp('<input[^>]*id="' + id + '"[^>]*>'))?.[0];
   check(input && !/\bchecked\b/i.test(input), id + ' must start unchecked');
 }
 for (const term of ['SomaZevyLL', 'https://github.com/SomaZevyLL/balance-studio', '2026_11_18_192952_idol_uniques.sql', '## ', '7075', '7076', '38', 'Ctrl+K', '/bs_stats', '/wildwood', '/bs_fast', '/bs_affliction', '/synth_reroll', '/pet', 'world.db', 'Discord'])
   check(overview.includes(term), 'Overview missing ' + term);
 check(ids.has('aDropsEnabled') && read('js/tab-gems.js').includes("dropsEnabled: $('aDropsEnabled').checked"), 'Awakened switch');
+check(ids.has('scCompletionMinLevel') && read('js/tab-skipcampaign.js').includes("requireLeagueCompletion: $('scRequireLeagueCompletion').checked")
+  && read('js/tab-skipcampaign.js').includes('completionMinLevel ?? 65'), 'P6.1 skip campaign league eligibility');
+for (const name of ['PatientRange', 'PatientSpeed', 'CatchUpHours', 'MaxRateAgeDays']) {
+  check(ids.has('faustus' + name) && read('js/faustus-exchange.js').includes("('faustus" + name + "', "),
+    'P6.1 Faustus settings round-trip ' + name);
+}
+check(read('js/v14-rates.js').includes('preview.stale') && read('js/v14-rates.js').includes('data.ageSeconds'), 'P6.1 stale rates warning');
+check(read('js/v14-flasks.js').includes("id: 'flask_kill_charges'") && read('js/v14-flasks.js').includes('v.flask_kill_charges ?? 100'),
+  'P6.1 flask kill charge row and preview');
+check(ids.has('iFragmentRows') && read('js/tab-idols.js').includes('fragmentOverlaps'), 'P6.1 idol diagnostics');
+check(ids.has('aBugAccess') && ids.has('aBugStatus') && read('js/tab-access.js').includes("accessDraft.bugCommandAccess = $('aBugAccess').value"),
+  'P6.1 explicit bug access policy and effective status');
 const pages = ["balance","combat","difficulty","loot","crafting","economy","leagues","content","campaign","cosmetics","players","server"];
 const views = { idols: ['idols','affliction','cadiro','mirage','laborb','paragon'], gems: ['gems','awakened'], loot: ['loot','exciting','lootgenerator'], campaign: ['qol','campaign'] };
 views.loot.push('filter');
@@ -915,8 +927,8 @@ check(stylesCss.includes('/* === PACKAGE 4: LOOT TAB REDESIGN (TOKEN-ONLY) === *
       for (const m of txt.matchAll(/\.id\s*=\s*'([^']+)'/g)) knownDomIds.add(m[1]);
     }
     const brokenAnchors = anchors.filter(([, domId]) => !knownDomIds.has(domId));
-    check(anchors.length === 136 && brokenAnchors.length === 0,
-      'All 136 FormulaLabEngine EditableFieldAnchors must resolve to live Web DOM IDs (missing: ' + brokenAnchors.map(x => x.join('->')).join(', ') + ')');
+    check(anchors.length === 137 && brokenAnchors.length === 0,
+      'All 137 FormulaLabEngine EditableFieldAnchors must resolve to live Web DOM IDs (missing: ' + brokenAnchors.map(x => x.join('->')).join(', ') + ')');
   }
 
   // Wave 2: bsSync bridge load order, guest portal isolation, and classic-script cleanliness
@@ -2490,6 +2502,7 @@ async function runV14FrameworkVmTests() {
     const v1403ThPolicy = mk('th', 'v1403ThPolicy');
     const v1403Rows = mk('tbody', 'v1403Rows');
     const aCmdChips = mk('div', 'aCmdChips');
+    const aBugStatus = mk('strong', 'aBugStatus');
     const aPortalPort = mk('input', 'aPortalPort', { value: '7076' });
     let navRefreshes = 0;
     const toasts = [];
@@ -2556,6 +2569,9 @@ async function runV14FrameworkVmTests() {
       && afterDraft.fw === true
       && navRefreshes === 1 && toasts.length === 1,
       'V14-03 removing legacy /petloot updates draft, hides warning, refreshes studioNav, and preserves sibling draft');
+    check(aBugStatus.textContent.includes('cannot use /bug'), 'Inherited whitelist shows player /bug denial');
+    vm.runInContext("accessDraft.bugCommandAccess = 'all'; renderBugPolicy();", accVm);
+    check(aBugStatus.textContent === 'Players can use /bug.', 'Explicit /bug policy takes precedence');
     void aCmdChips; void aPortalPort;
   }
 

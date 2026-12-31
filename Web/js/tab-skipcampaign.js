@@ -14,6 +14,9 @@ const SKIP_CAMPAIGN_I18N = {
     secGeneral: 'Основные параметры',
     lblEnabled: 'Включить команду /skipcampaign',
     hlpEnabled: 'При выключении игроки получат сообщение, что пропуск кампании отключён.',
+    requireLeague: 'Требовать прохождение в этой лиге',
+    requireHelp: 'На аккаунте нужен живой герой этой лиги, достигший указанного уровня, Karui Shores или карт.',
+    completionMin: 'Минимальный уровень героя в лиге',
     lblLevel: 'Целевой уровень',
     hlpLevel: 'По умолчанию 68. Если персонаж уже выше (например, импорт с poe.ninja), уровень не понижается.',
     lblGold: 'Стартовое золото',
@@ -66,6 +69,9 @@ const SKIP_CAMPAIGN_I18N = {
     secGeneral: 'General Settings',
     lblEnabled: 'Enable /skipcampaign command',
     hlpEnabled: 'When disabled, players receive a notice that campaign skipping is turned off.',
+    requireLeague: 'Require completion in this league',
+    requireHelp: 'The account needs a living hero in this league who has reached the specified level, Karui Shores or maps.',
+    completionMin: 'Minimum hero level in this league',
     lblLevel: 'Target Level',
     hlpLevel: 'Default 68. Higher-level characters (e.g. poe.ninja imports) keep their current level.',
     lblGold: 'Starting Gold',
@@ -138,6 +144,9 @@ function applyLangSkipCampaign() {
   set('lblScSecGeneral', t.secGeneral);
   set('lblScEnabled', t.lblEnabled);
   set('hlpScEnabled', t.hlpEnabled);
+  set('lblScRequireLeagueCompletion', t.requireLeague);
+  set('hlpScRequireLeagueCompletion', t.requireHelp);
+  set('lblScCompletionMinLevel', t.completionMin);
   set('lblScLevel', t.lblLevel);
   set('hlpScLevel', t.hlpLevel);
   set('lblScGold', t.lblGold);
@@ -198,6 +207,8 @@ async function loadSkipCampaign() {
     const data = res.data;
     skipCampaignCfg = data.config || {
       enabled: false,
+      requireLeagueCompletion: false,
+      completionMinLevel: 65,
       targetLevel: 68,
       startingGold: 1000000,
       refundPoints: 20,
@@ -223,6 +234,8 @@ async function loadSkipCampaign() {
 function renderSkipCampaignForm() {
   if (!skipCampaignCfg) return;
   $('scEnabled').checked = !!skipCampaignCfg.enabled;
+  $('scRequireLeagueCompletion').checked = !!skipCampaignCfg.requireLeagueCompletion;
+  $('scCompletionMinLevel').value = skipCampaignCfg.completionMinLevel ?? 65;
   $('scTargetLevel').value = skipCampaignCfg.targetLevel ?? 68;
   $('scStartingGold').value = skipCampaignCfg.startingGold ?? 1000000;
   $('scRefundPoints').value = skipCampaignCfg.refundPoints ?? 20;
@@ -385,6 +398,8 @@ async function searchSkipCampaignItems(query) {
 function readSkipCampaignPayload() {
   return {
     enabled: $('scEnabled').checked,
+    requireLeagueCompletion: $('scRequireLeagueCompletion').checked,
+    completionMinLevel: Math.max(1, Math.min(100, Math.trunc($('scCompletionMinLevel').valueAsNumber || 65))),
     targetLevel: $('scTargetLevel').valueAsNumber,
     startingGold: $('scStartingGold').valueAsNumber,
     refundPoints: $('scRefundPoints').valueAsNumber,

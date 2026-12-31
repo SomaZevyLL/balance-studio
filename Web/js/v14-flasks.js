@@ -58,6 +58,7 @@ const V14_FLASKS_I18N = {
     r_maxCharges: 'Вместимость',
     r_chargesPerUse: 'Зарядов за применение',
     r_chargeGain: 'Получение зарядов',
+    r_killCharges: 'Заряды за убийство',
     r_flaskEffect: 'Сила флакона',
     r_recoveryAmt: 'Объём восстановления',
     r_utilityDur: 'Длительность действия',
@@ -123,6 +124,7 @@ const V14_FLASKS_I18N = {
     r_maxCharges: 'Capacity',
     r_chargesPerUse: 'Charges per use',
     r_chargeGain: 'Charge gain',
+    r_killCharges: 'Charges on kill',
     r_flaskEffect: 'Flask effect',
     r_recoveryAmt: 'Recovery amount',
     r_utilityDur: 'Utility duration',
@@ -142,6 +144,7 @@ const v14Flasks = (() => {
     { id: 'flask_max_charges', i18n: 'r_maxCharges', group: 'cost', mode: 'I1', min: 50, max: 150, base: 100 },
     { id: 'flask_charges_per_use', i18n: 'r_chargesPerUse', group: 'cost', mode: 'Cost', min: 10, max: 200, base: 100 },
     { id: 'flask_charge_gain_multiplier', i18n: 'r_chargeGain', group: 'cost', mode: 'P', min: 50, max: 150, base: 100 },
+    { id: 'flask_kill_charges', i18n: 'r_killCharges', group: 'cost', mode: 'P', min: 50, max: 150, base: 100 },
     { id: 'flask_effect_multiplier', i18n: 'r_flaskEffect', group: 'recovery', mode: 'P', min: 50, max: 150, base: 100 },
     { id: 'flask_recovery_amount', i18n: 'r_recoveryAmt', group: 'recovery', mode: 'P', min: 50, max: 150, base: 100 },
     { id: 'utility_flask_duration_seconds', i18n: 'r_utilityDur', group: 'recovery', mode: 'T', min: 25, max: 300, base: 100 },
@@ -398,6 +401,7 @@ const v14Flasks = (() => {
     const maxPct = v.flask_max_charges ?? 100;
     const costPct = v.flask_charges_per_use ?? 100;
     const gainPct = v.flask_charge_gain_multiplier ?? 100;
+    const killPct = v.flask_kill_charges ?? 100;
     const effPct = v.flask_effect_multiplier ?? 100;
     const recPct = v.flask_recovery_amount ?? 100;
     const durPct = v.utility_flask_duration_seconds ?? 100;
@@ -426,8 +430,8 @@ const v14Flasks = (() => {
 
     liveSummary.setMetric(
       'small',
-      t.liveSmallVal(costPct, scaleIntMin1(1, costPct), scaleIntMin1(5, costPct), gainPct),
-      { tone: (costPct !== 100 || gainPct !== 100) ? 'accent' : '' }
+      t.liveSmallVal(costPct, scaleIntMin1(1, costPct), scaleIntMin1(5, costPct), gainPct) + " · " + t.r_killCharges + " " + killPct + "%",
+      { tone: (costPct !== 100 || gainPct !== 100 || killPct !== 100) ? 'accent' : '' }
     );
     liveSummary.setMetric(
       'eff',

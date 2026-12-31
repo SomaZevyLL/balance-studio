@@ -9,7 +9,7 @@ internal sealed class RatesEngine : IDisposable
 {
     internal sealed record Edit(string BaseId, double Chaos, double Volume);
     internal sealed record Change(string League, string Name, double? Before, double? After, double? OldVolume, double? Volume);
-    internal sealed record PreviewResult(bool Ok, string Token, List<Change> Diff);
+    internal sealed record PreviewResult(bool Ok, string Token, List<Change> Diff, bool Stale, long SourceHour);
     sealed record Pending(string Token, string Stamp, string Json, DateTimeOffset Until);
     static readonly object Gate = new();
     static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
@@ -20,11 +20,21 @@ internal sealed class RatesEngine : IDisposable
     readonly Func<Dictionary<string,string>> catalog;
     volatile bool stopped;
 
+    internal static string? Publisher(Func<string, bool> loaded) =>
+        loaded("le-trade-plus") ? "le-trade-plus" : loaded("le-trade-bridge") ? "le-trade-bridge"
+        : loaded("liveeconomy") ? "liveeconomy" : null;
+
+    static string? LivePublisher() => Publisher(id => Program.ServerMods.IsLoaded(id));
+    readonly Func<string?>? publisherName;
+
+    internal static bool IsStale(ExchangeRates doc, long now, double days) =>
+        doc.Current != "Baseline" && now - doc.SourceHour > days * 86400d;
+
     internal RatesEngine() : this(ExchangeRateStore.File, "data/mods/balance-studio-rate-history",
-        () => Program.ServerMods.IsLoaded("liveeconomy") || Program.ServerMods.IsLoaded("le-trade-bridge"),
+        () => LivePublisher() != null,
         ExchangeRateStore.Publish, () => Program.Items.All
             .Where(t => t.Supported && t.Class is "StackableCurrency" or "MapFragment" && !ItemDrops.IsRetired(t.Id))
-            .DistinctBy(t => t.Id).ToDictionary(t => t.Id, t => t.Name)) { }
+            .DistinctBy(t => t.Id).ToDictionary(t => t.Id, t => t.Name)) { publisherName = LivePublisher; }
 
     internal RatesEngine(string file, string directory, Func<bool> busy, Action<string> write, Func<Dictionary<string,string>> currencies)
     {
@@ -119,8 +129,17 @@ internal sealed class RatesEngine : IDisposable
                 .OrderByDescending(x => table.ContainsKey(x.Key)).ThenBy(x => x.Key, StringComparer.Ordinal)
                 .Select(x => new { baseId = x.Key, name = x.Value, chaos = table.GetValueOrDefault(x.Key)?.Chaos,
                     volume = table.GetValueOrDefault(x.Key)?.Volume }).ToArray();
-            return new { ok = true, stamp = Stamp(json), exists = json != null, doc.SourceHour, league,
-                leagues = doc.Leagues.Keys, restoreIds = Versions().Keys.ToArray(), blocked = external() || File.Exists(path + ".new"),
+            long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            double maxAgeDays = ExchangeRateStore.Options.MaxRateAgeDays;
+            string stamp = Stamp(json);
+            string? blocker = publisherName?.Invoke() ?? (external() ? "external" : File.Exists(path + ".new") ? "writing" : null);
+            string source = json == null || doc.Current == "Baseline" ? "baseline"
+                : File.Exists(Journal) && File.ReadLines(Journal).LastOrDefault()?.EndsWith(" " + stamp, StringComparison.Ordinal) == true
+                    ? "balance-studio" : "file";
+            string status = source == "baseline" ? "baseline" : IsStale(doc, now, maxAgeDays) ? "stale" : "fresh";
+            return new { ok = true, stamp, exists = json != null, doc.SourceHour, league, source, status, blocker,
+                currentLeague = doc.Current, ageSeconds = json is null ? (long?)null : Math.Max(0, now - doc.SourceHour), maxAgeDays,
+                leagues = doc.Leagues.Keys, restoreIds = Versions().Keys.ToArray(), blocked = blocker != null,
                 page, total = all.Length, rows = all.Skip((page-1)*12).Take(12) };
         }
     }
@@ -181,7 +200,7 @@ internal sealed class RatesEngine : IDisposable
             foreach (var key in pending.Keys.Where(k => pending[k].Until <= now).ToArray()) pending.Remove(key);
             var token = InspectEngine.RandomId();
             pending[session] = new(token, stamp, json, now.AddSeconds(60));
-            return new(true, token, diff);
+            return new(true, token, diff, IsStale(next, now.ToUnixTimeSeconds(), ExchangeRateStore.Options.MaxRateAgeDays), next.SourceHour);
         }
     }
 

@@ -15,7 +15,7 @@ public sealed partial class WebEditorServer
                 Config = cfg,
                 Meta = new
                 {
-                    BaseQuestFlagsCount = SkipCampaignService.ResolveBaseCampaignQuestFlags().Count,
+                    BaseQuestFlagsCount = SkipCampaignService.ResolveBaseCampaignQuestFlags().Count + SkipCampaignService.LabyrinthCompletions(cfg.AscendancyPoints).Length,
                     BanditQuestFlagsCount = SkipCampaignService.ResolveBanditQuestFlags(cfg.DefaultBandit).Length,
                     WaypointsCount = SkipCampaignService.ResolveAllCampaignWaypoints().Count,
                     PinnedAreasCount = SkipCampaignService.ResolveAllCampaignPinnedAreas().Count,
@@ -42,7 +42,7 @@ public sealed partial class WebEditorServer
                 Config = saved,
                 Meta = new
                 {
-                    BaseQuestFlagsCount = SkipCampaignService.ResolveBaseCampaignQuestFlags().Count,
+                    BaseQuestFlagsCount = SkipCampaignService.ResolveBaseCampaignQuestFlags().Count + SkipCampaignService.LabyrinthCompletions(saved.AscendancyPoints).Length,
                     BanditQuestFlagsCount = SkipCampaignService.ResolveBanditQuestFlags(saved.DefaultBandit).Length,
                     WaypointsCount = SkipCampaignService.ResolveAllCampaignWaypoints().Count,
                     PinnedAreasCount = SkipCampaignService.ResolveAllCampaignPinnedAreas().Count,
@@ -63,7 +63,7 @@ public sealed partial class WebEditorServer
                 Config = saved,
                 Meta = new
                 {
-                    BaseQuestFlagsCount = SkipCampaignService.ResolveBaseCampaignQuestFlags().Count,
+                    BaseQuestFlagsCount = SkipCampaignService.ResolveBaseCampaignQuestFlags().Count + SkipCampaignService.LabyrinthCompletions(saved.AscendancyPoints).Length,
                     BanditQuestFlagsCount = SkipCampaignService.ResolveBanditQuestFlags(saved.DefaultBandit).Length,
                     WaypointsCount = SkipCampaignService.ResolveAllCampaignWaypoints().Count,
                     PinnedAreasCount = SkipCampaignService.ResolveAllCampaignPinnedAreas().Count,

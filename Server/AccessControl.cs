@@ -192,6 +192,14 @@ public sealed class AccessControl
             return new CommandCheckResult(false, false, cmd, "bs_admin_required");
         }
 
+        if (cmd == "bug" && NormalizeBugCommandAccess(cfg.BugCommandAccess) is var bug && bug != "firewall")
+        {
+            bool allowed = bug == "all" || bug == "admins" && isAdmin;
+            string reason = allowed ? "bug_allowed" : bug == "off" ? "bug_disabled" : "bug_admin_required";
+            if (!allowed || isAdmin) RecordLog(player, "/bug", allowed ? "admin" : "blocked", reason);
+            return new(allowed, isAdmin, cmd, reason);
+        }
+
         if (IsRespecCommand(cmd))
         {
             if (CanAccountRunRespecCommand(cfg, player?.Character?.Account, out string respecReason))
@@ -308,13 +316,23 @@ public sealed class AccessControl
             or "recipes_unlock" or "shroud_walker" or "auto_doors" or "waypoints_reset" or "quests_reset";
 
     internal static bool GuestCommandAllowed(AccessConfig cfg, string name) =>
-        !IsStudioAdminCommand(name)
+        name.Equals("bug", StringComparison.OrdinalIgnoreCase) && NormalizeBugCommandAccess(cfg.BugCommandAccess) is var policy && policy != "firewall"
+            ? policy == "all"
+            : !IsStudioAdminCommand(name)
         && (!cfg.CommandFirewallEnabled
             || (!IsProtectedCoreDevCommand(name)
                 && (cfg.EmptyAdminsSafetyActive
                     || (string.Equals(cfg.FirewallMode, "blacklist", StringComparison.OrdinalIgnoreCase)
                         ? !MatchesBlacklist(name, cfg.BlacklistCommands)
                         : MatchesExact(name, cfg.WhitelistCommands)))));
+
+    internal static string NormalizeBugCommandAccess(string? mode) => mode?.Trim().ToLowerInvariant() switch
+    {
+        null or "" or "firewall" => "firewall",
+        "admins" => "admins",
+        "all" => "all",
+        _ => "off",
+    };
 
     public static string NormalizeRespecCommandAccess(string? mode) => (mode ?? "").Trim().ToLowerInvariant() switch
     {
@@ -527,6 +545,18 @@ public sealed class AccessControl
 
     // ---- Read-only auth.db account discovery --------------------------------------------------
 
+    // ff78341afe keeps account data in JSON. Some deployments expose a dedicated column instead.
+    // Evaluate the marker inside SQLite. Only the existing list of names crosses the boundary.
+    internal static string HumanAccountFilter(ISet<string> columns)
+    {
+        const string direct = "coalesce(a.password_hash, '') NOT LIKE 'PlayerBots:%'";
+        const string embedded = "coalesce(CASE WHEN json_valid(a.account) THEN coalesce(json_extract(a.account, '$.PasswordHash'), " +
+            "json_extract(a.account, '$.passwordHash'), json_extract(a.account, '$.password_hash')) END, '') NOT LIKE 'PlayerBots:%'";
+        return columns.Contains("password_hash")
+            ? columns.Contains("account") ? direct + " AND " + embedded : direct
+            : columns.Contains("account") ? embedded : "1=1";
+    }
+
     public (IReadOnlyList<string> Accounts, bool AuthDbFound, string? Note) ReadAuthDbAccounts()
     {
         string dbPath = Environment.GetEnvironmentVariable("Game_AUTH_DB") ?? Path.Combine("data", "auth.db");
@@ -546,7 +576,11 @@ public sealed class AccessControl
 
             conn.Open();
             using var cmd = conn.CreateCommand();
-            cmd.CommandText = "SELECT name FROM accounts ORDER BY name COLLATE NOCASE";
+            cmd.CommandText = "PRAGMA table_info(accounts)";
+            var columns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            using (var schema = cmd.ExecuteReader())
+                while (schema.Read()) columns.Add(schema.GetString(1));
+            cmd.CommandText = "SELECT a.name FROM accounts a WHERE " + HumanAccountFilter(columns) + " ORDER BY a.name COLLATE NOCASE";
             using var reader = cmd.ExecuteReader();
             var list = new List<string>();
             while (reader.Read())
@@ -643,6 +677,7 @@ public sealed class AccessControl
             PasswordHash = cfg.PasswordHash ?? "",
             PasswordSalt = cfg.PasswordSalt ?? "",
             PasswordIterations = cfg.PasswordIterations is >= 10_000 and <= 1_000_000 ? cfg.PasswordIterations : 100_000,
+            BugCommandAccess = NormalizeBugCommandAccess(cfg.BugCommandAccess),
             RespecCommandAccess = NormalizeRespecCommandAccess(cfg.RespecCommandAccess),
             InGameLanguage = InGameText.Normalize(cfg.InGameLanguage),
         };

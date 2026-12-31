@@ -175,6 +175,7 @@ public sealed partial class WebEditorServer
         {
             Version = _state.Version,
             Config = cfg,
+            FragmentOverlaps = _idolSystem?.FragmentDiagnostics() ?? [],
             Bases = _idolCatalog.Bases,
             Mods = mods,
             UniqueIdols = uniqueIdols,

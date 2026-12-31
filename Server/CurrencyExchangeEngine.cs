@@ -279,6 +279,10 @@ public sealed class CurrencyExchangeEngine : IDisposable
                 OrderSlots: slots,
                 SpreadScale: cfg.SpreadScale,
                 VolumeShare: volumeShare,
+                PatientRange: cfg.PatientRange,
+                PatientSpeed: cfg.PatientSpeed,
+                CatchUpHours: cfg.CatchUpHours,
+                MaxRateAgeDays: cfg.MaxRateAgeDays,
                 GoldFee: cfg.GoldFeeMultiplier);
 
             var handle = string.IsNullOrEmpty(_ownerId)

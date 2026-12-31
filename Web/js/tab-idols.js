@@ -12,6 +12,24 @@ function fmtIdolPct(val, digits = 2) {
   return `${pct.toFixed(digits).replace(/\.?0+$/, '')}%`;
 }
 
+function renderIdolFragmentAudit() {
+  const block = $('iFragmentAudit');
+  if (!block) return;
+  const rows = idolCatalogData?.fragmentOverlaps || [];
+  block.hidden = !rows.length;
+  if (!rows.length) return;
+  const ru = lang === 'ru';
+  $('iFragmentSummary').textContent = (ru ? 'Общие свойства идолов и фрагментов' : 'Stats shared by idols and fragments') + ' · ' + rows.length;
+  $('iFragmentHint').textContent = ru
+    ? 'Эти свойства есть и в MapFragmentMods. Для справки указаны семейства Атласа. Бонусы карты не меняются.'
+    : 'These stats also appear in MapFragmentMods. Atlas families are shown for reference. Map bonuses stay unchanged.';
+  $('iFragmentRows').replaceChildren(...rows.map(row => {
+    const li = document.createElement('li');
+    li.textContent = [row.id, row.name, (row.families || []).join(', ')].filter(Boolean).join(' · ');
+    return li;
+  }));
+}
+
 function updateIdolSystemHints() {
   const t = T();
   const isRu = lang === 'ru';
@@ -107,6 +125,7 @@ function updateIdolSystemHints() {
 }
 
 function applyLangIdols() {
+  renderIdolFragmentAudit();
   const t = T();
   $('lblIdolsPageTitle').textContent = t.idolsPageTitle;
   $('lblIdolSysTitle').textContent = t.iSysTitle;
@@ -213,6 +232,7 @@ async function loadIdols() {
 }
 
 function fillIdolConfigInputs(cfg) {
+  renderIdolFragmentAudit();
   $('iSysEnabled').checked = !!cfg.enabled;
   $('iSysAtlasTree').checked = cfg.enableAtlasTree !== false;
   $('iSysFaustus').checked = cfg.faustusGambleEnabled !== false;

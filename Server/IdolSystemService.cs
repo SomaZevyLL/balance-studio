@@ -146,6 +146,20 @@ public sealed class IdolSystemService : IDisposable
         }
     }
 
+    // Diagnostic only. Do not suppress native map families or change the idol's effective stats.
+    internal static ReadOnlySpan<uint> FragmentOverlapIds => [10261, 10503, 10555, 13520, 13874, 13888, 13920, 15726, 19935];
+
+    internal object[] FragmentDiagnostics()
+    {
+        var result = new List<object>(FragmentOverlapIds.Length);
+        foreach (uint id in FragmentOverlapIds)
+        {
+            var families = _statToAtlasFamilies.TryGetValue(id, out var set) ? set.Order(StringComparer.Ordinal).ToArray() : [];
+            result.Add(new { Id = id, Name = Program.Stats?.Name(id) ?? "", Families = families, Source = "MapFragmentMods" });
+        }
+        return result.ToArray();
+    }
+
     void LoadAtlasFamilyStats()
     {
         try

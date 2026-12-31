@@ -227,11 +227,18 @@ public sealed class LadderService : IDisposable
         try
         {
             QuerySavesDb("SELECT trim(ac.name), trim(a.name) FROM account_characters ac " +
-                "JOIN accounts a ON a.id = ac.account_id WHERE trim(ac.name) <> '' AND trim(a.name) <> ''",
+                "JOIN accounts a ON a.id = ac.account_id WHERE trim(ac.name) <> '' AND trim(a.name) <> '' AND " + HumanAccounts(),
                 [], r => targets.Add((r.GetString(0), r.GetString(1))));
         }
         catch (Exception ex) { _log($"[ladder] builder targets: {ex.Message}"); }
         return targets;
+    }
+
+    static string HumanAccounts()
+    {
+        var columns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        QuerySavesDb("PRAGMA table_info(accounts)", [], r => columns.Add(r.GetString(1)));
+        return AccessControl.HumanAccountFilter(columns);
     }
 
     List<DbCharRow> ReadCharactersFromDb(HashSet<string>? names = null)
@@ -254,7 +261,8 @@ public sealed class LadderService : IDisposable
         try
         {
             var parameters = names?.Select((name, i) => (Name: $"$name{i}", Value: (object)name)).ToArray() ?? [];
-            string where = names is null ? "" : " WHERE ac.name IN (" + string.Join(",", parameters.Select(p => p.Name)) + ")";
+            string where = " WHERE " + HumanAccounts();
+            if (names is not null) where += " AND ac.name IN (" + string.Join(",", parameters.Select(p => p.Name)) + ")";
             QuerySavesDb(sql + where, parameters, r =>
             {
                 string name = r.IsDBNull(0) ? "" : r.GetString(0).Trim();

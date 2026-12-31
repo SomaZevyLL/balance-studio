@@ -198,7 +198,7 @@ public sealed class UniqueBalanceHooks : IDisposable
                     if (disabledImp.Contains(r.ModIndex)) continue;
                     if (r.Stat < 0 || r.Stat >= line.Stats.Count) continue;
                     if (modCatalog.ById(line.ModId) is not { } modDef || r.Stat >= modDef.Stats.Count) continue;
-                    rangeMap[(modDef.Id, r.Stat, true)] = (Math.Min(r.Min, r.Max), Math.Max(r.Min, r.Max));
+                    rangeMap[(modDef.Id, r.Stat, true)] = StatBounds.Range(modDef, r.Stat, r.Min, r.Max);
                 }
             }
 
@@ -211,7 +211,7 @@ public sealed class UniqueBalanceHooks : IDisposable
                     if (added.Ranges is { Count: > 0 })
                         foreach (var r in added.Ranges)
                             if (r.Stat >= 0 && r.Stat < m.Stats.Count)
-                                rangeMap[(m.Id, r.Stat, true)] = (Math.Min(r.Min, r.Max), Math.Max(r.Min, r.Max));
+                                rangeMap[(m.Id, r.Stat, true)] = StatBounds.Range(m, r.Stat, r.Min, r.Max);
                 }
             }
 
@@ -243,7 +243,7 @@ public sealed class UniqueBalanceHooks : IDisposable
                     if (added.Ranges is { Count: > 0 })
                         foreach (var r in added.Ranges)
                             if (r.Stat >= 0 && r.Stat < m.Stats.Count)
-                                rangeMap[(m.Id, r.Stat, false)] = (Math.Min(r.Min, r.Max), Math.Max(r.Min, r.Max));
+                                rangeMap[(m.Id, r.Stat, false)] = StatBounds.Range(m, r.Stat, r.Min, r.Max);
                 }
             }
 
@@ -271,7 +271,7 @@ public sealed class UniqueBalanceHooks : IDisposable
                 if (disabledExp.Contains(r.ModIndex)) continue;
                 if (r.Stat < 0 || r.Stat >= line.Stats.Count) continue;
                 if (modCatalog.ById(line.ModId) is not { } modDef || r.Stat >= modDef.Stats.Count) continue;
-                rangeMap[(modDef.Id, r.Stat, false)] = (Math.Min(r.Min, r.Max), Math.Max(r.Min, r.Max));
+                rangeMap[(modDef.Id, r.Stat, false)] = StatBounds.Range(modDef, r.Stat, r.Min, r.Max);
             }
         }
 

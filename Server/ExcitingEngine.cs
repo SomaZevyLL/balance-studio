@@ -121,7 +121,7 @@ public sealed class ExcitingEngine
             return (item, effects, false);
 
         var now = item;
-        bool excitingHit = false;
+        bool excitingHit = false, boundsChecked = false;
         double mult = double.IsFinite(chanceMultiplier) ? Math.Max(0, chanceMultiplier) : 0;
 
         // 1) Well-Rolled (strictly within 3+3 / 2+2 / 1+1)
@@ -203,6 +203,7 @@ public sealed class ExcitingEngine
             if (doEmpowered && TryApplyEmpowered(catalogs, now, cfg.Empowered, rng, out var withEmp, out var empLabel))
             {
                 now = withEmp;
+                boundsChecked = true;
                 effects.Add(empLabel);
                 excitingHit = true;
             }
@@ -211,6 +212,8 @@ public sealed class ExcitingEngine
                 now = now with { Synthesised = true };
         }
 
+        if (!boundsChecked && !ReferenceEquals(now, item))
+            now = StatBounds.SanitizeItemBounds(catalog, now);
         return (now, effects, excitingHit);
     }
 
@@ -735,12 +738,18 @@ public sealed class ExcitingEngine
         return true;
     }
 
-    static bool PicksSomething(string stat) => stat.Contains("_index", StringComparison.Ordinal)
-        || stat.StartsWith("local_unique_jewel_alternate_tree_", StringComparison.Ordinal)
-        || stat.StartsWith("unique_jewel_grants_notable_hash_part_", StringComparison.Ordinal)
-        || stat is "local_jewel_variable_ring_radius_value" or "veiled_mod_seed";
+    static readonly Regex Countable = new(
+        @"gem_level_\+|(?:number_of_|num_(?:of_)?)additional_|^additional_\w+_allowed$|^base_(?:total_)?number_of_\w+_allowed$"
+        + @"|number_of_targets_to_pierce$|^number_of_chains$|^max_(?:endurance|power|frenzy)_charges"
+        + @"|^maximum_frenzy_power_endurance_charges$|^maximum_\w+_charges_\+|^additional_number_of_",
+        RegexOptions.CultureInvariant);
 
-    static bool LessIsBetter(string stat) => LowerIsBetter.IsMatch(stat) && !OnEnemies.IsMatch(stat);
+    internal static bool CanEmpowerStat(string name, int value, int min, int max, bool grantsSkill) =>
+        !(grantsSkill && name.StartsWith("local_display_", StringComparison.Ordinal))
+        && (min != max || value is not (-1 or 1) || value == 1 && Countable.IsMatch(name))
+        && (value == 0 || (value > 0) != LessIsBetter(name));
+
+    internal static bool LessIsBetter(string stat) => LowerIsBetter.IsMatch(stat) && !OnEnemies.IsMatch(stat);
 
     static bool TryApplyEmpowered(ExcitingCatalogs catalogs, Item item, EmpoweredModConfig cfg, Random rng, out Item result, out string label)
     {
@@ -749,16 +758,23 @@ public sealed class ExcitingEngine
         var mods = catalogs.Items.Mods;
         var own = catalogs.Uniques.RollsOf(item);
 
-        bool Switch(ModCatalog.Mod mod, ModSection section, int stat, int value) =>
-            Math.Abs(value) == 1 && (own?.Invoke(mod, section, stat) ?? mod.RangeAt(stat)) is var (min, max) && min == max;
+        bool Eligible(ItemMod rolled)
+        {
+            if (rolled.Section is not (ModSection.Explicit or ModSection.Implicit)
+                || mods.ByHash(rolled.Hash) is not { } mod || rolled.Values.Count != mod.Stats.Count) return false;
+            bool hasValue = false;
+            for (int i = 0; i < rolled.Values.Count; i++)
+            {
+                if (StatBounds.IsProtectedStat(mod, i)) return false;
+                var (min, max) = own?.Invoke(mod, rolled.Section, i) ?? mod.RangeAt(i);
+                if (!CanEmpowerStat(mod.Stats[i].Name, rolled.Values[i], min, max,
+                    mod.GrantedEffectLevels.Count > 0 || mod.RuthlessGrantedEffectLevels.Count > 0)) return false;
+                hasValue |= rolled.Values[i] != 0;
+            }
+            return hasValue;
+        }
 
-        var candidates = item.Mods.Select((m, i) => (m, i)).Where(p =>
-            p.m.Section is ModSection.Explicit or ModSection.Implicit
-            && mods.ByHash(p.m.Hash) is { } mod
-            && p.m.Values.Any(v => v != 0)
-            && p.m.Values.Select((v, s) => s < mod.Stats.Count && !PicksSomething(mod.Stats[s].Name)
-                && !Switch(mod, p.m.Section, s, v)
-                && (v == 0 || (v > 0) != LessIsBetter(mod.Stats[s].Name))).All(ok => ok)).ToList();
+        var candidates = item.Mods.Select((m, i) => (m, i)).Where(p => Eligible(p.m)).ToList();
 
         if (candidates.Count == 0) return false;
         var (chosen, index) = candidates[rng.Next(candidates.Count)];
@@ -771,7 +787,8 @@ public sealed class ExcitingEngine
         var changed = item.Mods.ToList();
         changed[index] = chosen with { Values = values };
         label = $"Empowered +{percent}%";
-        result = item with { Mods = changed };
+        result = StatBounds.SanitizeItemBounds(catalogs.Items, item with { Mods = changed });
+        if (result.Mods[index].Values.SequenceEqual(chosen.Values)) { result = item; return false; }
         return true;
     }
 

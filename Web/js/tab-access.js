@@ -70,6 +70,11 @@ const ACCESS_I18N = {
     fwHlp: 'Перехватывает все слэш-команды (/) до их выполнения. Обычные сообщения в чат не затрагиваются. Админы всегда имеют полный доступ.',
     fwEmptyWarn: 'Внимание: список админов пуст! Чтобы вы случайно не заблокировали сами себя, файрвол поставлен на паузу. Добавьте свой аккаунт ниже или явно подтвердите блокировку для всех.',
     fwAllowEmpty: 'Я понимаю риск — всё равно блокировать команды при пустом списке админов',
+    bugTitle: 'Доступ к отчётам об ошибках (/bug)',
+    bugFirewall: 'По правилам файрвола',
+    bugHelp: 'Отдельное правило имеет приоритет над списками. /bug сохраняет отчёт локально. Если настроена пересылка, /bug confirm может отправить отчёт внешнему получателю.',
+    bugAllowed: 'Обычные игроки могут использовать /bug.',
+    bugBlocked: 'Обычным игрокам команда /bug недоступна.',
     respecTitle: 'Доступ к командам сброса (/bs_respec, /bs_respec_atlas)',
     respecOff: 'Выкл — команды отключены для всех',
     respecAdmins: 'Только админы — только аккаунты из списка администраторов',
@@ -267,6 +272,11 @@ const ACCESS_I18N = {
     fwHlp: 'Intercepts all slash commands (/) before execution. Regular chat messages are untouched. Admins always keep full access.',
     fwEmptyWarn: 'Warning: admin list is empty! To prevent locking yourself out, the firewall is paused. Add your account below or explicitly confirm lockout.',
     fwAllowEmpty: 'I understand the risk — still block commands while admin list is empty',
+    bugTitle: 'Bug report access (/bug)',
+    bugFirewall: 'Follow firewall rules',
+    bugHelp: 'A dedicated rule overrides the lists. /bug stores a local report. If a relay is configured, /bug confirm can send the report to an external recipient.',
+    bugAllowed: 'Players can use /bug.',
+    bugBlocked: 'Players without admin access cannot use /bug.',
     respecTitle: 'Respec commands access (/bs_respec, /bs_respec_atlas)',
     respecOff: 'Off — disabled for everyone',
     respecAdmins: 'Admins only — only accounts in Administrator Accounts',
@@ -433,6 +443,7 @@ let accessDraft = {
   commandFirewallEnabled: false,
   allowLockoutWithEmptyAdmins: false,
   firewallMode: 'whitelist',
+  bugCommandAccess: 'firewall',
   respecCommandAccess: 'off',
   inGameLanguage: 'en',
   adminAccounts: [],
@@ -543,6 +554,7 @@ function setAccessConfig(data) {
     commandFirewallEnabled: !!c.commandFirewallEnabled,
     allowLockoutWithEmptyAdmins: !!c.allowLockoutWithEmptyAdmins,
     firewallMode: c.firewallMode || 'whitelist',
+    bugCommandAccess: c.bugCommandAccess || 'firewall',
     respecCommandAccess: c.respecCommandAccess || 'off',
     inGameLanguage: c.inGameLanguage === 'ru' ? 'ru' : 'en',
     adminAccounts: [...(c.adminAccounts || [])],
@@ -587,6 +599,7 @@ function renderAccessAll() {
 
   $('aFirewallMode').value = accessDraft.firewallMode;
   $('hlpAFirewallMode').textContent = accessDraft.firewallMode === 'blacklist' ? t.modeBlHlp : t.modeWlHlp;
+  $('aBugAccess').value = accessDraft.bugCommandAccess;
   $('aRespecAccess').value = accessDraft.respecCommandAccess || 'off';
   $('aInGameLang').value = accessDraft.inGameLanguage === 'ru' ? 'ru' : 'en';
 
@@ -789,7 +802,18 @@ function renderV1403CommandProtection() {
   }
 }
 
+function renderBugPolicy() {
+  const rule = accessDraft.bugCommandAccess || 'firewall';
+  const safety = !accessDraft.adminAccounts.length && !accessDraft.allowLockoutWithEmptyAdmins;
+  const listed = currentCmdList().some(c => c.trim().toLowerCase() === 'bug');
+  const inherited = !accessDraft.commandFirewallEnabled || safety ||
+    (accessDraft.firewallMode === 'blacklist' ? !listed : listed);
+  const allowed = rule === 'firewall' ? inherited : rule === 'all';
+  $('aBugStatus').textContent = allowed ? AT().bugAllowed : AT().bugBlocked;
+}
+
 function renderCommandChips() {
+  renderBugPolicy();
   const list = currentCmdList();
   const wrap = $('aCmdChips');
   wrap.innerHTML = list.map((cmd, idx) =>
@@ -1018,6 +1042,7 @@ async function saveAccess() {
   accessDraft.allowLockoutWithEmptyAdmins = $('aAllowEmptyAdmins').checked;
   accessDraft.firewallMode = $('aFirewallMode').value;
   accessDraft.respecCommandAccess = $('aRespecAccess').value || 'off';
+  accessDraft.bugCommandAccess = $('aBugAccess').value || 'firewall';
   accessDraft.inGameLanguage = $('aInGameLang').value === 'ru' ? 'ru' : 'en';
   accessDraft.listenExternal = $('aListenExternal').checked;
   accessDraft.bypassPasswordOnLocalhost = $('aBypassLocal').checked;
@@ -1083,6 +1108,13 @@ function applyLangAccess() {
   $('aEmptyAdminsWarnText').textContent = t.fwEmptyWarn;
   $('lblAExceptions').textContent = lang === 'ru' ? 'Исключения' : 'Exceptions';
   $('lblAAllowEmpty').textContent = t.fwAllowEmpty;
+  $('lblABugAccess').textContent = t.bugTitle;
+  $('optABugFirewall').textContent = t.bugFirewall;
+  $('optABugOff').textContent = t.respecOff;
+  $('optABugAdmins').textContent = t.respecAdmins;
+  $('optABugAll').textContent = t.respecAll;
+  $('hlpABugAccess').textContent = t.bugHelp;
+  renderBugPolicy();
   $('lblARespecAccess').textContent = t.respecTitle;
   $('optARespecOff').textContent = t.respecOff;
   $('optARespecAdmins').textContent = t.respecAdmins;
@@ -1632,10 +1664,15 @@ function wireAccessEvents() {
   };
   $('aAllowEmptyAdmins').onchange = () => {
     accessDraft.allowLockoutWithEmptyAdmins = $('aAllowEmptyAdmins').checked;
+    renderBugPolicy();
   };
   $('aFirewallMode').onchange = () => {
     accessDraft.firewallMode = $('aFirewallMode').value;
     renderAccessAll();
+  };
+  $('aBugAccess').onchange = () => {
+    accessDraft.bugCommandAccess = $('aBugAccess').value || 'firewall';
+    renderBugPolicy();
   };
   $('aRespecAccess').onchange = () => {
     accessDraft.respecCommandAccess = $('aRespecAccess').value || 'off';

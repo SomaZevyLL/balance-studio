@@ -725,6 +725,12 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                 fxParts.Add(L($"спред ×{Number(fx.SpreadScale)}", $"spread ×{Number(fx.SpreadScale)}"));
             if (Math.Abs(fx.VolumeShare - 1.0) > 1e-6)
                 fxParts.Add(L($"объём ×{Number(fx.VolumeShare)}", $"volume ×{Number(fx.VolumeShare)}"));
+            if (fx.PatientRange != 1 || fx.PatientSpeed != 1)
+                fxParts.Add(L($"доля спреда {Number(fx.PatientRange)}, скорость ×{Number(fx.PatientSpeed)}",
+                    $"spread fraction {Number(fx.PatientRange)}, speed ×{Number(fx.PatientSpeed)}"));
+            if (fx.CatchUpHours != 168 || fx.MaxRateAgeDays != 7)
+                fxParts.Add(L($"расчёт за {fx.CatchUpHours} ч, срок курсов {Number(fx.MaxRateAgeDays)} дн.",
+                    $"catch-up {fx.CatchUpHours} h, maximum rate age {Number(fx.MaxRateAgeDays)} days"));
             if (fx.MaxQuantityPerOrder > 0)
                 fxParts.Add(L($"макс. объём ордера: {Number(fx.MaxQuantityPerOrder)}", $"max qty/order: {Number(fx.MaxQuantityPerOrder)}"));
             if (fx.MaxOrdersPerDayPerAccount > 0)
@@ -1297,7 +1303,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         Compare(stock.AutoSnapshotsEnabled, s.Ladder.AutoSnapshotsEnabled, L("Автоснимки рейтинга", "Automatic ladder snapshots"));
         Compare(stock.LeagueStartUtc, s.Ladder.LeagueStartUtc, L("Старт лиги", "League start"));
         Compare(false, access.CommandFirewallEnabled && !access.EmptyAdminsSafetyActive, L("Ограничения команд", "Command restrictions"));
-        foreach (var cmd in new[] { "bs_stats", "skipcampaign", "challenges", "synth_reroll", "idols", "pet", "wildwood" })
+        foreach (var cmd in new[] { "bs_stats", "skipcampaign", "challenges", "synth_reroll", "idols", "pet", "wildwood", "bug" })
             Compare(true, AccessControl.GuestCommandAllowed(access, cmd), "/" + cmd);
         string respecMode = AccessControl.NormalizeRespecCommandAccess(access.RespecCommandAccess);
         if (respecMode != "off")
@@ -1986,6 +1992,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             "Density" => "Плотность", "Profiles" => "Профили", "PrivateLeague" => "Частная лига", "HpPct" => "Здоровье (%)",
             "ActsXpMultiplier" => "Множитель опыта в актах", "ActsLootQuantityMultiplier" => "Количество добычи в актах",
             "ActsLootRarityMultiplier" => "Редкость добычи в актах", "MaxLevel" => "Максимальный уровень",
+            "RequireLeagueCompletion" => "Прохождение в лиге", "CompletionMinLevel" => "Минимальный уровень в лиге",
             "TargetLevel" => "Итоговый уровень", "StartingGold" => "Начальное золото", "RefundPoints" => "Очки сброса",
             "AscendancyPoints" => "Очки восхождения", "ExtraRewards" => "Дополнительные награды", "DefaultBandit" => "Выбор разбойника",
             "Challenges" => "Испытания", "Milestones" => "Этапы", "Rewards" => "Награды", "TitleRu" => "Название",

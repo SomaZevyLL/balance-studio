@@ -467,7 +467,7 @@ public sealed partial class WebEditorServer
             CampaignCount = CountActiveDifficultyRules(new() { Campaign = cfg.Campaign, Paragon = cfg.Paragon }),
             FastCampaign = new { snap.FastCampaign.Enabled, snap.FastCampaign.Speed, snap.FastCampaign.Experience,
                 OriginalActive = _campaignEngine?.OriginalFastCampaignActive == true },
-            SkipCampaign = new { snap.SkipCampaign.Enabled, snap.SkipCampaign.TargetLevel },
+            SkipCampaign = new { snap.SkipCampaign.Enabled, snap.SkipCampaign.TargetLevel, snap.SkipCampaign.RequireLeagueCompletion, snap.SkipCampaign.CompletionMinLevel },
             Convenience = new
             {
                 snap.EffectiveConvenience.SuppressShroudWalker,
@@ -545,6 +545,9 @@ public sealed partial class WebEditorServer
         if (snap.SkipCampaign is { Enabled: true } skip)
             lines.Add(ru ? $"• Пропуск кампании — /skipcampaign, уровень {skip.TargetLevel}"
                          : $"• Skip Campaign — /skipcampaign, level {skip.TargetLevel}");
+        if (snap.SkipCampaign is { Enabled: true, RequireLeagueCompletion: true } gate)
+            lines.Add(ru ? $"• Допуск в лиге — живой герой уровня {gate.CompletionMinLevel}+, Karui Shores или карты"
+                         : $"• League eligibility — living hero at level {gate.CompletionMinLevel}+, Karui Shores or maps");
         var qol = snap.EffectiveConvenience;
         if (qol.SuppressShroudWalker)
             lines.Add(ru ? "• Удобство: подавлен украденный Shroud Walker (Headhunter, /shroud_walker)"

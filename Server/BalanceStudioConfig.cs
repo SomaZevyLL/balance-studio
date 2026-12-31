@@ -3256,6 +3256,8 @@ public sealed class BalanceStudioState
         return new SkipCampaignConfig
         {
             Enabled = cfg.Enabled,
+            RequireLeagueCompletion = cfg.RequireLeagueCompletion,
+            CompletionMinLevel = Math.Clamp(cfg.CompletionMinLevel, 1, 100),
             TargetLevel = Math.Clamp(cfg.TargetLevel, 1, 100),
             StartingGold = Math.Clamp(cfg.StartingGold, 0, 2_000_000_000L),
             RefundPoints = (ushort)Math.Clamp((int)cfg.RefundPoints, 0, 500),

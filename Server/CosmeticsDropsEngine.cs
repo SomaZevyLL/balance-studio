@@ -946,11 +946,13 @@ public sealed class CosmeticsDropsEngine : IDisposable
 
     static bool IsUpgradeScroll(CosmeticEntry c) => c.Kind == "Consumable" && c.Name.Contains("Scroll", StringComparison.OrdinalIgnoreCase);
 
-    static bool IsShopConsumable(CosmeticEntry c)
+    internal static bool IsShopConsumable(CosmeticEntry c)
     {
         if (c.Kind != "Consumable" || c.IsMysteryBox) return false;
         string n = c.Name;
         return n.Contains("Tencent", StringComparison.OrdinalIgnoreCase)
+            || n.Contains("Bowl Box", StringComparison.OrdinalIgnoreCase)
+            || n.Contains("Soul Box", StringComparison.OrdinalIgnoreCase)
             || n.EndsWith(" Tab", StringComparison.OrdinalIgnoreCase)
             || n.Contains("Tab Temporary", StringComparison.OrdinalIgnoreCase)
             || n.Contains("Salvage", StringComparison.OrdinalIgnoreCase)

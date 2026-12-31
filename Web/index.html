@@ -2754,6 +2754,26 @@
             <div id="hlpFaustusVolume" class="field-hint"></div>
           </div>
           <div class="field">
+            <label for="faustusPatientRange" id="lblFaustusPatientRange"></label>
+            <input type="number" id="faustusPatientRange" min="0" max="1" step="0.01" value="1">
+            <div id="hlpFaustusPatientRange" class="field-hint"></div>
+          </div>
+          <div class="field">
+            <label for="faustusPatientSpeed" id="lblFaustusPatientSpeed"></label>
+            <input type="number" id="faustusPatientSpeed" min="0.01" max="100" step="0.01" value="1">
+            <div id="hlpFaustusPatientSpeed" class="field-hint"></div>
+          </div>
+          <div class="field">
+            <label for="faustusCatchUpHours" id="lblFaustusCatchUpHours"></label>
+            <input type="number" id="faustusCatchUpHours" min="0" max="8760" step="1" value="168">
+            <div id="hlpFaustusCatchUpHours" class="field-hint"></div>
+          </div>
+          <div class="field">
+            <label for="faustusMaxRateAgeDays" id="lblFaustusMaxRateAgeDays"></label>
+            <input type="number" id="faustusMaxRateAgeDays" min="0" max="365" step="0.01" value="7">
+            <div id="hlpFaustusMaxRateAgeDays" class="field-hint"></div>
+          </div>
+          <div class="field">
             <label for="faustusMaxQty" id="lblFaustusMaxQty"></label>
             <input type="number" id="faustusMaxQty" min="0" max="50000" step="10" value="0">
             <div id="hlpFaustusMaxQty" class="field-hint"></div>
@@ -2764,6 +2784,7 @@
             <div id="hlpFaustusMaxPerDay" class="field-hint"></div>
           </div>
         </div>
+        <div class="field-hint" id="faustusActiveMarket"></div>
 
         <div id="faustusInfoBanner" class="faustus-info-banner">
           <strong id="lblFaustusInfoTitle"></strong>
@@ -2965,6 +2986,11 @@
         </div>
         <span id="idolSysModeBadge" class="idol-mode-badge hidden"></span>
       </div>
+      <details id="iFragmentAudit" class="muted" hidden>
+        <summary id="iFragmentSummary"></summary>
+        <p id="iFragmentHint"></p>
+        <ul id="iFragmentRows"></ul>
+      </details>
       <div class="idol-sys-grid">
         <div class="idol-sys-toggles">
           <label class="idol-toggle-row idol-toggle-primary">
@@ -4654,6 +4680,17 @@
               </select>
               <small id="hlpScBandit"></small>
             </div>
+            <div class="field">
+              <label class="chk-label">
+                <input type="checkbox" class="bs-toggle" id="scRequireLeagueCompletion">
+                <span id="lblScRequireLeagueCompletion"></span>
+              </label>
+              <small id="hlpScRequireLeagueCompletion"></small>
+            </div>
+            <div class="field">
+              <label id="lblScCompletionMinLevel" for="scCompletionMinLevel"></label>
+              <input type="number" min="1" max="100" step="1" id="scCompletionMinLevel" value="65">
+            </div>
           </div>
         </div>
 
@@ -5399,6 +5436,17 @@
               </table>
             </div>
           </details>
+        </div>
+        <div class="field">
+          <label for="aBugAccess" id="lblABugAccess"></label>
+          <select id="aBugAccess" aria-describedby="hlpABugAccess aBugStatus">
+            <option value="firewall" id="optABugFirewall"></option>
+            <option value="off" id="optABugOff"></option>
+            <option value="admins" id="optABugAdmins"></option>
+            <option value="all" id="optABugAll"></option>
+          </select>
+          <strong id="aBugStatus" role="status"></strong>
+          <div id="hlpABugAccess" class="studio-explainer"></div>
         </div>
         <div class="field" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border)">
           <label for="aRespecAccess" id="lblARespecAccess" style="font-weight:600;color:var(--accent)"></label>

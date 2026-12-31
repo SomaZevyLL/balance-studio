@@ -285,6 +285,7 @@ try {
     }
 
     $jsFiles += Get-Item -LiteralPath (Join-Path $ScriptDir 'verify-trees-browser.js')
+    $jsFiles += Get-Item -LiteralPath (Join-Path $ScriptDir 'verify-p6-browser.js')
     $jsFailed = 0
     foreach ($js in $jsFiles) {
         $nodeOut = & node --check $js.FullName 2>&1

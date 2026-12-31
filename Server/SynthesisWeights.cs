@@ -1,8 +1,7 @@
 namespace BalanceStudio;
 
-// 3.29 has no spawn weights on SynthesisImplicit rows. Never infer a global
-// "default" tag. Use a server reward pool where it exists and match the exact
-// stat signature of regular affixes on the remaining equipment categories.
+// The native per-class list is authoritative, including an empty list. Only fall back
+// to signature inference when the host cannot supply the table at all.
 internal static class SynthesisWeights
 {
     internal const int FallbackWeight = 500;
@@ -28,11 +27,47 @@ internal static class SynthesisWeights
     internal static string Signature(ModCatalog.Mod mod) =>
         string.Join(',', mod.Stats.Select(s => s.Id).Order());
 
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, HashSet<string>> NativePools = new(StringComparer.Ordinal);
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static HashSet<string> LoadNative(string itemClass) =>
+        SynthesisImplicitClasses.For(itemClass).ToHashSet(StringComparer.Ordinal);
+
+    internal static HashSet<string>? Native(ItemCatalog.BaseType type)
+    {
+        try { return NativePools.GetOrAdd(type.Class, LoadNative); }
+        catch (Exception ex) when (ex is MissingMethodException or TypeLoadException or TypeInitializationException)
+        {
+            return null;
+        }
+    }
+
     public static Dictionary<string, List<(string Tag, int Weight)>> Build(
         ItemCatalog? items, List<ModCatalog.Mod> mods, Action<string> log)
     {
         var result = new Dictionary<string, List<(string, int)>>(StringComparer.Ordinal);
         if (items is null) return result;
+        var ids = mods.Where(m => m.GenerationType == 3 && m.SpawnWeights.Count == 0 && m.Stats.Count > 0)
+            .Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
+        foreach (var category in ModCatalogBridge.TargetCategories)
+        {
+            if (category.Id == "all_equipment"
+                || ModCatalogBridge.FindSampleBaseType(items, category.Id) is not { } type) continue;
+            if (Native(type) is not { } pool) return Legacy(items, mods, log);
+            foreach (var id in pool)
+            {
+                if (!ids.Contains(id)) continue;
+                if (!result.TryGetValue(id, out var list)) result[id] = list = [];
+                list.Add((category.Id, FallbackWeight));
+            }
+        }
+        return result;
+    }
+
+    static Dictionary<string, List<(string Tag, int Weight)>> Legacy(
+        ItemCatalog items, List<ModCatalog.Mod> mods, Action<string> log)
+    {
+        var result = new Dictionary<string, List<(string, int)>>(StringComparer.Ordinal);
         var rings = RingPool(log);
         var affixes = mods.Where(m => m.GenerationType is ItemRolls.Prefix or ItemRolls.Suffix
             && !m.EssenceOnly && m.Stats.Count > 0 && m.SpawnWeights.Count > 0).ToLookup(m => m.Domain);
@@ -57,6 +92,8 @@ internal static class SynthesisWeights
     internal static int Weight(ModCatalog.Mod mod, CatalogModEntry entry, ItemCatalog.BaseType type)
     {
         if (mod.SpawnWeights.Count > 0) return mod.WeightFor(type.Tags);
+        if (mod.Id.StartsWith("SynthesisImplicit", StringComparison.Ordinal) && Native(type) is { } native)
+            return native.Contains(mod.Id) ? FallbackWeight : 0;
         foreach (var w in entry.SpawnWeights)
             if (ModCatalogBridge.MatchesCategory(type, w.Tag)) return w.Weight;
         return 0;

@@ -59,7 +59,10 @@
       ? tr('Восстановить выбранную резервную версию общей таблицы курсов?', 'Restore the selected backup version of the shared rate table?')
       : tr('Заменить общую таблицу курсов опубликованным черновиком? Комиссия Фаустуса в золоте не изменится.',
         'Replace the shared rate table with this draft? Faustus gold fees remain unchanged.');
-    const yes = await bsConfirm(confirmBody, {
+    const caution = pending.stale ? tr(
+      'Снимок устарел. Публикация не обновит дату курсов, биржа останется недоступна.\n',
+      'This snapshot is stale. Publishing keeps its original date and the market will remain unavailable.\n') : '';
+    const yes = await bsConfirm(caution + confirmBody, {
       title: tr('Публикация курсов', 'Publish rates'),
       okText: tr('Опубликовать', 'Publish'),
       cancelText: tr('Отмена', 'Cancel'),
@@ -109,8 +112,13 @@
     league.disabled = edits.size > 0 || !!restore;
     league.onchange = () => { invalidate(); load(1, league.value); };
 
+    const origin = data.source === 'balance-studio' ? 'Balance Studio'
+      : data.source === 'baseline' ? tr('базовые цены', 'baseline prices') : tr('файл курсов', 'rate file');
+    const age = data.ageSeconds == null ? '' : ' · ' + Math.floor(data.ageSeconds / 3600) + tr(' ч', ' h');
+    const status = data.status === 'stale' ? tr('Устарел', 'Stale')
+      : data.status === 'baseline' ? tr('Базовый рынок', 'Baseline market') : tr('Актуален', 'Fresh');
     const stampInfo = node('span',
-      tr('Источник: ', 'Source: ') + formatStampTime(data.sourceHour) + (data.stamp ? ' · #' + String(data.stamp).slice(0, 8) : ''),
+      tr('Источник: ', 'Source: ') + origin + (data.exists ? ' · ' + formatStampTime(data.sourceHour) + age + ' · #' + String(data.stamp).slice(0, 8) : ''),
       null,
       'badge'
     );
@@ -130,12 +138,20 @@
       load();
     });
 
-    topCard.append(tools(label(tr('Лига', 'League'), league), stampInfo, editBadge, discardBtn));
+    topCard.append(tools(label(tr('Лига', 'League'), league), stampInfo,
+      node('span', status, 'v1444Status', data.status === 'stale' ? 'badge warn' : 'badge'), editBadge, discardBtn));
+    if (data.status === 'stale') topCard.append(statePanel('warn',
+      tr('Срок действия курсов истёк', 'Rates have expired'),
+      tr('Предельный возраст в днях', 'Maximum age in days') + ' · ' + data.maxAgeDays + '. ' +
+      tr('Ручная правка сохраняет дату источника.', 'Manual edits preserve the original timestamp.')));
 
     if (data.blocked) {
       topCard.append(statePanel('warn',
         tr('Публикация временно заблокирована', 'Publishing temporarily unavailable'),
-        tr('Курсы обновляет другой источник. Редактирование и публикация отключены.', 'Another source is updating rates. Editing and publishing are disabled.')
+        (data.blocker === 'writing' ? tr('Идёт запись файла.', 'A file is being written.')
+          : tr('Обнаружен внешний издатель', 'External publisher detected') +
+            (data.blocker && data.blocker !== 'external' ? ' · ' + data.blocker : '')) +
+        tr(' Редактирование и публикация отключены.', ' Editing and publishing are disabled.')
       ));
     }
 
@@ -228,6 +244,8 @@
     ));
     const diff = node('div', null, 'v1444Diff');
     if (preview) {
+      if (preview.stale) diff.append(statePanel('warn', tr('Снимок устарел', 'Stale snapshot'),
+        tr('Исходная дата сохранится', 'Original date will be kept') + ' · ' + formatStampTime(preview.sourceHour)));
       const value = x => x == null ? '—' : String(x);
       diff.append(
         table(
