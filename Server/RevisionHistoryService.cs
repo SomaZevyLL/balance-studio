@@ -253,9 +253,13 @@ public sealed class RevisionHistoryService
         }
         if (snap.EffectiveMirageRestored.Enabled)
         {
+            var mr = snap.EffectiveMirageRestored;
             total++;
-            if (snap.EffectiveMirageRestored.GuaranteeOnMaps) total++;
-            if (snap.EffectiveMirageRestored.EnableWishCoins) total++;
+            if (mr.GuaranteeOnMaps) total++;
+            if (mr.EnableWishCoins) total++;
+            if (mr.ZarokhAnomaliesCount != MirageRestoredConfig.DefaultZarokhAnomaliesCount) total++;
+            if (Math.Abs(mr.ZarokhCacheChancePct - MirageRestoredConfig.DefaultZarokhCacheChancePct) > 1e-6) total++;
+            if (Math.Abs(mr.AfarudUniqueDropMultiplier - MirageRestoredConfig.DefaultAfarudUniqueDropMultiplier) > 1e-6) total++;
         }
 
         total += V14Registry.Shared.CountActiveSections(snap.EffectiveV14);

@@ -31629,6 +31629,23 @@ internal static class StudioChecks
         _ = partItems0;
     }
 
+    sealed class MirageTestLifetime : GameServer.Modding.IModuleLifetime
+    {
+        readonly List<IDisposable> _owned = [];
+        readonly CancellationTokenSource _cts = new();
+        public string Id => "Game";
+        public long Generation => 1;
+        public bool IsActive => !_cts.IsCancellationRequested;
+        public CancellationToken Stopping => _cts.Token;
+        public IDisposable Own(IDisposable resource) { _owned.Add(resource); return resource; }
+        public void Stop()
+        {
+            _cts.Cancel();
+            for (int i = _owned.Count - 1; i >= 0; i--) _owned[i].Dispose();
+            _owned.Clear();
+        }
+    }
+
     static async Task MirageRestoredChecks(string repoRoot)
     {
         string modDir = Path.Combine(repoRoot, "Mods", "Binaries", "balance-studio");
@@ -31637,6 +31654,11 @@ internal static class StudioChecks
         var prevCfg = state.Current.EffectiveMirageRestored;
         var engine = new MirageRestoredEngine(state, Console.WriteLine);
         const string owner = "studio-check-mirage-restored";
+        var prevMirageLifetime = Game.CombatLifetime;
+        var prevMirageLogic = Program.GameLogicOrNull;
+        var mirageLifetime = new MirageTestLifetime();
+        Game.CombatLifetime = mirageLifetime;
+        Program.SetGameLogic(new GameServer.Modules.Game.GameLogic(mirageLifetime));
 
         try
         {
@@ -32348,8 +32370,6 @@ internal static class StudioChecks
                     p52Player.Character.Name = "MirageClickTester";
                     p52Player.Connection.WorldOutput.Begin(1);
                     var prevP52Area = GameArea.Own(p52Player.Area);
-                    var prevP52Logic = Program.GameLogicOrNull;
-                    Program.SetGameLogic(null!);
 
                     try
                     {
@@ -32387,38 +32407,62 @@ internal static class StudioChecks
                         Check(distInitVar >= 18.0 && distInitPort >= 18.0 && distVarPort >= 18.0,
                             $"P5.2 Encounter positions cleanly separated (I-V={distInitVar:0.1}, I-P={distInitPort:0.1}, V-P={distVarPort:0.1})");
 
-                        // Phase B: Click Free the Djinn -> frees Djinn (activated=3, warlock=4) + spawns Varashta at spaced cell; repeat click is debounced
+                        // Phase B: Guard-kill release: clicking while Rotheld Wardens are alive emits 1 debounced hint;
+                        // killing the Rotheld Wardens automatically updates warlock -> 4, frees Djinn, and spawns Varashta with 0x01b2 + 0x01c7
                         p52Tells.Clear();
+                        p52Packets.Clear();
                         p52Player.Walk.Teleport(p52St.InitiatorX, p52St.InitiatorY, Game.AreaTime(p52Player));
-                        bool usedInit = await GameEvents.AnyObjectUse(
+                        List<uint> p52GuardIds;
+                        lock (p52St.Gate) p52GuardIds = [.. p52St.GuardWardenIds];
+                        Check(p52GuardIds.Count == MirageRestoredEngine.SourceGuardWardenCount,
+                            $"P5.2 Phase A spawned {p52GuardIds.Count} Rotheld Warden guards around Free the Djinn");
+
+                        bool usedInitWhileGuarded = await GameEvents.AnyObjectUse(
                             p52Player,
                             new InstanceTransfer.UseSkillOnObject(p52St.InitiatorObjectId, 0x0266, 1, InstanceTransfer.InitialPressFlag),
                             Game.AreaTime(p52Player));
-                        // Simulate held mouse button repeat (InitialPress=false) and second click after activation
                         bool usedInitRepeat = await GameEvents.AnyObjectUse(
                             p52Player,
                             new InstanceTransfer.UseSkillOnObject(p52St.InitiatorObjectId, 0x0266, 2, 0),
                             Game.AreaTime(p52Player));
+                        Check(usedInitWhileGuarded && usedInitRepeat
+                            && !p52St.InitiatorActivated && !p52St.VarashtaSpawned
+                            && p52Tells.Count == 1,
+                            $"P5.2 Phase B click while guards alive emits 1 debounced hint without bypassing guards (tells={p52Tells.Count})");
+
+                        // Slay all Rotheld Wardens -> auto-frees Djinn (warlock=4, activated=0) and summons Varashta
+                        p52Tells.Clear();
+                        foreach (uint gid in p52GuardIds)
+                        {
+                            var gInfo = new MonsterInfo(MirageRestoredEngine.InitiatorWardenId, "Rotheld Warden", 83, MonsterRarity.Rare, p52St.InitiatorX, p52St.InitiatorY)
+                            {
+                                ObjectId = gid,
+                            };
+                            await p52Engine.OnMonsterKilled(new MonsterKill(p52Player, gInfo));
+                        }
                         bool usedInitAgain = await GameEvents.AnyObjectUse(
                             p52Player,
                             new InstanceTransfer.UseSkillOnObject(p52St.InitiatorObjectId, 0x0266, 3, InstanceTransfer.InitialPressFlag),
                             Game.AreaTime(p52Player));
 
                         var varashtaEntry = p52Player.Npcs.SingleOrDefault(kv => kv.Value.Npc.Id == MirageRestoredEngine.VarashtaNpcId);
-                        Check(usedInit && usedInitRepeat && usedInitAgain
+                        Check(usedInitAgain
                             && p52St.InitiatorActivated && p52St.VarashtaSpawned && !p52St.PortalSpawned
                             && varashtaEntry.Key != 0
                             && varashtaEntry.Value.X == p52St.VarashtaX && varashtaEntry.Value.Y == p52St.VarashtaY
                             && p52Tells.Count == 1
                             && !p52Tells[0].Contains("/bs_mirage", StringComparison.OrdinalIgnoreCase),
-                            $"P5.2 Phase B click spawns Varashta cleanly with 0 duplicate/command spam (tells={p52Tells.Count})");
+                            $"P5.2 Phase B guard-kill frees Djinn and spawns Varashta cleanly with 0 duplicate/command spam (tells={p52Tells.Count})");
 
-                        // Phase C: Click Varashta -> returns true (no 0x0084 lock), sends valid S->C 0x02c9 ruleset 168 sub-id 1 with 3 real FaridunWishes rows, 0 chat spam
+                        // Phase C: Click Varashta -> returns true (no 0x0084 lock), sends valid S->C 0x02c9 ruleset 168 sub-id 1 + S->C 0x007b OpenUi(102), 0 chat spam
                         p52Packets.Clear();
                         p52Tells.Clear();
                         bool talkedVarashta = await GameEvents.AnyNpcTalk(p52Player, varashtaEntry.Key, varashtaEntry.Value);
-                        Check(talkedVarashta && p52Packets.Count == 1 && p52Tells.Count == 0,
-                            $"P5.2 Phase C Varashta click opens native FaridunChoicesWindow (handled={talkedVarashta}, packets={p52Packets.Count}, tells={p52Tells.Count})");
+                        bool hasOpenUi102 = p52Packets.Any(p => p.Bytes.Length >= 3
+                            && System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(p.Bytes) == InstanceWaypoints.OpenUiId
+                            && p.Bytes[2] == MirageRestoredEngine.FaridunWishesUiKind);
+                        Check(talkedVarashta && p52Packets.Count == 2 && hasOpenUi102 && p52Tells.Count == 0,
+                            $"P5.2 Phase C Varashta click opens native FaridunChoicesWindow via 0x02c9 + OpenUi(102) (handled={talkedVarashta}, packets={p52Packets.Count}, tells={p52Tells.Count})");
 
                         byte[] wishPkt = p52Packets[0].Bytes;
                         ushort r0 = (ushort)(wishPkt[6] | (wishPkt[7] << 8));
@@ -32498,7 +32542,9 @@ internal static class StudioChecks
                                 && activeRun.ReturnPortalObjectId != 0
                                 && activeRun.ReturnAreaHash == citySquareLayout.Hash
                                 && activeRun.ReturnInstanceNumber == 88101
-                                && activeRun.ReturnX == p52St.PortalX && activeRun.ReturnY == p52St.PortalY
+                                && citySquareLayout.WalkableFor(activeRun.ReturnX, activeRun.ReturnY, 0)
+                                && double.Hypot(activeRun.ReturnX - p52St.PortalX, activeRun.ReturnY - p52St.PortalY) >= 4.0
+                                && double.Hypot(activeRun.ReturnX - p52St.PortalX, activeRun.ReturnY - p52St.PortalY) <= 12.0
                                 && double.Hypot(activeRun.ReturnPortalX - citySquareLayout.SpawnX, activeRun.ReturnPortalY - citySquareLayout.SpawnY) >= 6.0
                                 && p52Tells.Count == 1
                                 && !p52Tells[0].Contains("/bs_mirage", StringComparison.OrdinalIgnoreCase),
@@ -32519,9 +32565,9 @@ internal static class StudioChecks
                                 && p52MiragePlayer.LeavingArea && retPt is not null
                                 && !retPt.New && retPt.Area == citySquareLayout.Hash
                                 && retPt.Instance == 88101
-                                && retPt.ArriveAt == (p52St.PortalX, p52St.PortalY)
+                                && retPt.ArriveAt == (activeRun.ReturnX, activeRun.ReturnY)
                                 && p52Tells.Count == 1,
-                                "P5.2 Phase F return DjinnPortal click transfers cleanly back to exact source instance & coordinates");
+                                "P5.2 Phase F return DjinnPortal click transfers cleanly back to exact source instance & spaced walkable cell near portal/Varashta");
                         }
                         finally
                         {
@@ -32531,7 +32577,6 @@ internal static class StudioChecks
                     finally
                     {
                         p52Player.Closed = true;
-                        Program.SetGameLogic(prevP52Logic!);
                         GameArea.Own(prevP52Area);
                     }
 
@@ -32696,7 +32741,6 @@ internal static class StudioChecks
                     };
                     p53Engine.Register("studio-check-mirage-p53");
 
-                    var prevP53Logic = Program.GameLogicOrNull;
                     var prevP53Area = GameArea.Current;
                     var p53League = new LeagueRuntime(
                         new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
@@ -32731,7 +32775,6 @@ internal static class StudioChecks
                     p53MiragePlayer.Character.Id = p53SrcPlayer.Character.Id;
                     p53MiragePlayer.Character.Name = p53SrcPlayer.Character.Name;
 
-                    Program.SetGameLogic(null!);
                     Program.DriveByServer(p53MiragePlayer, "mirage-p53-copy");
                     p53MiragePlayer.Connection.WorldOutput.Begin(1);
                     GameArea.Own(p53MiragePlayer.Area);
@@ -32764,25 +32807,30 @@ internal static class StudioChecks
                         var chain1 = chains[0];
                         var chain2 = chains[1];
 
-                        // Step 1: Break Astral Chain 1/2 by killing Chain #1's Warden (the exact live crash path!)
+                        // Step 1: Break Astral Chain 1/2 by killing all 3 Astral Wardens on Chain #1's anchors
                         p53Tells.Clear();
-                        if (chain1.WardenMonsterId != 0)
+                        Check(chain1.Anchors.Count == 3 && chain2.Anchors.Count == 3,
+                            $"P5.3 Each Astral Chain has 3 anchors (c1={chain1.Anchors.Count}, c2={chain2.Anchors.Count})");
+                        foreach (var anch in chain1.Anchors)
                         {
-                            var wardenInfo = new MonsterInfo(
-                                "Metadata/Monsters/FaridunLeague/FaridunWarlock/FaridunWarlockAstralChain",
-                                "Astral Warden", 83, MonsterRarity.Rare, chain1.X, chain1.Y)
+                            if (anch.WardenMonsterId != 0)
                             {
-                                ObjectId = chain1.WardenMonsterId,
-                            };
-                            await p53Engine.OnMonsterKilled(new MonsterKill(p53MiragePlayer, wardenInfo));
-                        }
-                        else
-                        {
-                            p53MiragePlayer.Walk.Teleport(chain1.X, chain1.Y, Game.AreaTime(p53MiragePlayer));
-                            await GameEvents.AnyObjectUse(
-                                p53MiragePlayer,
-                                new InstanceTransfer.UseSkillOnObject(chain1.ChainObjectId, 0x0266, 10, InstanceTransfer.InitialPressFlag),
-                                Game.AreaTime(p53MiragePlayer));
+                                var wardenInfo = new MonsterInfo(
+                                    MirageRestoredEngine.ChainWardenId,
+                                    "Astral Warden", 83, MonsterRarity.Rare, anch.X, anch.Y)
+                                {
+                                    ObjectId = anch.WardenMonsterId,
+                                };
+                                await p53Engine.OnMonsterKilled(new MonsterKill(p53MiragePlayer, wardenInfo));
+                            }
+                            else
+                            {
+                                p53MiragePlayer.Walk.Teleport(anch.X, anch.Y, Game.AreaTime(p53MiragePlayer));
+                                await GameEvents.AnyObjectUse(
+                                    p53MiragePlayer,
+                                    new InstanceTransfer.UseSkillOnObject(anch.AnchorObjectId, 0x0266, 10, InstanceTransfer.InitialPressFlag),
+                                    Game.AreaTime(p53MiragePlayer));
+                            }
                         }
 
                         MirageRestoredEngine.MirageCacheNode cache1;
@@ -32838,20 +32886,34 @@ internal static class StudioChecks
                             && p53MirageInst.Ground.All().Count == groundAfter1,
                             $"P5.3 Cache #1 opens in place via 0x01bd + chest_opened=1 with 0 duplicate 0x02bb and drops {groundAfter1 - groundBefore1} item(s) once");
 
-                        // Step 3: Break Astral Chain 2/2 -> spawns final WishCacheRedCoin (valid 0x02bb)
+                        // Step 3: Break Astral Chain 2/2 by killing all 3 Astral Wardens on Chain #2's anchors -> spawns final WishCacheRedCoin (valid 0x02bb)
                         p53Tells.Clear();
-                        p53MiragePlayer.Walk.Teleport(chain2.X, chain2.Y, Game.AreaTime(p53MiragePlayer));
-                        bool brokeChain2 = await GameEvents.AnyObjectUse(
-                            p53MiragePlayer,
-                            new InstanceTransfer.UseSkillOnObject(chain2.ChainObjectId, 0x0266, 13, InstanceTransfer.InitialPressFlag),
-                            Game.AreaTime(p53MiragePlayer));
+                        foreach (var anch in chain2.Anchors)
+                        {
+                            if (anch.WardenMonsterId != 0)
+                            {
+                                var wInfo2 = new MonsterInfo(MirageRestoredEngine.ChainWardenId, "Astral Warden", 83, MonsterRarity.Rare, anch.X, anch.Y)
+                                {
+                                    ObjectId = anch.WardenMonsterId,
+                                };
+                                await p53Engine.OnMonsterKilled(new MonsterKill(p53MiragePlayer, wInfo2));
+                            }
+                            else
+                            {
+                                p53MiragePlayer.Walk.Teleport(anch.X, anch.Y, Game.AreaTime(p53MiragePlayer));
+                                await GameEvents.AnyObjectUse(
+                                    p53MiragePlayer,
+                                    new InstanceTransfer.UseSkillOnObject(anch.AnchorObjectId, 0x0266, 13, InstanceTransfer.InitialPressFlag),
+                                    Game.AreaTime(p53MiragePlayer));
+                            }
+                        }
 
                         MirageRestoredEngine.MirageCacheNode cache2;
                         lock (run.Gate)
                         {
-                            Check(brokeChain2 && chain2.Broken && run.BrokenChains == 2 && run.CompletionRewarded && run.CachesById.Count == 2,
-                                "P5.3 Breaking Chain 2/2 marks CompletionRewarded=true and spawns Final Cache #2");
-                            cache2 = run.CachesById.Values.Single(c => c.ObjectId != cache1.ObjectId);
+                            Check(chain2.Broken && run.BrokenChains == 2 && run.CompletionRewarded && run.CachesById.Count >= 2,
+                                $"P5.3 Breaking Chain 2/2 marks CompletionRewarded=true and spawns Final Cache(s) (count={run.CachesById.Count})");
+                            cache2 = run.CachesById.Values.Single(c => c.IsFinalCache);
                         }
 
                         uint expectedCache2Hash = InstanceEntities.ObjectTypeHash(MirageRestoredEngine.WishCacheRedCoinId);
@@ -32912,12 +32974,21 @@ internal static class StudioChecks
                         Check(usedZarokh && run.ZarokhActivated && zarokhUpdated,
                             "P5.3 ZarokhSpawner activates via 0x02bc cleanly");
 
-                        // Step 6: Global 0x02bb wire audit across ALL world objects created in the entire Mirage run
+                        // Step 6: Global 0x02bb wire audit across ALL world objects & monsters created in the entire Mirage run
                         var allMirageCreates = p53MiragePlayer.Area.Objects.SnapshotCreates();
-                        Check(allMirageCreates.Count >= 9
-                            && allMirageCreates.All(c => registeredWorldHashes.Contains(c.TypeHash)
-                                && c.TypeHash != brokenSmallHash && c.TypeHash != brokenRewardHash),
-                            $"P5.3 Global wire audit: all {allMirageCreates.Count} 0x02bb world creates in Mirage belong to client GameObjectTypeRegister");
+                        bool allCreatesRegistered = allMirageCreates.All(c =>
+                        {
+                            if (c.TypeHash == brokenSmallHash || c.TypeHash == brokenRewardHash) return false;
+                            if (registeredWorldHashes.Contains(c.TypeHash)) return true;
+                            if (p53MiragePlayer.Area.Monsters.TryGetValue(c.Id, out var mon) && mon.Variety is { } monVar)
+                            {
+                                return registeredMonsterIds.Contains(monVar.Id)
+                                    && c.TypeHash == InstanceEntities.ObjectTypeHash(MonsterObject.TypePath(monVar.Id, mon.Level));
+                            }
+                            return false;
+                        });
+                        Check(allMirageCreates.Count >= 9 && allCreatesRegistered,
+                            $"P5.3 Global wire audit: all {allMirageCreates.Count} 0x02bb world & monster creates in Mirage belong to client GameObjectTypeRegister");
 
                         // Step 7: Return DjinnPortal returns cleanly to exact source map coordinates
                         p53MiragePlayer.Walk.Teleport(run.ReturnPortalX, run.ReturnPortalY, Game.AreaTime(p53MiragePlayer));
@@ -32934,7 +33005,6 @@ internal static class StudioChecks
                     {
                         p53MiragePlayer.Closed = true;
                         p53SrcPlayer.Closed = true;
-                        Program.SetGameLogic(prevP53Logic!);
                         GameArea.Own(prevP53Area);
                     }
                 }
@@ -33273,12 +33343,1047 @@ internal static class StudioChecks
                         PlayerInventories.Forget(p54CharName);
                     }
                 }
+
+                // 14. P5.5 Mirage 2.0 (Part 1): Native presentation, Astral Chain beams + PullChain + op 2,
+                //     proximity Zarokh anomalies, return skill 36692, MultiplexPortal, co-op sync, 10 Afarud/Maraketh uniques
+                {
+                    // 14a. Complete client.db & world.db asset inventory for every new Mirage 2.0 object/effect/skill/pack/unique
+                    foreach (string specialMisc in MirageRestoredEngine.AllMirageSpecialMiscObjectIds)
+                    {
+                        Check(MirageRestoredEngine.IsClientRegisteredMiscObject(specialMisc),
+                            $"P5.5 Special MiscObject {specialMisc} is registered in client.db MiscObjects");
+                    }
+
+                    ushort? mirEnvRow = MirageRestoredEngine.ResolveMirageEnvironmentRow();
+                    Check(mirEnvRow == MirageRestoredEngine.DefaultMirageEnvironmentRow,
+                        $"P5.5 Environments.dat resolves {MirageRestoredEngine.MirageEnvironmentId} to row 1382 (got {mirEnvRow})");
+
+                    ushort? beamRow = MirageRestoredEngine.ResolveAstralChainBeamRow();
+                    Check(beamRow is > 0,
+                        $"P5.5 MiscBeams.dat resolves {MirageRestoredEngine.AstralChainBeamId} to valid row {beamRow}");
+                    byte[] sampleBeamBlob = MirageRestoredEngine.BuildAstralChainBeamBlob(100, 100, 11, 120, 120, 12, beamRow!.Value);
+                    Check(sampleBeamBlob.Length > 40
+                        && System.Text.Encoding.ASCII.GetString(sampleBeamBlob).Contains(MirageRestoredEngine.AstralChainBeamBone, StringComparison.Ordinal),
+                        $"P5.5 BuildAstralChainBeamBlob serializes ServerBeamEffect cleanly ({sampleBeamBlob.Length} B) with bone {MirageRestoredEngine.AstralChainBeamBone}");
+
+                    Check(MirageRestoredEngine.IsClientRegisteredEffectArt(MirageRestoredEngine.MirageShockwaveArt),
+                        "P5.5 shockwave.ao is registered in client.db MiscAnimated");
+                    Check(MirageRestoredEngine.IsClientRegisteredGrantedEffect(MirageRestoredEngine.MirageReturnEffectId),
+                        "P5.5 MiragePortalReturn is registered in client.db GrantedEffects");
+                    Check(MirageRestoredEngine.IsClientRegisteredPortalVariation(MirageRestoredEngine.MirageExitPortalVariation),
+                        "P5.5 Portal variation 256 (SekhemaPortal) is registered in client.db MicrotransactionPortalVariations");
+
+                    Check(MirageRestoredEngine.ResolveNpcRow(MirageRestoredEngine.VarashtaNpcId) is > 0
+                        && MirageRestoredEngine.ResolveNpcRow(MirageRestoredEngine.ZarokhNpcId) is > 0,
+                        "P5.5 Varashta & Zarokh NPCs resolve cleanly from client.db NPCs");
+                    foreach (string audioId in MirageRestoredEngine.AllMirageAudioIds)
+                    {
+                        Check(MirageRestoredEngine.ResolveTextAudioRow(audioId) is > 0,
+                            $"P5.5 NPCTextAudio {audioId} resolves cleanly in client.db");
+                    }
+
+                    foreach (string packId in MirageRestoredEngine.ZarokhMonsterPackIds.Concat(MirageRestoredEngine.AfarudMonsterPackIds))
+                    {
+                        var members = MirageRestoredEngine.ResolveMonsterPackVarieties(packId);
+                        Check(members.Count > 0 && members.All(m => Game.Monsters?.Find(m.VarietyId) is not null),
+                            $"P5.5 MonsterPack {packId} resolves {members.Count} valid monster varieties in client.db & MonsterCatalog");
+                    }
+
+                    foreach (string minorChestId in MirageRestoredEngine.MinorCacheBronzeIds
+                        .Concat(MirageRestoredEngine.MinorCacheSilverIds)
+                        .Concat(MirageRestoredEngine.MinorCacheGoldIds))
+                    {
+                        Check(MirageRestoredEngine.IsClientRegisteredChest(minorChestId),
+                            $"P5.5 Zarokh chest {minorChestId} resolves cleanly in Chests.dat");
+                    }
+
+                    foreach (string uName in MirageRestoredEngine.AllAfarudUniqueNames.Concat(MirageRestoredEngine.AllRestoredMarakethUniqueNames))
+                    {
+                        var def = Game.Uniques.Find(uName);
+                        Check(def is not null && Program.Items.ById(def.BaseTypeId) is { Supported: true },
+                            $"P5.5 Canonical unique \"{uName}\" exists in world.db with supported base {def?.BaseTypeId}");
+                    }
+
+                    // 14b. Config defaults, legacy JSON migration, clamping, RevisionHistory, PatchNotes (0 Cyrillic in EN), BuildMirageExtraStats
+                    var p55Def = MirageRestoredConfig.Default;
+                    Check(!p55Def.Enabled && p55Def.IsDefault
+                        && p55Def.ZarokhAnomaliesCount == MirageRestoredConfig.DefaultZarokhAnomaliesCount
+                        && Math.Abs(p55Def.ZarokhCacheChancePct - MirageRestoredConfig.DefaultZarokhCacheChancePct) < 0.001
+                        && Math.Abs(p55Def.AfarudUniqueDropMultiplier - MirageRestoredConfig.DefaultAfarudUniqueDropMultiplier) < 0.001,
+                        "P5.5 MirageRestoredConfig defaults preserve Enabled=false and (8, 50%, 1.0x)");
+
+                    var p55Legacy = MirageRestoredConfig.Normalize(System.Text.Json.JsonSerializer.Deserialize<MirageRestoredConfig>(
+                        "{\"enabled\":false,\"baseChancePct\":12}",
+                        new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true }));
+                    Check(!p55Legacy.Enabled && p55Legacy.IsDefault
+                        && p55Legacy.ZarokhAnomaliesCount == 8
+                        && Math.Abs(p55Legacy.ZarokhCacheChancePct - 50.0) < 0.001
+                        && Math.Abs(p55Legacy.AfarudUniqueDropMultiplier - 1.0) < 0.001,
+                        "P5.5 Legacy Mirage JSON without new P5.5 fields migrates cleanly to safe defaults");
+
+                    var p55Clamped = MirageRestoredConfig.Normalize(new MirageRestoredConfig
+                    {
+                        Enabled = true,
+                        ZarokhAnomaliesCount = 999,
+                        ZarokhCacheChancePct = double.NaN,
+                        AfarudUniqueDropMultiplier = double.PositiveInfinity,
+                    });
+                    Check(p55Clamped.ZarokhAnomaliesCount == MirageRestoredConfig.MaxZarokhAnomaliesCount
+                        && Math.Abs(p55Clamped.ZarokhCacheChancePct - MirageRestoredConfig.DefaultZarokhCacheChancePct) < 0.001
+                        && Math.Abs(p55Clamped.AfarudUniqueDropMultiplier - MirageRestoredConfig.DefaultAfarudUniqueDropMultiplier) < 0.001,
+                        "P5.5 MirageRestoredConfig filters NaN/Infinity via IsFinite and clamps bounds");
+
+                    var p55OffWithEdits = MirageRestoredConfig.Normalize(new MirageRestoredConfig
+                    {
+                        Enabled = false,
+                        ZarokhAnomaliesCount = 20,
+                        ZarokhCacheChancePct = 90.0,
+                        AfarudUniqueDropMultiplier = 3.5,
+                    });
+                    var p55OnWithEdits = p55OffWithEdits with { Enabled = true };
+                    var p55SnapOff = vanillaSnap with { MirageRestored = p55OffWithEdits };
+                    var p55SnapOn = vanillaSnap with { MirageRestored = p55OnWithEdits };
+                    int cntOff = RevisionHistoryService.CountActiveEdits(p55SnapOff);
+                    int cntOn = RevisionHistoryService.CountActiveEdits(p55SnapOn);
+                    Check(cntOff == 0 && cntOn >= 5,
+                        $"P5.5 RevisionHistoryService.CountActiveEdits is 0 when disabled ({cntOff}) and tracks new fields when enabled ({cntOn})");
+
+                    var p55PnOff = new PatchNotes(true, "Standard", 2, webDir);
+                    p55PnOff.Build(p55SnapOff, new AccessConfig());
+                    var p55PnRu = new PatchNotes(true, "Standard", 2, webDir);
+                    p55PnRu.Build(p55SnapOn, new AccessConfig());
+                    var p55PnEn = new PatchNotes(false, "Standard", 2, webDir);
+                    p55PnEn.Build(p55SnapOn, new AccessConfig());
+                    string pnRuText = string.Join(" | ", p55PnRu.Sections.SelectMany(s => s.Entries).Select(e => $"{e.Entity} {e.Label} {e.After}"));
+                    string pnEnText = string.Join(" | ", p55PnEn.Sections.SelectMany(s => s.Entries).Select(e => $"{e.Entity} {e.Label} {e.After}"));
+                    Check(p55PnOff.Sections.Count == 0
+                        && pnRuText.Contains("20", StringComparison.Ordinal) && pnRuText.Contains("90%", StringComparison.Ordinal) && pnRuText.Contains("3.5", StringComparison.Ordinal)
+                        && pnEnText.Contains("Zarokh", StringComparison.Ordinal) && pnEnText.Contains("Afarud/Maraketh", StringComparison.Ordinal)
+                        && !HasCyrillic(pnEnText),
+                        "P5.5 PatchNotes empty when disabled, renders RU/EN with Zarokh & Afarud/Maraketh settings, 0 Cyrillic in EN");
+
+                    var p55StatsWish = MirageRestoredEngine.WishCatalog[0];
+                    var p55Extra = MirageRestoredEngine.BuildMirageExtraStats(
+                        p55OnWithEdits,
+                        p55StatsWish,
+                        new Dictionary<uint, int>
+                        {
+                            [Stat.MapMinimapRevealed] = 1,
+                            [Stat.MapEssencePctChanceToHaveAdditionalFaridunEssence] = 2,
+                        });
+                    var p55ExtraDefault = MirageRestoredEngine.BuildMirageExtraStats(
+                        p55OnWithEdits with { RewardMultiplier = 1.0 },
+                        p55StatsWish,
+                        new Dictionary<uint, int>());
+                    var p55ExtraScaled = MirageRestoredEngine.BuildMirageExtraStats(
+                        p55OnWithEdits with { RewardMultiplier = 2.0 },
+                        p55StatsWish,
+                        new Dictionary<uint, int>());
+                    var p55ExtraAlreadyHigh = MirageRestoredEngine.BuildMirageExtraStats(
+                        p55OnWithEdits with { RewardMultiplier = 1.0 },
+                        p55StatsWish,
+                        new Dictionary<uint, int> { [Stat.MapEssencePctChanceToHaveAdditionalFaridunEssence] = 10 });
+                    Check(!p55Extra.ContainsKey(Stat.MapMinimapRevealed)
+                        && p55Extra[Stat.MapCannotContainAbyssDepths] == 1
+                        && p55Extra[Stat.MapAreaPortalVariation] == MirageRestoredEngine.MirageExitPortalVariation
+                        && p55Extra[Stat.MapEssencePctChanceToHaveAdditionalFaridunEssence] == 2
+                        && p55ExtraDefault[Stat.MapEssencePctChanceToHaveAdditionalFaridunEssence] == MirageRestoredEngine.CanonicalFaridunEssenceChancePct
+                        && p55ExtraScaled[Stat.MapEssencePctChanceToHaveAdditionalFaridunEssence] == MirageRestoredEngine.CanonicalFaridunEssenceChancePct * 2
+                        && !p55ExtraAlreadyHigh.ContainsKey(Stat.MapEssencePctChanceToHaveAdditionalFaridunEssence)
+                        && p55Extra[Stat.MapStrongboxesChanceToBeOpalescentPct] == 10
+                        && p55Extra[Stat.MapDeliriumPctChanceForHybridClusterJewels] == 10
+                        && p55Extra[Stat.MapExpeditionFaridunMonsterMarkerCountPlus] == 8
+                        && p55Extra[Stat.MapRitualAllRewardsRevealed] == 1
+                        && p55Extra[Stat.MapBlueprintsDropWithAdditionalSpecialImplicitPctChance] == 25
+                        && p55Extra[Stat.MapBreachHivebloodQuantityPlusPct] == 10,
+                        "P5.5 BuildMirageExtraStats applies canonical Mirage 2.0 stats & Essence=4 (scaled by RewardMultiplier) without double-counting");
+
+                    // 14c + 14d. Neutral default across all 5 new hooks + full end-to-end Mirage 2.0 run
+                    var p55Packets = new List<(byte[] Bytes, string? Log)>();
+                    var p55Tells = new List<string>();
+                    bool p55ForceSourceGone = false;
+                    long p55Clock = 100_000;
+                    using var p55Engine = new MirageRestoredEngine(state, _ => { })
+                    {
+                        PacketSink = (_, bytes, log) => { p55Packets.Add((bytes, log)); return Task.CompletedTask; },
+                        TellSink = (_, msg) => { p55Tells.Add(msg); return Task.CompletedTask; },
+                        ClockMs = () => p55Clock,
+                        InstanceGoneCheck = (_, _, _) => Task.FromResult(p55ForceSourceGone),
+                    };
+                    p55Engine.Register("studio-check-mirage-p55");
+
+                    var p55League = new LeagueRuntime(
+                        new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+                        new HashSet<string> { "studio-check-mirage-p55" });
+                    var prevP55Area = GameArea.Current;
+
+                    var p55SrcInst = new InstanceState();
+                    p55SrcInst.AreaStats(() => new Dictionary<uint, int> { [Stat.MapItemDropQuantityPlusPct] = 35 });
+                    var p55Player1 = new Player(citySquareLayout, 10, 1680905501)
+                    {
+                        Instance = p55SrcInst,
+                        InstanceNumber = 88555,
+                        PlayerLife = 100,
+                        LeagueModule = p55League,
+                    };
+                    var p55Player2 = new Player(citySquareLayout, 10, 1680905501)
+                    {
+                        Instance = p55SrcInst,
+                        InstanceNumber = 88555,
+                        PlayerLife = 100,
+                        LeagueModule = p55League,
+                    };
+                    Program.DriveByServer(p55Player1, "mirage-p55-src-p1");
+                    Program.DriveByServer(p55Player2, "mirage-p55-src-p2");
+                    p55Player1.Character.Id = Guid.NewGuid();
+                    p55Player1.Character.Name = "MirageCoopLead";
+                    p55Player2.Character.Id = Guid.NewGuid();
+                    p55Player2.Character.Name = "MirageCoopMate";
+                    p55Player1.Connection.WorldOutput.Begin(1);
+                    p55Player2.Connection.WorldOutput.Begin(1);
+                    p55SrcInst.AddPlayer(p55Player1);
+                    p55SrcInst.AddPlayer(p55Player2);
+                    GameArea.Own(p55Player1.Area);
+
+                    try
+                    {
+                        // 14c. Neutral default: Enabled=false -> all 5 new hooks exit O(1) with zero effect even in a recreated Mirage instance
+                        var neutralMirageInst = new InstanceState();
+                        neutralMirageInst.CopyAreaFrom(p55SrcInst, new Dictionary<uint, int> { [Stat.MapIsDjinnRecreatedArea] = 1 });
+                        var neutralPlayer = new Player(citySquareLayout, 10, 1680905501)
+                        {
+                            Instance = neutralMirageInst,
+                            InstanceNumber = 88550,
+                            PlayerLife = 100,
+                            LeagueModule = p55League,
+                        };
+                        var returnSkillDef = Game.SkillsFor(neutralPlayer)?.Find(MirageRestoredEngine.MirageReturnSkillId, MirageRestoredEngine.MirageReturnEffectId, 1);
+                        Check(returnSkillDef is { Id: MirageRestoredEngine.MirageReturnSkillId },
+                            $"P5.5 SkillCatalog resolves MiragePortalReturn (skill id {MirageRestoredEngine.MirageReturnSkillId})");
+                        state.SetMirageRestoredConfig(new MirageRestoredConfig { Enabled = false });
+                        var offSkills = GameEvents.ExtraSkills(neutralPlayer);
+                        var offBar = new ushort[13];
+                        foreach (var onBar in GameEvents.SkillBarBuilding.For(neutralPlayer)) onBar(neutralPlayer, offBar);
+                        bool offPortalBlocked = GameEvents.IsPortalBlocked(neutralPlayer);
+                        string? offTravelRefused = GameEvents.TravelRefusal.For(neutralPlayer)
+                            .Select(f => f(neutralPlayer, new PendingTransfer(12345, 0, New: true)))
+                            .FirstOrDefault(r => r is not null);
+                        var offTicks = GameEvents.AreaTick.For(neutralPlayer).Select(f => f(neutralPlayer)).Where(w => w is not null).ToList();
+                        Check(!offSkills.Any(s => s.Id == MirageRestoredEngine.MirageReturnSkillId)
+                            && offBar.All(id => id == 0)
+                            && !offPortalBlocked
+                            && offTravelRefused is null
+                            && offTicks.Count == 0,
+                            "P5.5 Neutral default (Enabled=false): GrantedSkills, SkillBarBuilding, PortalBlocked, TravelRefusal, AreaTick have zero effect");
+
+                        // 14d-1. Enable Mirage 2.0 on source map -> guard kill release + Varashta clips/audio + ContentState + anti-softlock fallback
+                        var p55Cfg = new MirageRestoredConfig
+                        {
+                            Enabled = true,
+                            BaseChancePct = 100.0,
+                            MinAreaLevel = 68,
+                            GuaranteeOnMaps = true,
+                            WishChoicesCount = 3,
+                            EnableFaridunDaemon = true,
+                            AstralChainCount = 1,
+                            RewardMultiplier = 1.0,
+                            ApplyFaridunLeagueVariants = true,
+                            BlackBaryaDropChancePct = 100.0,
+                            WishCoinsDropMultiplier = 1.0,
+                            DjinnVaalOrbDropMultiplier = 1.0,
+                            HarvestSeedDropMultiplier = 1.0,
+                            AstrolabeDropMultiplier = 1.0,
+                            EnableWishCoins = true,
+                            ZarokhAnomaliesCount = 4,
+                            ZarokhCacheChancePct = 100.0,
+                            AfarudUniqueDropMultiplier = 10.0,
+                        };
+                        state.SetMirageRestoredConfig(p55Cfg);
+
+                        _ = GameEvents.AreaRulesets(p55Player1);
+                        _ = GameEvents.AreaRulesets(p55Player2);
+                        await GameEvents.RunAreaPopulated(new AreaPopulated(p55Player1, 83, 1680905501, [(120, 180)]));
+                        Check(p55Engine.TryGetSourceState(p55SrcInst, out var srcSt) && srcSt is { Spawned: true }
+                            && p55SrcInst.ContentState.ContainsKey("bs.mirage.source")
+                            && srcSt.GuardWardenIds.Count == MirageRestoredEngine.SourceGuardWardenCount,
+                            "P5.5 Source map persists bs.mirage.source in ContentState and spawns Rotheld Wardens");
+
+                        // Kill all Rotheld Wardens -> auto-frees Djinn + Varashta emerge clips (0x01b2) + intro audio (0x01c7)
+                        p55Packets.Clear();
+                        foreach (uint gid in srcSt!.GuardWardenIds.ToList())
+                        {
+                            await p55Engine.OnMonsterKilled(new MonsterKill(
+                                p55Player1,
+                                new MonsterInfo(MirageRestoredEngine.InitiatorWardenId, "Rotheld Warden", 83, MonsterRarity.Rare, srcSt.InitiatorX, srcSt.InitiatorY) { ObjectId = gid }));
+                        }
+                        bool sawEmergeClip = p55Packets.Any(p => p.Bytes.Length >= 15
+                            && System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(p.Bytes) == InstanceProtocol.AnimationUpdateId);
+                        bool sawIntroAudio = p55Packets.Any(p => p.Bytes.Length >= 10
+                            && System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(p.Bytes) == InstanceNpcs.TextAudioId);
+                        Check(srcSt.InitiatorActivated && srcSt.VarashtaSpawned
+                            && p55SrcInst.ContentState.TryGetValue("bs.mirage.freed", out var freedVal) && freedVal == "1"
+                            && sawEmergeClip && sawIntroAudio,
+                            "P5.5 Guard-kill release sets ContentState freed=1 and emits Varashta 0x01b2 clips + 0x01c7 intro audio");
+
+                        // Anti-softlock fallback check on isolated source instance (wardens gone from Area.Monsters -> manual click frees Djinn)
+                        var fallbackSrcInst = new InstanceState();
+                        fallbackSrcInst.AreaStats(() => new Dictionary<uint, int>());
+                        var fallbackPl = new Player(citySquareLayout, 10, 1680905509)
+                        {
+                            Instance = fallbackSrcInst,
+                            InstanceNumber = 88559,
+                            PlayerLife = 100,
+                            LeagueModule = p55League,
+                        };
+                        Program.DriveByServer(fallbackPl, "mirage-p55-fallback");
+                        fallbackPl.Connection.WorldOutput.Begin(1);
+                        GameArea.Own(fallbackPl.Area);
+                        await GameEvents.RunAreaPopulated(new AreaPopulated(fallbackPl, 83, 1680905509, [(120, 180)]));
+                        Check(p55Engine.TryGetSourceState(fallbackSrcInst, out var fbSt) && fbSt is { Spawned: true },
+                            "P5.5 Anti-softlock test source encounter spawned");
+                        foreach (uint gid in fbSt!.GuardWardenIds.ToList())
+                            fallbackPl.Area.Monsters.Remove(gid);
+                        fallbackPl.Walk.Teleport(fbSt.InitiatorX, fbSt.InitiatorY, Game.AreaTime(fallbackPl));
+                        await GameEvents.AnyObjectUse(
+                            fallbackPl,
+                            new InstanceTransfer.UseSkillOnObject(fbSt.InitiatorObjectId, 0x0266, 1, InstanceTransfer.InitialPressFlag),
+                            Game.AreaTime(fallbackPl));
+                        Check(fbSt.InitiatorActivated && fbSt.VarashtaSpawned,
+                            "P5.5 Anti-softlock manual click frees Djinn & summons Varashta when wardens are gone/stuck");
+                        fallbackPl.Closed = true;
+                        GameArea.Own(p55Player1.Area);
+
+                        // 14d-2. Varashta wish window (0x02c9 + OpenUi 102) -> choose wish -> portal clips & wish audio -> co-op entry sync
+                        var vEntry = p55Player1.Npcs.Single(kv => kv.Value.Npc.Id == MirageRestoredEngine.VarashtaNpcId);
+                        p55Packets.Clear();
+                        bool vTalk = await GameEvents.AnyNpcTalk(p55Player1, vEntry.Key, vEntry.Value);
+                        Check(vTalk
+                            && p55Packets.Any(p => p.Bytes.Length == 12 && System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(p.Bytes) == InstanceRulesets.DataId)
+                            && p55Packets.Any(p => p.Bytes.Length >= 3 && System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(p.Bytes) == InstanceWaypoints.OpenUiId && p.Bytes[2] == 102),
+                            "P5.5 Varashta talk sends both 0x02c9 (3 wishes) and 0x007b OpenUi(102)");
+
+                        p55Packets.Clear();
+                        bool vChosen = await GameEvents.RunRulesetAction(p55Player1, MirageRestoredEngine.ResolveFaridunRulesetRow(), new byte[] { 0x00, 0x00 });
+                        bool sawPortalClips = p55Packets.Count(p => p.Bytes.Length >= 15
+                            && System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(p.Bytes) == InstanceProtocol.AnimationUpdateId) >= 2;
+                        bool sawWishAudio = p55Packets.Any(p => p.Bytes.Length >= 10
+                            && System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(p.Bytes) == InstanceNpcs.TextAudioId);
+                        Check(vChosen && srcSt.PortalOpen && sawPortalClips && sawWishAudio
+                            && p55SrcInst.ContentState.ContainsKey("bs.mirage.wish"),
+                            "P5.5 Wish selection plays Varashta 0x01c7 wish audio + 0x01b2 portal clips and persists bs.mirage.wish");
+
+                        // Co-op 2-player synchronized entry via TaskCompletionSource<ulong>
+                        p55Player1.Walk.Teleport(srcSt.PortalX, srcSt.PortalY, Game.AreaTime(p55Player1));
+                        p55Player2.Walk.Teleport(srcSt.PortalX, srcSt.PortalY, Game.AreaTime(p55Player2));
+                        bool p1Enter = await GameEvents.AnyObjectUse(
+                            p55Player1,
+                            new InstanceTransfer.UseSkillOnObject(srcSt.PortalObjectId, 0x0266, 4, InstanceTransfer.InitialPressFlag),
+                            Game.AreaTime(p55Player1));
+                        var p1Transfer = p55Player1.PendingTransfer;
+                        Check(p1Enter && p1Transfer is { New: true, CopyOf: not null } && srcSt.MirageEntryInFlight is not null,
+                            "P5.5 Co-op leader starts recreated Mirage copy transfer and creates TaskCompletionSource<ulong>");
+
+                        // Party mate clicks DjinnPortal while leader's transfer is still in-flight -> suspends instead of spawning duplicate copy!
+                        Task<bool> p2EnterTask = GameEvents.AnyObjectUse(
+                            p55Player2,
+                            new InstanceTransfer.UseSkillOnObject(srcSt.PortalObjectId, 0x0266, 5, InstanceTransfer.InitialPressFlag),
+                            Game.AreaTime(p55Player2));
+                        await Task.Delay(25);
+                        Check(!p2EnterTask.IsCompleted && p55Player2.PendingTransfer is null,
+                            "P5.5 Co-op party mate waits on TaskCompletionSource<ulong> instead of creating a duplicate Mirage instance");
+
+                        // Resolve leader's transfer -> instance 99555; party mate must wake up and join instance 99555!
+                        var p55Resp = new ControlResponse { Ok = true, Instance = 99555 };
+                        p1Transfer!.Done?.Invoke(p55Resp);
+                        foreach (var onRes in GameEvents.TransferResolved.For(p55Player1))
+                            await onRes(p55Player1, p1Transfer, p55Resp);
+                        bool p2EnterDone = await p2EnterTask.WaitAsync(TimeSpan.FromSeconds(5));
+                        var p2Transfer = p55Player2.PendingTransfer;
+                        Check(p2EnterDone && p2Transfer is { New: false, Instance: 99555, LoadingScreen: MirageRestoredEngine.MirageLoadingScreen }
+                            && srcSt.MirageInstanceNumber == 99555
+                            && p55SrcInst.ContentState.TryGetValue("bs.mirage.instance", out var savedMirInst) && savedMirInst == "99555",
+                            "P5.5 Co-op party mate joins exact same Mirage instance 99555 (zero duplicate copies)");
+
+                        // 14d-3. Inside recreated Mirage 99555: AreaRuleset(168), Environment(1382), MultiplexPortal(0x008f var=256),
+                        //        Skill 36692 (GrantedSkills + SkillBarBuilding), PortalBlocked, TravelRefusal
+                        var p55MirInst = new InstanceState();
+                        Check(p55MirInst.CopyAreaFrom(p55SrcInst, p1Transfer.CopyOf!.ExtraStats),
+                            "P5.5 Mirage 99555 copies source area stats + Mirage 2.0 extra stats");
+                        var p55MirPlayer = new Player(citySquareLayout, 10, 1680905501)
+                        {
+                            Instance = p55MirInst,
+                            InstanceNumber = 99555,
+                            PlayerLife = 100,
+                            LeagueModule = p55League,
+                        };
+                        Program.DriveByServer(p55MirPlayer, "mirage-p55-copy");
+                        p55MirPlayer.Character.Id = p55Player1.Character.Id;
+                        p55MirPlayer.Character.Name = p55Player1.Character.Name;
+                        p55MirPlayer.Connection.WorldOutput.Begin(1);
+                        p55MirInst.AddPlayer(p55MirPlayer);
+                        GameArea.Own(p55MirPlayer.Area);
+
+                        try
+                        {
+                            var mirRules = GameEvents.AreaRulesets(p55MirPlayer);
+                            Check(mirRules.Rows.Contains(MirageRestoredEngine.ResolveFaridunRulesetRow()),
+                                "P5.5 Recreated Mirage attaches FaridunRules (168) via AreaRuleset for op 2 MIRAGE COMPLETE");
+
+                            p55Packets.Clear();
+                            p55Tells.Clear();
+                            await GameEvents.RunAreaPopulated(new AreaPopulated(p55MirPlayer, 83, 1680905501, []));
+                            await GameEvents.RunPlayerEntered(p55MirPlayer);
+                            string entryMirageChat = p55Tells.LastOrDefault() ?? "";
+                            Check(p55Engine.TryGetMirageRun(p55MirInst, out var mirRun) && mirRun is not null
+                                && mirRun.EnvironmentApplied
+                                && entryMirageChat.Length > 0 && entryMirageChat.Length <= 120 && !entryMirageChat.Contains('\n')
+                                && mirRun.TotalChains == 1
+                                && mirRun.Anomalies.Count == 4,
+                                $"P5.5 Mirage 99555 populated with Environment 1382, compact 1-line chat ({entryMirageChat.Length}ch), 1 Astral Chain, and {mirRun?.Anomalies.Count} Zarokh anomalies");
+
+                            // Verify op 0 (MirageRegion) packet format: null on non-23-aligned synthetic layout (1000x420),
+                            // valid LZ4-compressed S->C 0x02c9 ruleset 168 op 0 on 23-aligned map layout (368x368) AND delivered on entry!
+                            Check(MirageRestoredEngine.BuildMirageRegionPacket(citySquareLayout, (100, 180)) is null,
+                                "P5.5b BuildMirageRegionPacket returns null for non-23-aligned grid (1000x420)");
+                            var alignedLayout = new AreaLayout(0xaeda, "MapWorldsCitySquare", 23 * 16, 23 * 16, 115, 161, (_, _) => true, []);
+                            var alignedPkt = MirageRestoredEngine.BuildMirageRegionPacket(alignedLayout, (115, 161));
+                            bool alignedValid = false;
+                            if (alignedPkt is { Length: > 15 }
+                                && System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(alignedPkt) == InstanceRulesets.DataId
+                                && alignedPkt[2] == MirageRestoredEngine.ResolveFaridunRulesetRow()
+                                && alignedPkt[4] == MirageRestoredEngine.FaridunRulesSubIdRegion)
+                            {
+                                int pktEntryX = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(alignedPkt.AsSpan(5));
+                                int pktEntryY = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(alignedPkt.AsSpan(9));
+                                ushort lz4Len = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(alignedPkt.AsSpan(13));
+                                byte[] rawBits = InstanceShop.DecompressLz4RawBlock(alignedPkt.AsSpan(15, lz4Len), ((33 * 33) + 7) / 8);
+                                int ei = (int)Math.Round(115 * 2.0 / 23.0);
+                                int ej = (int)Math.Round(161 * 2.0 / 23.0);
+                                int eBit = ej * 33 + ei;
+                                alignedValid = pktEntryX == 115 && pktEntryY == 161 && lz4Len == alignedPkt.Length - 15
+                                    && ((rawBits[eBit >> 3] >> (eBit & 7)) & 1) == 1;
+                            }
+                            Check(alignedValid,
+                                "P5.5b BuildMirageRegionPacket builds valid LZ4-compressed 0x02c9 ruleset 168 op 0 packet with entry bit set");
+                            var alignedMirInst = new InstanceState();
+                            alignedMirInst.CopyAreaFrom(p55SrcInst, p1Transfer.CopyOf!.ExtraStats);
+                            var alignedPlayer = new Player(alignedLayout, 10, 1680905502)
+                            {
+                                Instance = alignedMirInst,
+                                InstanceNumber = 99556,
+                                PlayerLife = 100,
+                                LeagueModule = p55League,
+                            };
+                            Program.DriveByServer(alignedPlayer, "mirage-p55b-aligned");
+                            alignedPlayer.Connection.WorldOutput.Begin(1);
+                            alignedMirInst.AddPlayer(alignedPlayer);
+                            var prevAlignedArea = GameArea.Current;
+                            GameArea.Own(alignedPlayer.Area);
+                            try
+                            {
+                                var op0CheckPkts = new List<byte[]>();
+                                var prevSink = p55Engine.PacketSink;
+                                p55Engine.PacketSink = (_, b, _) => { op0CheckPkts.Add(b); return Task.CompletedTask; };
+                                try
+                                {
+                                    await GameEvents.RunPlayerEntered(alignedPlayer);
+                                }
+                                finally
+                                {
+                                    p55Engine.PacketSink = prevSink;
+                                }
+                                Check(op0CheckPkts.Any(b => b.Length > 15
+                                    && System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(b) == InstanceRulesets.DataId
+                                    && b[2] == MirageRestoredEngine.ResolveFaridunRulesetRow()
+                                    && b[4] == MirageRestoredEngine.FaridunRulesSubIdRegion),
+                                    "P5.5b Entering 23-aligned Mirage sends S->C 0x02c9 ruleset 168 op 0 before op 2");
+                            }
+                            finally
+                            {
+                                alignedPlayer.Closed = true;
+                                GameArea.Own(prevAlignedArea);
+                            }
+
+                            // Verify MultiplexPortal 0x02bb + 0x008f ExitList (variation=256)
+                            uint multiplexHash = InstanceEntities.ObjectTypeHash(MapPortalObject.MetadataPath);
+                            uint beamHash = InstanceEntities.ObjectTypeHash(BeamEffectObject.TypePath);
+                            var mirCreates = p55MirPlayer.Area.Objects.SnapshotCreates();
+                            bool hasMultiplex = mirCreates.Any(c => c.Id == mirRun!.ReturnPortalObjectId && c.TypeHash == multiplexHash);
+                            int beamCreates = mirCreates.Count(c => c.TypeHash == beamHash);
+                            bool hasExitList008f = p55Packets.Any(p => p.Bytes.Length >= 10
+                                && System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(p.Bytes) == InstanceMapDevice.PortalsId);
+                            Check(hasMultiplex && hasExitList008f && beamCreates == 3,
+                                $"P5.5 Mirage 99555 spawns native MultiplexPortal + 0x008f ExitList + 3 ServerBeamEffect beams (beams={beamCreates})");
+
+                            // Verify native return skill 36692 via GrantedSkills + SkillBarBuilding + PortalBlocked + TravelRefusal
+                            var onSkills = GameEvents.ExtraSkills(p55MirPlayer);
+                            var onBar = new ushort[13];
+                            onBar[0] = 0x0266; onBar[1] = 100; onBar[2] = 200; onBar[3] = 300;
+                            foreach (var onBarFn in GameEvents.SkillBarBuilding.For(p55MirPlayer)) onBarFn(p55MirPlayer, onBar);
+                            bool portalBlocked = GameEvents.IsPortalBlocked(p55MirPlayer);
+                            string? refusedOtherArea = GameEvents.TravelRefusal.For(p55MirPlayer)
+                                .Select(f => f(p55MirPlayer, new PendingTransfer(55555, 0, New: true)))
+                                .FirstOrDefault(r => r is not null);
+                            string? allowedReturnArea = GameEvents.TravelRefusal.For(p55MirPlayer)
+                                .Select(f => f(p55MirPlayer, new PendingTransfer(citySquareLayout.Hash, 88555, New: false)))
+                                .FirstOrDefault(r => r is not null);
+                            Check(onSkills.Any(s => s.Id == MirageRestoredEngine.MirageReturnSkillId)
+                                && onBar[4] == MirageRestoredEngine.MirageReturnSkillId
+                                && portalBlocked
+                                && refusedOtherArea is not null
+                                && allowedReturnArea is null,
+                                "P5.5 Inside Mirage grants skill 36692 into first free keyboard slot (4), blocks town portals, and refuses foreign area travel");
+
+                            // 14d-4. Astral Chain 3-anchor break: Warden #1 -> beam break + PullChain (0x01ba);
+                            //        Warden #2 -> PullChain #2; Anchor #3 unguarded click fallback -> op 2 MIRAGE COMPLETE + Varashta freed audio + valid cache
+                            var chain = mirRun!.ChainsById.Values.Single();
+                            Check(chain.Anchors.Count == 3 && chain.Anchors.All(a => a.BeamObjectId != 0 && a.AnchorObjectId != 0 && a.WardenMonsterId != 0),
+                                "P5.5 Astral Chain has 3 Anchors, 3 Beams, and 3 Astral Wardens");
+
+                            // Break Anchor #1 by killing Warden #1
+                            p55Packets.Clear();
+                            _ = p55MirPlayer.Area.Delta.Take();
+                            var a0 = chain.Anchors[0];
+                            await p55Engine.OnMonsterKilled(new MonsterKill(
+                                p55MirPlayer,
+                                new MonsterInfo(MirageRestoredEngine.ChainWardenId, "Astral Warden", 83, MonsterRarity.Rare, a0.X, a0.Y) { ObjectId = a0.WardenMonsterId }));
+                            var deltaA0 = p55MirPlayer.Area.Delta.Take();
+                            bool beam0BrokenAnim = p55Packets.Any(p => p.Bytes.Length >= 15
+                                && System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(p.Bytes) == InstanceProtocol.AnimationUpdateId);
+                            bool beam0Removed = deltaA0.Any(r => r.Entity == a0.BeamObjectId && r.Kind == AreaDelta.Kind.Remove);
+                            bool chainPulled1 = p55Packets.Any(p => p.Bytes.Length >= 18
+                                && System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(p.Bytes) == InstanceProtocol.MoveToId);
+                            Check(a0.Broken && !chain.Broken && beam0BrokenAnim && beam0Removed && chainPulled1,
+                                $"P5.5 Killing Warden #1 plays beam break 0x01b2, removes beam 0x02bd, and physically pulls chain via 0x01ba PullChain to ({chain.CurrentX},{chain.CurrentY})");
+
+                            // Break Anchor #2 by killing Warden #2
+                            p55Packets.Clear();
+                            var a1 = chain.Anchors[1];
+                            await p55Engine.OnMonsterKilled(new MonsterKill(
+                                p55MirPlayer,
+                                new MonsterInfo(MirageRestoredEngine.ChainWardenId, "Astral Warden", 83, MonsterRarity.Rare, a1.X, a1.Y) { ObjectId = a1.WardenMonsterId }));
+                            bool chainPulled2 = p55Packets.Any(p => p.Bytes.Length >= 18
+                                && System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(p.Bytes) == InstanceProtocol.MoveToId);
+                            Check(a1.Broken && !chain.Broken && chainPulled2,
+                                $"P5.5 Killing Warden #2 triggers second 0x01ba PullChain to ({chain.CurrentX},{chain.CurrentY})");
+
+                            // Break Anchor #3 via safe click fallback (remove Warden #3 from Area.Monsters first) -> triggers op 2 MIRAGE COMPLETE + 3 visible clickable caches + chain/anchor removal!
+                            p55Packets.Clear();
+                            _ = p55MirPlayer.Area.Delta.Take();
+                            var a2 = chain.Anchors[2];
+                            p55MirPlayer.Area.Monsters.Remove(a2.WardenMonsterId);
+                            p55MirPlayer.Walk.Teleport(a2.X, a2.Y, Game.AreaTime(p55MirPlayer));
+                            bool clickedA2 = await GameEvents.AnyObjectUse(
+                                p55MirPlayer,
+                                new InstanceTransfer.UseSkillOnObject(a2.AnchorObjectId, 0x0266, 20, InstanceTransfer.InitialPressFlag),
+                                Game.AreaTime(p55MirPlayer));
+                            var completeDelta = p55MirPlayer.Area.Delta.Take();
+                            bool sawOp2Complete = p55Packets.Any(p => p.Bytes.Length == 5
+                                && System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(p.Bytes) == InstanceRulesets.DataId
+                                && p.Bytes[2] == MirageRestoredEngine.ResolveFaridunRulesetRow()
+                                && p.Bytes[4] == MirageRestoredEngine.FaridunRulesSubIdComplete);
+                            bool chainDestroyedAndRemoved =
+                                completeDelta.Any(r => r.Entity == chain.ChainObjectId && r.Bytes.Length >= 12
+                                    && System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(r.Bytes) == InstanceProtocol.DestroyObjectId)
+                                && completeDelta.Any(r => r.Entity == chain.ChainObjectId && r.Kind == AreaDelta.Kind.Remove);
+                            bool anchorsRemoved = chain.Anchors.All(a =>
+                                completeDelta.Any(r => r.Entity == a.AnchorObjectId && r.Kind == AreaDelta.Kind.Remove));
+                            var finalCaches = mirRun.CachesById.Values.ToList();
+                            var finalCacheCreates = p55MirPlayer.Area.Objects.SnapshotCreates();
+                            bool allFinalCachesAwakeAndRegistered = finalCaches.Count == 3
+                                && finalCaches.All(c => !c.Opened
+                                    && MirageRestoredEngine.IsClientRegisteredChest(c.ChestType)
+                                    && finalCacheCreates.Any(cr => cr.Id == c.ObjectId && (cr.Blob[0] & 0x02) != 0));
+                            Check(clickedA2 && a2.Broken && chain.Broken && chain.Removed && mirRun.CompletionRewarded
+                                && sawOp2Complete && chainDestroyedAndRemoved && anchorsRemoved
+                                && allFinalCachesAwakeAndRegistered
+                                && p55MirInst.ContentState.TryGetValue("bs.mirage.done", out var doneStr) && doneStr == "1"
+                                && p55SrcInst.ContentState.TryGetValue("bs.mirage.complete", out var srcCompStr) && srcCompStr == "1",
+                                "P5.5 Breaking final anchor sends op 2 (MIRAGE COMPLETE), spawns 3 awake clickable Chests.dat caches, removes chain+anchors (0x01a8+0x02bd), and marks source complete");
+
+                            // Verify clicking one of the spawned final caches opens it via 0x01bd (ChestAnimations.Open) and drops loot
+                            var firstFinalCache = finalCaches.First(c => c.IsFinalCache);
+                            _ = p55MirPlayer.Area.Delta.Take();
+                            int groundBeforeFinalCache = p55MirInst.Ground.All().Count;
+                            p55MirPlayer.Walk.Teleport(firstFinalCache.X, firstFinalCache.Y, Game.AreaTime(p55MirPlayer));
+                            bool openedFinalCache = await GameEvents.AnyObjectUse(
+                                p55MirPlayer,
+                                new InstanceTransfer.UseSkillOnObject(firstFinalCache.ObjectId, 0x0266, 21, InstanceTransfer.InitialPressFlag),
+                                Game.AreaTime(p55MirPlayer));
+                            var openFinalCacheDelta = p55MirPlayer.Area.Delta.Take();
+                            bool sawFinalCache01bd = openFinalCacheDelta.Any(r => r.Entity == firstFinalCache.ObjectId
+                                && r.Bytes.Length >= 17
+                                && System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(r.Bytes) == InstanceProtocol.ChestUpdateId
+                                && r.Bytes[12] == 1);
+                            Check(openedFinalCache && firstFinalCache.Opened && sawFinalCache01bd
+                                && p55MirInst.Ground.All().Count > groundBeforeFinalCache,
+                                "P5.5 Final Mirage cache opens on click via 0x01bd ChestAnimations.Open and drops items");
+
+                            // 14d-5. Proximity Zarokh Anomaly via AreaTick (~25 cells): far -> asleep; near -> wakes with audio + monsters + MinorCache*
+                            var zarokhWatchers = GameEvents.AreaTick.For(p55MirPlayer).Select(f => f(p55MirPlayer)).Where(w => w is not null).ToList();
+                            Check(zarokhWatchers.Count >= 1, "P5.5 AreaTick installs proximity Zarokh watcher inside Mirage");
+                            var targetAnomaly = mirRun.Anomalies[0];
+                            // Move player far from ALL anomalies first (or verify targetAnomaly stays unawakened if far)
+                            int farX = Math.Clamp(targetAnomaly.X + 80, 1, citySquareLayout.GridW - 2);
+                            int farY = Math.Clamp(targetAnomaly.Y + 80, 1, citySquareLayout.GridH - 2);
+                            p55MirPlayer.Walk.Teleport(farX, farY, Game.AreaTime(p55MirPlayer));
+                            foreach (var w in zarokhWatchers) await w!(p55MirPlayer, 0.30);
+                            Check(!targetAnomaly.Awakened, "P5.5 AreaTick does not wake Zarokh anomaly when player is >25 cells away");
+
+                            p55Packets.Clear();
+                            int cachesBeforeZarokh = mirRun.CachesById.Count;
+                            int monstersBeforeZarokh = p55MirPlayer.Area.Monsters.Count;
+                            p55MirPlayer.Walk.Teleport(targetAnomaly.X + 5, targetAnomaly.Y + 5, Game.AreaTime(p55MirPlayer));
+                            foreach (var w in zarokhWatchers) await w!(p55MirPlayer, 0.30);
+                            bool sawZarokhAudio = p55Packets.Any(p => p.Bytes.Length >= 10
+                                && System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(p.Bytes) == InstanceNpcs.TextAudioId);
+                            var newZarokhCache = mirRun.CachesById.Values.FirstOrDefault(c => !c.IsFinalCache);
+                            Check(targetAnomaly.Awakened && sawZarokhAudio
+                                && p55MirPlayer.Area.Monsters.Count > monstersBeforeZarokh
+                                && mirRun.CachesById.Count == cachesBeforeZarokh + 1
+                                && newZarokhCache is not null && MirageRestoredEngine.IsClientRegisteredChest(newZarokhCache.ChestType),
+                                $"P5.5 AreaTick proximity wakes Zarokh anomaly with 0x01c7 audio, Zarokh pack, and valid MinorCache ({newZarokhCache?.ChestType})");
+
+                            // 14d-6. Native return hotkey skill 36692 while actively walking -> ActionStarted 0x01ab + FadeTeleportPlayer outside portal hitbox with zero rubber-band
+                            p55Packets.Clear();
+                            double tRet = Game.AreaTime(p55MirPlayer);
+                            p55MirPlayer.Walk.Teleport(chain.X, chain.Y, tRet);
+                            p55MirPlayer.Walk.Order(chain.X + 40, chain.Y + 40, tRet);
+                            bool castReturn = await GameEvents.AnyObjectUse(
+                                p55MirPlayer,
+                                new InstanceTransfer.UseSkillOnObject(p55MirPlayer.Id, MirageRestoredEngine.MirageReturnSkillId, 30, InstanceTransfer.InitialPressFlag),
+                                tRet);
+                            var afterReturnPos = p55MirPlayer.Walk.Position(tRet);
+                            var afterReturnLaterPos = p55MirPlayer.Walk.Position(tRet + 1.0);
+                            double distToExitPortal = double.Hypot(afterReturnPos.X - mirRun.ReturnPortalX, afterReturnPos.Y - mirRun.ReturnPortalY);
+                            bool sawReturnStart = p55Packets.Any(p => p.Bytes.Length >= 16
+                                && System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(p.Bytes) == InstanceProtocol.ActionStartedId);
+                            Check(castReturn && sawReturnStart
+                                && citySquareLayout.WalkableFor(afterReturnPos.X, afterReturnPos.Y, 0)
+                                && distToExitPortal >= 4.0 && distToExitPortal <= 12.0
+                                && afterReturnLaterPos == afterReturnPos,
+                                $"P5.5 Return skill 36692 stops running, teleports to walkable cell outside portal hitbox (dist={distToExitPortal:0.1}), and holds position with zero rubber-band");
+
+                            // 14d-7. Closed unique loot loop: Afarud monsters -> 5 Afarud uniques; Astral/Ridan -> 5 Restored Maraketh uniques; 0x multiplier -> 0 uniques
+                            var afarudSet = new HashSet<string>(MirageRestoredEngine.AllAfarudUniqueNames, StringComparer.OrdinalIgnoreCase);
+                            var marakethSet = new HashSet<string>(MirageRestoredEngine.AllRestoredMarakethUniqueNames, StringComparer.OrdinalIgnoreCase);
+                            var afarudFound = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                            var marakethFound = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                            for (int attempt = 0; attempt < 40 && (afarudFound.Count == 0 || marakethFound.Count == 0); attempt++)
+                            {
+                                var afRoll = new DropRoll(p55MirPlayer, new MonsterInfo(MirageRestoredEngine.AfarudShieldbearerId, "Afarud Shieldbearer", 83, MonsterRarity.Rare, 100, 100));
+                                foreach (var d in GameEvents.Drops.For(p55MirPlayer)) d(afRoll);
+                                var afDrops = new List<ItemDrops.Drop>();
+                                afRoll.ApplyPlacing(afDrops);
+                                foreach (var dr in afDrops)
+                                    if (dr.Item.Rarity == ItemRarity.Unique && Game.Uniques.NameOf(dr.Item) is { } nm && afarudSet.Contains(nm))
+                                        afarudFound.Add(nm);
+
+                                var mrRoll = new DropRoll(p55MirPlayer, new MonsterInfo(MirageRestoredEngine.WildBossId, "Ridan", 83, MonsterRarity.Unique, 100, 100));
+                                foreach (var d in GameEvents.Drops.For(p55MirPlayer)) d(mrRoll);
+                                var mrDrops = new List<ItemDrops.Drop>();
+                                mrRoll.ApplyPlacing(mrDrops);
+                                foreach (var dr in mrDrops)
+                                    if (dr.Item.Rarity == ItemRarity.Unique && Game.Uniques.NameOf(dr.Item) is { } nm && marakethSet.Contains(nm))
+                                        marakethFound.Add(nm);
+                            }
+                            Check(afarudFound.Count >= 1 && marakethFound.Count >= 1,
+                                $"P5.5 Closed unique loop drops Afarud ({string.Join(",", afarudFound)}) and Restored Maraketh ({string.Join(",", marakethFound)}) uniques");
+
+                            // 14d-8. MultiplexPortal exit with expired source map (AreaInstances.Gone == true) -> Game.ExpiredMapFallbackTransfer
+                            p55ForceSourceGone = true;
+                            p55Clock += 3000;
+                            p55MirPlayer.Walk.Teleport(mirRun.ReturnPortalX, mirRun.ReturnPortalY, Game.AreaTime(p55MirPlayer));
+                            bool exitedExpired = await GameEvents.AnyObjectUse(
+                                p55MirPlayer,
+                                new InstanceTransfer.UseSkillOnObject(mirRun.ReturnPortalObjectId, 0x0266, 35, InstanceTransfer.InitialPressFlag),
+                                Game.AreaTime(p55MirPlayer));
+                            Check(exitedExpired && p55MirPlayer.LeavingArea
+                                && p55MirPlayer.PendingTransfer is { } fallbackTransfer
+                                && fallbackTransfer.Instance != 88555,
+                                "P5.5 MultiplexPortal detects expired source map via AreaInstances.Gone and falls back cleanly via ExpiredMapFallbackTransfer");
+                        }
+                        finally
+                        {
+                            p55MirPlayer.Closed = true;
+                        }
+
+                        // 14f. P5.5b Live-Test Bug Regression Suite:
+                        // (1) Real existing-instance transfers under async FrameSyncContext (exit MultiplexPortal to live source,
+                        //     Mirage re-entry after death when live vs Gone), per-player 1500ms debounce on both portals,
+                        //     and zero false Varashta "The Astral Chain is broken." line before completion (plays once AFTER completion).
+                        // (2) Skill 36692 under async FrameSyncContext while running -> zero rubber-band.
+                        // (3) Clearance >= 3 cells on obstacle-heavy City Square layout (statues/walls).
+                        {
+                            var bSrcInst = new InstanceState();
+                            bSrcInst.AreaStats(() => new Dictionary<uint, int> { [Stat.MapItemDropQuantityPlusPct] = 20 });
+                            var bLead = new Player(citySquareLayout, 10, 1680905577)
+                            {
+                                Instance = bSrcInst,
+                                InstanceNumber = 77551,
+                                PlayerLife = 100,
+                                LeagueModule = p55League,
+                            };
+                            Program.DriveByServer(bLead, "mirage-p55b-src");
+                            bLead.Character.Id = Guid.NewGuid();
+                            bLead.Character.Name = "P55bRunner";
+                            bLead.Connection.WorldOutput.Begin(1);
+                            bSrcInst.AddPlayer(bLead);
+                            GameArea.Own(bLead.Area);
+
+                            bool bForceGone = false;
+                            int asyncGoneChecks = 0;
+                            long bClock = 500_000;
+                            var bPackets = new List<(byte[] Bytes, string? Log)>();
+                            var bTells = new List<string>();
+                            using var bEngine = new MirageRestoredEngine(state, _ => { })
+                            {
+                                PacketSink = (_, bytes, log) => { bPackets.Add((bytes, log)); return Task.CompletedTask; },
+                                TellSink = (_, msg) => { bTells.Add(msg); return Task.CompletedTask; },
+                                ClockMs = () => bClock,
+                                InstanceGoneCheck = async (_, _, _) =>
+                                {
+                                    asyncGoneChecks++;
+                                    await Task.Delay(5).ConfigureAwait(false);
+                                    return bForceGone;
+                                },
+                            };
+                            bEngine.Register("studio-check-mirage-p55b");
+                            var bLeague = new LeagueRuntime(
+                                new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+                                new HashSet<string> { "studio-check-mirage-p55b" });
+                            bLead.LeagueModule = bLeague;
+
+                            try
+                            {
+                                _ = GameEvents.AreaRulesets(bLead);
+                                await GameEvents.RunAreaPopulated(new AreaPopulated(bLead, 83, 1680905577, []));
+                                Check(bEngine.TryGetSourceState(bSrcInst, out var bSrcSt) && bSrcSt is { Spawned: true },
+                                    "P5.5b Source encounter spawned for transfer & Varashta regression");
+
+                                // Free Djinn by killing Rotheld Wardens -> initiator MUST stay activated=0 (NEVER activated=3!)
+                                _ = bLead.Area.Delta.Take();
+                                foreach (uint gid in bSrcSt!.GuardWardenIds.ToList())
+                                {
+                                    await bEngine.OnMonsterKilled(new MonsterKill(
+                                        bLead,
+                                        new MonsterInfo(MirageRestoredEngine.InitiatorWardenId, "Rotheld Warden", 83, MonsterRarity.Rare, bSrcSt.InitiatorX, bSrcSt.InitiatorY) { ObjectId = gid }));
+                                }
+                                var freeDelta = bLead.Area.Delta.Take();
+                                bool freeInitStillZero = freeDelta.Any(r => r.Entity == bSrcSt.InitiatorObjectId
+                                    && r.Log is not null && r.Log.Contains("activated=0", StringComparison.Ordinal))
+                                    && !freeDelta.Any(r => r.Entity == bSrcSt.InitiatorObjectId
+                                        && r.Log is not null && r.Log.Contains("activated=3", StringComparison.Ordinal));
+                                Check(freeInitStillZero,
+                                    "P5.5b Freeing Djinn sets initiator activated=0, warlock=4 (never prematurely activated=3)");
+
+                                // Choose Wish -> initiator transitions to activated=1 (STILL NEVER activated=3!)
+                                _ = bLead.Area.Delta.Take();
+                                bool bWishOk = await GameEvents.RunRulesetAction(bLead, MirageRestoredEngine.ResolveFaridunRulesetRow(), new byte[] { 0x00, 0x00 });
+                                var wishDelta = bLead.Area.Delta.Take();
+                                bool wishInitIsOne = wishDelta.Any(r => r.Entity == bSrcSt.InitiatorObjectId
+                                    && r.Log is not null && r.Log.Contains("activated=1", StringComparison.Ordinal))
+                                    && !wishDelta.Any(r => r.Entity == bSrcSt.InitiatorObjectId
+                                        && r.Log is not null && r.Log.Contains("activated=3", StringComparison.Ordinal));
+                                Check(bWishOk && wishInitIsOne,
+                                    "P5.5b Selecting Wish sets initiator activated=1, warlock=4 (never activated=3 before chain break)");
+
+                                // First entry into Mirage -> creates copy 99771
+                                bLead.Walk.Teleport(bSrcSt.PortalX, bSrcSt.PortalY, Game.AreaTime(bLead));
+                                bool bFirstEnter = await GameEvents.AnyObjectUse(
+                                    bLead,
+                                    new InstanceTransfer.UseSkillOnObject(bSrcSt.PortalObjectId, 0x0266, 1, InstanceTransfer.InitialPressFlag),
+                                    Game.AreaTime(bLead));
+                                var bFirstTx = bLead.PendingTransfer;
+                                Check(bFirstEnter && bFirstTx is { New: true, CopyOf: not null },
+                                    "P5.5b First click on ENTER MIRAGE starts CopyOf transfer");
+                                var bCreateResp = new ControlResponse { Ok = true, Instance = 99771 };
+                                bFirstTx!.Done?.Invoke(bCreateResp);
+                                foreach (var onRes in GameEvents.TransferResolved.For(bLead))
+                                    await onRes(bLead, bFirstTx, bCreateResp);
+
+                                // Simulate death inside Mirage -> player returns from Hideout to Source map BEFORE chain is broken!
+                                var bReturningPlayer = new Player(citySquareLayout, 10, 1680905577)
+                                {
+                                    Instance = bSrcInst,
+                                    InstanceNumber = 77551,
+                                    PlayerLife = 100,
+                                    LeagueModule = bLeague,
+                                };
+                                Program.DriveByServer(bReturningPlayer, "mirage-p55b-return-pre");
+                                bReturningPlayer.Character.Id = bLead.Character.Id;
+                                bReturningPlayer.Character.Name = bLead.Character.Name;
+                                bReturningPlayer.Connection.WorldOutput.Begin(1);
+                                bSrcInst.AddPlayer(bReturningPlayer);
+                                GameArea.Own(bReturningPlayer.Area);
+
+                                bPackets.Clear();
+                                _ = bReturningPlayer.Area.Delta.Take();
+                                await GameEvents.RunPlayerEntered(bReturningPlayer);
+                                var preReentryDelta = bReturningPlayer.Area.Delta.Take();
+                                ushort freedAudioRow = MirageRestoredEngine.ResolveTextAudioRow(MirageRestoredEngine.AudioVarashtaDjinnFreedId)!.Value;
+                                bool falseFreedAudio = bPackets.Any(p => p.Bytes.Length >= 16
+                                    && System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(p.Bytes) == InstanceNpcs.TextAudioId
+                                    && System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(p.Bytes.AsSpan(14)) == freedAudioRow);
+                                bool falseEmergeReplay = bPackets.Any(p => p.Log is not null
+                                    && p.Log.Contains("Varashta emerge=", StringComparison.Ordinal));
+                                bool falseActivated3 = preReentryDelta.Any(r => r.Entity == bSrcSt.InitiatorObjectId
+                                    && r.Log is not null && r.Log.Contains("activated=3", StringComparison.Ordinal));
+                                Check(!falseFreedAudio && !falseEmergeReplay && !falseActivated3,
+                                    "P5.5b Re-entering source map before chain break emits ZERO 'The Astral Chain is broken.' audio, ZERO emerge replay, and ZERO activated=3");
+
+                                // Re-enter LIVE Mirage (99771) under strict async SynchronizationContext + verify 1500ms debounce on ENTER MIRAGE!
+                                var srcSyncCtx = new StrictAreaFrameSyncContext(bReturningPlayer.Area);
+                                var prevSyncCtx = SynchronizationContext.Current;
+                                SynchronizationContext.SetSynchronizationContext(srcSyncCtx);
+                                try
+                                {
+                                    bForceGone = false;
+                                    bTells.Clear();
+                                    bReturningPlayer.Walk.Teleport(bSrcSt.PortalX, bSrcSt.PortalY, Game.AreaTime(bReturningPlayer));
+                                    await srcSyncCtx.RunAsync(() => GameEvents.AnyObjectUse(
+                                        bReturningPlayer,
+                                        new InstanceTransfer.UseSkillOnObject(bSrcSt.PortalObjectId, 0x0266, 2, InstanceTransfer.InitialPressFlag),
+                                        Game.AreaTime(bReturningPlayer)));
+                                    Check(bReturningPlayer.PendingTransfer is { New: false, Instance: 99771, LoadingScreen: MirageRestoredEngine.MirageLoadingScreen }
+                                        && srcSyncCtx.PostCount > 0 && asyncGoneChecks >= 1,
+                                        $"P5.5b Re-entering live Mirage 99771 stays on AreaFrame SyncContext across async IsInstanceGoneAsync (posts={srcSyncCtx.PostCount})");
+
+                                    // Rapid second click on ENTER MIRAGE within 1500ms -> debounced silently (0 extra tells, 0 new transfer)
+                                    bReturningPlayer.PendingTransfer = null;
+                                    bReturningPlayer.LeavingArea = false;
+                                    bClock += 500;
+                                    int tellsBeforeDebounce = bTells.Count;
+                                    await srcSyncCtx.RunAsync(() => GameEvents.AnyObjectUse(
+                                        bReturningPlayer,
+                                        new InstanceTransfer.UseSkillOnObject(bSrcSt.PortalObjectId, 0x0266, 3, InstanceTransfer.InitialPressFlag),
+                                        Game.AreaTime(bReturningPlayer)));
+                                    Check(bReturningPlayer.PendingTransfer is null && bTells.Count == tellsBeforeDebounce,
+                                        "P5.5b ENTER MIRAGE click within 1500ms is cleanly debounced with 0 spam or duplicate transfer");
+
+                                    // After 1500ms cooldown with Mirage instance GONE -> clears stale 99771 and recreates a fresh CopyOf Mirage!
+                                    bForceGone = true;
+                                    bClock += 1600;
+                                    await srcSyncCtx.RunAsync(() => GameEvents.AnyObjectUse(
+                                        bReturningPlayer,
+                                        new InstanceTransfer.UseSkillOnObject(bSrcSt.PortalObjectId, 0x0266, 4, InstanceTransfer.InitialPressFlag),
+                                        Game.AreaTime(bReturningPlayer)));
+                                    Check(bReturningPlayer.PendingTransfer is { New: true, CopyOf: not null }
+                                        && bSrcSt.MirageInstanceNumber == 0
+                                        && !bSrcInst.ContentState.ContainsKey("bs.mirage.instance"),
+                                        "P5.5b Re-entering GONE Mirage clears stale instance state and recreates a fresh Mirage copy without hanging");
+                                    var bRecreateResp = new ControlResponse { Ok = true, Instance = 99772 };
+                                    bReturningPlayer.PendingTransfer!.Done?.Invoke(bRecreateResp);
+                                    foreach (var onRes in GameEvents.TransferResolved.For(bReturningPlayer))
+                                        await onRes(bReturningPlayer, bReturningPlayer.PendingTransfer!, bRecreateResp);
+                                }
+                                finally
+                                {
+                                    SynchronizationContext.SetSynchronizationContext(prevSyncCtx);
+                                    bReturningPlayer.Closed = true;
+                                }
+
+                                // Inside recreated Mirage 99772: test exit MultiplexPortal to LIVE source map under async FrameSyncContext + 1500ms exit debounce + completion -> post-completion Varashta line ONCE!
+                                var bMirInst = new InstanceState();
+                                bMirInst.CopyAreaFrom(bSrcInst, bFirstTx.CopyOf!.ExtraStats);
+                                var bMirPlayer = new Player(citySquareLayout, 10, 1680905577)
+                                {
+                                    Instance = bMirInst,
+                                    InstanceNumber = 99772,
+                                    PlayerLife = 100,
+                                    LeagueModule = bLeague,
+                                };
+                                Program.DriveByServer(bMirPlayer, "mirage-p55b-realm");
+                                bMirPlayer.Character.Id = bLead.Character.Id;
+                                bMirPlayer.Character.Name = bLead.Character.Name;
+                                bMirPlayer.Connection.WorldOutput.Begin(1);
+                                bMirInst.AddPlayer(bMirPlayer);
+                                GameArea.Own(bMirPlayer.Area);
+
+                                try
+                                {
+                                    await GameEvents.RunAreaPopulated(new AreaPopulated(bMirPlayer, 83, 1680905577, []));
+                                    await GameEvents.RunPlayerEntered(bMirPlayer);
+                                    Check(bEngine.TryGetMirageRun(bMirInst, out var bMirRun) && bMirRun is not null,
+                                        "P5.5b Recreated Mirage 99772 populated for exit portal & completion test");
+
+                                    var mirSyncCtx = new StrictAreaFrameSyncContext(bMirPlayer.Area);
+                                    var prevMirCtx = SynchronizationContext.Current;
+                                    SynchronizationContext.SetSynchronizationContext(mirSyncCtx);
+                                    try
+                                    {
+                                        // Exit MultiplexPortal to LIVE source map (77551) across async IsInstanceGoneAsync
+                                        bForceGone = false;
+                                        bTells.Clear();
+                                        bClock += 2000;
+                                        bMirPlayer.Walk.Teleport(bMirRun!.ReturnPortalX, bMirRun.ReturnPortalY, Game.AreaTime(bMirPlayer));
+                                        await mirSyncCtx.RunAsync(() => GameEvents.AnyObjectUse(
+                                            bMirPlayer,
+                                            new InstanceTransfer.UseSkillOnObject(bMirRun.ReturnPortalObjectId, 0x0266, 10, InstanceTransfer.InitialPressFlag),
+                                            Game.AreaTime(bMirPlayer)));
+                                        Check(bMirPlayer.PendingTransfer is { New: false, Instance: 77551, AtSpawn: false, ArriveAt: { } retCell }
+                                            && retCell == (bMirRun.ReturnX, bMirRun.ReturnY)
+                                            && citySquareLayout.WalkableFor(retCell.X, retCell.Y, 0)
+                                            && mirSyncCtx.PostCount > 0,
+                                            $"P5.5b Exit MultiplexPortal returns to LIVE source map 77551 at walkable ({bMirRun.ReturnX},{bMirRun.ReturnY}) on AreaFrame SyncContext");
+
+                                        // Rapid second click on exit MultiplexPortal within 1500ms -> debounced silently
+                                        bMirPlayer.PendingTransfer = null;
+                                        bMirPlayer.LeavingArea = false;
+                                        bClock += 400;
+                                        int exitTellsBefore = bTells.Count;
+                                        await mirSyncCtx.RunAsync(() => GameEvents.AnyObjectUse(
+                                            bMirPlayer,
+                                            new InstanceTransfer.UseSkillOnObject(bMirRun.ReturnPortalObjectId, 0x0266, 11, InstanceTransfer.InitialPressFlag),
+                                            Game.AreaTime(bMirPlayer)));
+                                        Check(bMirPlayer.PendingTransfer is null && bTells.Count == exitTellsBefore,
+                                            "P5.5b Exit MultiplexPortal click within 1500ms is cleanly debounced with 0 spam");
+
+                                        // Complete the Astral Chain in Mirage 99772 -> marks source instance complete
+                                        var bChain = bMirRun.ChainsById.Values.Single();
+                                        foreach (var anch in bChain.Anchors)
+                                        {
+                                            await bEngine.OnMonsterKilled(new MonsterKill(
+                                                bMirPlayer,
+                                                new MonsterInfo(MirageRestoredEngine.ChainWardenId, "Astral Warden", 83, MonsterRarity.Rare, anch.X, anch.Y) { ObjectId = anch.WardenMonsterId }));
+                                        }
+                                        Check(bChain.Broken && bChain.Removed && bSrcSt.MirageCompleted,
+                                            "P5.5b Completing Astral Chain marks source encounter MirageCompleted=true");
+                                    }
+                                    finally
+                                    {
+                                        SynchronizationContext.SetSynchronizationContext(prevMirCtx);
+                                    }
+                                }
+                                finally
+                                {
+                                    bMirPlayer.Closed = true;
+                                }
+
+                                // Re-enter source map AFTER Mirage completion -> Varashta speaks "The Astral Chain is broken." ONCE and initiator transitions to activated=3
+                                var bPostPlayer1 = new Player(citySquareLayout, 10, 1680905577)
+                                {
+                                    Instance = bSrcInst,
+                                    InstanceNumber = 77551,
+                                    PlayerLife = 100,
+                                    LeagueModule = bLeague,
+                                };
+                                Program.DriveByServer(bPostPlayer1, "mirage-p55b-return-post1");
+                                bPostPlayer1.Character.Id = bLead.Character.Id;
+                                bPostPlayer1.Character.Name = bLead.Character.Name;
+                                bPostPlayer1.Connection.WorldOutput.Begin(1);
+                                bSrcInst.AddPlayer(bPostPlayer1);
+                                GameArea.Own(bPostPlayer1.Area);
+
+                                bPackets.Clear();
+                                _ = bPostPlayer1.Area.Delta.Take();
+                                await GameEvents.RunPlayerEntered(bPostPlayer1);
+                                var postDelta1 = bPostPlayer1.Area.Delta.Take();
+                                bool postFreedAudio1 = bPackets.Any(p => p.Bytes.Length >= 16
+                                    && System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(p.Bytes) == InstanceNpcs.TextAudioId
+                                    && System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(p.Bytes.AsSpan(14)) == freedAudioRow);
+                                bool postActivated3 = postDelta1.Any(r => r.Entity == bSrcSt.InitiatorObjectId
+                                    && r.Log is not null && r.Log.Contains("activated=3", StringComparison.Ordinal));
+                                Check(postFreedAudio1 && postActivated3 && bSrcSt.ChainBrokenTold,
+                                    "P5.5b Re-entering source map AFTER Mirage completion sets activated=3 and plays Varashta 'The Astral Chain is broken.' once");
+                                bPostPlayer1.Closed = true;
+
+                                // Re-entering source map a SECOND time after completion must NOT replay the voice line
+                                var bPostPlayer2 = new Player(citySquareLayout, 10, 1680905577)
+                                {
+                                    Instance = bSrcInst,
+                                    InstanceNumber = 77551,
+                                    PlayerLife = 100,
+                                    LeagueModule = bLeague,
+                                };
+                                Program.DriveByServer(bPostPlayer2, "mirage-p55b-return-post2");
+                                bPostPlayer2.Character.Id = bLead.Character.Id;
+                                bPostPlayer2.Character.Name = bLead.Character.Name;
+                                bPostPlayer2.Connection.WorldOutput.Begin(1);
+                                bSrcInst.AddPlayer(bPostPlayer2);
+                                GameArea.Own(bPostPlayer2.Area);
+
+                                bPackets.Clear();
+                                await GameEvents.RunPlayerEntered(bPostPlayer2);
+                                bool postFreedAudio2 = bPackets.Any(p => p.Bytes.Length >= 16
+                                    && System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(p.Bytes) == InstanceNpcs.TextAudioId
+                                    && System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(p.Bytes.AsSpan(14)) == freedAudioRow);
+                                Check(!postFreedAudio2,
+                                    "P5.5b Second source map re-entry after completion does NOT replay Varashta chain-broken audio");
+                                bPostPlayer2.Closed = true;
+
+                                // Clearance >= 3 cells check on a synthetic City-Square-like map with walls and statue plinths
+                                var obstacleLayout = new AreaLayout(
+                                    999, "MapWorldsCitySquare", 160, 160, 20, 20,
+                                    (x, y) =>
+                                    {
+                                        if (x < 6 || y < 6 || x >= 154 || y >= 154) return false;
+                                        // Dense statue plinth grid in upper-left quadrant (leaves only narrow 2-cell lanes)
+                                        if (x < 85 && y < 85 && (x % 6 is 0 or 1) && (y % 6 is 0 or 1)) return false;
+                                        return true;
+                                    },
+                                    []);
+                                var obsReach = MirageRestoredEngine.ComputeReachable(obstacleLayout, (20, 20));
+                                var obsSpot = MirageRestoredEngine.PickMainMapSpot(obstacleLayout, null, [], new Random(42), preferNearSpawn: true, reach: obsReach);
+                                Check(obsSpot is { } sp
+                                    && MirageRestoredEngine.HasWalkableNeighborhood(obstacleLayout, obsReach, sp.X, sp.Y, 3),
+                                    $"P5.5b PickMainMapSpot enforces >=3-cell walkable clearance away from walls/statues ({obsSpot})");
+                                if (obsSpot is { } initCell)
+                                {
+                                    var vCell = MirageRestoredEngine.FindSpacedMainMapCell(
+                                        obstacleLayout, initCell.X, initCell.Y,
+                                        MirageRestoredEngine.EncounterEntityMinSpacing, MirageRestoredEngine.EncounterEntityMaxSpacing,
+                                        [initCell], MirageRestoredEngine.EncounterEntityMinSpacing, obsReach, 0, minClearanceRadius: 4);
+                                    var pCell = MirageRestoredEngine.FindSpacedMainMapCell(
+                                        obstacleLayout, vCell.X, vCell.Y,
+                                        MirageRestoredEngine.EncounterEntityMinSpacing, MirageRestoredEngine.EncounterEntityMaxSpacing,
+                                        [initCell, vCell], MirageRestoredEngine.EncounterEntityMinSpacing, obsReach, 90, minClearanceRadius: 4);
+                                    Check(MirageRestoredEngine.HasWalkableNeighborhood(obstacleLayout, obsReach, vCell.X, vCell.Y, 3)
+                                        && MirageRestoredEngine.HasWalkableNeighborhood(obstacleLayout, obsReach, pCell.X, pCell.Y, 3),
+                                        $"P5.5b Varashta ({vCell.X},{vCell.Y}) and ENTER MIRAGE portal ({pCell.X},{pCell.Y}) keep >=3-cell walkable clearance");
+                                }
+                            }
+                            finally
+                            {
+                                bEngine.Dispose();
+                                bLead.Closed = true;
+                                GameArea.Own(p55Player1.Area);
+                            }
+                        }
+
+                        // 14e. Clean double Dispose() unsubscribes all 5 new hooks with 0 leaks
+                        p55Engine.Dispose();
+                        p55Engine.Dispose();
+                        Check(!p55Engine.IsRegistered, "P5.5 MirageRestoredEngine Dispose() is idempotent");
+                        var postSkills = GameEvents.ExtraSkills(neutralPlayer);
+                        var postBar = new ushort[13];
+                        foreach (var onBar in GameEvents.SkillBarBuilding.For(neutralPlayer)) onBar(neutralPlayer, postBar);
+                        Check(!postSkills.Any(s => s.Id == MirageRestoredEngine.MirageReturnSkillId)
+                            && postBar.All(id => id == 0)
+                            && !GameEvents.IsPortalBlocked(neutralPlayer)
+                            && GameEvents.TravelRefusal.For(neutralPlayer)
+                                .Select(f => f(neutralPlayer, new PendingTransfer(55555, 0, New: true)))
+                                .FirstOrDefault(r => r is not null) is null
+                            && !GameEvents.AreaTick.For(neutralPlayer).Select(f => f(neutralPlayer)).Any(w => w is not null),
+                            "P5.5 Dispose() cleanly unsubscribes GrantedSkills, SkillBarBuilding, PortalBlocked, TravelRefusal, and AreaTick");
+                    }
+                    finally
+                    {
+                        p55Engine.Dispose();
+                        p55Player1.Closed = true;
+                        p55Player2.Closed = true;
+                        GameArea.Own(prevP55Area);
+                    }
+                }
             }
         }
         finally
         {
             engine.Dispose();
             state.SetMirageRestoredConfig(prevCfg);
+            mirageLifetime.Stop();
+            Game.CombatLifetime = prevMirageLifetime;
+            Program.SetGameLogic(prevMirageLogic!);
         }
     }
 
@@ -33411,6 +34516,56 @@ internal static class StudioChecks
             Check(unspec is not null && unspec.KillingBlow.SourceKind == "untracked",
                 "v0.11.0 DeathCause.Unspecified preserves existing untracked lethal damage fallback");
 
+            // P5.5b DeathRecap regression: verify exact DeathCause enum ordinal mapping (0..11) + normal Afarud Shieldbearer & Bloodbearer kills
+            // never misclassify as LinkedTargetDied ("Смерть связанной цели" / "Потеря ссылки") and report real non-zero window damage.
+            Check((int)DeathCause.Unspecified == 0
+                && (int)DeathCause.ExpiredOffering == 1
+                && (int)DeathCause.LinkedTargetDied == 2
+                && (int)DeathCause.ObaCorruption == 11
+                && DeathRecapService.ResolveDeathCauseLabel(DeathCause.LinkedTargetDied) == ("Linked Target Died", "Смерть связанной цели"),
+                "P5.5b DeathCause enum ordinals (0..11) and LinkedTargetDied RU/EN labels match core ff78341afe");
+
+            var afarudShield = new SpawnedMonster("Afarud Shieldbearer", new GameServer.Core.World.PlayerWalk(10, 10, 2), 10, 2, 50000)
+            {
+                ObjectId = 99001,
+                Level = 83,
+                Rarity = MonsterRarity.Normal,
+            };
+            var afarudBlood = new SpawnedMonster("Afarud Bloodbearer", new GameServer.Core.World.PlayerWalk(12, 12, 2), 12, 2, 50000)
+            {
+                ObjectId = 99002,
+                Level = 83,
+                Rarity = MonsterRarity.Normal,
+            };
+            foreach (var (attacker, causeUnderTest, deathIdx, dmg1, dmg2) in new[]
+            {
+                (afarudShield, DeathCause.Unspecified, 101, 2100, 2400),
+                (afarudBlood, DeathCause.LinkedTargetDied, 102, 1800, 2700),
+            })
+            {
+                double tHit = 300.0 + deathIdx * 2.0;
+                drPlayer.PlayerLife = 4000;
+                var pkt1 = GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Physical, dmg1, dmg1);
+                drPlayer.PlayerLife = (uint)Math.Max(1, 4000 - dmg1);
+                drSvc.OnMonsterHitTaken(new MonsterHitTaken(drPlayer, attacker.ObjectId, attacker, pkt1, pkt1, dmg1, false, tHit));
+
+                var pkt2 = GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Physical, dmg2, dmg2);
+                drPlayer.PlayerLife = 0;
+                drSvc.OnMonsterHitTaken(new MonsterHitTaken(drPlayer, attacker.ObjectId, attacker, pkt2, pkt2, dmg2, false, tHit + 0.25));
+
+                await drSvc.OnPlayerDeath(new PlayerDiedContext(drPlayer, 0, deathIdx, false, 17364879) { Cause = causeUnderTest });
+                var entry = drSvc.QueryAdmin().Entries.FirstOrDefault();
+                string summaryRu = DeathRecapService.FormatPersonalChatSummary(entry, 17364879, "ru");
+                Check(entry is not null
+                    && entry.KillingBlow.SourceKind == "monster"
+                    && entry.KillingBlow.Name == attacker.Label
+                    && entry.TotalDamageTaken == dmg1 + dmg2
+                    && summaryRu.Contains($"Последний удар — {attacker.Label} · Урон за окно {dmg1 + dmg2} · Потеря опыта 17364879", StringComparison.Ordinal)
+                    && !summaryRu.Contains("Смерть связанной цели", StringComparison.Ordinal)
+                    && !summaryRu.Contains("Потеря ссылки", StringComparison.Ordinal),
+                    $"P5.5b Normal lethal kill by {attacker.Label} (cause={causeUnderTest}) records monster hit & window damage {dmg1 + dmg2}, never LinkedTargetDied");
+            }
+
             // Reflected ailments (Ignite / Bleed / Poison) live capture + labels + RU/EN chat formatting.
             Check(DeathRecapService.ResolveDotSourceLabel(GameServer.Core.World.DamageType.Fire, ignite: true, bleeding: false, 0, [], igniteReflected: true)
                 == "Reflected Ignite (Fire DoT)", "v0.11.0 reflected ignite label");
@@ -33479,6 +34634,47 @@ internal static class StudioChecks
         Check(GameEvents.FirstInventoryRefusal(mapDevPlayer, PlayerInventories.MapDevice, baryaItem) is null,
             "v0.11.0 BlightedMapRules.PlacementRefusal does not block The Black Barya in MapDevice");
         PlayerInventories.Forget("V011BaryaTester");
+    }
+
+    sealed class StrictAreaFrameSyncContext(GameArea area) : SynchronizationContext
+    {
+        readonly System.Collections.Concurrent.BlockingCollection<(SendOrPostCallback Callback, object? State)> _queue = [];
+        int _postCount;
+        public int PostCount => Volatile.Read(ref _postCount);
+
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            Interlocked.Increment(ref _postCount);
+            _queue.Add((d, state));
+        }
+
+        public async Task RunAsync(Func<Task> body)
+        {
+            var prevArea = GameArea.Current;
+            GameArea.Own(area);
+            try
+            {
+                Task task = body();
+                while (!task.IsCompleted)
+                {
+                    if (_queue.TryTake(out var work, 5))
+                    {
+                        GameArea.Own(area);
+                        work.Callback(work.State);
+                    }
+                }
+                while (_queue.TryTake(out var remaining))
+                {
+                    GameArea.Own(area);
+                    remaining.Callback(remaining.State);
+                }
+                await task;
+            }
+            finally
+            {
+                GameArea.Own(prevArea);
+            }
+        }
     }
 
     sealed class FixedIntRandom(int value) : Random

@@ -34,6 +34,14 @@ public sealed record MirageRestoredConfig
     public const int MinGemLevelLimit = 1;
     public const int MaxGemLevelLimit = 20;
 
+    public const int DefaultZarokhAnomaliesCount = 8;
+    public const int MinZarokhAnomaliesCount = 0;
+    public const int MaxZarokhAnomaliesCount = 30;
+
+    public const double DefaultZarokhCacheChancePct = 50.0;
+
+    public const double DefaultAfarudUniqueDropMultiplier = 1.0;
+
     public static readonly MirageRestoredConfig Default = new();
 
     [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
@@ -84,6 +92,15 @@ public sealed record MirageRestoredConfig
     [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public int MinGemLevelForWishCoin { get; init; } = DefaultMinGemLevelForWishCoin;
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public int ZarokhAnomaliesCount { get; init; } = DefaultZarokhAnomaliesCount;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public double ZarokhCacheChancePct { get; init; } = DefaultZarokhCacheChancePct;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public double AfarudUniqueDropMultiplier { get; init; } = DefaultAfarudUniqueDropMultiplier;
+
     [JsonIgnore]
     public bool HasGameplayEffect => Enabled;
 
@@ -104,7 +121,10 @@ public sealed record MirageRestoredConfig
         && Math.Abs(HarvestSeedDropMultiplier - DefaultDropMultiplier) < 1e-6
         && Math.Abs(AstrolabeDropMultiplier - DefaultDropMultiplier) < 1e-6
         && EnableWishCoins
-        && MinGemLevelForWishCoin == DefaultMinGemLevelForWishCoin;
+        && MinGemLevelForWishCoin == DefaultMinGemLevelForWishCoin
+        && ZarokhAnomaliesCount == DefaultZarokhAnomaliesCount
+        && Math.Abs(ZarokhCacheChancePct - DefaultZarokhCacheChancePct) < 1e-6
+        && Math.Abs(AfarudUniqueDropMultiplier - DefaultAfarudUniqueDropMultiplier) < 1e-6;
 
     static double CleanDouble(double value, double fallback, double min, double max) =>
         double.IsFinite(value)
@@ -132,6 +152,9 @@ public sealed record MirageRestoredConfig
             AstrolabeDropMultiplier = CleanDouble(cfg.AstrolabeDropMultiplier, DefaultDropMultiplier, MinDropMultiplier, MaxDropMultiplier),
             EnableWishCoins = cfg.EnableWishCoins,
             MinGemLevelForWishCoin = Math.Clamp(cfg.MinGemLevelForWishCoin, MinGemLevelLimit, MaxGemLevelLimit),
+            ZarokhAnomaliesCount = Math.Clamp(cfg.ZarokhAnomaliesCount, MinZarokhAnomaliesCount, MaxZarokhAnomaliesCount),
+            ZarokhCacheChancePct = CleanDouble(cfg.ZarokhCacheChancePct, DefaultZarokhCacheChancePct, MinChancePct, MaxChancePct),
+            AfarudUniqueDropMultiplier = CleanDouble(cfg.AfarudUniqueDropMultiplier, DefaultAfarudUniqueDropMultiplier, MinDropMultiplier, MaxDropMultiplier),
         };
     }
 }

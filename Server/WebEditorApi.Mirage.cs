@@ -46,6 +46,9 @@ public sealed partial class WebEditorServer
                 VarashtaAvailable = varashtaAvailable,
                 EssenceDesolationSupported = essenceSupported,
                 EssenceDesolationRetired = essenceRetired,
+                MirageEnvironmentRow = MirageRestoredEngine.ResolveMirageEnvironmentRow(),
+                AstralChainBeamRow = MirageRestoredEngine.ResolveAstralChainBeamRow(),
+                ReturnSkillAvailable = MirageRestoredEngine.IsClientRegisteredGrantedEffect(MirageRestoredEngine.MirageReturnEffectId),
                 EngineActive = _mirageRestored?.IsRegistered ?? false,
             },
         };

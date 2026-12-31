@@ -2099,8 +2099,11 @@ const leaguesHubMirrors = (() => {
         mkNum('minAreaLevel', mt.minAreaLevel || 'Min map area level', 1, 100, 1),
         mkNum('wishChoicesCount', mt.wishChoicesCount || 'Wish choices (1-5)', 1, 5, 1),
         mkNum('astralChainCount', mt.astralChainCount || 'Astral chains (1-3)', 1, 3, 1),
+        mkNum('zarokhAnomaliesCount', mt.zarokhAnomaliesCount || 'Zarokh anomalies (0-30)', 0, 30, 1),
+        mkNum('zarokhCacheChancePct', mt.zarokhCacheChancePct || 'Zarokh cache chance, %', 0, 100, 5),
         mkNum('blackBaryaDropChancePct', mt.blackBaryaChance || 'The Black Barya chance, %', 0, 100, 1),
-        mkNum('rewardMultiplier', mt.rewardMultiplier || 'Reward multiplier (x)', 0.1, 10, 0.1)
+        mkNum('rewardMultiplier', mt.rewardMultiplier || 'Reward multiplier (x)', 0.1, 10, 0.1),
+        mkNum('afarudUniqueDropMultiplier', mt.afarudUniqueMult || 'Afarud/Maraketh uniques (x)', 0, 10, 0.1)
       );
 
       card.append(head, sub, toggles, grid);

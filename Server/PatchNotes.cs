@@ -573,12 +573,13 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             string spawnChanceText = mr.GuaranteeOnMaps
                 ? L("100% (гарантия)", "100% (guaranteed)")
                 : $"{Number(mr.BaseChancePct)}%";
-            var spawnParts = new List<string>(6)
+            var spawnParts = new List<string>(8)
             {
                 L($"шанс на картах: {spawnChanceText}", $"map spawn chance: {spawnChanceText}"),
                 L($"мин. ур.: {mr.MinAreaLevel}", $"min level: {mr.MinAreaLevel}"),
                 L($"желаний: {mr.WishChoicesCount}", $"wishes: {mr.WishChoicesCount}"),
                 L($"цепей: {mr.AstralChainCount}", $"astral chains: {mr.AstralChainCount}"),
+                L($"аномалий Зароха: {mr.ZarokhAnomaliesCount} (тайник {Number(mr.ZarokhCacheChancePct)}%)", $"Zarokh anomalies: {mr.ZarokhAnomaliesCount} (cache {Number(mr.ZarokhCacheChancePct)}%)"),
                 mr.EnableFaridunDaemon ? L("астральный босс: да", "astral boss: on") : L("астральный босс: нет", "astral boss: off"),
                 mr.ApplyFaridunLeagueVariants ? L("вариации лиг Faridun: да", "Faridun league variants: on") : L("вариации лиг Faridun: нет", "Faridun league variants: off"),
             };
@@ -587,10 +588,11 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             Sections[^1].Entries.Add(new(mrSpawnLbl, L("Выкл.", "Off"), mrSpawnAfter, "new", null, mrEntity));
             AddAdmin("idols", "mirage", "", "mirageEnabled", $"{mrEntity} · {mrSpawnLbl}", mrSpawnAfter, "new");
 
-            var rewardParts = new List<string>(6)
+            var rewardParts = new List<string>(7)
             {
                 L($"The Black Barya (Saresh, /saresh): {Number(mr.BlackBaryaDropChancePct)}%", $"The Black Barya (Saresh, /saresh): {Number(mr.BlackBaryaDropChancePct)}%"),
                 L($"награды: ×{Number(mr.RewardMultiplier)}", $"rewards: ×{Number(mr.RewardMultiplier)}"),
+                L($"уники Afarud/Maraketh: ×{Number(mr.AfarudUniqueDropMultiplier)}", $"Afarud/Maraketh uniques: ×{Number(mr.AfarudUniqueDropMultiplier)}"),
                 L($"монеты желаний: ×{Number(mr.WishCoinsDropMultiplier)}", $"Wish Coins: ×{Number(mr.WishCoinsDropMultiplier)}"),
                 L($"Djinn Vaal Orb: ×{Number(mr.DjinnVaalOrbDropMultiplier)}", $"Djinn Vaal Orb: ×{Number(mr.DjinnVaalOrbDropMultiplier)}"),
                 L($"Crystallised Rancour: ×{Number(mr.HarvestSeedDropMultiplier)}", $"Crystallised Rancour: ×{Number(mr.HarvestSeedDropMultiplier)}"),

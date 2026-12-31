@@ -19,16 +19,19 @@ const MIRAGE_I18N = {
     guaranteeOnMaps: '100% гарантия появления на обычных картах (для быстрого теста/фарма)',
     wishChoicesCount: 'Количество желаний в пуле (в нативном окне всегда 3 карточки)',
     astralChainCount: 'Астральных цепей внутри Миража (1–3)',
+    zarokhAnomaliesCount: 'Аномалий Зароха в Мираже (0–30)',
+    zarokhCacheChancePct: 'Шанс тайника Джинна с аномалии Зароха, %',
     enableFaridunDaemon: 'Усиливать босса Миража Астральным демоном (MapEnableFaridunDaemon)',
     applyFaridunLeagueVariants: 'Применять PR #2440 вариации лиг Фаридун внутри копии Миража',
     rewardsCardTitle: 'Награды, The Black Barya (Saresh) и Монеты желаний',
-    rewardsCardHint: 'Настройки дропа внутри Миража (цепи, тайники, боссы) и обработчик 5 монет CurrencyWish*.',
+    rewardsCardHint: 'Настройки дропа внутри Миража (цепи, тайники, боссы, 10 уников Afarud/Maraketh) и обработчик 5 монет CurrencyWish*.',
     blackBaryaChance: 'Шанс дропа The Black Barya (ключ Saresh), %',
     rewardMultiplier: 'Общий множитель наград и тайников Миража (×)',
     wishCoinsMult: 'Множитель дропа 5 монет CurrencyWish* (×)',
     djinnVaalMult: 'Множитель дропа Djinn-Touched Vaal Orb (×)',
     harvestSeedMult: 'Множитель дропа Crystallised Rancour (×)',
     astrolabeMult: 'Множитель дропа Астролябий (11 шт., ×)',
+    afarudUniqueMult: 'Множитель дропа 10 уников Afarud / Maraketh (×)',
     enableWishCoins: 'Включить обработчик 5 монет CurrencyWish* (ПКМ → ЛКМ)',
     minGemLevelForWishCoin: 'Мин. уровень активного камня для монет поддержки (1–20)',
     kpiWishes: 'Желаний в пуле',
@@ -38,10 +41,10 @@ const MIRAGE_I18N = {
     availYes: 'Готов',
     availNo: 'Нет в каталоге',
     infoTitle: 'Как работает восстановленный энкаунтер (честная заметка)',
-    infoLine1: 'Выбор желания работает полностью кликами через нативное игровое окно Варашты (FaridunChoicesWindow, 3 карточки, Rulesets#168 0x02c9/0x02ca): нажмите «Free the Djinn» → поговорите с появившейся рядом Вараштой → выберите карточку желания и подтвердите → войдите в открывшийся Портал Джинна.',
-    infoLine2: 'Выход обратно на исходную карту — одним кликом по Порталу Джинна у входа в Мираж (исходная карта удерживается через HoldsPrevious = true). Команда /bs_mirage сохранена как тихий админ/отладочный инструмент.',
-    infoLine3: 'Ключ The Black Barya (CurrencyFaridunBossKey) открывает готовый в ядре бой с Saresh (FaridunLeagueBoss): из-за скрытой ноды Атласа в клиенте 3.29 кнопка Activate в Машине картоходца заблокирована, поэтому порталы открываются командой /saresh (алиас /barya) у Машины картоходца — ключ берётся из слотов Машины или инвентаря.',
-    infoLine4: 'Сущность Essence of Desolation (CurrencyEssenceFaridun1) помечена retired_items в world.db (не падает глобально), но при включённом стате faridun_essence корректно выпадает с монолитов и работает в крафте.',
+    infoLine1: 'Освобождение и желания: убейте стражей Rotheld Warden вокруг «Free the Djinn» — при 0 стражах Джинн автоматически освобождается (с безопасным клик-фолбэком), появляется Варашта с нативными анимациями/озвучкой и 3-карточным окном FaridunChoicesWindow (0x02c9 + OpenUi 102). Сопартийцы синхронно попадают в один инстанс Миража.',
+    infoLine2: 'Внутри Миража: нативное окружение FaridunLeagueMirage (1382), входной shockwave, Астральные цепи с 3 якорями, 3 лучами ServerBeamEffect, физическим сдвигом цепи (PullChain) и финалом MIRAGE COMPLETE (op 2); аномалии Зароха пробуждаются автоматически при приближении (~25 кл.), спавнят паки FaridunWishZarokhMonsters* и с настраиваемым шансом оставляют MinorCache*.',
+    infoLine3: 'Навигация и выход: внутри Миража выдаётся нативный скилл Return to Mirage Portal (MiragePortalReturn, 36692) с 0.5-секундным кастом к выходному MultiplexPortal (0x008f, variation 256, защита истёкшей карты и блокировка городских порталов). Ключ The Black Barya открывает бой с Saresh командой /saresh (/barya) у Машины картоходца; /bs_mirage остаётся тихим аварийным/отладочным инструментом.',
+    infoLine4: 'Замкнутый лут-цикл: в Мираже открыта миникарта, отключены глубины Бездны, активен прок Essence of Desolation (MapEssencePctChanceToHaveAdditionalFaridunEssence), а с монстров Afarud, Астральных стражей, Ridan и финальных тайников падают все 5 Afarud и 5 Restored Maraketh уников (конвертируемых монетами Coin of Restoration / Desecration).',
     wishesTitle: 'Курированный пул желаний Варашты (реальные статы и тайники)',
     thWishName: 'Желание',
     thWishFamily: 'Семейство',
@@ -72,16 +75,19 @@ const MIRAGE_I18N = {
     guaranteeOnMaps: '100% guarantee on regular Atlas maps (fast testing / farming)',
     wishChoicesCount: 'Wish pool roll count (native UI always shows 3 cards)',
     astralChainCount: 'Astral Chains inside Mirage (1-3)',
+    zarokhAnomaliesCount: 'Zarokh Anomalies in Mirage (0-30)',
+    zarokhCacheChancePct: 'Zarokh Anomaly Djinn Cache chance, %',
     enableFaridunDaemon: 'Empower Mirage map boss with Astral Daemon (MapEnableFaridunDaemon)',
     applyFaridunLeagueVariants: 'Apply PR #2440 Faridun league variants inside recreated Mirage',
     rewardsCardTitle: 'Rewards, The Black Barya (Saresh) & Wish Coins',
-    rewardsCardHint: 'Drop tuning inside Mirage (chains, caches, bosses) and CurrencyUse handler for the 5 CurrencyWish* coins.',
+    rewardsCardHint: 'Drop tuning inside Mirage (chains, caches, bosses, 10 Afarud/Maraketh uniques) and CurrencyUse handler for the 5 CurrencyWish* coins.',
     blackBaryaChance: 'The Black Barya (Saresh key) drop chance, %',
     rewardMultiplier: 'Mirage caches & reward multiplier (x)',
     wishCoinsMult: '5 CurrencyWish* coins drop multiplier (x)',
     djinnVaalMult: 'Djinn-Touched Vaal Orb drop multiplier (x)',
     harvestSeedMult: 'Crystallised Rancour drop multiplier (x)',
     astrolabeMult: 'Astrolabes drop multiplier (11 types, x)',
+    afarudUniqueMult: '10 Afarud / Maraketh uniques drop multiplier (x)',
     enableWishCoins: 'Enable 5 CurrencyWish* coin handler (right-click -> left-click)',
     minGemLevelForWishCoin: 'Min active Skill Gem level for Support Wish Coins (1-20)',
     kpiWishes: 'Curated Wishes',
@@ -91,10 +97,10 @@ const MIRAGE_I18N = {
     availYes: 'Ready',
     availNo: 'Missing',
     infoTitle: 'How the restored encounter works (honest notes)',
-    infoLine1: 'Wish selection works completely by in-game clicks via the native 3-card Varashta Wishes screen (FaridunChoicesWindow, Rulesets#168 0x02c9/0x02ca): click Free the Djinn -> speak with Varashta who emerges nearby -> pick and confirm a Wish card -> enter the opened Djinn Portal.',
-    infoLine2: 'Returning to the source map is a single click on the entry Djinn Portal inside Mirage (the source map stays open via HoldsPrevious = true). /bs_mirage remains quietly available as an admin/debug tool.',
-    infoLine3: 'The Black Barya (CurrencyFaridunBossKey) opens the core Saresh boss arena (FaridunLeagueBoss): because client 3.29 hides the Atlas node and locks Activate in the Map Device UI, open the portals with /saresh (alias /barya) at the Map Device — the key is taken from the Map Device slots or inventory.',
-    infoLine4: 'Essence of Desolation (CurrencyEssenceFaridun1) is marked retired_items in world.db (excluded from global random drops), but drops cleanly from Essence monoliths when faridun_essence is enabled and works normally in crafting.',
+    infoLine1: 'Release & Wishes: slay the Rotheld Wardens around Free the Djinn to automatically free the Djinn (safe click fallback included), summoning Varashta with native animations/voice and the 3-card FaridunChoicesWindow (0x02c9 + OpenUi 102). Co-op party members synchronize into the same recreated Mirage instance.',
+    infoLine2: 'Inside Mirage: native FaridunLeagueMirage environment (1382), entrance shockwave, Astral Chains with 3 anchors, 3 ServerBeamEffect beams, physical PullChain shift, and MIRAGE COMPLETE (op 2); Zarokh anomalies wake automatically by proximity (~25 cells), spawning FaridunWishZarokhMonsters* packs and rolling validated MinorCache* chests.',
+    infoLine3: 'Return & Exit: Mirage grants the native Return to Mirage Portal skill (MiragePortalReturn, 36692) with a 0.5s cast back to the MultiplexPortal exit (0x008f, variation 256, expired-map fallback, town portals blocked). Open Saresh (The Black Barya) via /saresh (/barya) at the Map Device; /bs_mirage remains quietly available for debug/emergency exit.',
+    infoLine4: 'Closed Loot Loop: Mirage reveals the minimap, disables Abyss Depths, enables Essence of Desolation procs (MapEssencePctChanceToHaveAdditionalFaridunEssence), and drops all 5 Afarud & 5 Restored Maraketh uniques from Afarud packs, Astral Wardens, Ridan, and final caches (convertible with Coin of Restoration / Desecration).',
     wishesTitle: 'Curated Varashta Wish Pool (Real Core Stats & Caches)',
     thWishName: 'Wish',
     thWishFamily: 'Family',
@@ -125,6 +131,9 @@ const MIRAGE_DEFAULTS = {
   astrolabeDropMultiplier: 1,
   enableWishCoins: true,
   minGemLevelForWishCoin: 1,
+  zarokhAnomaliesCount: 8,
+  zarokhCacheChancePct: 50,
+  afarudUniqueDropMultiplier: 1,
 };
 
 let mirageData = null;
@@ -162,6 +171,9 @@ function normalizeMirageConfig(raw) {
     astrolabeDropMultiplier: mrClamp(src.astrolabeDropMultiplier, MIRAGE_DEFAULTS.astrolabeDropMultiplier, 0, 10),
     enableWishCoins: src.enableWishCoins !== undefined ? !!src.enableWishCoins : MIRAGE_DEFAULTS.enableWishCoins,
     minGemLevelForWishCoin: Math.round(mrClamp(src.minGemLevelForWishCoin, MIRAGE_DEFAULTS.minGemLevelForWishCoin, 1, 20)),
+    zarokhAnomaliesCount: Math.round(mrClamp(src.zarokhAnomaliesCount, MIRAGE_DEFAULTS.zarokhAnomaliesCount, 0, 30)),
+    zarokhCacheChancePct: mrClamp(src.zarokhCacheChancePct, MIRAGE_DEFAULTS.zarokhCacheChancePct, 0, 100),
+    afarudUniqueDropMultiplier: mrClamp(src.afarudUniqueDropMultiplier, MIRAGE_DEFAULTS.afarudUniqueDropMultiplier, 0, 10),
   };
 }
 
@@ -185,6 +197,9 @@ function readMirageConfig() {
     astrolabeDropMultiplier: $('mirageAstrolabeMult')?.value,
     enableWishCoins: !!$('mirageEnableWishCoins')?.checked,
     minGemLevelForWishCoin: $('mirageMinGemLevel')?.value,
+    zarokhAnomaliesCount: $('mirageZarokhAnomaliesCount')?.value,
+    zarokhCacheChancePct: $('mirageZarokhCacheChancePct')?.value,
+    afarudUniqueDropMultiplier: $('mirageAfarudUniqueMult')?.value,
   });
 }
 
@@ -207,6 +222,9 @@ function countMirageActive() {
   let n = 1;
   if (d.guaranteeOnMaps) n++;
   if (d.enableWishCoins) n++;
+  if (Number(d.zarokhAnomaliesCount) !== MIRAGE_DEFAULTS.zarokhAnomaliesCount) n++;
+  if (Math.abs(Number(d.zarokhCacheChancePct) - MIRAGE_DEFAULTS.zarokhCacheChancePct) > 1e-6) n++;
+  if (Math.abs(Number(d.afarudUniqueDropMultiplier) - MIRAGE_DEFAULTS.afarudUniqueDropMultiplier) > 1e-6) n++;
   return n;
 }
 
@@ -247,6 +265,9 @@ function fillMirageForm(payload) {
   if ($('mirageAstrolabeMult')) $('mirageAstrolabeMult').value = String(cfg.astrolabeDropMultiplier);
   if ($('mirageEnableWishCoins')) $('mirageEnableWishCoins').checked = cfg.enableWishCoins;
   if ($('mirageMinGemLevel')) $('mirageMinGemLevel').value = String(cfg.minGemLevelForWishCoin);
+  if ($('mirageZarokhAnomaliesCount')) $('mirageZarokhAnomaliesCount').value = String(cfg.zarokhAnomaliesCount);
+  if ($('mirageZarokhCacheChancePct')) $('mirageZarokhCacheChancePct').value = String(cfg.zarokhCacheChancePct);
+  if ($('mirageAfarudUniqueMult')) $('mirageAfarudUniqueMult').value = String(cfg.afarudUniqueDropMultiplier);
 
   renderMirageCatalogTables(payload || mirageData);
   updateMirageStatusBadge();

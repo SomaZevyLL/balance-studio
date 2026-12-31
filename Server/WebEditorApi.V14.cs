@@ -279,11 +279,11 @@ public sealed partial class WebEditorServer
         if (mirageCfg.Enabled)
         {
             string spawnValRu = mirageCfg.GuaranteeOnMaps
-                ? $"100% на картах ур. {mirageCfg.MinAreaLevel}+ · желаний: {mirageCfg.WishChoicesCount} · цепей: {mirageCfg.AstralChainCount}"
-                : $"{mirageCfg.BaseChancePct:0.#}% на картах ур. {mirageCfg.MinAreaLevel}+ · желаний: {mirageCfg.WishChoicesCount} · цепей: {mirageCfg.AstralChainCount}";
+                ? $"100% на картах ур. {mirageCfg.MinAreaLevel}+ · желаний: {mirageCfg.WishChoicesCount} · цепей: {mirageCfg.AstralChainCount} · Зарох: {mirageCfg.ZarokhAnomaliesCount} ({mirageCfg.ZarokhCacheChancePct:0.#}%)"
+                : $"{mirageCfg.BaseChancePct:0.#}% на картах ур. {mirageCfg.MinAreaLevel}+ · желаний: {mirageCfg.WishChoicesCount} · цепей: {mirageCfg.AstralChainCount} · Зарох: {mirageCfg.ZarokhAnomaliesCount} ({mirageCfg.ZarokhCacheChancePct:0.#}%)";
             string spawnValEn = mirageCfg.GuaranteeOnMaps
-                ? $"100% in level {mirageCfg.MinAreaLevel}+ maps · wishes: {mirageCfg.WishChoicesCount} · chains: {mirageCfg.AstralChainCount}"
-                : $"{mirageCfg.BaseChancePct:0.#}% in level {mirageCfg.MinAreaLevel}+ maps · wishes: {mirageCfg.WishChoicesCount} · chains: {mirageCfg.AstralChainCount}";
+                ? $"100% in level {mirageCfg.MinAreaLevel}+ maps · wishes: {mirageCfg.WishChoicesCount} · chains: {mirageCfg.AstralChainCount} · Zarokh: {mirageCfg.ZarokhAnomaliesCount} ({mirageCfg.ZarokhCacheChancePct:0.#}%)"
+                : $"{mirageCfg.BaseChancePct:0.#}% in level {mirageCfg.MinAreaLevel}+ maps · wishes: {mirageCfg.WishChoicesCount} · chains: {mirageCfg.AstralChainCount} · Zarokh: {mirageCfg.ZarokhAnomaliesCount} ({mirageCfg.ZarokhCacheChancePct:0.#}%)";
             combinedRules.Add(new V14PublicRule(
                 "mirage",
                 "Восстановленный Мираж (Faridun)",
@@ -291,8 +291,8 @@ public sealed partial class WebEditorServer
                 spawnValRu,
                 spawnValEn));
 
-            string baryaValRu = $"The Black Barya (Saresh, /saresh): {mirageCfg.BlackBaryaDropChancePct:0.#}% · награды ×{mirageCfg.RewardMultiplier:0.##}";
-            string baryaValEn = $"The Black Barya (Saresh, /saresh): {mirageCfg.BlackBaryaDropChancePct:0.#}% · rewards ×{mirageCfg.RewardMultiplier:0.##}";
+            string baryaValRu = $"The Black Barya (Saresh, /saresh): {mirageCfg.BlackBaryaDropChancePct:0.#}% · награды ×{mirageCfg.RewardMultiplier:0.##} · уники Afarud/Maraketh ×{mirageCfg.AfarudUniqueDropMultiplier:0.##}";
+            string baryaValEn = $"The Black Barya (Saresh, /saresh): {mirageCfg.BlackBaryaDropChancePct:0.#}% · rewards ×{mirageCfg.RewardMultiplier:0.##} · Afarud/Maraketh uniques ×{mirageCfg.AfarudUniqueDropMultiplier:0.##}";
             combinedRules.Add(new V14PublicRule(
                 "mirage",
                 "Мираж · Награды и ключ Saresh",
