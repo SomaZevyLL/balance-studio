@@ -356,6 +356,7 @@ public sealed record CampaignProgressionConfig
 
     // Convenience
     public bool AutoUnlockCampaignWaypoints { get; init; } = false;
+    public bool QuestGemsAllClasses { get; init; }
     public int NewCharacterStartingLevel { get; init; } = 1;
     public int NewCharacterBonusRefundPoints { get; init; } = 0;
 
@@ -383,6 +384,7 @@ public sealed record CampaignProgressionConfig
             || CampaignCardChancePct is not null
             || Math.Abs(CampaignMapDropMultiplier - 1.0) > 1e-6
             || AutoUnlockCampaignWaypoints
+            || QuestGemsAllClasses
             || NewCharacterStartingLevel > 1
             || NewCharacterBonusRefundPoints > 0
             || BonusPassivesPerQuest > 0

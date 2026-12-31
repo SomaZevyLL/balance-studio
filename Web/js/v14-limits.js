@@ -4,7 +4,7 @@ const V14_LIMITS_I18N = {
   ru: {
     btn: 'Лимиты персонажа и золото',
     title: 'Лимиты персонажа и золото',
-    main: 'Подбор золота',
+    main: 'Рюкзак и подбор золота',
     second: 'Татуировки',
     more: 'Самоцветы',
     on: 'Включить',
@@ -22,6 +22,8 @@ const V14_LIMITS_I18N = {
     stateZeroLimit: 'Снято (0)',
     stateCustom: 'Своё значение',
     goldLbl: 'Радиус подбора',
+    backpack: 'Рюкзак на 20 ячеек',
+    backpackHint: 'Даёт дополнительный ряд 4 × 5. После отключения вещи остаются на месте. Пока ряд не опустеет, их можно забрать.',
     goldHint: 'База: 20 (0…100). Ноль полностью отключает автоматический подбор золота.',
     tattooTotalLbl: 'Всего татуировок',
     tattooGroupLbl: 'Татуировки группы',
@@ -55,7 +57,7 @@ const V14_LIMITS_I18N = {
   en: {
     btn: 'Character limits and gold',
     title: 'Character limits and gold',
-    main: 'Gold pickup',
+    main: 'Backpack and gold pickup',
     second: 'Tattoos',
     more: 'Jewels',
     on: 'Enable',
@@ -73,6 +75,8 @@ const V14_LIMITS_I18N = {
     stateZeroLimit: 'Disabled (0)',
     stateCustom: 'Custom',
     goldLbl: 'Pickup radius',
+    backpack: '20-slot backpack',
+    backpackHint: 'Adds a 4 × 5 inventory. Disabling it leaves all items in place. You can withdraw them until the backpack is empty.',
     goldHint: 'Base: 20 (0–100). Zero disables automatic gold pickup completely.',
     tattooTotalLbl: 'Total tattoos',
     tattooGroupLbl: 'Tattoo group',
@@ -130,6 +134,7 @@ const v14Limits = (() => {
   function makeDefaultDraft() {
     return {
       enabled: false,
+      backpack: false,
       goldRadius: '',
       tattooTotal: '',
       tattooGroup: '',
@@ -172,6 +177,7 @@ const v14Limits = (() => {
     const vals = c.values && typeof c.values === 'object' ? c.values : {};
     const out = makeDefaultDraft();
     out.enabled = !!c.enabled;
+    out.backpack = !!c.backpack;
     for (const f of FIELDS) {
       if (vals[f.key] !== undefined && vals[f.key] !== null && Number.isFinite(Number(vals[f.key]))) {
         out[f.draftKey] = String(vals[f.key]);
@@ -249,6 +255,7 @@ const v14Limits = (() => {
     }
     return {
       enabled: !!draft.enabled,
+      backpack: !!draft.backpack,
       values,
     };
   }
@@ -256,6 +263,7 @@ const v14Limits = (() => {
   function readDraft() {
     return {
       enabled: !!draft.enabled,
+      backpack: !!draft.backpack,
       goldRadius: String(draft.goldRadius ?? ''),
       tattooTotal: String(draft.tattooTotal ?? ''),
       tattooGroup: String(draft.tattooGroup ?? ''),
@@ -281,6 +289,7 @@ const v14Limits = (() => {
     const t = lt();
     const diffs = [];
     const loweredOrDisabled = [];
+    if (draft.backpack) diffs.push({ label: t.backpack, baseVal: 0, nextText: "+20" });
 
     for (const f of FIELDS) {
       const p = parseFieldValue(f, draft[f.draftKey]);
@@ -316,6 +325,8 @@ const v14Limits = (() => {
   function syncFormValuesFromDraft() {
     const onEl = byId('v1421On');
     if (onEl) onEl.checked = !!draft.enabled;
+    const backpack = byId('v1421Backpack');
+    if (backpack) backpack.checked = !!draft.backpack;
 
     for (const f of FIELDS) {
       const el = byId(f.inputId);
@@ -333,7 +344,7 @@ const v14Limits = (() => {
   }
 
   function setSubmittedControlsLocked(locked) {
-    const ids = ['v1421On', 'v1421GoldRange', 'v1421Try', 'v1421Refresh'];
+    const ids = ['v1421On', 'v1421Backpack', 'v1421GoldRange', 'v1421Try', 'v1421Refresh'];
     for (const f of FIELDS) ids.push(f.inputId, f.resetId);
     for (const id of ids) {
       const el = byId(id);
@@ -453,6 +464,8 @@ const v14Limits = (() => {
     set('v1421ZeroVsEmptyText', t.zeroVsEmpty);
     set('v1421Main', t.main);
     set('v1421GoldHint', t.goldHint);
+    set('v1421BackpackLabel', t.backpack);
+    set('v1421BackpackHint', t.backpackHint);
     set('v1421Second', t.second);
     set('v1421More', t.more);
     set('v1421PreviewTitle', t.previewTitle);
@@ -633,6 +646,12 @@ const v14Limits = (() => {
 
     const goldRange = byId('v1421GoldRange');
     const goldVal = byId('v1421GoldVal');
+    const backpack = byId('v1421Backpack');
+    if (backpack) backpack.onchange = () => {
+      draft.backpack = !!backpack.checked;
+      notifyQolDraft();
+    };
+
     if (goldRange) {
       goldRange.oninput = () => {
         draft.goldRadius = String(goldRange.value);

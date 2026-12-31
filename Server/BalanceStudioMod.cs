@@ -38,6 +38,8 @@ public sealed class BalanceStudioMod : IMod, IDisposable
     Act4SoftlockFixEngine? _act4SoftlockFix;
     NaturalMapTierDropsEngine? _naturalMapTierDrops;
     ConvenienceService? _convenience;
+    ThirdRingSlotEngine? _ring3;
+    PlayerVisualRules? _visualRules;
     ChatHubService? _chatHub;
     DropFeedService? _dropFeed;
     DeathRecapService? _deathRecap;
@@ -395,6 +397,12 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _convenience = new ConvenienceService(state, mod.Log, _autoLevelGems);
         mod.Lifetime.Own(_convenience);
         _convenience.Register(id, access);
+        _ring3 = new ThirdRingSlotEngine(state, mod.Log);
+        mod.Lifetime.Own(_ring3);
+        _ring3.Register(id);
+        _visualRules = new PlayerVisualRules(state, mod.Log);
+        mod.Lifetime.Own(_visualRules);
+        _visualRules.Register(id);
         _chatHub = new ChatHubService(state, mod.Log);
         mod.Lifetime.Own(_chatHub);
         _chatHub.Register(id);
@@ -1286,6 +1294,10 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _accessHooks = null;
         _chatHub?.Dispose();
         _chatHub = null;
+        _visualRules?.Dispose();
+        _visualRules = null;
+        _ring3?.Dispose();
+        _ring3 = null;
         _convenience?.Dispose();
         _convenience = null;
         _naturalMapTierDrops?.Dispose();

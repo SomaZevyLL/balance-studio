@@ -17471,3 +17471,15 @@ dialog#guideModal.bs-guide-dialog::backdrop {
     grid-template-columns: 1fr;
   }
 }
+
+/* Character options inside the existing QoL and cosmetics views. */
+#qolConvenienceCard .p6-qol-options { margin-block: 12px; }
+#cModelCard .p6-model-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  align-items: center;
+  gap: 12px 20px;
+  margin-block: 12px;
+}
+#cModelCard .chk-label, .p6-qol-options .chk-label { white-space: normal; }
+#cModelCard .chk-label .bs-toggle, .p6-qol-options .bs-toggle { flex-shrink: 0; }

@@ -23,6 +23,8 @@ const V14_MERC_I18N = {
     chanceModeDefault: 'По умолчанию (наследование)',
     chanceModeCustom: 'Задать процент (0–100%)',
     chanceNullHint: '«По умолчанию» сохраняет исходный шанс игры, а 0% полностью отключает встречи.',
+    nobleLbl: 'Снять штраф Noble Blood',
+    nobleHint: 'Обнуляет только отрицательный бонус к урону постоянного наёмника и его приспешников. Положительные значения сохраняются.',
     permLbl: 'Разрешить постоянного спутника',
     scopeNote: 'Правило постоянного спутника общее для всего сервера во всех совместимых лигах.',
     slotsTitle: 'Уникальные предметы в слотах (наблюдённые за сессию)',
@@ -77,6 +79,8 @@ const V14_MERC_I18N = {
     chanceModeDefault: 'Default (inherit)',
     chanceModeCustom: 'Custom percent (0–100%)',
     chanceNullHint: 'Default preserves the native spawn chance, while 0% disables encounters completely.',
+    nobleLbl: 'Remove the Noble Blood penalty',
+    nobleHint: 'Clears only a negative damage modifier for the permanent mercenary and their minions. Positive values stay intact.',
     permLbl: 'Allow permanent companion',
     scopeNote: 'The permanent companion rule applies server-wide across all eligible leagues.',
     slotsTitle: 'Unique item slots (observed this session)',
@@ -140,7 +144,7 @@ const v14Mercenaries = (() => {
   let liveRef = null;
 
   function makeDefault() {
-    return { enabled: false, chance: null, permanent: false, uniqueRows: [], values: {} };
+    return { enabled: false, chance: null, permanent: false, removeNobleBloodPenalty: false, uniqueRows: [], values: {} };
   }
 
   function cloneCfg(c) {
@@ -154,6 +158,7 @@ const v14Mercenaries = (() => {
       enabled: Boolean(c?.enabled),
       chance: c?.chance === null || c?.chance === undefined ? null : Number(c.chance),
       permanent: Boolean(c?.permanent),
+      removeNobleBloodPenalty: Boolean(c?.removeNobleBloodPenalty),
       uniqueRows: Array.isArray(c?.uniqueRows) ? [...c.uniqueRows].map(Number).sort((a, b) => a - b) : [],
       values: vals,
     };
@@ -207,6 +212,7 @@ const v14Mercenaries = (() => {
         enabled: Boolean(draft.enabled),
         chance,
         permanent: Boolean(draft.permanent),
+        removeNobleBloodPenalty: Boolean(draft.removeNobleBloodPenalty),
         uniqueRows: [...draft.uniqueRows].sort((a, b) => a - b),
         values,
       },
@@ -221,6 +227,7 @@ const v14Mercenaries = (() => {
     const savedChance = saved.chance === null ? 'null' : String(saved.chance);
     if (wantChance !== savedChance) d++;
     if (Boolean(saved.permanent) !== Boolean(draft.permanent)) d++;
+    if (saved.removeNobleBloodPenalty !== draft.removeNobleBloodPenalty) d++;
     if (JSON.stringify(saved.uniqueRows) !== JSON.stringify([...draft.uniqueRows].sort((a, b) => a - b))) d++;
     if (String(saved.values[WAGER_ID] ?? 100) !== rawWager.trim()) d++;
     if (String(saved.values[REFUND_ID] ?? 100) !== rawRefund.trim()) d++;
@@ -232,6 +239,7 @@ const v14Mercenaries = (() => {
     let c = 0;
     if (chanceCustom) c++;
     if (draft.permanent) c++;
+    if (draft.removeNobleBloodPenalty) c++;
     if (draft.uniqueRows.length > 0) c++;
     if ((Number(rawWager) || 100) !== 100) c++;
     if ((Number(rawRefund) || 100) !== 100) c++;
@@ -547,8 +555,10 @@ const v14Mercenaries = (() => {
 
     // Card 2: Global companion & observed equipment slots
     const compCard = BSUI.createGroupCard({ id: 'v1439CompCard', titleId: 'v1439Second', scopeBadgeId: 'v1439CompScope' });
+    const updateCompanionCount = () => compCard.setEditCount(Number(draft.permanent)
+      + Number(draft.removeNobleBloodPenalty) + Number(draft.uniqueRows.length > 0));
     compCard.setHeader(t.second, t.secondDesc, t.serverWide);
-    compCard.setEditCount((draft.permanent ? 1 : 0) + (draft.uniqueRows.length > 0 ? 1 : 0));
+    updateCompanionCount();
 
     const permPill = BSUI.el('label', 'bsu-toggle-pill');
     const permCb = document.createElement('input');
@@ -556,11 +566,26 @@ const v14Mercenaries = (() => {
     permCb.checked = Boolean(draft.permanent); permCb.disabled = saving;
     permCb.onchange = () => {
       draft.permanent = permCb.checked;
-      compCard.setEditCount((draft.permanent ? 1 : 0) + (draft.uniqueRows.length > 0 ? 1 : 0));
+      updateCompanionCount();
       updateSummary();
       notify('draft');
     };
     permPill.append(permCb, BSUI.el('span', 'bsu-toggle-lbl', t.permLbl));
+
+    const noblePill = BSUI.el('label', 'bsu-toggle-pill');
+    const noble = document.createElement('input');
+    noble.type = 'checkbox';
+    noble.className = 'bs-toggle';
+    noble.id = 'v1439Noble';
+    noble.checked = draft.removeNobleBloodPenalty;
+    noble.disabled = saving;
+    noble.onchange = () => {
+      draft.removeNobleBloodPenalty = noble.checked;
+      updateCompanionCount();
+      updateSummary();
+      notify('draft');
+    };
+    noblePill.append(noble, BSUI.el('span', 'bsu-toggle-lbl', t.nobleLbl));
 
     const scopeNotice = BSUI.createNotice({ tone: 'warn' });
     scopeNotice.set(t.scopeNote, true);
@@ -586,7 +611,7 @@ const v14Mercenaries = (() => {
           }
           draft.uniqueRows.sort((a, b) => a - b);
           lbl.classList.toggle('is-active', cb.checked);
-          compCard.setEditCount((draft.permanent ? 1 : 0) + (draft.uniqueRows.length > 0 ? 1 : 0));
+          updateCompanionCount();
           updateSummary();
           notify('draft');
         };
@@ -594,7 +619,7 @@ const v14Mercenaries = (() => {
         slotsHost.append(lbl);
       }
     }
-    compCard.body.append(permPill, scopeNotice.el, slotsHead, slotsHost);
+    compCard.body.append(permPill, scopeNotice.el, noblePill, BSUI.el('div', 'bsu-param-hint', t.nobleHint), slotsHead, slotsHost);
 
     // Card 3: Separate read-only outcome counters
     const cntCard = BSUI.createGroupCard({ id: 'v1439CountersCard', fullWidth: true });

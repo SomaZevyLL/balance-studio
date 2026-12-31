@@ -30,6 +30,14 @@ const COSM_I18N = {
     subDrops: 'Дроп косметики',
     subPets: 'Питомцы и Автосбор',
     subCollection: 'Коллекция аккаунтов (Админ)',
+    modelTitle: 'Модель персонажа',
+    modelOn: 'Включить смену модели',
+    modelHint: 'Меняет внешность и анимации. Класс, пассивные умения и восхождение сохраняются.',
+    modelDefault: 'Модель по умолчанию',
+    modelOptions: ['Исходный класс', 'Дикарь', 'Ведьма', 'Дворянка', 'Охотница', 'Гладиатор', 'Бандит', 'Жрец'],
+    modelCommand: 'Разрешить игрокам /model',
+    modelReload: 'Применять сразу в безопасных хабах',
+    modelUsage: '/model 0…6 — выбрать модель · /model default — вернуть свой класс · /model reset — использовать настройку сервера. В боевых зонах выбор применяется при следующем переходе.',
     dropsTitle: 'Прогрессия выпадения косметики',
     dropsDesc: 'Когда включено — игроки выбивают косметику, питомцев, убежища и (опционально) коробки с монстров, боссов и ларцов. При выключении возвращается полный доступ.',
     dropsEnabled: 'Включить дроп косметики',
@@ -345,6 +353,14 @@ const COSM_I18N = {
     subDrops: 'Cosmetic Drops',
     subPets: 'Pets & Auto-Loot',
     subCollection: 'Account Collection (Admin)',
+    modelTitle: 'Character model',
+    modelOn: 'Enable model switching',
+    modelHint: 'Changes appearance and animations. Class, passives and Ascendancy stay the same.',
+    modelDefault: 'Default model',
+    modelOptions: ['Original class', 'Marauder', 'Witch', 'Scion', 'Ranger', 'Duelist', 'Shadow', 'Templar'],
+    modelCommand: 'Allow players to use /model',
+    modelReload: 'Apply immediately in safe hubs',
+    modelUsage: '/model 0…6 selects a model · /model default restores your class · /model reset follows the server setting. In combat areas the choice applies on the next area entry.',
     dropsTitle: 'Cosmetic Drops Progression',
     dropsDesc: 'When enabled, players unlock cosmetics, pets, hideouts, and (optionally) mystery boxes from monsters, bosses, and strongboxes. Turning it off restores full access.',
     dropsEnabled: 'Enable Cosmetic Drops',
@@ -784,12 +800,24 @@ function switchCosmSubtab(sub, opts = {}) {
   if (valid === 'collection' && cosmSelectedAccount && !opts.skipLoad) loadAccountCollection();
 }
 
+function populateCharacterModels(selected) {
+  const select = $('cModelDefault');
+  if (!select) return;
+  const value = selected === undefined ? select.value : selected;
+  select.replaceChildren(...COSM_T().modelOptions.map((name, i) =>
+    new Option(i ? (i - 1) + ' · ' + name : name, i ? String(i - 1) : '')));
+  select.value = value == null ? '' : String(value);
+}
+
 function applyLangCosmetics() {
   const ct = COSM_T();
   const map = {
     lblCosmPageTitle: ct.pageTitle, lblCosmPageSub: ct.pageSub,
     btnSaveCosmetics: ct.save, btnResetCosmetics: ct.reset,
     cSubBtnDrops: ct.subDrops, cSubBtnPets: ct.subPets, cSubBtnCollection: ct.subCollection,
+    cModelTitle: ct.modelTitle, cModelEnabledLabel: ct.modelOn, cModelHint: ct.modelHint,
+    cModelDefaultLabel: ct.modelDefault, cModelCommandLabel: ct.modelCommand,
+    cModelReloadLabel: ct.modelReload, cModelUsage: ct.modelUsage,
     lblCDropsTitle: ct.dropsTitle, hlpCDropsDesc: ct.dropsDesc, lblCDropsEnabled: ct.dropsEnabled,
     lblCDropMode: ct.dropMode, optCDropHybrid: ct.dropHybrid, optCDropTarget: ct.dropTarget, optCDropBox: ct.dropBox,
     hlpCDropMode: ct.dropModeHlp,
@@ -854,6 +882,7 @@ function applyLangCosmetics() {
     thCColName: ct.thColName, thCColKind: ct.thColKind, thCColSource: ct.thColSource,
     thCColVal: ct.thColVal, thCColStatus: ct.thColStatus, thCColAction: ct.thColAction
   };
+  populateCharacterModels();
   for (const [id, text] of Object.entries(map)) {
     const el = $(id);
     if (el) el.textContent = text;
@@ -947,6 +976,11 @@ function populateCosmeticsForm() {
   const np = p.noPet || {};
   const fm = p.freeMode || {};
 
+  const model = cosmConfig.characterModel || {};
+  $('cModelEnabled').checked = !!model.enabled;
+  populateCharacterModels(model.defaultModel ?? null);
+  $('cModelCommand').checked = model.allowPlayerCommand !== false;
+  $('cModelReload').checked = model.instantReloadInHub !== false;
   $('cDropsEnabled').checked = !!d.enabled;
   $('cDropMode').value = d.mode || 'hybrid';
   $('cRollMode').value = ts.rollMode === 'legacy' ? 'legacy' : 'tiered';
@@ -2130,7 +2164,14 @@ function readCosmeticsFromForm() {
     profiles
   };
 
-  return { schemaVersion: 2, drops, pets };
+  const value = $('cModelDefault').value;
+  const characterModel = {
+    enabled: $('cModelEnabled').checked,
+    defaultModel: value === '' ? null : Number(value),
+    allowPlayerCommand: $('cModelCommand').checked,
+    instantReloadInHub: $('cModelReload').checked,
+  };
+  return { schemaVersion: 2, drops, pets, characterModel };
 }
 
 async function discardCosmetics() {

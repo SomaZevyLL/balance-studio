@@ -1,6 +1,8 @@
 using System.Net.Http;
 using System.Text.Json;
 using GameServer.Core.Chat;
+using ClientTable = GameServer.Core.ClientTable;
+using ClientTables = GameServer.Core.ClientTables;
 using GameServer.Core.Protocol.Instance;
 
 namespace BalanceStudio;
@@ -1887,7 +1889,7 @@ internal static class StudioChecks
             "Mod compatibility modIds must be unique (case-insensitive)");
 
         var validSev = new HashSet<string>(StringComparer.Ordinal) { ModCompatibilityRegistry.Conflict, ModCompatibilityRegistry.Partial, ModCompatibilityRegistry.Info };
-        var validCats = new HashSet<string>(StringComparer.Ordinal) { "loot", "items", "cosmetics", "economy", "qol", "campaign", "crafting", "other" };
+        var validCats = new HashSet<string>(StringComparer.Ordinal) { "loot", "items", "cosmetics", "economy", "qol", "campaign", "crafting", "leagues", "other" };
         bool HasCyrillic(string s) => s.Any(ch => ch is >= '\u0400' and <= '\u04FF');
         string[] forbidden = ["ROADMAP", "PRIVATE_NOTES", "Discord", "Q1-", "Q2-", "S2-", "S3-", "OOS-"];
 
@@ -1918,6 +1920,7 @@ internal static class StudioChecks
             "thirdringslot", "passivemultiplier", "spectremanager", "passiveloadouts",
             "sockets", "qolcheats", "deathrecap", "charactermodelswitcher",
             "killcounter", "quest-gems-all-classes",
+            "backpack", "merc-no-penalty",
             "lootweights", "itemquantity", "itemrarity",
         };
         var byId = entries.ToDictionary(e => e.ModId, StringComparer.OrdinalIgnoreCase);
@@ -2217,6 +2220,9 @@ internal static class StudioChecks
                 beforeWave = _count;
                 AuditFixPack4Checks(args[0]).GetAwaiter().GetResult();
                 Console.WriteLine($"[OK] {_count - beforeWave} AuditFixPack4 checks passed.");
+                beforeWave = _count;
+                PlayerOptionsChecks().GetAwaiter().GetResult();
+                Console.WriteLine($"[OK] {_count - beforeWave} P6.2a player options and QuestRewards checks passed.");
                 beforeWave = _count;
                 AuditFixPack3Checks(args[0]).GetAwaiter().GetResult();
                 Console.WriteLine($"[OK] {_count - beforeWave} AuditFixPack3 checks passed.");
@@ -12274,10 +12280,14 @@ internal static class StudioChecks
             var resting = new Player(new AreaLayout(1, "1_1_1", 50, 50, 1, 1, (_, _) => true, []), 1, 1);
             resting.Character.Name = "PlayedHero";
             for (int i = 0; i < 8; i++) await ldSvc.OnCharacterAtRest(resting);
-            Check(SpinWait.SpinUntil(() => ldSnaps.HasCharacterSnapshot("batch", "PlayedHero"), 5000)
-                && ldSnaps.ListSnapshotsForCharacter("PlayedHero").Single().Level == 89
-                && !ldSnaps.HasCharacterSnapshot("batch", "FreshAlt"),
-                "Batched rest snapshots read fresh levels only for departing characters");
+            // Yield the worker to the 750 ms batch drain, even on a busy or single-core host.
+            var restClock = System.Diagnostics.Stopwatch.StartNew();
+            while (!ldSnaps.HasCharacterSnapshot("batch", "PlayedHero") && restClock.Elapsed < TimeSpan.FromSeconds(15))
+                await Task.Delay(25);
+            Check(ldSnaps.HasCharacterSnapshot("batch", "PlayedHero"), "Resting player snapshot was not published in time");
+            var restSnapshot = ldSnaps.ListSnapshotsForCharacter("PlayedHero").Single();
+            Check(restSnapshot.Level == 89, $"Rest snapshot must use fresh level 89, got {restSnapshot.Level}");
+            Check(!ldSnaps.HasCharacterSnapshot("batch", "FreshAlt"), "Rest snapshots include only departing characters");
             ldSnaps.DeleteGroup("batch");
             var captures = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ =>
                 Task.Run(() => ldSvc.CaptureManualSnapshotNow("same label", null))));
@@ -18946,6 +18956,209 @@ internal static class StudioChecks
         }
     }
 
+    static void QuestGemsChecks()
+    {
+        var initialKey = ClientTables.CacheKey;
+        var stock = ClientTables.StockTableOrNull("QuestRewards")!;
+        var identity = ClientTables.OverlayIdentity;
+        var active = initialKey.GetType().GetField("Tables")?.GetValue(initialKey) as IReadOnlyDictionary<string, ClientTable>;
+        var original = active is null ? new Dictionary<string, ClientTable>() : new Dictionary<string, ClientTable>(active);
+        using var rewards = new QuestGemsAllClassesEngine(Console.WriteLine);
+        rewards.SetEnabled(false);
+        Check(ReferenceEquals(initialKey, ClientTables.CacheKey), "Disabled quest gems publish nothing");
+        var sentinel = ClientTable.FromRows("StudioProbe", [new Dictionary<string, object?> { ["Id"] = "preserve" }]);
+        var probe = new Dictionary<string, ClientTable>(original) { ["StudioProbe"] = sentinel, ["QuestRewards"] = stock };
+        try
+        {
+            var ticket = new object();
+            ClientTables.ApplyOverlay(probe, ticket);
+            rewards.SetEnabled(true);
+            var expanded = ClientTables.Table("QuestRewards");
+            Check(rewards.Status == "active" && !ReferenceEquals(expanded, stock) && expanded.Count < stock.Count
+                && ReferenceEquals(ClientTables.Table("StudioProbe"), sentinel) && ReferenceEquals(ClientTables.OverlayIdentity, ticket),
+                "QuestRewards changes leave unrelated server overlays and identity intact");
+            var expected = stock.Select(r => (r.Int("RewardOffer"), r.Int("Reward"), r.IntOrNull("__col16") ?? 0)).ToHashSet();
+            var keys = expanded.Select(r => (r.Int("RewardOffer"), r.Int("Reward"), r.IntOrNull("__col16") ?? 0)).ToArray();
+            Check(keys.Length == expected.Count && expected.SetEquals(keys) && keys.Select(x => x.Item3).Distinct().Count() >= 2
+                && expanded.All(r => r.Ints("Characters").Length == 0), "Quest gems: exact mode-scoped union with empty class lists");
+            var gems = ClientTables.Table("SkillGems").Where(g => g.IntOrNull("GemColour") is >= 1 and <= 4)
+                .GroupBy(g => g.Int("BaseItemTypesKey")).ToDictionary(g => g.Key, g => g.First().Int("GemColour"));
+            var bases = ClientTables.Table("BaseItemTypes");
+            foreach (var group in expanded.GroupBy(x => x.Int("RewardOffer")))
+            {
+                var rows = group.Select(r => r.Int("Reward")).ToArray();
+                var sorted = rows.OrderBy(r => gems.GetValueOrDefault(r, 5))
+                    .ThenBy(r => gems.ContainsKey(r) ? bases.Row(r)?.TextOrNull("Name") : "", StringComparer.OrdinalIgnoreCase);
+                Check(rows.SequenceEqual(sorted), "Quest gem order by colour and name, then other rewards");
+            }
+            var key = ClientTables.CacheKey;
+            rewards.SetEnabled(true);
+            Check(ReferenceEquals(key, ClientTables.CacheKey), "Reapplying an unchanged overlay keeps the cache key");
+            rewards.SetEnabled(false);
+            Check(ReferenceEquals(ClientTables.Table("QuestRewards"), stock)
+                && ReferenceEquals(ClientTables.Table("StudioProbe"), sentinel), "Quest gems disabled: only QuestRewards restored");
+            rewards.SetEnabled(true);
+            var newer = new Dictionary<string, ClientTable>(probe) { ["QuestRewards"] = ClientTables.Table("QuestRewards"), ["SecondProbe"] = sentinel };
+            ClientTables.ApplyOverlay(newer, ticket);
+            rewards.Dispose();
+            key = ClientTables.CacheKey;
+            rewards.Dispose();
+            Check(ReferenceEquals(key, ClientTables.CacheKey) && ReferenceEquals(ClientTables.Table("QuestRewards"), stock)
+                && ReferenceEquals(ClientTables.Table("SecondProbe"), sentinel), "Double Dispose keeps a later third-party overlay");
+            ClientTables.ApplyOverlay(new Dictionary<string, ClientTable>(probe) { ["QuestRewards"] = expanded }, ticket);
+            using var collision = new QuestGemsAllClassesEngine(Console.WriteLine);
+            collision.SetEnabled(true);
+            collision.Dispose();
+            Check(ReferenceEquals(ClientTables.Table("QuestRewards"), expanded) && collision.Status != "active",
+                "Quest gems never replace another provider's rewards");
+        }
+        finally { ClientTables.ApplyOverlay(original, identity); }
+    }
+
+    static async Task PlayerOptionsChecks()
+    {
+        const string owner = "p62a-options";
+        const byte slot = PlayerInventories.Ring3, main = PlayerInventories.MainInventory, extra = PlayerInventories.ExpandedInventory;
+        var state = new BalanceStudioState(Console.WriteLine);
+        var before = state.Current;
+        var layout = new AreaLayout(1, "1_1_2", 50, 50, 1, 1, (_, _) => true, []);
+        var league = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false), new HashSet<string> { owner });
+        string name = "RingQA" + Guid.NewGuid().ToString("N")[..8];
+        var p = new Player(layout, 3, 3) { Instance = new(), LeagueModule = league };
+        Program.DriveByServer(p, "options", new ServerDriven(EarnsProgress: true));
+        p.Character.Id = Guid.NewGuid();
+        p.Character.Name = name;
+        p.Character.Account = "QA" + name;
+        p.PlayerLife = 100;
+        CharacterSaves.Write(name, new CharacterSaves.Save([]));
+        var neutral = new ConvenienceConfig();
+        state.SetConvenienceConfig(neutral);
+        state.SetCosmeticsConfig(new());
+        using var ringEngine = new ThirdRingSlotEngine(state, Console.WriteLine);
+        using var visuals = new PlayerVisualRules(state, Console.WriteLine);
+        ChatCommands Commands() => GameEvents.RunCommandsBuilding(p, new ChatCommands
+        {
+            Send = (_, _) => Task.CompletedTask,
+            Reply = _ => Task.CompletedTask,
+        });
+        try
+        {
+            ringEngine.Register(owner);
+            visuals.Register(owner);
+            var req = new AreaStatsRequest(name, "Standard", 1, null);
+            var map = new MapDevice.Run(name, new MapDevice.MapArea(1, "MapWorldsBeach", "Beach", 16) { IsMapArea = true }, MapMods.None)
+                { MapDeviceType = 9 };
+            var mapReq = req with { Map = map };
+            var areaStats = new Dictionary<uint, int> { [Stat.MapDeviceType] = 9 };
+            Check(!neutral.AnyActive && neutral.AutoRescueRing3OnDisable && !new CharacterModelConfig().Enabled
+                && !GameEvents.Stats.For(p).Contains(ThirdRingSlotEngine.Grant)
+                && !GameHooks.AreaStatsComposed.For(p).Contains(visuals.Compose)
+                && !GameEvents.PlayerVisualClassRow.For(p).Contains(visuals.VisualClass),
+                "P6.2a neutral subscription set");
+            for (int i = 0; i < 128; i++) { visuals.Compose(mapReq, areaStats); _ = visuals.VisualClass(p, 4); }
+            long alloc = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 10000; i++) { visuals.Compose(mapReq, areaStats); _ = visuals.VisualClass(p, 4); }
+            Check(GC.GetAllocatedBytesForCurrentThread() == alloc && areaStats[Stat.MapDeviceType] == 9, "Disabled visual rules: zero allocations");
+            var cfg = neutral with { UnlockThirdRingSlot = true, UniversalMapKillCounter = true };
+            state.SetConvenienceConfig(cfg);
+            state.SetCosmeticsConfig(new() { CharacterModel = new() { Enabled = true, DefaultModel = 0 } });
+            var active = StudioSubsystemState.FromSnapshot(state.Current);
+            Check(active.Ring3 && active.KillCounter && active.CharacterModel && cfg.ActiveCount == 2 && Game.Ring3Enabled(p),
+                "Active ring, counter and model registered");
+            Check(GameEvents.RunStats(p).GetValueOrDefault(Stat.EnableRingSlot3) == 1, "One third-ring grant");
+            Check(!PlayerVisualRules.SafeHub(p) && visuals.VisualClass(p, 4) == 0
+                && PlayerVisualRules.ParseModel("Templar") == 6 && PlayerVisualRules.ParseModel("Ведьма") == 1
+                && PlayerVisualRules.ParseModel("7") is null && PlayerVisualRules.ParseModel("-1") is null
+                && CharacterModelConfig.Normalize(new() { DefaultModel = 7 }).DefaultModel is null, "Model rows 0..6 and combat guard");
+            var commands = Commands();
+            Check(await commands.RunAsync("/model 6") && visuals.VisualClass(p, 4) == 6 && p.PendingTransfer is null,
+                "Player model persists without a transfer in combat");
+            Check(await commands.RunAsync("/model default") && visuals.VisualClass(p, 4) is null
+                && await commands.RunAsync("/model reset") && visuals.VisualClass(p, 4) == 0, "Original class and model reset are distinct");
+            visuals.Compose(req, areaStats);
+            Check(areaStats[Stat.MapDeviceType] == 9, "Counter never changes a town or hideout");
+            visuals.Compose(mapReq, areaStats);
+            Check(areaStats[Stat.MapDeviceType] == 56, "Small native map counter");
+            state.SetConvenienceConfig(cfg with { LargeMapKillCounter = true });
+            visuals.Compose(mapReq, areaStats);
+            Check(areaStats[Stat.MapDeviceType] == 57 && map.MapDeviceType == 9, "Large map counter preserves original device");
+            areaStats[Stat.MapDeviceType] = 9;
+            Check(await commands.RunAsync("/killcounter off"), "Counter opt-out command registered");
+            visuals.Compose(mapReq, areaStats);
+            Check(areaStats[Stat.MapDeviceType] == 9 && await commands.RunAsync("/killcounter on"), "Opt out leaves device unchanged");
+            visuals.Compose(mapReq, areaStats);
+            Check(areaStats[Stat.MapDeviceType] == 57, "Map counter re-enabled");
+            await ringEngine.OnEntered(p);
+            var ring = ItemCatalog.Create(Program.Items.Find("Metadata/Items/Rings/Ring1")!) with { Note = "p6-return" };
+            var inv = Game.ItemsOf(p);
+            var stash = Game.PersonalStashOf(p);
+            var original = inv.Add(slot, 0, 0, ring);
+            state.SetConvenienceConfig(neutral);
+            using (GameEvents.Stats.Add(owner, ThirdRingSlotEngine.Grant))
+            {
+                await ringEngine.OnEntered(p);
+                Check(inv.Items(slot).Single() == original, "External slot grant prevents auto-rescue");
+            }
+            await ringEngine.OnEntered(p);
+            Check(!inv.Items(slot).Any() && inv.Items(main).Single().Item.Note == "p6-return"
+                && inv.Items(main).Single().Id == original.Id, "Offline ring returns intact on next entry");
+            Check(ThirdRingSlotEngine.TryMove(inv, stash, original, false) is null, "Replay cannot duplicate a ring");
+            var failSource = inv.Add(slot, 0, 0, ring);
+            int writes = 0;
+            bool rolledBack = false;
+            Saves.FailWrite = key => key == name && ++writes == 2;
+            try { ThirdRingSlotEngine.TryMove(inv, stash, failSource, false); }
+            catch (IOException) { rolledBack = true; }
+            finally { Saves.FailWrite = null; }
+            inv = Game.ItemsOf(p);
+            Check(rolledBack && inv.Items(slot).Single().Id == failSource.Id && inv.Items(main).Count == 1, "Rescue destination write rollback");
+            while (inv.FreeCell(main, 1, 1, Game.ShapeOf) is { } cell) inv.Add(main, cell.X, cell.Y, ring);
+            var expanded = ThirdRingSlotEngine.TryMove(inv, stash, inv.Items(slot).Single(), true);
+            Check(expanded?.Row == extra && inv.Items(extra).Single().Item.Note == "p6-return", "Unlocked backpack is the second ring destination");
+            var stashed = ThirdRingSlotEngine.TryMove(inv, stash, inv.Add(slot, 0, 0, ring), false);
+            Check(stashed is { Row: null, Tab: >= 0 } && stash.Inventory(stashed.Tab).Items.Any(x => x.Id == stashed.Placed.Id)
+                && inv.Items(extra).Count == 1, "Recovery-only backpack rejected, private ordinary stash receives the ring");
+            // Only premium tabs can be named. Fill the basic tabs and keep the priced tabs completely empty.
+            int priced = 0;
+            for (int tab = 0; tab < stash.Count; tab++)
+            {
+                if (!PersonalStashRouter.IsEligibleOrdinaryTab(stash, tab)) continue;
+                if (tab != stashed!.Tab && stash.TabType(tab) is not (0 or 16))
+                {
+                    Check(stash.Rename(tab, "~price 1 chaos") && !PersonalStashRouter.IsEligibleOrdinaryTab(stash, tab),
+                        "Exclude priced premium rescue tab");
+                    priced++;
+                    continue;
+                }
+                for (int i = 0; i < 576 && stash.AddStacked(tab, ring, Game.ShapeOf, out _) is { Any: true }; i++) { }
+                Check(stash.FreeCell(tab, 1, 1, Game.ShapeOf) is null, "Rescue destination is full");
+            }
+            Check(priced > 0, "At least one priced premium tab has room");
+            var fullSource = inv.Add(slot, 0, 0, ring);
+            Check(ThirdRingSlotEngine.TryMove(inv, stash, fullSource, false) is null && inv.Items(slot).Single() == fullSource,
+                "Full containers leave the ring in its original slot");
+            inv.Remove(main, inv.Items(main).First().Id);
+            await ringEngine.OnEntered(p);
+            Check(inv.Items(slot).Single().Id == fullSource.Id, "Neutral login never moves an unmarked ring");
+            Check(await commands.RunAsync("/bs_unequip_ring3") && inv.Items(slot).Count == 0, "Manual ring fallback after making space");
+            ringEngine.Dispose();
+            visuals.Dispose();
+            Check(!Commands().Usages.Any(u => u.Name is "model" or "killcounter" or "bs_unequip_ring3")
+                && !GameEvents.PlayerVisualClassRow.For(p).Contains(visuals.VisualClass)
+                && !GameHooks.AreaStatsComposed.For(p).Contains(visuals.Compose), "Player options release commands and events");
+            QuestGemsChecks();
+        }
+        finally
+        {
+            Saves.FailWrite = null;
+            visuals.Dispose();
+            ringEngine.Dispose();
+            state.SetConvenienceConfig(before.EffectiveConvenience);
+            state.SetCosmeticsConfig(before.Cosmetics);
+            GameEventOwners.Release(owner, GameEventOwners.ModuleRank);
+        }
+    }
+
     static async Task AuditFixPack4Checks(string repo)
     {
         string modDir = Path.Combine(repo, "Mods", "Binaries", "balance-studio");
@@ -25365,6 +25578,25 @@ internal static class StudioChecks
                 // Activate layer v14-limits alongside another coordinator layer (campaign) without interference
                 limCoord.SetLayer("campaign", overrides: new Dictionary<string, double> { ["drop_penalty_level_offset"] = 4 });
                 var desc = limReg.Find("limits")!;
+                var packLayer = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+                    new HashSet<string> { "test-v1421" });
+                var packHero = new Player(new AreaLayout(1, "1_1_2", 40, 40, 1, 1, (_, _) => true, []), 1, 1)
+                    { Instance = new(), LeagueModule = packLayer };
+                const uint packStat = Stat.PrimalistAscendancyExpandedMainInventory;
+                var packRes = limV14.ApplySectionUpdate(desc, limState.Version, ParseEl("""{"enabled":true,"backpack":true,"values":{}}"""));
+                Check(packRes.Ok && limEngine.HasActiveOverrides && GameEvents.RunStats(packHero).GetValueOrDefault(packStat) == 1
+                    && LimitsConfig.ReadFromV14(limState.Current.EffectiveV14).BuildPublicRules().Single().ValueEn.Contains("+20")
+                    && StudioSubsystemState.FromSnapshot(limState.Current).Backpack, "P6.2a active backpack public rule and live stat");
+                using (GameEvents.Stats.Add("test-v1421", sheet => sheet.Add(packStat, 1)))
+                {
+                    Check(GameEvents.RunStats(packHero).GetValueOrDefault(packStat) == 2, "Backpack stat composes with other grants");
+                    Check(limV14.ApplySectionUpdate(desc, limState.Version, LimitsConfig.DefaultJsonElement).Ok
+                        && !limEngine.HasActiveOverrides && GameEvents.RunStats(packHero).GetValueOrDefault(packStat) == 1,
+                        "Disabling backpack releases only the studio source");
+                }
+                Check(!GameEvents.Stats.For(packHero).Contains(LimitsEngine.GrantBackpack)
+                    && !limV14.ApplySectionUpdate(desc, limState.Version, ParseEl("""{"enabled":true,"backpack":42}""")).Ok,
+                    "Backpack unsubscribes and rejects non-boolean settings");
                 var onRes = limV14.ApplySectionUpdate(desc, limState.Version, ParseEl("""
                 {
                   "enabled": true,
@@ -30489,6 +30721,23 @@ internal static class StudioChecks
                 new HashSet<string> { "studio-check-w3b2-merc" });
             var testLayout = new AreaLayout(101, "MapWorldsBeach", 800, 800, 1, 1, (_, _) => true, []);
             var testPlayer = new Player(testLayout, 1, 42) { Instance = new(), LeagueModule = testLeague };
+            const uint nobleKey = Stat.PermanenetMercenaryDamagePlusPctFinalAndMinionDamagePlusPctFinalFromLuminary;
+            var nobleOn = mercV14.ApplySectionUpdate(mercDesc, mercState.Version,
+                ParseEl("""{"enabled":true,"removeNobleBloodPenalty":true,"values":{}}"""));
+            Check(nobleOn.Ok && GameEvents.PlayerStatSources.For(testPlayer).Contains(MercenaryEngine.RemoveNoblePenalty)
+                && MercenaryConfig.ReadFromV14(mercState.Current.EffectiveV14).BuildPublicRules().Single().ValueEn.Contains("Noble Blood"),
+                "P6.2a Noble Blood toggle publishes the owner hook and public rule");
+            foreach (int? penalty in new int?[] { null, -80, 0, 20 })
+            {
+                var src = new Dictionary<uint, int> { [Stat.DamagePlusPctFinalFromLuminary] = -1 };
+                if (penalty.HasValue) src[nobleKey] = penalty.Value;
+                Check(ReferenceEquals(MercenaryEngine.RemoveNoblePenalty(testPlayer, src), src)
+                    && src.ContainsKey(nobleKey) == penalty.HasValue && src.GetValueOrDefault(nobleKey) == Math.Max(0, penalty ?? 0)
+                    && src[Stat.DamagePlusPctFinalFromLuminary] == -1, "Only negative Noble Blood on owner is removed");
+            }
+            Check(mercV14.ApplySectionUpdate(mercDesc, mercState.Version,
+                ParseEl("""{"enabled":true,"chance":0,"permanent":true,"uniqueRows":[10],"values":{"mercenary_wager_gold_cost":120,"mercenary_wager_refund_gold":80}}""")).Ok
+                && !GameEvents.PlayerStatSources.For(testPlayer).Contains(MercenaryEngine.RemoveNoblePenalty), "Switching off Noble Blood releases its hook");
             var reqZero = new EncounterSpawnRequest(testPlayer, "mercenary", 73, 50, true) { AreaId = "MapWorldsBeach", AreaHash = 101 };
             var reqForce = new EncounterSpawnRequest(testPlayer, "mercenary", 73, 50, true) { Force = true, AreaId = "MapWorldsBeach", AreaHash = 101 };
             var reqVeto = new EncounterSpawnRequest(testPlayer, "mercenary", 73, 50, true) { Vetoed = true, AreaId = "MapWorldsBeach", AreaHash = 101 };

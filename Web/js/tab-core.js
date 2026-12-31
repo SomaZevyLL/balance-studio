@@ -39,7 +39,7 @@ const CORE_I18N = {
     modsActiveSub: 'Активно:',
     modsPeer: 'Вместе с:',
     modsSev: { conflict: 'Конфликт', partial: 'Частичное пересечение', info: 'Инфо' },
-    modsCats: { loot: 'Лут', items: 'Предметы', cosmetics: 'Косметика', economy: 'Экономика', qol: 'QoL', campaign: 'Кампания', crafting: 'Крафт', other: 'Прочее' },
+    modsCats: { leagues: 'Лиги', loot: 'Лут', items: 'Предметы', cosmetics: 'Косметика', economy: 'Экономика', qol: 'QoL', campaign: 'Кампания', crafting: 'Крафт', other: 'Прочее' },
     modsSubs: {
       skipCampaign: 'Пропуск кампании',
       difficulty: 'Сложность',
@@ -59,6 +59,7 @@ const CORE_I18N = {
       v14Skills: 'Стоимость умений',
       v14Sockets: 'Настройки гнёзд',
       backpack: 'Рюкзак',
+      nobleBlood: 'Штраф Noble Blood',
       ring3: 'Третье кольцо',
       questGems: 'Квестовые камни',
       killCounter: 'Счётчик убийств',
@@ -118,7 +119,7 @@ const CORE_I18N = {
     modsActiveSub: 'Active:',
     modsPeer: 'Paired with:',
     modsSev: { conflict: 'Conflict', partial: 'Partial overlap', info: 'Info' },
-    modsCats: { loot: 'Loot', items: 'Items', cosmetics: 'Cosmetics', economy: 'Economy', qol: 'QoL', campaign: 'Campaign', crafting: 'Crafting', other: 'Other' },
+    modsCats: { leagues: 'Leagues', loot: 'Loot', items: 'Items', cosmetics: 'Cosmetics', economy: 'Economy', qol: 'QoL', campaign: 'Campaign', crafting: 'Crafting', other: 'Other' },
     modsSubs: {
       skipCampaign: 'Skip Campaign',
       difficulty: 'Difficulty',
@@ -138,6 +139,7 @@ const CORE_I18N = {
       v14Skills: 'Skill costs',
       v14Sockets: 'Socket settings',
       backpack: 'Backpack',
+      nobleBlood: 'Noble Blood penalty',
       ring3: 'Third ring',
       questGems: 'Quest gems',
       killCounter: 'Kill counter',

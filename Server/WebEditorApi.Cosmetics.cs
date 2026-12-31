@@ -722,6 +722,7 @@ public sealed partial class WebEditorServer
             Rules = new
             {
                 SchemaVersion = snap.SchemaVersion,
+                CharacterModel = snap.CharacterModel.Enabled ? snap.CharacterModel : null,
                 DropsEnabled = d.Enabled,
                 DropMode = d.Mode,
                 RollMode = ts.RollMode,
@@ -905,6 +906,7 @@ public sealed partial class WebEditorServer
                     .Concat(collection.Hideouts.Select(id => "h" + id)).ToArray(),
                 BoxCounts = boxCounts,
                 DropsEnabled = dCfg.Enabled,
+                CharacterModel = config.CharacterModel.Enabled ? config.CharacterModel : null,
                 RollMode = ts.RollMode,
                 AllowMysteryBoxes = dCfg.AllowMysteryBoxes,
                 PetsEnabled = pCfg.Enabled,

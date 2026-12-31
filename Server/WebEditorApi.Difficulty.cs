@@ -80,7 +80,7 @@ public sealed partial class WebEditorServer
             if (scope != "campaign") _monsterDifficultyEngine?.SyncAll();
             if (scope != "difficulty") _campaignEngine?.SyncAll();
             if (_campaignEngine is not null)
-                await _campaignEngine.RefreshOnlinePlayersAsync(progression: scope != "difficulty").ConfigureAwait(false);
+                await _campaignEngine.RefreshOnlinePlayersAsync(progression: scope != "difficulty");
             await WriteJsonAsync(ctx, 200, new { Ok = true, State = BuildDifficultyStatePayload() }).ConfigureAwait(false);
             return true;
         }
@@ -146,6 +146,7 @@ public sealed partial class WebEditorServer
             MonsterCount = CountActiveDifficultyRules(new() { Monsters = cfg.Monsters }),
             CampaignCount = CountActiveDifficultyRules(new() { Campaign = cfg.Campaign, Paragon = cfg.Paragon }),
             ScopedSave = true,
+            QuestGemsStatus = _campaignEngine?.QuestGems.Status ?? "disabled",
             Categories = MonsterCategoriesMeta,
             AreaLevelPresets = AreaLevelPresetsMeta,
             BossCategories = DifficultyBossCatalog.Categories,
@@ -339,6 +340,7 @@ public sealed partial class WebEditorServer
             if (c.DeathPenaltyActsPct is not null || c.DeathPenaltyMapsPct is not null) n++;
             if (Math.Abs(c.CampaignChestDensityMultiplier - 1.0) > 1e-6 || c.DisableCampaignDoors || c.DisableDropLevelPenalty || c.CampaignCardChancePct is not null || Math.Abs(c.CampaignMapDropMultiplier - 1.0) > 1e-6) n++;
             if (c.AutoUnlockCampaignWaypoints) n++;
+            if (c.QuestGemsAllClasses) n++;
             if (c.NewCharacterStartingLevel > 1 || c.NewCharacterBonusRefundPoints > 0) n++;
             if (c.BonusPassivesPerQuest > 0 || c.FlatBonusPassives > 0 || c.FlatBonusRefundPoints > 0) n++;
             if (c.FlatBonusAtlasPoints > 0 || c.AtlasObjectiveBonusPct > 0) n++;
@@ -472,6 +474,9 @@ public sealed partial class WebEditorServer
             {
                 snap.EffectiveConvenience.SuppressShroudWalker,
                 snap.EffectiveConvenience.AutoOpenCampaignDoors,
+                snap.EffectiveConvenience.UnlockThirdRingSlot,
+                snap.EffectiveConvenience.UniversalMapKillCounter,
+                AllowKillCounterCommand = snap.EffectiveConvenience.UniversalMapKillCounter && snap.EffectiveConvenience.AllowKillCounterCommand,
                 snap.EffectiveConvenience.AutoLevelGems,
                 snap.EffectiveConvenience.FixAct4GrandArena,
                 snap.EffectiveConvenience.FixAct4AscentPortal,
@@ -514,6 +519,7 @@ public sealed partial class WebEditorServer
                 cfg.Campaign.CampaignCardChancePct,
                 cfg.Campaign.CampaignMapDropMultiplier,
                 cfg.Campaign.AutoUnlockCampaignWaypoints,
+                cfg.Campaign.QuestGemsAllClasses,
                 cfg.Campaign.NewCharacterStartingLevel,
                 cfg.Campaign.NewCharacterBonusRefundPoints,
                 cfg.Campaign.BonusPassivesPerQuest,
@@ -549,6 +555,12 @@ public sealed partial class WebEditorServer
             lines.Add(ru ? $"• Допуск в лиге — живой герой уровня {gate.CompletionMinLevel}+, Karui Shores или карты"
                          : $"• League eligibility — living hero at level {gate.CompletionMinLevel}+, Karui Shores or maps");
         var qol = snap.EffectiveConvenience;
+        if (qol.UnlockThirdRingSlot)
+            lines.Add(ru ? "• Третий слот кольца включён. Вернуть кольцо можно командой /bs_unequip_ring3."
+                         : "• Third ring slot enabled. Use /bs_unequip_ring3 to recover your ring.");
+        if (qol.UniversalMapKillCounter)
+            lines.Add((ru ? "• Счётчик убийств на картах" : "• Map kill counter")
+                + (qol.AllowKillCounterCommand ? " · /killcounter on|off" : ""));
         if (qol.SuppressShroudWalker)
             lines.Add(ru ? "• Удобство: подавлен украденный Shroud Walker (Headhunter, /shroud_walker)"
                          : "• Convenience: stolen Shroud Walker suppressed (Headhunter, /shroud_walker)");
@@ -634,6 +646,7 @@ public sealed partial class WebEditorServer
             if (!string.Equals(c.KitavaPenaltyMode, "vanilla", StringComparison.OrdinalIgnoreCase)) cParts.Add($"Kitava: {c.KitavaPenaltyMode}");
             if (c.DeathPenaltyActsPct is double da) cParts.Add($"Death XP (Acts): {da:0.#}%");
             if (c.DeathPenaltyMapsPct is double dm) cParts.Add($"Death XP (Maps): {dm:0.#}%");
+            if (c.QuestGemsAllClasses) cParts.Add(ru ? "Квестовые камни всех классов" : "Quest gems for all classes");
             if (c.AutoUnlockCampaignWaypoints) cParts.Add(ru ? "Все вейпоинты актов открыты" : "All campaign waypoints unlocked");
             if (c.BonusPassivesPerQuest > 0) cParts.Add(ru ? $"+{c.BonusPassivesPerQuest} пасс. за квест актов" : $"+{c.BonusPassivesPerQuest} passives/quest");
             if (c.FlatBonusPassives > 0) cParts.Add(ru ? $"+{c.FlatBonusPassives} плоских пассивок" : $"+{c.FlatBonusPassives} flat passives");

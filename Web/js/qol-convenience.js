@@ -15,6 +15,13 @@ const QOL_GEM_CAP_PRESETS = [
 
 const QOL_CONV_I18N = {
   ru: {
+    ring3: 'Третий слот кольца для всех персонажей',
+    rescue: 'Вернуть кольцо при отключении слота',
+    ringHint: 'Порядок возврата — инвентарь, открытый рюкзак, личный тайник. Если места нет, освободите его и введите /bs_unequip_ring3.',
+    counter: 'Счётчик убийств на картах',
+    large: 'Большая панель счётчика',
+    allowCounter: 'Разрешить /killcounter on|off',
+    counterHint: 'Меняется только панель на карте. Устройство в убежище сохраняет свой вид.',
     pageTitle: 'Качество жизни (QoL)',
     pageSub: 'Удобство игры, автофункции, полные стаки при дропе, очистка лута и умное опознавание.',
     quickJumpLbl: 'Быстрый переход:',
@@ -72,6 +79,13 @@ const QOL_CONV_I18N = {
     confirmReset: 'Сбросить переключатели удобства к ванильным значениям (все ВЫКЛ)?',
   },
   en: {
+    ring3: 'Third ring slot for every character',
+    rescue: 'Return the ring when the slot is disabled',
+    ringHint: 'Tries inventory, unlocked backpack, then personal stash. If full, make room and use /bs_unequip_ring3.',
+    counter: 'Kill counter on maps',
+    large: 'Large counter panel',
+    allowCounter: 'Allow /killcounter on|off',
+    counterHint: 'Only the map display changes. Your hideout device keeps its appearance.',
     pageTitle: 'Quality of Life (QoL)',
     pageSub: 'Gameplay convenience, automation, full stack drops, loot cleanup, and smart identification.',
     quickJumpLbl: 'Jump to:',
@@ -138,6 +152,8 @@ function collectQolConveniencePayload() {
     return {
       suppressShroudWalker: false,
       autoOpenCampaignDoors: false,
+      unlockThirdRingSlot: false, autoRescueRing3OnDisable: true,
+      universalMapKillCounter: false, largeMapKillCounter: false, allowKillCounterCommand: true,
       autoLevelGems: false,
       autoLevelProtectCwdtLinks: true,
       autoLevelDelaySeconds: 0,
@@ -152,6 +168,11 @@ function collectQolConveniencePayload() {
   return {
     suppressShroudWalker: !!($('qolSuppressShroudWalker')?.checked),
     autoOpenCampaignDoors: !!($('qolAutoOpenDoors')?.checked),
+    unlockThirdRingSlot: !!$('qolRing3')?.checked,
+    autoRescueRing3OnDisable: $('qolRescueRing3')?.checked !== false,
+    universalMapKillCounter: !!$('qolCounter')?.checked,
+    largeMapKillCounter: !!$('qolCounterLarge')?.checked,
+    allowKillCounterCommand: $('qolCounterCommand')?.checked !== false,
     autoLevelGems: !!($('qolAutoLevelGems')?.checked),
     autoLevelProtectCwdtLinks: $('qolAutoLevelProtectCwdt')?.checked !== false,
     autoLevelDelaySeconds: delaySec,
@@ -261,6 +282,8 @@ function renderQolConvenience() {
   const cfg = (qolConvenienceState && qolConvenienceState.config) || {
     suppressShroudWalker: false,
     autoOpenCampaignDoors: false,
+    unlockThirdRingSlot: false, autoRescueRing3OnDisable: true,
+    universalMapKillCounter: false, largeMapKillCounter: false, allowKillCounterCommand: true,
     autoLevelGems: false,
     autoLevelProtectCwdtLinks: true,
     autoLevelDelaySeconds: 0,
@@ -272,10 +295,25 @@ function renderQolConvenience() {
   const meta = (qolConvenienceState && qolConvenienceState.meta) || {};
   const activeCount = (cfg.suppressShroudWalker ? 1 : 0)
     + (cfg.autoOpenCampaignDoors ? 1 : 0)
+    + (cfg.unlockThirdRingSlot ? 1 : 0)
+    + (cfg.universalMapKillCounter ? 1 : 0)
     + (cfg.autoLevelGems ? 1 : 0)
     + (cfg.fixAct4GrandArena ? 1 : 0)
     + (cfg.fixAct4AscentPortal ? 1 : 0)
     + (cfg.fixNaturalMapTierDrops ? 1 : 0);
+  for (const [id, value, label] of [
+    ['qolRing3', !!cfg.unlockThirdRingSlot, t.ring3],
+    ['qolRescueRing3', cfg.autoRescueRing3OnDisable !== false, t.rescue],
+    ['qolCounter', !!cfg.universalMapKillCounter, t.counter],
+    ['qolCounterLarge', !!cfg.largeMapKillCounter, t.large],
+    ['qolCounterCommand', cfg.allowKillCounterCommand !== false, t.allowCounter],
+  ]) {
+    const input = $(id), text = $(id + 'Label');
+    if (input) input.checked = value;
+    if (text) text.textContent = label;
+  }
+  if ($('qolRing3Hint')) $('qolRing3Hint').textContent = t.ringHint;
+  if ($('qolCounterHint')) $('qolCounterHint').textContent = t.counterHint;
   const act4Any = !!(cfg.fixAct4GrandArena || cfg.fixAct4AscentPortal);
   const act4Both = !!(cfg.fixAct4GrandArena && cfg.fixAct4AscentPortal);
   const protectCwdt = cfg.autoLevelProtectCwdtLinks !== false;

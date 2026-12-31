@@ -15,7 +15,8 @@ public sealed record MercenaryConfig(
     int? Chance,
     bool Permanent,
     ImmutableArray<byte> UniqueRows,
-    ImmutableDictionary<string, int> Values)
+    ImmutableDictionary<string, int> Values,
+    bool RemoveNobleBloodPenalty = false)
 {
     public const string SectionSlug = "mercenaries";
     public const string WagerCostFormulaId = "mercenary_wager_gold_cost";
@@ -34,6 +35,7 @@ public sealed record MercenaryConfig(
         "enabled",
         "chance",
         "permanent",
+        "removeNobleBloodPenalty",
         "uniqueRows",
         "values",
     };
@@ -82,7 +84,7 @@ public sealed record MercenaryConfig(
     public static readonly JsonElement DefaultJsonElement = Default.ToCanonicalJsonElement();
 
     public bool HasActiveEffect =>
-        Enabled && (Chance is not null || Permanent || UniqueRows.Length > 0 || Values.Count > 0);
+        Enabled && (Chance is not null || Permanent || RemoveNobleBloodPenalty || UniqueRows.Length > 0 || Values.Count > 0);
 
     public JsonElement ToCanonicalJsonElement()
     {
@@ -96,6 +98,7 @@ public sealed record MercenaryConfig(
             else
                 w.WriteNull("chance");
             w.WriteBoolean("permanent", Permanent);
+            if (RemoveNobleBloodPenalty) w.WriteBoolean("removeNobleBloodPenalty", true);
 
             w.WritePropertyName("uniqueRows");
             w.WriteStartArray();
@@ -182,6 +185,7 @@ public sealed record MercenaryConfig(
         bool enabled = false;
         int? chance = null;
         bool permanent = false;
+        bool removeNobleBloodPenalty = false;
         var rows = new List<byte>();
         var seenRows = new HashSet<byte>();
         var values = ImmutableDictionary.CreateBuilder<string, int>(StringComparer.Ordinal);
@@ -243,6 +247,16 @@ public sealed record MercenaryConfig(
                         errorStatus = 400;
                         errorCode = "invalid";
                         errorMessage = "'permanent' must be a boolean.";
+                        return false;
+                    }
+                    break;
+
+                case "removeNobleBloodPenalty":
+                    if (!V14JsonStrict.TryGetStrictBool(prop.Value, out removeNobleBloodPenalty) && strict)
+                    {
+                        errorStatus = 400;
+                        errorCode = "invalid";
+                        errorMessage = "'removeNobleBloodPenalty' must be a boolean.";
                         return false;
                     }
                     break;
@@ -406,6 +420,7 @@ public sealed record MercenaryConfig(
             Enabled: enabled,
             Chance: chance,
             Permanent: permanent,
+            RemoveNobleBloodPenalty: removeNobleBloodPenalty,
             UniqueRows: rows.Count == 0 ? ImmutableArray<byte>.Empty : [.. rows],
             Values: values.Count == 0 ? ImmutableDictionary<string, int>.Empty.WithComparers(StringComparer.Ordinal) : values.ToImmutable());
         return true;
@@ -420,6 +435,11 @@ public sealed record MercenaryConfig(
         {
             ru.Add($"шанс встречи: {ch}%");
             en.Add($"encounter chance: {ch}%");
+        }
+        if (RemoveNobleBloodPenalty)
+        {
+            ru.Add("без штрафа Noble Blood");
+            en.Add("Noble Blood penalty removed");
         }
         if (Permanent)
         {

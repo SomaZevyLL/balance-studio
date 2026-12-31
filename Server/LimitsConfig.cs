@@ -25,7 +25,8 @@ public sealed record LimitsRowSpec(
 /// </summary>
 public sealed record LimitsConfig(
     bool Enabled,
-    ImmutableDictionary<string, double> Values)
+    ImmutableDictionary<string, double> Values,
+    bool Backpack = false)
 {
     public const string SectionSlug = "limits";
 
@@ -42,7 +43,7 @@ public sealed record LimitsConfig(
     public static readonly IReadOnlyDictionary<string, LimitsRowSpec> ByKey =
         Rows.ToDictionary(r => r.Key, StringComparer.Ordinal);
 
-    static readonly HashSet<string> RootKeys = new(StringComparer.Ordinal) { "enabled", "values" };
+    static readonly HashSet<string> RootKeys = new(StringComparer.Ordinal) { "enabled", "values", "backpack" };
 
     public static readonly LimitsConfig Default = new(
         Enabled: false,
@@ -50,7 +51,7 @@ public sealed record LimitsConfig(
 
     public static readonly JsonElement DefaultJsonElement = Default.ToCanonicalJsonElement();
 
-    public bool HasActiveEffect => Enabled && Values.Count > 0;
+    public bool HasActiveEffect => Enabled && (Values.Count > 0 || Backpack);
 
     public JsonElement ToCanonicalJsonElement()
     {
@@ -59,6 +60,7 @@ public sealed record LimitsConfig(
         {
             w.WriteStartObject();
             w.WriteBoolean("enabled", Enabled);
+            if (Backpack) w.WriteBoolean("backpack", true);
             w.WritePropertyName("values");
             w.WriteStartObject();
             foreach (string key in Values.Keys.OrderBy(k => k, StringComparer.Ordinal))
@@ -126,6 +128,7 @@ public sealed record LimitsConfig(
         }
 
         bool enabled = false;
+        bool backpack = false;
         var valuesBuilder = ImmutableDictionary.CreateBuilder<string, double>(StringComparer.Ordinal);
 
         foreach (var prop in raw.EnumerateObject())
@@ -142,6 +145,16 @@ public sealed record LimitsConfig(
                         errorStatus = 400;
                         errorCode = "invalid";
                         errorMessage = "'enabled' must be a boolean.";
+                        return false;
+                    }
+                    break;
+
+                case "backpack":
+                    if (!V14JsonStrict.TryGetStrictBool(prop.Value, out backpack) && strict)
+                    {
+                        errorStatus = 400;
+                        errorCode = "invalid";
+                        errorMessage = "'backpack' must be a boolean.";
                         return false;
                     }
                     break;
@@ -267,7 +280,7 @@ public sealed record LimitsConfig(
             }
         }
 
-        config = new LimitsConfig(Enabled: enabled, Values: valuesBuilder.ToImmutable());
+        config = new LimitsConfig(Enabled: enabled, Values: valuesBuilder.ToImmutable(), Backpack: backpack);
         return true;
     }
 
@@ -277,6 +290,11 @@ public sealed record LimitsConfig(
         var ru = new List<string>(4);
         var en = new List<string>(4);
 
+        if (Backpack)
+        {
+            ru.Add("рюкзак +20 ячеек");
+            en.Add("backpack +20 slots");
+        }
         if (Values.TryGetValue("gold_auto_loot_radius", out double radius))
         {
             if (radius <= 0)

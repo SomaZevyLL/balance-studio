@@ -1188,6 +1188,8 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                     AutoLevelDelaySeconds = 0,
                     AutoLevelDefaultCaps = new(StringComparer.OrdinalIgnoreCase),
                 };
+            if (!convEff.UnlockThirdRingSlot) convEff = convEff with { AutoRescueRing3OnDisable = true };
+            if (!convEff.UniversalMapKillCounter) convEff = convEff with { AllowKillCounterCommand = true, LargeMapKillCounter = false };
             Compare(new ConvenienceConfig(), convEff, L("Удобство кампании", "Campaign Convenience"));
         }
         Group("fastcampaign", L("Ускоренная кампания · только боевые зоны актов 1–10", "Fast Campaign · Acts 1–10 combat areas only"), "»");
@@ -1198,6 +1200,8 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             var defCosm = new CosmeticsPetsConfig();
             if (s.Cosmetics.Drops.Enabled)
                 Compare(defCosm.Drops, s.Cosmetics.Drops, L("Выпадение косметики", "Cosmetic Drops"));
+            if (s.Cosmetics.CharacterModel.Enabled)
+                Compare(defCosm.CharacterModel, s.Cosmetics.CharacterModel, L("Модель персонажа", "Character model"));
             if (s.Cosmetics.Pets.Enabled)
                 Compare(defCosm.Pets, s.Cosmetics.Pets, L("Питомцы и автосбор", "Pets & Auto-Loot"));
         }
@@ -1926,6 +1930,15 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         if (key == "SuppressShroudWalker") return L("Подавлять украденный Shroud Walker (телепорт и дым)", "Suppress stolen Shroud Walker (blink & smoke)");
         if (key == "AutoOpenCampaignDoors") return L("Автооткрытие обычных дверей кампании (~30 клеток)", "Auto-open ordinary campaign doors (~30 cells)");
         if (key == "AutoLevelGems") return L("Автоповышение готовых камней умений", "Auto-level ready skill gems");
+        if (key == "QuestGemsAllClasses") return L("Квестовые камни для всех классов", "Quest gems for all classes");
+        if (key == "UnlockThirdRingSlot") return L("Третий слот кольца", "Third ring slot");
+        if (key == "AutoRescueRing3OnDisable") return L("Автовозврат третьего кольца", "Automatic third ring return");
+        if (key == "UniversalMapKillCounter") return L("Счётчик убийств на картах", "Map kill counter");
+        if (key == "LargeMapKillCounter") return L("Большая панель счётчика", "Large counter panel");
+        if (key == "AllowKillCounterCommand") return L("Личная настройка /killcounter", "Personal /killcounter setting");
+        if (key == "DefaultModel") return L("Модель по умолчанию", "Default model");
+        if (key == "AllowPlayerCommand") return L("Команда /model", "Player command /model");
+        if (key == "InstantReloadInHub") return L("Мгновенная смена в хабах", "Instant change in safe hubs");
         if (key == "AutoLevelProtectCwdtLinks") return L("Защита связок CWDT при автоповышении камней", "Protect CWDT-linked gems during auto-level");
         if (key == "AutoLevelDelaySeconds") return L("Задержка перед автоповышением камней (сек)", "Auto-level gem delay (sec)");
         if (key == "AutoLevelDefaultCaps") return L("Серверные лимиты уровней камней по умолчанию", "Default server gem level caps");

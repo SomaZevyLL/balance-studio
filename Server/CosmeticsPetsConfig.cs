@@ -122,6 +122,7 @@ public sealed record CosmeticsPetsConfig : IJsonOnDeserializing
 
     public CosmeticDropsConfig Drops { get; init; } = new();
     public PetAutoLootConfig Pets { get; init; } = new();
+    public CharacterModelConfig CharacterModel { get; init; } = new();
 
     void IJsonOnDeserializing.OnDeserializing()
     {
@@ -131,7 +132,19 @@ public sealed record CosmeticsPetsConfig : IJsonOnDeserializing
     }
 
     [JsonIgnore]
-    public bool AnyActive => (Drops?.Enabled ?? false) || (Pets?.Enabled ?? false);
+    public bool AnyActive => (Drops?.Enabled ?? false) || (Pets?.Enabled ?? false) || (CharacterModel?.Enabled ?? false);
+}
+
+public sealed record CharacterModelConfig
+{
+    public bool Enabled { get; init; }
+    // null = each character's normal class. Row zero is the Marauder.
+    public int? DefaultModel { get; init; }
+    public bool AllowPlayerCommand { get; init; } = true;
+    public bool InstantReloadInHub { get; init; } = true;
+
+    public static CharacterModelConfig Normalize(CharacterModelConfig? input) =>
+        input is null ? new() : input with { DefaultModel = input.DefaultModel is >= 0 and <= 6 ? input.DefaultModel : null };
 }
 
 public sealed record CosmeticTierRule

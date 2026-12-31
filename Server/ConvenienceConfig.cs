@@ -16,6 +16,12 @@ public sealed record ConvenienceConfig
     /// <summary>Automatically open ordinary campaign doors, grates, and smashables within ~30 cells.</summary>
     public bool AutoOpenCampaignDoors { get; init; } = false;
 
+    public bool UnlockThirdRingSlot { get; init; }
+    public bool AutoRescueRing3OnDisable { get; init; } = true;
+    public bool UniversalMapKillCounter { get; init; }
+    public bool LargeMapKillCounter { get; init; }
+    public bool AllowKillCounterCommand { get; init; } = true;
+
     /// <summary>Automatically level up ready, unlocked socketed skill gems whose requirements are met.</summary>
     public bool AutoLevelGems { get; init; } = false;
 
@@ -38,12 +44,14 @@ public sealed record ConvenienceConfig
     public bool FixNaturalMapTierDrops { get; init; } = false;
 
     [JsonIgnore]
-    public bool AnyActive => SuppressShroudWalker || AutoOpenCampaignDoors || AutoLevelGems || FixAct4GrandArena || FixAct4AscentPortal || FixNaturalMapTierDrops;
+    public bool AnyActive => UnlockThirdRingSlot || UniversalMapKillCounter || SuppressShroudWalker || AutoOpenCampaignDoors || AutoLevelGems || FixAct4GrandArena || FixAct4AscentPortal || FixNaturalMapTierDrops;
 
     [JsonIgnore]
     public int ActiveCount =>
         (SuppressShroudWalker ? 1 : 0)
         + (AutoOpenCampaignDoors ? 1 : 0)
+        + (UnlockThirdRingSlot ? 1 : 0)
+        + (UniversalMapKillCounter ? 1 : 0)
         + (AutoLevelGems ? 1 : 0)
         + (FixAct4GrandArena ? 1 : 0)
         + (FixAct4AscentPortal ? 1 : 0)
@@ -72,6 +80,11 @@ public sealed record ConvenienceConfig
     {
         SuppressShroudWalker = cfg?.SuppressShroudWalker ?? false,
         AutoOpenCampaignDoors = cfg?.AutoOpenCampaignDoors ?? false,
+        UnlockThirdRingSlot = cfg?.UnlockThirdRingSlot ?? false,
+        AutoRescueRing3OnDisable = cfg?.AutoRescueRing3OnDisable ?? true,
+        UniversalMapKillCounter = cfg?.UniversalMapKillCounter ?? false,
+        LargeMapKillCounter = cfg?.LargeMapKillCounter ?? false,
+        AllowKillCounterCommand = cfg?.AllowKillCounterCommand ?? true,
         AutoLevelGems = cfg?.AutoLevelGems ?? false,
         AutoLevelProtectCwdtLinks = cfg?.AutoLevelProtectCwdtLinks ?? true,
         AutoLevelDelaySeconds = Math.Clamp(cfg?.AutoLevelDelaySeconds ?? 0, MinAutoLevelDelaySeconds, MaxAutoLevelDelaySeconds),

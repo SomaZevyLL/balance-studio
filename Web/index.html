@@ -3996,6 +3996,23 @@
             <button type="button" class="btn sm danger" id="btnResetQolConv"></button>
           </div>
         </div>
+        <div class="bsu-card-grid p6-qol-options">
+          <div class="bsu-group-card">
+            <div class="bsu-group-body">
+              <label class="chk-label"><input type="checkbox" class="bs-toggle" id="qolRing3"><span id="qolRing3Label"></span></label>
+              <label class="chk-label"><input type="checkbox" class="bs-toggle" id="qolRescueRing3" checked><span id="qolRescueRing3Label"></span></label>
+              <div class="bsu-param-hint" id="qolRing3Hint"></div>
+            </div>
+          </div>
+          <div class="bsu-group-card">
+            <div class="bsu-group-body">
+              <label class="chk-label"><input type="checkbox" class="bs-toggle" id="qolCounter"><span id="qolCounterLabel"></span></label>
+              <label class="chk-label"><input type="checkbox" class="bs-toggle" id="qolCounterLarge"><span id="qolCounterLargeLabel"></span></label>
+              <label class="chk-label"><input type="checkbox" class="bs-toggle" id="qolCounterCommand" checked><span id="qolCounterCommandLabel"></span></label>
+              <div class="bsu-param-hint" id="qolCounterHint"></div>
+            </div>
+          </div>
+        </div>
         <div id="qolConvBody"></div>
       </div>
 
@@ -4248,8 +4265,11 @@
                 <h3 id="v1421Main" class="bsu-group-title"></h3>
               </div>
             </div>
-            <p id="v1421GoldHint" class="bsu-group-desc"></p>
             <div class="bsu-group-body">
+              <div class="bsu-param-row">
+                <label class="chk-label"><input class="bs-toggle" type="checkbox" id="v1421Backpack" aria-describedby="v1421BackpackHint"><span id="v1421BackpackLabel"></span></label>
+                <div class="bsu-param-hint" id="v1421BackpackHint"></div>
+              </div>
               <div class="bsu-param-row" id="v1421GoldRow">
                 <div class="bsu-param-top">
                   <div class="bsu-param-name-group">
@@ -4261,10 +4281,11 @@
                 <div class="bsu-param-ctrl">
                   <input id="v1421GoldRange" class="bsu-slider" type="range" min="0" max="100" step="1" value="20">
                   <div class="bsu-num-wrap">
-                    <input id="v1421GoldVal" class="bsu-num-input" type="number" min="0" max="100" step="0.5" placeholder="20" aria-describedby="v1421GoldErr">
+                    <input id="v1421GoldVal" class="bsu-num-input" type="number" min="0" max="100" step="0.5" placeholder="20" aria-describedby="v1421GoldHint v1421GoldErr">
                   </div>
                   <button type="button" class="bsu-reset-btn" id="v1421GoldReset" hidden>↺</button>
                 </div>
+                <div id="v1421GoldHint" class="bsu-param-hint"></div>
                 <div id="v1421GoldNote" class="bsu-param-hint"></div>
                 <div id="v1421GoldErr" class="bsu-param-err" role="alert" hidden></div>
               </div>
@@ -5247,6 +5268,26 @@
 
     <!-- SUBTAB 3: ACCOUNT COLLECTION (ADMIN) -->
     <div id="cosmSubCollection" class="bs-page hidden">
+      <div class="card" id="cModelCard">
+        <div class="loot-card-heading">
+          <div class="loot-card-head-main">
+            <div>
+              <h3 class="cosm-card-title" id="cModelTitle"></h3>
+              <div class="loot-rule-hint" id="cModelHint"></div>
+            </div>
+          </div>
+          <label class="chk-label"><input class="bs-toggle" type="checkbox" id="cModelEnabled"><span id="cModelEnabledLabel"></span></label>
+        </div>
+        <div class="p6-model-options">
+          <div class="field">
+            <label for="cModelDefault" id="cModelDefaultLabel"></label>
+            <select id="cModelDefault"></select>
+          </div>
+          <label class="chk-label"><input class="bs-toggle" type="checkbox" id="cModelCommand" checked><span id="cModelCommandLabel"></span></label>
+          <label class="chk-label"><input class="bs-toggle" type="checkbox" id="cModelReload" checked><span id="cModelReloadLabel"></span></label>
+        </div>
+        <div class="field-hint" id="cModelUsage"></div>
+      </div>
       <div class="card">
         <div class="cosm-acc-toolbar">
           <div class="cosm-acc-select-group">

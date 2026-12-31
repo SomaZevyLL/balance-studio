@@ -31,6 +31,7 @@ const CAMPAIGN_DEFAULTS = {
   campaignCardChancePct: null,
   campaignMapDropMultiplier: 1,
   autoUnlockCampaignWaypoints: false,
+  questGemsAllClasses: false,
   newCharacterStartingLevel: 1,
   newCharacterBonusRefundPoints: 0,
   bonusPassivesPerQuest: 0,
@@ -246,6 +247,11 @@ const DC_I18N = {
     cMapMult: 'Множитель дропа карт в актах (×)',
     cNoDoors: 'Отключить двери в актах (нужна новая зона)',
     cNoDropPen: 'Отключить штраф дропа за высокий уровень в актах',
+    questGems: 'Квестовые камни для всех классов',
+    questGemsHint: 'Выбор наград при разговоре с NPC объединён по цветам камней. Наборы обычного режима и Ruthless разделены.',
+    questGemsActive: 'Активно', questGemsOff: 'Выключено',
+    questGemsConflict: 'Таблицу наград меняет другой мод',
+    questGemsError: 'Не удалось обновить таблицу наград',
     cAutoWp: 'Открывать путевые точки актов и Площади претендентов при входе (нужна смена зоны / перезаход)',
     cStartLvl: 'Стартовый уровень новых персонажей (1–100, только новые)',
     cStartRefund: 'Очки сброса для новых персонажей (только новые)',
@@ -426,6 +432,11 @@ const DC_I18N = {
     cMapMult: 'Acts Map Drop Multiplier (×)',
     cNoDoors: 'Disable campaign doors (requires new zone)',
     cNoDropPen: 'Disable high-level drop penalty in Acts',
+    questGems: 'Quest gems for all classes',
+    questGemsHint: 'NPC reward choices are grouped by gem colour. Normal and Ruthless retain separate pools.',
+    questGemsActive: 'Active', questGemsOff: 'Off',
+    questGemsConflict: 'Another mod controls the reward table',
+    questGemsError: 'Failed to update the reward table',
     cAutoWp: 'Auto-unlock all campaign waypoints on login (requires zone change / relog)',
     cStartLvl: 'New Character Starting Level (1–100, new chars only)',
     cStartRefund: 'New Character Bonus Refund Points (new chars only)',
@@ -1974,6 +1985,32 @@ function renderDifficultyAll(scope = 'all') {
     </div>
   `;
 
+  if (scope !== 'difficulty' && scope !== 'paragon') {
+    const box = document.createElement('div');
+    box.className = 'dc-door-row';
+    const line = document.createElement('label');
+    line.className = 'chk-label';
+    const toggle = document.createElement('input');
+    toggle.type = 'checkbox';
+    toggle.className = 'bs-toggle';
+    toggle.id = 'dcQuestGems';
+    toggle.checked = !!c.questGemsAllClasses;
+    const title = document.createElement('span');
+    title.id = 'dcQuestGemsTitle';
+    title.textContent = t.questGems;
+    const badge = document.createElement('span');
+    const status = difficultyState.questGemsStatus;
+    badge.className = 'badge' + (status === 'active' ? ' ok' : status === 'conflict' || status === 'error' ? ' warn' : '');
+    badge.id = 'dcQuestGemsStatus';
+    badge.textContent = ({ active: t.questGemsActive, conflict: t.questGemsConflict, error: t.questGemsError })[status] || t.questGemsOff;
+    line.append(toggle, title, badge);
+    const hint = document.createElement('div');
+    hint.className = 'dc-door-hint';
+    hint.textContent = t.questGemsHint;
+    box.append(line, hint);
+    $('dcAutoWp')?.closest('label')?.after(box);
+  }
+
   // ---- Paragon 101-120 ----
   if (scope !== 'difficulty' && scope !== 'campaign') $('dcPaneParagon').innerHTML = `
     <div class="card">
@@ -2197,6 +2234,7 @@ function collectDifficultyForm() {
       campaignCardChancePct: optNum('dcCampCardPct'),
       campaignMapDropMultiplier: num('dcCampMapMult'),
       autoUnlockCampaignWaypoints: !!$('dcAutoWp')?.checked,
+      questGemsAllClasses: !!$('dcQuestGems')?.checked,
       newCharacterStartingLevel: num('dcStartLvl'),
       newCharacterBonusRefundPoints: num('dcStartRefund'),
       bonusPassivesPerQuest: num('dcBonusPerQuest'),

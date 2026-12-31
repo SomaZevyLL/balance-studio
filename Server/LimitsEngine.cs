@@ -20,6 +20,7 @@ public sealed class LimitsEngine : IDisposable
     readonly object _gate = new();
 
     IDisposable? _v14Registration;
+    IDisposable? _backpack;
     V14Engine? _attachedV14;
     long _activationGen;
     int _activeOverrideCount;
@@ -105,6 +106,18 @@ public sealed class LimitsEngine : IDisposable
         return parsed;
     }
 
+    internal static void GrantBackpack(StatSheet sheet) =>
+        sheet.Add(Stat.PrimalistAscendancyExpandedMainInventory, 1);
+
+    void SetBackpackLocked(bool enabled, string ownerId)
+    {
+        if (enabled == (_backpack is not null)) return;
+        if (enabled) _backpack = GameEvents.Stats.Add(ownerId, GrantBackpack);
+        else Interlocked.Exchange(ref _backpack, null)?.Dispose();
+        // The core owns access to row 84. Never move, clone or discard its contents.
+        PlayerRuleRefresh.Online(static player => PlayerRuleRefresh.Stats(player, backpack: true), _log);
+    }
+
     IDisposable CommitActivation(object? prepared, string ownerId)
     {
         if (IsDisposed) throw new ObjectDisposedException(nameof(LimitsEngine));
@@ -114,16 +127,16 @@ public sealed class LimitsEngine : IDisposable
         {
             if (IsDisposed) throw new ObjectDisposedException(nameof(LimitsEngine));
 
-            if (cfg.HasActiveEffect)
+            if (cfg.Enabled && cfg.Values.Count > 0)
             {
                 _settingsCoordinator.SetLayer(SettingsLayerId, overrides: cfg.Values);
-                Volatile.Write(ref _activeOverrideCount, cfg.Values.Count);
             }
             else
             {
                 _settingsCoordinator.ClearLayer(SettingsLayerId);
-                Volatile.Write(ref _activeOverrideCount, 0);
             }
+            SetBackpackLocked(cfg.Enabled && cfg.Backpack, ownerId);
+            Volatile.Write(ref _activeOverrideCount, cfg.Enabled ? cfg.Values.Count + (cfg.Backpack ? 1 : 0) : 0);
 
             long gen = Interlocked.Increment(ref _activationGen);
             return new ActivationHandle(this, gen);
@@ -136,6 +149,7 @@ public sealed class LimitsEngine : IDisposable
         {
             if (Volatile.Read(ref _activationGen) != gen)
                 return;
+            SetBackpackLocked(false, "");
             Volatile.Write(ref _activeOverrideCount, 0);
             if (!IsDisposed)
                 _settingsCoordinator.ClearLayer(SettingsLayerId);
@@ -216,6 +230,7 @@ public sealed class LimitsEngine : IDisposable
         lock (_gate)
         {
             Interlocked.Increment(ref _activationGen);
+            SetBackpackLocked(false, "");
             Volatile.Write(ref _activeOverrideCount, 0);
             regToDispose = _v14Registration;
             _v14Registration = null;

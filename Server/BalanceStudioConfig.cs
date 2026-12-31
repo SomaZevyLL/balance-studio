@@ -346,6 +346,7 @@ public sealed class BalanceStudioState
     internal event Action? DeathRecapChanged;
     internal event Action? CurrencyExchangeChanged;
     internal event Action? ConvenienceChanged;
+    internal event Action? CosmeticsChanged;
     internal event Action? LootChanged;
     internal event Action? GambaChanged;
     internal event Action? LeaguesChanged;
@@ -1434,6 +1435,7 @@ public sealed class BalanceStudioState
             Volatile.Write(ref _snapshot, prev with { Cosmetics = cleaned });
             Interlocked.Increment(ref _version);
         }
+        CosmeticsChanged?.Invoke();
     }
 
     public void ResetAllCosmetics()
@@ -1446,6 +1448,7 @@ public sealed class BalanceStudioState
             Volatile.Write(ref _snapshot, prev with { Cosmetics = fresh });
             Interlocked.Increment(ref _version);
         }
+        CosmeticsChanged?.Invoke();
     }
 
     public static CosmeticsPetsConfig NormalizeCosmetics(CosmeticsPetsConfig? cfg)
@@ -1829,6 +1832,7 @@ public sealed class BalanceStudioState
             SchemaVersion = CosmeticsPetsConfig.CurrentSchemaVersion,
             Drops = cleanDrops,
             Pets = cleanPets,
+            CharacterModel = CharacterModelConfig.Normalize(cfg.CharacterModel),
         };
     }
 
@@ -2873,6 +2877,7 @@ public sealed class BalanceStudioState
             CampaignCardChancePct = ClampOptPct(cIn.CampaignCardChancePct, 0.0, 100.0),
             CampaignMapDropMultiplier = Math.Round(Math.Clamp(double.IsFinite(cIn.CampaignMapDropMultiplier) ? cIn.CampaignMapDropMultiplier : 1.0, 0.1, 20.0), 2),
             AutoUnlockCampaignWaypoints = cIn.AutoUnlockCampaignWaypoints,
+            QuestGemsAllClasses = cIn.QuestGemsAllClasses,
             NewCharacterStartingLevel = Math.Clamp(cIn.NewCharacterStartingLevel, 1, 100),
             NewCharacterBonusRefundPoints = Math.Clamp(cIn.NewCharacterBonusRefundPoints, 0, 200),
             BonusPassivesPerQuest = Math.Clamp(cIn.BonusPassivesPerQuest, 0, 3),
@@ -3781,6 +3786,7 @@ public sealed class BalanceStudioState
         bool Has(string path) => all || changedFiles!.ContainsKey(path);
 
         if (Has(ConvenienceFilePath)) ConvenienceChanged?.Invoke();
+        if (Has(CosmeticsFilePath)) CosmeticsChanged?.Invoke();
         if (Has(LootFilePath)) LootChanged?.Invoke();
         if (Has(UniquesFilePath)) UniquesChanged?.Invoke();
         if (Has(IdolsFilePath)) IdolsChanged?.Invoke();

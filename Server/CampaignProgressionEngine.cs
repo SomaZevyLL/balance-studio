@@ -24,6 +24,7 @@ public sealed partial class CampaignProgressionEngine : IDisposable
     sealed record AtlasBonusState(int GrantedBonus);
 
     readonly BalanceStudioState _state;
+    internal QuestGemsAllClassesEngine QuestGems { get; }
     readonly SystemSettingsCoordinator _settingsCoordinator;
     readonly Action<string> _log;
     MethodInfo? _expectedAtlasPointsMethod;
@@ -37,6 +38,7 @@ public sealed partial class CampaignProgressionEngine : IDisposable
         Action<string> log)
     {
         _state = state;
+        QuestGems = new(log);
         _settingsCoordinator = settingsCoordinator;
         _log = log;
     }
@@ -76,6 +78,7 @@ public sealed partial class CampaignProgressionEngine : IDisposable
     public void SyncAll()
     {
         if (Volatile.Read(ref _disposed) != 0) return;
+        QuestGems.SetEnabled(_state.Current.Difficulty.Campaign is { Enabled: true, QuestGemsAllClasses: true });
         SyncCampaignSystemSettings(_state.Current, _settingsCoordinator);
     }
 
@@ -756,6 +759,7 @@ public sealed partial class CampaignProgressionEngine : IDisposable
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         IsRegistered = false;
         _state.DifficultyChanged -= SyncAll;
+        QuestGems.Dispose();
         _state.FastCampaignChanged -= SyncFastCampaign;
         _state.V14Changed -= SyncAll;
         foreach (var sub in _subs) { try { sub.Dispose(); } catch { } }

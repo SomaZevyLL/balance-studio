@@ -32,6 +32,7 @@ public sealed class MercenaryEngine : IDisposable
     IDisposable? _companionEquipSub;
     IDisposable? _spawnedSub;
     IDisposable? _duelResolvedSub;
+    IDisposable? _nobleBloodSub;
     IDisposable? _sheetRegistration;
     IDisposable? _v14Registration;
     V14Engine? _attachedV14;
@@ -64,7 +65,7 @@ public sealed class MercenaryEngine : IDisposable
                     || _companionRulesSub is not null
                     || _companionEquipSub is not null
                     || _spawnedSub is not null
-                    || _duelResolvedSub is not null;
+                    || _duelResolvedSub is not null || _nobleBloodSub is not null;
             }
         }
     }
@@ -275,6 +276,22 @@ public sealed class MercenaryEngine : IDisposable
         }
     }
 
+    internal static Dictionary<uint, int> RemoveNoblePenalty(Player player, Dictionary<uint, int> sources)
+    {
+        const uint key = Stat.PermanenetMercenaryDamagePlusPctFinalAndMinionDamagePlusPctFinalFromLuminary;
+        if (sources.TryGetValue(key, out int value) && value < 0) sources[key] = 0;
+        return sources;
+    }
+
+    // Apply the correction once to the owner. Luminary projects the level-scaled values to the companion.
+    void SetNobleBloodLocked(bool enabled)
+    {
+        if (enabled == (_nobleBloodSub is not null)) return;
+        if (enabled) _nobleBloodSub = GameEvents.PlayerStatSources.Add(_ownerId, RemoveNoblePenalty);
+        else DisposeOne(ref _nobleBloodSub);
+        PlayerRuleRefresh.Online(static player => PlayerRuleRefresh.Stats(player), _log);
+    }
+
     void EnsureSubscriptionsLocked()
     {
         _encounterSpawnSub ??= GameEvents.EncounterSpawn.Add(_ownerId, AdjustEncounterSpawn);
@@ -282,10 +299,12 @@ public sealed class MercenaryEngine : IDisposable
         _companionEquipSub ??= GameEvents.CompanionEquip.Add(_ownerId, ApplyCompanionEquip);
         _spawnedSub ??= GameEvents.MercenaryEncounterSpawned.Add(_ownerId, OnMercenarySpawned);
         _duelResolvedSub ??= GameEvents.MercenaryDuelResolved.Add(_ownerId, OnMercenaryDuelResolved);
+        SetNobleBloodLocked(_activeConfig?.RemoveNobleBloodPenalty == true);
     }
 
     void DisposeSubscriptionsLocked()
     {
+        SetNobleBloodLocked(false);
         DisposeOne(ref _encounterSpawnSub);
         DisposeOne(ref _companionRulesSub);
         DisposeOne(ref _companionEquipSub);

@@ -37,12 +37,24 @@ public sealed record StudioSubsystemState(
     bool SkipCampaign = false,
     bool Difficulty = false,
     bool Ladder = false,
-    bool GemBalance = false)
+    bool GemBalance = false,
+    bool Backpack = false,
+    bool Ring3 = false,
+    bool QuestGems = false,
+    bool KillCounter = false,
+    bool CharacterModel = false,
+    bool NobleBlood = false)
 {
     public static StudioSubsystemState FromSnapshot(BalanceSnapshot snap)
     {
         var activeV14Subs = V14Registry.Shared.GetActiveCompatibilitySubsystems(snap.EffectiveV14);
         return new(
+        Backpack: LimitsConfig.ReadFromV14(snap.EffectiveV14) is { Enabled: true, Backpack: true },
+        Ring3: snap.EffectiveConvenience.UnlockThirdRingSlot,
+        QuestGems: snap.Difficulty.Campaign is { Enabled: true, QuestGemsAllClasses: true },
+        KillCounter: snap.EffectiveConvenience.UniversalMapKillCounter,
+        CharacterModel: snap.Cosmetics.CharacterModel.Enabled,
+        NobleBlood: MercenaryConfig.ReadFromV14(snap.EffectiveV14) is { Enabled: true, RemoveNobleBloodPenalty: true },
         SkipCampaign: snap.SkipCampaign.Enabled,
         Difficulty: snap.Difficulty.AnyActive,
         Ladder: snap.Ladder.Enabled,
@@ -84,6 +96,12 @@ public sealed record StudioSubsystemState(
 
     public bool IsActive(string key) => key switch
     {
+        "backpack" => Backpack,
+        "ring3" => Ring3,
+        "questGems" => QuestGems,
+        "killCounter" => KillCounter,
+        "characterModel" => CharacterModel,
+        "nobleBlood" => NobleBlood,
         "skipCampaign" => SkipCampaign,
         "difficulty" => Difficulty,
         "ladder" => Ladder,
@@ -529,6 +547,28 @@ internal static class ModCompatibilityRegistry
             InactiveRu: "Проверяйте порядок правил лиги и доступность торговки в Ruthless.",
             InactiveEn: "Check league rule ordering and vendor availability in Ruthless.",
             Subsystems: [],
+            PeerMods: []),
+        new(
+            ModId: "backpack",
+            Category: "qol",
+            ActiveSeverity: Partial,
+            InactiveSeverity: Info,
+            ActiveRu: "Рюкзак даёт 20 ячеек независимо от числа источников. Доступ сохраняется, пока активен любой источник.",
+            ActiveEn: "The backpack grants 20 slots regardless of the number of sources. Access remains while any source is active.",
+            InactiveRu: "Мод открывает дополнительный рюкзак.",
+            InactiveEn: "This mod unlocks the extra backpack.",
+            Subsystems: ["backpack"],
+            PeerMods: []),
+        new(
+            ModId: "merc-no-penalty",
+            Category: "leagues",
+            ActiveSeverity: Partial,
+            InactiveSeverity: Info,
+            ActiveRu: "Оба обработчика корректируют Noble Blood. Оставьте один источник коррекции.",
+            ActiveEn: "Both handlers adjust Noble Blood. Keep a single adjustment enabled.",
+            InactiveRu: "Мод может менять штраф урона наёмника.",
+            InactiveEn: "The mod can change the mercenary damage penalty.",
+            Subsystems: ["nobleBlood"],
             PeerMods: []),
         new(
             ModId: "thirdringslot",

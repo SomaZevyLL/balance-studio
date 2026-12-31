@@ -217,6 +217,7 @@
       cAvailable: 'Доступно (дроп выкл.)', cTotal: 'Общий прогресс', cCategory: 'Категория',
       cAllKinds: 'Все типы', cAllStatus: 'Все статусы', cAllCategories: 'Все категории',
       cUnlocked: 'Открытые', cMissing: 'Неоткрытые', cUnknown: 'Нет аккаунта',
+      cModel: 'Смена модели', cModelServer: 'Модель задаёт сервер',
       cPetsOn: 'Автосбор питомцем: ВКЛ', cPetsOff: 'Автосбор питомцем: ВЫКЛ',
       cFirstPet: (n, b, r, sb) => `Буст первого питомца (до ${n} шт.): Боссы 1/${b}, Редкие 1/${r}, Ларцы 1/${sb}`,
       cThematic: (r, s) => `Тематический бонус лиги: +${r}% радиус / +${s}% скорость`,
@@ -584,6 +585,7 @@
       cAvailable: 'Available (drops off)', cTotal: 'Overall progress', cCategory: 'Category',
       cAllKinds: 'All types', cAllStatus: 'All statuses', cAllCategories: 'All categories',
       cUnlocked: 'Unlocked', cMissing: 'Not unlocked', cUnknown: 'No account',
+      cModel: 'Model switching', cModelServer: 'Server-selected model',
       cPetsOn: 'Pet Auto-Loot: ON', cPetsOff: 'Pet Auto-Loot: OFF',
       cFirstPet: (n, b, r, sb) => `First-Pet Boost (up to ${n}): Bosses 1/${b}, Rares 1/${r}, Strongboxes 1/${sb}`,
       cThematic: (r, s) => `Thematic League Bonus: +${r}% range / +${s}% speed`,
@@ -1549,7 +1551,7 @@
       }
     }
 
-    function render({ items, dropsEnabled, rollMode, allowMysteryBoxes, petsEnabled, autoDeposit, petProfiles, petTiers, noPet, tierRules, progressionMode, freeMode, ownTier, effectiveTier }) {
+    function render({ items, dropsEnabled, rollMode, allowMysteryBoxes, characterModel, petsEnabled, autoDeposit, petProfiles, petTiers, noPet, tierRules, progressionMode, freeMode, ownTier, effectiveTier }) {
       const profiles = petProfiles || petTiers || [];
       let boxesTotal = 0;
       let boxesSaved = 0;
@@ -1593,6 +1595,8 @@
       modePills.push(dm('span', { className: 'mtx-mode-pill', text: rollMode === 'legacy' ? d.cRollLegacy : d.cRollTiered }));
       modePills.push(dm('span', { className: `mtx-mode-pill ${allowMysteryBoxes ? 'is-on' : ''}`, text: allowMysteryBoxes ? d.cBoxesOn : d.cBoxesOff }));
       modePills.push(dm('span', { className: `mtx-mode-pill ${petsEnabled ? 'is-on' : ''}`, text: petsEnabled ? d.cPetsOn : d.cPetsOff }));
+      if (characterModel?.enabled) modePills.push(dm('span', { className: 'mtx-mode-pill is-on',
+        text: characterModel.allowPlayerCommand ? d.cModel + ' · /model' : d.cModelServer }));
       if (account.value && petsEnabled) {
         const effTxt = (effectiveTier !== null && effectiveTier !== undefined)
           ? (d.cPetTierShort[effectiveTier] || `T${effectiveTier}`)

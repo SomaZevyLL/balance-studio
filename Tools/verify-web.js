@@ -23,6 +23,20 @@ const overview = read('../README.md');
 exact(Object.keys(settings), ['webEditorEnabled','port'], 'Waypoint');
 check(manifest.compatibleClientVersions.includes('0.10.0-beta') && settings.webEditorEnabled.description.includes('portal'), 'Waypoint metadata');
 check(manifest.author === 'SomaZevyLL' && settings.webEditorEnabled.default === true && settings.port.default === 7075, 'Release author and local editor defaults');
+for (const control of ['qolRing3', 'qolRescueRing3', 'qolCounter', 'qolCounterCommand', 'qolCounterLarge',
+  'v1421Backpack', 'cModelEnabled', 'cModelDefault', 'cModelCommand', 'cModelReload']) {
+  check(ids.has(control), 'P6.2a admin control ' + control);
+}
+for (const [script, fields] of [
+  ['qol-convenience', ['unlockThirdRingSlot', 'autoRescueRing3OnDisable', 'universalMapKillCounter', 'allowKillCounterCommand']],
+  ['tab-difficulty', ['questGemsAllClasses', 'questGemsStatus']],
+  ['tab-cosmetics', ['characterModel', 'allowPlayerCommand', 'instantReloadInHub', 'defaultModel']],
+  ['v14-limits', ['backpack', 'v1421Backpack']],
+  ['v14-mercenaries', ['removeNobleBloodPenalty', 'v1439Noble']],
+]) {
+  const code = read('js/' + script + '.js');
+  for (const field of fields) check(code.includes(field), 'P6.2a ' + script + ' ' + field);
+}
 for (const id of ['aDropsEnabled', 'iSysEnabled', 'scEnabled', 'scRequireLeagueCompletion', 'cfCadiroEnabled', 'cfFatedEnabled', 'mirageEnabled', 'gValdoEnabled', 'gValdoUseLoot', 'v1404On', 'v1421On']) {
   const input = html.match(new RegExp('<input[^>]*id="' + id + '"[^>]*>'))?.[0];
   check(input && !/\bchecked\b/i.test(input), id + ' must start unchecked');
@@ -4288,7 +4302,8 @@ async function runV14FrameworkVmTests() {
     const limEn = dictionaries.V14_LIMITS_I18N.en;
     check(limRu.btn === 'Лимиты персонажа и золото' && limEn.btn === 'Character limits and gold'
       && limRu.title === 'Лимиты персонажа и золото' && limEn.title === 'Character limits and gold'
-      && limRu.main === 'Подбор золота' && limEn.main === 'Gold pickup'
+      && limRu.main === 'Рюкзак и подбор золота' && limEn.main === 'Backpack and gold pickup'
+      && limRu.backpack === 'Рюкзак на 20 ячеек' && limEn.backpack === '20-slot backpack'
       && limRu.second === 'Татуировки' && limEn.second === 'Tattoos'
       && limRu.more === 'Самоцветы' && limEn.more === 'Jewels'
       && limRu.on === 'Включить' && limEn.on === 'Enable'
@@ -4351,6 +4366,9 @@ async function runV14FrameworkVmTests() {
       loadErrTxt: mk21('span', 'v1421LoadErrText'),
       retryBtn: mk21('button', 'v1421Retry'),
       main: mk21('strong', 'v1421Main'),
+      backpack: mk21('input', 'v1421Backpack', { type: 'checkbox', checked: false }),
+      backpackLabel: mk21('span', 'v1421BackpackLabel'),
+      backpackHint: mk21('div', 'v1421BackpackHint'),
       goldHint: mk21('div', 'v1421GoldHint'),
       goldLbl: mk21('label', 'v1421GoldLbl'),
       goldRange: mk21('input', 'v1421GoldRange', { type: 'range', value: '20' }),
@@ -4443,7 +4461,8 @@ async function runV14FrameworkVmTests() {
     await ctx21.loadV14Limits();
 
     check(els21.title.textContent === 'Лимиты персонажа и золото'
-      && els21.main.textContent === 'Подбор золота'
+      && els21.main.textContent === 'Рюкзак и подбор золота'
+      && !els21.backpack.checked && els21.backpackLabel.textContent === 'Рюкзак на 20 ячеек'
       && els21.second.textContent === 'Татуировки'
       && els21.more.textContent === 'Самоцветы'
       && els21.tGrpNote.textContent.includes('Может действовать отдельный предел')
@@ -4451,6 +4470,8 @@ async function runV14FrameworkVmTests() {
       && patchedBaselines21.some(x => x.k === 'qol' && x.p && 'limits' in x.p),
       'V14-21 renders exact RU labels, individual-limit notices, and patches qol baseline without overwriting siblings');
 
+    els21.backpack.checked = true; els21.backpack.onchange();
+    check(ctx21.isV14LimitsDirty() && ctx21.readV14LimitsDraft().backpack, 'V14-21 records a backpack-only draft');
     // Edit gold=0 & tattooTotal=0 with enabled=true -> zero text displayed, warning visible, bsConfirm required on save
     els21.on.checked = true; els21.on.onchange();
     els21.goldVal.value = '0'; els21.goldVal.oninput();
@@ -4468,6 +4489,7 @@ async function runV14FrameworkVmTests() {
     check(cancelled21 === false && saved21 === true && confirmCalls21 === 2
       && posts21.length === 1 && posts21[0].skipRevision === true
       && posts21[0].cfg.values.gold_auto_loot_radius === 0
+      && posts21[0].cfg.backpack === true
       && posts21[0].cfg.values.tattoo_total_limit === 0,
       'V14-21 confirms lowered/disabled limits via bsConfirm and forwards skipRevision on batch save');
 
@@ -4480,6 +4502,7 @@ async function runV14FrameworkVmTests() {
     check(!/[а-яё]/i.test(enTxt21)
       && ctx21.readV14LimitsDraft().goldRadius === '45'
       && els21.title.textContent === 'Character limits and gold'
+      && els21.backpackLabel.textContent === '20-slot backpack' && els21.backpack.checked
       && els21.tGrpNote.textContent.includes('Individual limit may apply')
       && viewReset21 === 0,
       'V14-21 RU->EN preserves unsaved draft, emits 0 Cyrillic, and never calls bsView(..., true)');

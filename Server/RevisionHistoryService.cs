@@ -216,7 +216,8 @@ public sealed class RevisionHistoryService
             total += gambaItems > 0 ? gambaItems + gambaExtra : 1;
         }
 
-        if (snap.HasAnyCosmeticsOverrides) total++;
+        if (snap.Cosmetics.Drops.Enabled || snap.Cosmetics.Pets.Enabled) total++;
+        if (snap.Cosmetics.CharacterModel.Enabled) total++;
         if (snap.HasAnyCraftingOverrides)
         {
             int craftEdits = (snap.Crafting.Vaal.Enabled ? 1 : 0)
@@ -233,7 +234,13 @@ public sealed class RevisionHistoryService
                 + (snap.Leagues.Wombgifts?.ActiveChangeCount ?? 0);
             total += leagueItems > 0 ? leagueItems : 1;
         }
-        if (snap.HasAnyDifficultyOverrides) total++;
+        if (snap.HasAnyDifficultyOverrides)
+        {
+            var campaign = snap.Difficulty.Campaign;
+            if (campaign.Enabled && campaign.QuestGemsAllClasses) total++;
+            if (snap.Difficulty.Monsters.AnyActive || snap.Difficulty.Paragon.AnyActive
+                || (campaign with { QuestGemsAllClasses = false }).AnyActive) total++;
+        }
         if (snap.HasAnyChallengesOverrides) total++;
         if (snap.HasAnyLadderOverrides) total++;
         if (snap.HasAnySkipCampaignOverrides) total++;

@@ -8,6 +8,11 @@ const { spawn } = require('node:child_process');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const [admin, portal] = process.argv.slice(2).map(Number);
 const routeChecks = [
+  ['qol/acts', '#dcQuestGems', ['#dcQuestGemsTitle', '#dcQuestGemsStatus']],
+  ['qol/qol', '#qolRing3', ['#qolRing3Label', '#qolRescueRing3Label', '#qolRing3Hint', '#qolCounterLabel', '#qolCounterHint']],
+  ['qol/limits', '#v1421Backpack', ['#v1421BackpackLabel', '#v1421BackpackHint']],
+  ['cosmetics/collection', '#cModelEnabled', ['#cModelTitle', '#cModelDefaultLabel', '#cModelHint', '#cModelUsage', '#cModelDefault']],
+  ['leagues', '#v1439Noble', ['#v1439Second', '#v1439CompCard']],
   ['qol/skip', '#scRequireLeagueCompletion', ['#lblScRequireLeagueCompletion', '#lblScCompletionMinLevel']],
   ['economy/faustus', '#faustusPatientRange', ['#lblFaustusPatientSpeed', '#lblFaustusCatchUpHours', '#lblFaustusMaxRateAgeDays', '#faustusActiveMarket']],
   ['economy/rates', '#v1444Status', ['#v1444Status']],
@@ -21,6 +26,37 @@ const routeChecks = [
   ['server/compatibility', '#panelCore', []],
   ['players/ladder', '#chSubBtnLadder', ['#chSubBtnLadder']],
 ];
+
+// Exercise real event handlers and draft serializers. Revert every change before navigating.
+function checkPlayerDrafts(route) {
+  const el = id => document.getElementById(id);
+  function toggle(id, read) {
+    const prior = el(id).checked;
+    el(id).click();
+    let ok;
+    try { ok = read() === !prior; }
+    finally { el(id).click(); }
+    return ok && read() === prior;
+  }
+  if (route === 'qol/acts') return toggle('dcQuestGems', () => collectCampaignForm().questGemsAllClasses);
+  if (route === 'qol/qol') return toggle('qolRing3', () => collectQolConveniencePayload().unlockThirdRingSlot)
+    && toggle('qolCounter', () => collectQolConveniencePayload().universalMapKillCounter);
+  if (route === 'qol/limits') return toggle('v1421Backpack', () => readV14LimitsDraft().backpack);
+  if (route === 'leagues') return toggle('v1439Noble', () => v14Mercenaries.getState().draft.removeNobleBloodPenalty);
+  if (route === 'cosmetics/collection') {
+    const input = el('cModelDefault'), initial = input.value;
+    // Cosmetics keeps its serializer private. Read its serialized state through studioNav's baseline.
+    const changed = () => studioNav.dirty('cosmetics');
+    if (initial !== '' || changed() || !toggle('cModelEnabled', changed)) return false;
+    try {
+      for (const row of [0, 6, null]) {
+        input.value = row == null ? '' : String(row);
+        if (changed() !== (row !== null)) return false;
+      }
+    } finally { input.value = initial; }
+  }
+  return true;
+}
 
 async function main() {
   assert([admin, portal].every(x => Number.isInteger(x) && x > 1024 && x <= 65535) && admin !== portal);
@@ -104,6 +140,14 @@ async function main() {
         } else {
           await js('location.hash = ' + q('#' + route));
         }
+        if (route === 'cosmetics/collection')
+          assert(await until("studioNav.canBaseline('cosmetics')"), current + ' cosmetics loaded');
+        if (route === 'leagues') {
+          assert(await until("document.querySelector('[data-lg-tile=mercenary]')?.getClientRects().length"), current + ' mercenary tile');
+          await js("document.querySelector('[data-lg-tile=mercenary]').click()");
+          assert(await until("document.querySelector('[data-lg-inner=trarthus]')?.getClientRects().length"), current + ' Trarthus');
+          await js("document.querySelector('[data-lg-inner=trarthus]').click()");
+        }
         if (route === 'loot/exciting') {
           assert(await until("document.querySelector('#eSubExciting')?.getClientRects().length && document.querySelector('#eSubExciting').onclick != null"), current);
           await js("document.querySelector('#eSubExciting').click()");
@@ -121,6 +165,12 @@ async function main() {
           status.scroll <= width + 1 && status.x >= -1 && status.right <= width + 1 &&
           !(lang === 'en' && status.labels.some(t => /[\u0400-\u04ff]/.test(t)));
         if (!ok) problems.push(current + ' ' + JSON.stringify(status).slice(0, 460));
+        if (ready && route === 'cosmetics/collection' && !(await js("document.querySelector('#cModelDefault').options.length===8 && document.querySelector('#cModelDefault').options[1].value==='0'")))
+          problems.push(current + ' missing model choices');
+        if (ready && route === 'qol/qol' && !(await js("document.querySelector('#qolRescueRing3').checked && !document.querySelector('#qolCounter').checked")))
+          problems.push(current + ' default QoL settings');
+        if (ready && !(await js('(' + checkPlayerDrafts.toString() + ')(' + q(route) + ')')))
+          problems.push(current + ' player options draft round trip');
         if (ready && route === 'content' && await js("document.querySelectorAll('#iFragmentRows li').length") !== 9)
           problems.push(current + ' missing fragment rows');
         if (ready && route === 'combat/flasks' && !(await until("document.querySelector('#v1410')?.textContent.includes(" +
@@ -149,7 +199,7 @@ async function main() {
       await send('Page.navigate', { url: 'http://localhost:' + portal + '/?p6portal=' + label });
       assert(await until("location.search === '?p6portal=" + label + "' && document.readyState === 'complete'", 25000), current);
       const guest = await js("({lang:document.documentElement.lang,theme:document.documentElement.dataset.theme," +
-        "visible:document.body.innerText.length,admin:!!document.querySelector('#aBugAccess,#scRequireLeagueCompletion,#faustusPatientRange'),w:document.documentElement.scrollWidth})");
+        "visible:document.body.innerText.length,admin:!!document.querySelector('#aBugAccess,#scRequireLeagueCompletion,#faustusPatientRange,#qolRing3,#cModelEnabled,#v1421Backpack,#dcQuestGems,#v1439Noble'),w:document.documentElement.scrollWidth})");
       if (guest.lang !== lang || guest.theme !== theme || guest.visible < 30 || guest.admin || guest.w > width + 1)
         problems.push(current + ' ' + JSON.stringify(guest));
       await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: init.identifier });
