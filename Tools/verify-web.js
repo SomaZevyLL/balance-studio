@@ -621,6 +621,13 @@ check(!/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test(builderJs + itemRul
   builderJs.includes('previewId') && itemRulesJs.includes('#server/tools/builder') &&
   !portal.includes('/api/admin/item-rules') && !read('portal.html').includes('item-rules.js'),
   'P6.5a pure DOM, tokens, private Builder and settings');
+const harvestEditor = scripts.get('js/tab-crafting.js').split('const bsHarvestRecipes =')[1]?.split('function syncCraftingDraftFromDom')[0];
+const skillCoinEditor = scripts.get('js/v14-currency.js');
+check(harvestEditor && !/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test(harvestEditor + skillCoinEditor)
+  && harvestEditor.includes('window.bsSprites.frame') && skillCoinEditor.includes('window.bsSprites.frame')
+  && harvestEditor.includes('literalElemental') && harvestEditor.includes('meta.defaultPrices')
+  && skillCoinEditor.includes('enableSkillCoinReroll') && html.includes('id="cHarvestRecipes"')
+  && !read('portal.html').includes('id="cHarvestRecipes"'), 'P6.5b pure DOM, coin and Lifeforce sprites, existing admin sheets');
 const uniquesJs = scripts.get('js/tab-uniques.js');
 check(uniquesJs.includes("$('uEdIcon').replaceChildren(window.bsSprites.frame(art, { kind: 'unique', size: 36 }))")
   && scripts.get('js/studio-sprites.js').includes('img.width = img.height = size;') && uniquesJs.includes('selectUnique(first.key)'), 'tab-uniques.js must auto-select first unique and render 36x36 icon');

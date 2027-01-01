@@ -1,5 +1,3 @@
-using System.Collections.Immutable;
-using System.Reflection;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 
@@ -12,7 +10,23 @@ public enum ClassicHarvestKind
     RemoveAdd,
     KeepPrefixes,
     KeepSuffixes,
+    RemoveNon,
+    Randomise,
+    LuckyPrefixes,
+    LuckySuffixes,
+    LuckyAll,
+    AugmentLucky,
+    Reforge,
+    ReforgeMore,
+    ReforgeBest,
+    Fracture,
+    FracturePrefix,
+    FractureSuffix,
+    UpgradeMagic,
+    UpgradeMagicHigh,
 }
+
+public readonly record struct ClassicHarvestRecipe(ClassicHarvestKind Kind, string? Tag = null, int Count = 0);
 
 public sealed record NativeHarvestAugmentRecipe(
     ushort Hash,
@@ -39,7 +53,7 @@ public sealed record ClassicHarvestOutcome(
 ///   or the cursor item and charging real Lifeforce (Wild / Vivid / Primal + Sacred) from
 ///   inventory and stash.
 /// </summary>
-public sealed class ClassicHarvestEngine : IDisposable
+public sealed partial class ClassicHarvestEngine : IDisposable
 {
     public const byte HarvestStationSlot = 43;
     public const string HarvestWindowOwner = "harvest";
@@ -55,6 +69,7 @@ public sealed class ClassicHarvestEngine : IDisposable
     [
         "fire", "cold", "lightning", "chaos", "physical",
         "life", "defences", "attack", "caster", "speed", "critical",
+        "influence", "minion", "mana", "attribute", "elemental",
     ];
 
     static readonly Dictionary<string, (int LifeforceType, int AugmentCost, int SacredCost)> FallbackTagCosts =
@@ -71,6 +86,11 @@ public sealed class ClassicHarvestEngine : IDisposable
             ["caster"] = (3, 17500, 1),
             ["speed"] = (2, 20000, 1),
             ["critical"] = (3, 20000, 1),
+            ["influence"] = (3, 20000, 1),
+            ["minion"] = (3, 17500, 1),
+            ["mana"] = (3, 17500, 1),
+            ["attribute"] = (1, 17500, 1),
+            ["elemental"] = (1, 17500, 1),
         };
 
     static readonly Dictionary<string, string> TagAliases = new(StringComparer.OrdinalIgnoreCase)
@@ -93,15 +113,19 @@ public sealed class ClassicHarvestEngine : IDisposable
         ["speed"] = "speed",
         ["critical"] = "critical",
         ["crit"] = "critical",
+        ["influence"] = "influence",
+        ["minion"] = "minion",
+        ["mana"] = "mana",
+        ["attribute"] = "attribute",
+        ["elemental"] = "elemental",
     };
 
     readonly BalanceStudioState _state;
     readonly Action<string> _log;
     readonly List<IDisposable> _subs = [];
-    readonly object _tableLock = new();
-    List<NativeHarvestAugmentRecipe>? _nativeAugments;
-    Dictionary<ushort, NativeHarvestAugmentRecipe>? _nativeByHash;
-    Dictionary<string, NativeHarvestAugmentRecipe>? _nativeByTag;
+    sealed record NativeCatalog(IReadOnlyList<NativeHarvestAugmentRecipe> Rows,
+        Dictionary<ushort, NativeHarvestAugmentRecipe> ByHash, Dictionary<string, NativeHarvestAugmentRecipe> ByTag);
+    readonly Lazy<NativeCatalog> _native = new(ReadNativeCatalog);
     int _disposed;
 
     public ClassicHarvestEngine(BalanceStudioState state, Action<string> log)
@@ -116,104 +140,48 @@ public sealed class ClassicHarvestEngine : IDisposable
         return TagAliases.GetValueOrDefault(raw.Trim());
     }
 
-    public IReadOnlyList<NativeHarvestAugmentRecipe> LoadNativeAugments()
+    public IReadOnlyList<NativeHarvestAugmentRecipe> LoadNativeAugments() => _native.Value.Rows;
+
+    public bool TryGetNativeAugment(ushort hash, out NativeHarvestAugmentRecipe recipe) =>
+        _native.Value.ByHash.TryGetValue(hash, out recipe!);
+
+    // One parser for the station, price calculation and admin display. Publish both indexes together.
+    static NativeCatalog ReadNativeCatalog()
     {
-        EnsureNativeRecipesLoaded();
-        return _nativeAugments ?? [];
-    }
-
-    public bool TryGetNativeAugment(ushort hash, out NativeHarvestAugmentRecipe recipe)
-    {
-        EnsureNativeRecipesLoaded();
-        if (_nativeByHash is not null && _nativeByHash.TryGetValue(hash, out var found))
-        {
-            recipe = found;
-            return true;
-        }
-        recipe = null!;
-        return false;
-    }
-
-    void EnsureNativeRecipesLoaded()
-    {
-        if (_nativeAugments is not null) return;
-        lock (_tableLock)
-        {
-            if (_nativeAugments is not null) return;
-            var list = new List<NativeHarvestAugmentRecipe>();
-            var byHash = new Dictionary<ushort, NativeHarvestAugmentRecipe>();
-            var byTag = new Dictionary<string, NativeHarvestAugmentRecipe>(StringComparer.OrdinalIgnoreCase);
-
-            if (ClientTables.Has("HarvestCraftOptions"))
-            {
-                foreach (var row in ClientTables.Table("HarvestCraftOptions"))
-                {
-                    string cmd = row.Text("Command") ?? "";
-                    if (!string.Equals(cmd, "remove_type_and_add_type_mod", StringComparison.Ordinal))
-                        continue;
-
-                    var parts = (row.Text("Parameters") ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                    int forIdx = Array.IndexOf(parts, "FOR");
-                    if (forIdx < 0 || forIdx + 1 >= parts.Length)
-                        continue;
-
-                    string? normTag = NormalizeTag(parts[forIdx + 1]);
-                    if (normTag is null)
-                        continue;
-
-                    ushort hash = (ushort)row.Int("HASH16");
-                    string id = row.Text("Id") ?? $"Augment_{normTag}";
-                    int lfType = row.Int("LifeforceType");
-                    int lfCost = row.Int("LifeforceCost");
-                    int sacredCost = row.Int("SacredCost");
-
-                    var rec = new NativeHarvestAugmentRecipe(hash, id, normTag, lfType, lfCost, sacredCost);
-                    list.Add(rec);
-                    byHash.TryAdd(hash, rec);
-                    byTag.TryAdd(normTag, rec);
-                }
-            }
-
-            _nativeAugments = list;
-            _nativeByHash = byHash;
-            _nativeByTag = byTag;
-        }
-    }
-
-    public static object BuildUiMetadata()
-    {
-        int nativeCount = 0;
-        var recipes = new List<object>();
+        var byHash = new Dictionary<ushort, NativeHarvestAugmentRecipe>();
+        var byTag = new Dictionary<string, NativeHarvestAugmentRecipe>(StringComparer.OrdinalIgnoreCase);
         if (ClientTables.Has("HarvestCraftOptions"))
         {
             foreach (var row in ClientTables.Table("HarvestCraftOptions"))
             {
-                if (!string.Equals(row.Text("Command"), "remove_type_and_add_type_mod", StringComparison.Ordinal))
-                    continue;
+                if (row.Text("Command") != "remove_type_and_add_type_mod") continue;
                 var parts = (row.Text("Parameters") ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                int forIdx = Array.IndexOf(parts, "FOR");
-                if (forIdx < 0 || forIdx + 1 >= parts.Length) continue;
-                string? normTag = NormalizeTag(parts[forIdx + 1]);
-                if (normTag is null) continue;
-                nativeCount++;
-                recipes.Add(new
-                {
-                    Hash = (ushort)row.Int("HASH16"),
-                    Id = row.Text("Id") ?? "",
-                    Tag = normTag,
-                    LifeforceType = row.Int("LifeforceType"),
-                    LifeforceCost = row.Int("LifeforceCost"),
-                    SacredCost = row.Int("SacredCost"),
-                });
+                int index = Array.IndexOf(parts, "FOR");
+                if (index < 0 || index + 1 >= parts.Length || NormalizeTag(parts[index + 1]) is not { } tag) continue;
+                var recipe = new NativeHarvestAugmentRecipe((ushort)row.Int("HASH16"), row.Text("Id") ?? $"Augment_{tag}",
+                    tag, row.Int("LifeforceType"), row.Int("LifeforceCost"), row.Int("SacredCost"));
+                if (recipe.LifeforceType is < 1 or > 3 || recipe.LifeforceCost < 1 || recipe.SacredCost < 0) continue;
+                if (byHash.TryAdd(recipe.Hash, recipe)) byTag.TryAdd(tag, recipe);
             }
         }
+        return new(byHash.Values.ToList().AsReadOnly(), byHash, byTag);
+    }
 
+    public static object BuildUiMetadata()
+    {
+        var recipes = ReadNativeCatalog().Rows;
         return new
         {
-            NativeAugmentCount = nativeCount,
+            NativeAugmentCount = recipes.Count,
             Tags = SupportedTags,
             KeepAffixesBaseCost,
             NativeAugments = recipes,
+            DefaultPrices = ClassicHarvestPrices.Default,
+            Conflict = Program.ServerMods.IsLoaded("harvestcrafts"),
+            LifeforceIcons = new[] { WildLifeforceId, VividLifeforceId, PrimalLifeforceId }
+                .Select(id => IconCatalog.ByBaseId(id)).ToArray(),
+            MaxPrice = ClassicHarvestPrices.Maximum,
+            TagLifeforce = FallbackTagCosts.ToDictionary(kv => kv.Key, kv => kv.Value.LifeforceType),
         };
     }
 
@@ -237,13 +205,38 @@ public sealed class ClassicHarvestEngine : IDisposable
         ItemCatalog catalog,
         ClassicHarvestKind kind,
         string? tag,
-        double costMultiplier)
+        double costMultiplier,
+        ClassicHarvestPrices? prices = null)
     {
         int lfType;
         int baseLifeforce;
         int baseSacred = 0;
 
-        if (kind is ClassicHarvestKind.KeepPrefixes)
+        if (kind >= ClassicHarvestKind.RemoveNon)
+        {
+            prices ??= ClassicHarvestPrices.Default;
+            string? key = NormalizeTag(tag);
+            if (key is null && (NeedsTag(kind) || tag is not null)) return [];
+            int byTag = key is null ? 1 : FallbackTagCosts[key].LifeforceType;
+            (lfType, baseLifeforce) = kind switch
+            {
+                ClassicHarvestKind.RemoveNon => (byTag, prices.RemoveNon),
+                ClassicHarvestKind.Randomise => (byTag, prices.Randomise),
+                ClassicHarvestKind.LuckyPrefixes => (1, prices.LuckyPrefixes),
+                ClassicHarvestKind.LuckySuffixes => (2, prices.LuckySuffixes),
+                ClassicHarvestKind.LuckyAll => (3, prices.LuckyAll),
+                ClassicHarvestKind.AugmentLucky => (byTag, prices.AugmentLucky),
+                ClassicHarvestKind.Reforge => (byTag, prices.Reforge),
+                ClassicHarvestKind.ReforgeMore => (byTag, prices.ReforgeMore),
+                ClassicHarvestKind.ReforgeBest => (3, prices.ReforgeBest),
+                ClassicHarvestKind.Fracture or ClassicHarvestKind.FracturePrefix or ClassicHarvestKind.FractureSuffix => (3, prices.Fracture),
+                ClassicHarvestKind.UpgradeMagic => (1, prices.UpgradeMagic),
+                ClassicHarvestKind.UpgradeMagicHigh => (1, prices.UpgradeMagicHigh),
+                _ => (0, 0),
+            };
+            if (baseLifeforce is < 1 or > ClassicHarvestPrices.Maximum) return [];
+        }
+        else if (kind is ClassicHarvestKind.KeepPrefixes)
         {
             lfType = 1; // Wild
             baseLifeforce = KeepAffixesBaseCost;
@@ -258,14 +251,13 @@ public sealed class ClassicHarvestEngine : IDisposable
             string? normTag = NormalizeTag(tag);
             if (normTag is null) return [];
 
-            EnsureNativeRecipesLoaded();
             int augCost;
             int augSacred;
-            if (_nativeByTag is not null && _nativeByTag.TryGetValue(normTag, out var native))
+            if (_native.Value.ByTag.TryGetValue(normTag, out var native))
             {
-                lfType = native.LifeforceType is >= 1 and <= 3 ? native.LifeforceType : 1;
-                augCost = Math.Max(1, native.LifeforceCost);
-                augSacred = Math.Max(0, native.SacredCost);
+                lfType = native.LifeforceType;
+                augCost = native.LifeforceCost;
+                augSacred = native.SacredCost;
             }
             else if (FallbackTagCosts.TryGetValue(normTag, out var fb))
             {
@@ -299,16 +291,12 @@ public sealed class ClassicHarvestEngine : IDisposable
 
         var costs = new List<(uint Currency, int Amount)>(2);
         string lfId = LifeforceIdForType(lfType);
-        if (catalog.Find(lfId) is { } lfBase)
+        if (catalog.Find(lfId) is not { } lfBase || baseLifeforce <= 0) return [];
+        costs.Add((lfBase.Hash, ScaleCost(baseLifeforce, costMultiplier)));
+        if (baseSacred > 0)
         {
-            int scaledLf = ScaleCost(baseLifeforce, costMultiplier);
-            if (scaledLf > 0) costs.Add((lfBase.Hash, scaledLf));
-        }
-
-        if (baseSacred > 0 && catalog.Find(SacredLifeforceId) is { } sacredBase)
-        {
-            int scaledSacred = ScaleCost(baseSacred, costMultiplier);
-            if (scaledSacred > 0) costs.Add((sacredBase.Hash, scaledSacred));
+            if (catalog.Find(SacredLifeforceId) is not { } sacredBase) return [];
+            costs.Add((sacredBase.Hash, ScaleCost(baseSacred, costMultiplier)));
         }
 
         return costs;
@@ -320,6 +308,13 @@ public sealed class ClassicHarvestEngine : IDisposable
         ClassicHarvestKind.Remove => cfg.EnableRemove,
         ClassicHarvestKind.RemoveAdd => cfg.EnableRemoveAdd,
         ClassicHarvestKind.KeepPrefixes or ClassicHarvestKind.KeepSuffixes => cfg.EnableKeepPrefixesSuffixes,
+        ClassicHarvestKind.RemoveNon => cfg.EnableRemoveNon,
+        ClassicHarvestKind.Randomise => cfg.EnableRandomise,
+        ClassicHarvestKind.LuckyPrefixes or ClassicHarvestKind.LuckySuffixes or ClassicHarvestKind.LuckyAll => cfg.EnableLucky,
+        ClassicHarvestKind.AugmentLucky => cfg.EnableAugmentLucky,
+        ClassicHarvestKind.Reforge or ClassicHarvestKind.ReforgeMore or ClassicHarvestKind.ReforgeBest => cfg.EnableReforge,
+        ClassicHarvestKind.Fracture or ClassicHarvestKind.FracturePrefix or ClassicHarvestKind.FractureSuffix => cfg.EnableFracture,
+        ClassicHarvestKind.UpgradeMagic or ClassicHarvestKind.UpgradeMagicHigh => cfg.EnableUpgradeMagic,
         _ => false,
     };
 
@@ -336,261 +331,70 @@ public sealed class ClassicHarvestEngine : IDisposable
         return false;
     }
 
-    public ClassicHarvestOutcome TryCraft(
-        ItemCatalog catalog,
-        ItemRolls rolls,
-        Item item,
-        ClassicHarvestKind kind,
-        string? tag,
-        ClassicHarvestConfig cfg,
-        Random rng,
-        AffixTierWindowConfig? tierWindow = null)
+    static bool NeedsTag(ClassicHarvestKind kind) => kind is ClassicHarvestKind.Augment or ClassicHarvestKind.Remove
+        or ClassicHarvestKind.RemoveAdd or ClassicHarvestKind.RemoveNon or ClassicHarvestKind.Randomise
+        or ClassicHarvestKind.Reforge or ClassicHarvestKind.ReforgeMore;
+
+    internal static bool Matches(ModCatalog.Mod mod, string tag, bool literalElemental)
     {
-        if (!cfg.Enabled)
-            return new(null, [], "disabled");
-        if (!IsFamilyEnabled(cfg, kind))
-            return new(null, [], "family_disabled");
-
-        string? normTag = null;
-        if (kind is ClassicHarvestKind.Augment or ClassicHarvestKind.Remove or ClassicHarvestKind.RemoveAdd)
+        if (tag == "influence")
         {
-            normTag = NormalizeTag(tag);
-            if (normTag is null)
-                return new(null, [], "invalid_tag");
+            foreach (var (name, weight) in mod.SpawnWeights)
+            {
+                if (weight <= 0) continue;
+                if (name.EndsWith("_shaper", StringComparison.Ordinal) || name.EndsWith("_elder", StringComparison.Ordinal)
+                    || name.EndsWith("_crusader", StringComparison.Ordinal) || name.EndsWith("_eyrie", StringComparison.Ordinal)
+                    || name.EndsWith("_basilisk", StringComparison.Ordinal) || name.EndsWith("_adjudicator", StringComparison.Ordinal))
+                    return true;
+            }
+            return false;
         }
+        return mod.Tags.Contains(tag) || tag == "elemental" && !literalElemental
+            && (mod.Tags.Contains("fire") || mod.Tags.Contains("cold") || mod.Tags.Contains("lightning"));
+    }
 
-        if (item.Corrupted || ItemModStats.IsLockedByCorruption(item, catalog.Mods))
-            return new(null, [], "corrupted");
-        if (item.Mirrored)
-            return new(null, [], "mirrored");
-        if (item.Vestigial)
-            return new(null, [], "vestigial");
-        if (!item.Identified)
-            return new(null, [], "unidentified");
-        if (item.Rarity == ItemRarity.Unique)
-            return new(null, [], "unique");
-        if (HasSocketedGems(item))
-            return new(null, [], "socketed_gems");
-        if (!item.Components.Contains("Mods"))
-            return new(null, [], "no_mods");
-        if (catalog.ByHash(item.TypeHash) is not { } baseType || !IsHarvestCraftBase(baseType))
+    public ClassicHarvestOutcome TryCraft(ItemCatalog catalog, ItemRolls rolls, Item item,
+        ClassicHarvestKind kind, string? tag, ClassicHarvestConfig cfg, Random rng,
+        AffixTierWindowConfig? tierWindow = null, int count = 0, PerfectRollsConfig? perfect = null)
+    {
+        if (Volatile.Read(ref _disposed) != 0 || !cfg.Enabled) return new(null, [], "disabled");
+        if (!IsFamilyEnabled(cfg, kind)) return new(null, [], "family_disabled");
+        bool upgrade = kind is ClassicHarvestKind.UpgradeMagic or ClassicHarvestKind.UpgradeMagicHigh;
+        string? normTag = NormalizeTag(tag);
+        if (tag is null ? NeedsTag(kind) : normTag is null || !NeedsTag(kind) && kind != ClassicHarvestKind.AugmentLucky)
+            return new(null, [], "invalid_tag");
+        if (upgrade ? count is < 2 or > 4 : count != 0) return new(null, [], "invalid_count");
+        if (item.Corrupted || ItemModStats.IsLockedByCorruption(item, catalog.Mods)) return new(null, [], "corrupted");
+        if (item.Mirrored) return new(null, [], "mirrored");
+        if (item.Vestigial || item.MercenaryLocked || item.Foreseeing) return new(null, [], "locked");
+        if (!item.Identified) return new(null, [], "unidentified");
+        if (item.Rarity == ItemRarity.Unique) return new(null, [], "unique");
+        if (HasSocketedGems(item)) return new(null, [], "socketed_gems");
+        if (!item.Components.Contains("Mods") || item.StackSize > 1 ||
+            catalog.ByHash(item.TypeHash) is not { } baseType || !IsHarvestCraftBase(baseType))
             return new(null, [], "unsupported_base");
 
-        if (kind is ClassicHarvestKind.Augment or ClassicHarvestKind.Remove or ClassicHarvestKind.RemoveAdd)
-        {
-            if (item.Rarity is not (ItemRarity.Magic or ItemRarity.Rare))
-                return new(null, [], "invalid_rarity");
-            if (!cfg.AllowInfluencedItems && (item.Influences != ItemInfluence.None || rolls.HasEldritchImplicit(item) || item.Synthesised))
-                return new(null, [], "influenced_blocked");
-        }
-        else if (item.Rarity != ItemRarity.Rare)
-        {
-            return new(null, [], "rare_only");
-        }
+        bool fracture = kind is ClassicHarvestKind.Fracture or ClassicHarvestKind.FracturePrefix or ClassicHarvestKind.FractureSuffix;
+        bool influenced = item.Influences != ItemInfluence.None || rolls.HasEldritchImplicit(item) || item.Synthesised;
+        if (fracture && (!baseType.CanBeFractured || influenced || item.FracturedCount > 0))
+            return new(null, [], "cannot_fracture");
+        if (upgrade && item.Rarity != ItemRarity.Magic) return new(null, [], "magic_only");
+        if ((fracture || kind is ClassicHarvestKind.KeepPrefixes or ClassicHarvestKind.KeepSuffixes
+            or ClassicHarvestKind.Reforge or ClassicHarvestKind.ReforgeMore or ClassicHarvestKind.ReforgeBest)
+            && item.Rarity != ItemRarity.Rare) return new(null, [], "rare_only");
+        if (item.Rarity is not (ItemRarity.Magic or ItemRarity.Rare)) return new(null, [], "invalid_rarity");
+        if (!cfg.AllowInfluencedItems && influenced && kind is not (ClassicHarvestKind.KeepPrefixes or ClassicHarvestKind.KeepSuffixes))
+            return new(null, [], "influenced_blocked");
+        if (!ItemCapacity.Fits(catalog, rolls, item)) return new(null, [], "capacity");
 
-        var costs = ComputeCosts(catalog, kind, normTag, cfg.CostMultiplier);
-        if (costs.Count == 0)
-            return new(null, [], "missing_currency_def");
-
-        var max = ItemCapacity.Of(rolls, item);
-        var fractured = item.FracturedIndexes();
-        var rules = cfg.RespectMetamods ? new MetacraftRules(item, catalog.Mods) : null;
-
-        bool IsProtected(int index) =>
-            fractured.Contains(index) || (rules is not null && rules.Protected(index));
-
-        return kind switch
-        {
-            ClassicHarvestKind.Augment => ApplyAugment(catalog, rolls, item, max, normTag!, rules, rng, tierWindow, costs),
-            ClassicHarvestKind.Remove => ApplyRemove(catalog, item, normTag!, rules, IsProtected, rng, costs),
-            ClassicHarvestKind.RemoveAdd => ApplyRemoveAdd(catalog, rolls, item, max, normTag!, rules, IsProtected, rng, tierWindow, costs),
-            ClassicHarvestKind.KeepPrefixes => ApplyKeepSide(catalog, rolls, item, max, keepSide: ItemRolls.Prefix, rules, IsProtected, rng, tierWindow, costs),
-            ClassicHarvestKind.KeepSuffixes => ApplyKeepSide(catalog, rolls, item, max, keepSide: ItemRolls.Suffix, rules, IsProtected, rng, tierWindow, costs),
-            _ => new(null, [], "unsupported_operation"),
-        };
-    }
-
-    static ClassicHarvestOutcome ApplyAugment(
-        ItemCatalog catalog,
-        ItemRolls rolls,
-        Item item,
-        (int Prefix, int Suffix) max,
-        string tag,
-        MetacraftRules? rules,
-        Random rng,
-        AffixTierWindowConfig? tierWindow,
-        IReadOnlyList<(uint Currency, int Amount)> costs)
-    {
-        var allowed = rolls.AffixesToAdd(item, max, respectMetamods: rules is not null, requiredTag: tag);
-        if (allowed.Count == 0)
-            return new(null, [], "no_eligible_add");
-
-        var added = PickWeighted(allowed, rng);
-        var (withAdded, addedIndex) = AddExplicitWithIndex(catalog.Mods, item, added, rng);
-        withAdded = AffixTierWindowEngine.ApplyToCraftedIndices(catalog, rolls, withAdded, tierWindow, rng, [addedIndex]);
-        return new(ItemRolls.ClearForesee(withAdded with { Identified = true, RequiredLevel = null }), costs);
-    }
-
-    static ClassicHarvestOutcome ApplyRemove(
-        ItemCatalog catalog,
-        Item item,
-        string tag,
-        MetacraftRules? rules,
-        Func<int, bool> isProtected,
-        Random rng,
-        IReadOnlyList<(uint Currency, int Amount)> costs)
-    {
-        var candidates = new List<int>();
-        for (int i = 0; i < item.Mods.Count; i++)
-        {
-            var m = item.Mods[i];
-            if (m.Section != ModSection.Explicit) continue;
-            if (isProtected(i)) continue;
-            if (catalog.Mods.ByHash(m.Hash) is not { } mod) continue;
-            if (!mod.Tags.Contains(tag)) continue;
-            if (rules is not null && !rules.Allows(mod)) continue;
-            candidates.Add(i);
-        }
-
-        if (candidates.Count == 0)
-            return new(null, [], "no_eligible_remove");
-
-        int removeIdx = candidates[rng.Next(candidates.Count)];
-        var remaining = new List<ItemMod>(item.Mods.Count - 1);
-        for (int i = 0; i < item.Mods.Count; i++)
-            if (i != removeIdx) remaining.Add(item.Mods[i]);
-
-        return new(ItemRolls.ClearForesee(item with { Mods = remaining, Identified = true, RequiredLevel = null }), costs);
-    }
-
-    static ClassicHarvestOutcome ApplyRemoveAdd(
-        ItemCatalog catalog,
-        ItemRolls rolls,
-        Item item,
-        (int Prefix, int Suffix) max,
-        string tag,
-        MetacraftRules? rules,
-        Func<int, bool> isProtected,
-        Random rng,
-        AffixTierWindowConfig? tierWindow,
-        IReadOnlyList<(uint Currency, int Amount)> costs)
-    {
-        var viable = new List<(int RemoveIndex, Item Without, List<(ModCatalog.Mod Mod, int Weight)> Pool)>();
-        for (int i = 0; i < item.Mods.Count; i++)
-        {
-            var m = item.Mods[i];
-            if (m.Section != ModSection.Explicit) continue;
-            if (isProtected(i)) continue;
-            if (catalog.Mods.ByHash(m.Hash) is not { } mod) continue;
-            if (!mod.Tags.Contains(tag)) continue;
-            if (rules is not null && !rules.Allows(mod)) continue;
-
-            var modsWithout = new List<ItemMod>(item.Mods.Count - 1);
-            for (int j = 0; j < item.Mods.Count; j++)
-                if (j != i) modsWithout.Add(item.Mods[j]);
-
-            var without = item with { Mods = modsWithout };
-            var pool = rolls.AffixesToAdd(without, max, respectMetamods: false, requiredTag: tag)
-                .Where(p => rules is null || rules.Allows(p.Mod))
-                .ToList();
-
-            if (pool.Count > 0)
-                viable.Add((i, without, pool));
-        }
-
-        if (viable.Count == 0)
-            return new(null, [], "no_eligible_remove_add");
-
-        var pick = viable[rng.Next(viable.Count)];
-        var added = PickWeighted(pick.Pool, rng);
-        var (withAdded, addedIndex) = AddExplicitWithIndex(catalog.Mods, pick.Without, added, rng);
-        withAdded = AffixTierWindowEngine.ApplyToCraftedIndices(catalog, rolls, withAdded, tierWindow, rng, [addedIndex]);
-        return new(ItemRolls.ClearForesee(withAdded with { Identified = true, RequiredLevel = null }), costs);
-    }
-
-    static ClassicHarvestOutcome ApplyKeepSide(
-        ItemCatalog catalog,
-        ItemRolls rolls,
-        Item item,
-        (int Prefix, int Suffix) max,
-        int keepSide,
-        MetacraftRules? rules,
-        Func<int, bool> isProtected,
-        Random rng,
-        AffixTierWindowConfig? tierWindow,
-        IReadOnlyList<(uint Currency, int Amount)> costs)
-    {
-        int rerollSide = keepSide == ItemRolls.Prefix ? ItemRolls.Suffix : ItemRolls.Prefix;
-        int sideCap = rerollSide == ItemRolls.Prefix ? max.Prefix : max.Suffix;
-
-        var keptMods = new List<ItemMod>(item.Mods.Count);
-        int removedCount = 0;
-        int keptOnRerollSide = 0;
-
-        for (int i = 0; i < item.Mods.Count; i++)
-        {
-            var m = item.Mods[i];
-            if (m.Section != ModSection.Explicit)
-            {
-                keptMods.Add(m);
-                continue;
-            }
-
-            if (isProtected(i))
-            {
-                keptMods.Add(m);
-                if (catalog.Mods.ByHash(m.Hash)?.GenerationType == rerollSide)
-                    keptOnRerollSide++;
-                continue;
-            }
-
-            int genType = catalog.Mods.ByHash(m.Hash)?.GenerationType ?? 0;
-            if (genType == rerollSide)
-            {
-                removedCount++;
-                continue;
-            }
-
-            keptMods.Add(m);
-        }
-
-        int sideTarget = sideCap <= 1
-            ? sideCap
-            : Math.Min(sideCap, rng.Next(12) switch { < 8 => 1, < 11 => 2, _ => 3 });
-        int desiredOnSide = Math.Min(sideCap, Math.Max(sideTarget, keptOnRerollSide + (keptOnRerollSide < sideCap ? 1 : 0)));
-        int toAdd = Math.Max(0, desiredOnSide - keptOnRerollSide);
-
-        var current = item with { Mods = keptMods };
-        var addedIndices = new HashSet<int>();
-        int addedCount = 0;
-
-        for (int k = 0; k < toAdd; k++)
-        {
-            var pool = rolls.AffixesToAdd(current, max, respectMetamods: false)
-                .Where(p => p.Mod.GenerationType == rerollSide && (rules is null || rules.Allows(p.Mod)))
-                .ToList();
-            if (pool.Count == 0) break;
-
-            var chosen = PickWeighted(pool, rng);
-            var (next, insertedAt) = AddExplicitWithIndex(catalog.Mods, current, chosen, rng);
-
-            if (addedIndices.Count > 0)
-            {
-                var shifted = new HashSet<int>(addedIndices.Count + 1);
-                foreach (int prevIdx in addedIndices)
-                    shifted.Add(prevIdx >= insertedAt ? prevIdx + 1 : prevIdx);
-                addedIndices = shifted;
-            }
-            addedIndices.Add(insertedAt);
-            current = next;
-            addedCount++;
-        }
-
-        if (removedCount == 0 && addedCount == 0)
-            return new(null, [], "no_eligible_reroll");
-
-        current = AffixTierWindowEngine.ApplyToCraftedIndices(catalog, rolls, current, tierWindow, rng, addedIndices);
-        return new(ItemRolls.ClearForesee(current with { Identified = true, RequiredLevel = null }), costs);
+        var costs = ComputeCosts(catalog, kind, normTag, cfg.CostMultiplier, cfg.Prices);
+        if (costs.Count == 0) return new(null, [], "missing_currency_def");
+        var craft = new HarvestRoll(catalog, rolls, item, new(kind, normTag, count), cfg, rng, tierWindow, perfect);
+        var result = craft.Run();
+        if (result is null) return new(null, [], craft.Refusal);
+        if (result.TypeHash != item.TypeHash || !ItemCapacity.Fits(catalog, rolls, result))
+            return new(null, [], "capacity");
+        return new(ItemRolls.ClearForesee(result with { RequiredLevel = null }), costs);
     }
 
     static (Item Item, int AddedIndex) AddExplicitWithIndex(ModCatalog mods, Item item, ModCatalog.Mod added, Random rng)
@@ -636,7 +440,7 @@ public sealed class ClassicHarvestEngine : IDisposable
 
     public void Register(string ownerId)
     {
-        if (Volatile.Read(ref _disposed) != 0) return;
+        if (Volatile.Read(ref _disposed) != 0 || _packetOwner != null) return;
 
         var packetEvent = GameEvents.Packet(InstanceHarvest.CraftId);
         var packetSub = packetEvent.Add(ownerId, OnHarvestCraftPacketAsync);
@@ -646,7 +450,7 @@ public sealed class ClassicHarvestEngine : IDisposable
         PacketPriority.Ensure(packetEvent, ownerId, OnHarvestCraftPacketAsync, _log);
 
         _subs.Add(GameEvents.Command(ownerId, "harvest",
-            "/harvest [aug|remove|remadd <tag> | keep_prefixes | keep_suffixes | status | help] — classic Harvest crafting (Horticrafting slot or cursor)",
+            "/harvest [preview] <recipe> | status | help — Classic Harvest (station or cursor)",
             HandleHarvestCommandAsync));
     }
 
@@ -656,69 +460,137 @@ public sealed class ClassicHarvestEngine : IDisposable
             PacketPriority.Ensure(GameEvents.Packet(InstanceHarvest.CraftId), owner, OnHarvestCraftPacketAsync, _log);
     }
 
-    async Task<bool> OnHarvestCraftPacketAsync(Player player, byte[] bytes)
+    internal static ClassicHarvestRecipe? ParseRecipe(string[] args)
     {
-        if (Volatile.Read(ref _disposed) != 0) return false;
+        if (args.Length is < 1 or > 4) return null;
+        var words = args.Select(word => word.Trim().ToLowerInvariant()).ToArray();
+        ClassicHarvestRecipe? parsed = words switch
+        {
+            ["aug" or "augment", "lucky"] => new(ClassicHarvestKind.AugmentLucky),
+            ["aug" or "augment", var t, "lucky"] => new(ClassicHarvestKind.AugmentLucky, t),
+            ["aug" or "augment", var t] => new(ClassicHarvestKind.Augment, t),
+            ["rem" or "remove", var t] => new(ClassicHarvestKind.Remove, t),
+            ["ra" or "remadd" or "removeadd" or "remove-add", var t] => new(ClassicHarvestKind.RemoveAdd, t),
+            ["kp" or "keep_prefixes" or "keepprefixes" or "keep_prefix"] => new(ClassicHarvestKind.KeepPrefixes),
+            ["ks" or "keep_suffixes" or "keepsuffixes" or "keep_suffix"] => new(ClassicHarvestKind.KeepSuffixes),
+            ["removenon", var t] => new(ClassicHarvestKind.RemoveNon, t),
+            ["randomise" or "randomize", var t] => new(ClassicHarvestKind.Randomise, t),
+            ["lucky", "prefixes" or "prefix"] => new(ClassicHarvestKind.LuckyPrefixes),
+            ["lucky", "suffixes" or "suffix"] => new(ClassicHarvestKind.LuckySuffixes),
+            ["lucky", "all"] => new(ClassicHarvestKind.LuckyAll),
+            ["reforge", "best"] => new(ClassicHarvestKind.ReforgeBest),
+            ["reforge", var t] => new(ClassicHarvestKind.Reforge, t),
+            ["reforge", var t, "more"] => new(ClassicHarvestKind.ReforgeMore, t),
+            ["fracture"] => new(ClassicHarvestKind.Fracture),
+            ["fracture", "prefix" or "prefixes"] => new(ClassicHarvestKind.FracturePrefix),
+            ["fracture", "suffix" or "suffixes"] => new(ClassicHarvestKind.FractureSuffix),
+            ["upgrade", "magic", "2" or "3" or "4"] => new(ClassicHarvestKind.UpgradeMagic, Count: words[2][0] - '0'),
+            ["upgrade", "magic", "2" or "3" or "4", "high"] => new(ClassicHarvestKind.UpgradeMagicHigh, Count: words[2][0] - '0'),
+            _ => null,
+        };
+        if (parsed is not { Tag: { } tag } recipe) return parsed;
+        return NormalizeTag(tag) is { } key ? recipe with { Tag = key } : null;
+    }
 
-        var cfg = _state.Current.Crafting.ClassicHarvest;
-        if (!cfg.Enabled || !cfg.EnableAugment) return false;
-        if (bytes.Length < InstanceHarvest.CraftLength) return false;
+    internal sealed record Request(BalanceSnapshot Snapshot, byte Row, InventoryItem Expected,
+        ClassicHarvestRecipe Recipe, ushort? NativeHash = null);
 
-        ushort recipeHash = InstanceHarvest.ReadCraft(bytes);
-        if (!TryGetNativeAugment(recipeHash, out var native))
-            return false;
+    // Called inside the native slot transaction for both entry points. A quote has no CraftResult and
+    // uses its own random stream, so previewing the price cannot advance the live RNG or take payment.
+    internal CraftResult? Prepare(Player player, Request request, Item target, bool preview, out ClassicHarvestOutcome result)
+    {
+        result = new(null, [], "stale");
+        var (snapshot, row, expected, recipe, nativeHash) = request;
+        if (Volatile.Read(ref _disposed) != 0 || !ReferenceEquals(snapshot, _state.Current)
+            || player.Closed || player.LeavingArea || player.PlayerLife == 0 || !player.Connection.PlayerSent
+            || !ReferenceEquals(expected.Item, target) || expected.Item.TypeHash != target.TypeHash) return null;
+        var items = Game.ItemsOf(player);
+        var current = items.Items(row);
+        if (current.Count != 1 || current[0].Id != expected.Id || !ReferenceEquals(current[0].Item, target)
+            || items.IsOffered(expected.Id) || target.Stolen || target.Reservation != null) return null;
+        if (Program.ServerMods.IsLoaded("harvestcrafts"))
+        {
+            result = new(null, [], "conflict");
+            return null;
+        }
+        if (row == HarvestStationSlot)
+        {
+            if (Program.WorldOf(player).OpenWindowOwner != HarvestWindowOwner
+                || nativeHash == null && items.Items(PlayerInventories.Cursor).Count != 0) return null;
+        }
+        else if (row != PlayerInventories.Cursor || items.Items(HarvestStationSlot).Count != 0) return null;
+        if (nativeHash is { } hash && (row != HarvestStationSlot || !TryGetNativeAugment(hash, out var native)
+            || recipe != new ClassicHarvestRecipe(ClassicHarvestKind.Augment, native.Tag))) return null;
+        var cfg = snapshot.Crafting.ClassicHarvest;
+        if (!cfg.Enabled || !IsFamilyEnabled(cfg, recipe.Kind))
+        {
+            result = new(null, [], "family_disabled");
+            return null;
+        }
 
+        var catalog = Game.ItemsFor(player);
+        var stash = Game.PersonalStashOf(player);
+        var costs = ComputeCosts(catalog, recipe.Kind, recipe.Tag, cfg.CostMultiplier, cfg.Prices);
+        if (costs.Count == 0) return null;
+        if (!preview && costs.Any(c => c.Amount <= 0
+            || (long)items.Count(PlayerInventories.MainInventory, c.Currency) + stash.CountOf(c.Currency) < c.Amount))
+        {
+            result = new(null, [], "insufficient_lifeforce");
+            return null;
+        }
+
+        result = TryCraft(catalog, Game.RollsFor(player), target, recipe.Kind, recipe.Tag, cfg,
+            preview ? new Random(0) : Game.AreaRng(player), snapshot.Exciting.AffixTierWindow,
+            recipe.Count, snapshot.Exciting.PerfectRolls);
+        if (preview || result.Item is null) return null;
+        if (!ReferenceEquals(snapshot, _state.Current) || !costs.SequenceEqual(result.Costs) || Volatile.Read(ref _disposed) != 0)
+        {
+            result = new(null, [], "stale");
+            return null;
+        }
+        return new CraftResult(result.Item, costs);
+    }
+
+    Task<bool> OnHarvestCraftPacketAsync(Player player, byte[] bytes)
+    {
+        var snapshot = _state.Current;
+        var cfg = snapshot.Crafting.ClassicHarvest;
+        if (Volatile.Read(ref _disposed) != 0 || !cfg.Enabled || !cfg.EnableAugment
+            || bytes.Length < InstanceHarvest.CraftLength || Program.ServerMods.IsLoaded("harvestcrafts"))
+            return Task.FromResult(false);
+        ushort hash = InstanceHarvest.ReadCraft(bytes);
+        return TryGetNativeAugment(hash, out var native)
+            ? ApplyNativeAsync(player, snapshot, hash, native) : Task.FromResult(false);
+    }
+
+    async Task<bool> ApplyNativeAsync(Player player, BalanceSnapshot snapshot, ushort recipeHash, NativeHarvestAugmentRecipe native)
+    {
         var world = Program.WorldOf(player);
         if (world.OpenWindowOwner != HarvestWindowOwner)
             return false;
 
         var modPlayer = Program.PlayerOf(player);
-        var catalog = Game.ItemsFor(player);
-        var rolls = Game.RollsFor(player);
         var items = Game.ItemsOf(player);
         var stash = Game.PersonalStashOf(player);
-        var tierWindow = _state.Current.Exciting.AffixTierWindow;
-        var rng = Game.AreaRng(player);
-
-        string? refusal = null;
-        uint removedId = 0;
-
-        var outcome = Saves.Atomically<ItemMoves.SlotCraft?>(() =>
+        var targets = items.Items(HarvestStationSlot);
+        ClassicHarvestOutcome applied = new(null, [], "empty_slot");
+        ItemMoves.SlotCraft? outcome = null;
+        if (targets.Count == 1)
         {
-            var targets = items.Items(HarvestStationSlot);
-            if (targets.Count != 1)
-            {
-                refusal = "empty_slot";
-                return null;
-            }
-
-            var crafted = TryCraft(catalog, rolls, targets[0].Item, ClassicHarvestKind.Augment, native.Tag, cfg, rng, tierWindow);
-            if (crafted.Item is null)
-            {
-                refusal = crafted.RefusalReason;
-                return null;
-            }
-
-            foreach (var (currency, amount) in crafted.Costs)
-            {
-                if (amount < 0 || (long)items.Count(PlayerInventories.MainInventory, currency) + stash.CountOf(currency) < amount)
-                {
-                    refusal = "insufficient_lifeforce";
-                    return null;
-                }
-            }
-
-            removedId = targets[0].Id;
-            return ItemMoves.CraftInSlot(items, stash, HarvestStationSlot, _ => new CraftResult(crafted.Item, crafted.Costs));
-        });
+            var request = new Request(snapshot, HarvestStationSlot, targets[0],
+                new(ClassicHarvestKind.Augment, native.Tag), recipeHash);
+            outcome = Saves.Atomically(() => ItemMoves.CraftInSlot(items, stash, request.Row,
+                item => Prepare(player, request, item, false, out applied)));
+        }
 
         await modPlayer.Send(InstanceHarvest.CraftResult(0), $"0x0276 Classic Harvest {native.Id}");
         if (outcome is null)
         {
-            await modPlayer.Tell(FormatRefusalMessage(refusal, ClassicHarvestKind.Augment, native.Tag));
+            await modPlayer.Tell(FormatRefusalMessage(applied.RefusalReason, ClassicHarvestKind.Augment, native.Tag));
             return true;
         }
 
+        uint removedId = outcome.Changed.Id;
         uint invId = PlayerInventories.InventoryId(HarvestStationSlot);
         await Program.Send(player,
             InstanceItems.InventoryChange(invId, items.NextRevision(HarvestStationSlot), [removedId], [outcome.Changed]),
@@ -741,150 +613,71 @@ public sealed class ClassicHarvestEngine : IDisposable
         return true;
     }
 
-    async Task HandleHarvestCommandAsync(Player player, string[] args)
+    internal async Task HandleHarvestCommandAsync(Player player, string[] args)
     {
+        if (Volatile.Read(ref _disposed) != 0) return;
         var who = Program.PlayerOf(player);
-        var cfg = _state.Current.Crafting.ClassicHarvest;
-
+        var snapshot = _state.Current;
+        var cfg = snapshot.Crafting.ClassicHarvest;
         if (args.Length == 0 || args[0].Equals("help", StringComparison.OrdinalIgnoreCase))
         {
             await who.Tell(InGameText.L(
-                "Классический крафт Жатвы (/harvest):\n"
-                + "  /harvest aug <tag>      — добавить мод тега\n"
-                + "  /harvest remove <tag>   — удалить мод тега\n"
-                + "  /harvest remadd <tag>   — заменить мод тега\n"
-                + "  /harvest keep_prefixes  — перероллить суффиксы\n"
-                + "  /harvest keep_suffixes  — перероллить префиксы\n"
-                + "  /harvest status         — статус и множитель цены\n"
-                + "Теги: " + string.Join(", ", SupportedTags),
-                "Classic Harvest (/harvest):\n"
-                + "  /harvest aug <tag>      — add a modifier with tag\n"
-                + "  /harvest remove <tag>   — remove a modifier with tag\n"
-                + "  /harvest remadd <tag>   — remove & add a modifier with tag\n"
-                + "  /harvest keep_prefixes  — reforge keeping prefixes\n"
-                + "  /harvest keep_suffixes  — reforge keeping suffixes\n"
-                + "  /harvest status         — status & cost multiplier\n"
-                + "Tags: " + string.Join(", ", SupportedTags)));
+                "Жатва. Поместите предмет в станок или возьмите на курсор. preview показывает цену без расхода.\n",
+                "Harvest. Put the item in the station or hold it on the cursor. Use preview for a free price check.\n")
+                + "/harvest [preview] aug|remove|remadd|removenon|randomise <tag>\n"
+                + "keep_prefixes | keep_suffixes | lucky prefixes|suffixes|all | augment [tag] lucky\n"
+                + "reforge <tag> [more] | reforge best | fracture [prefix|suffix] | upgrade magic 2|3|4 [high]\n"
+                + InGameText.L("Теги ", "Tags ") + string.Join(", ", SupportedTags));
             return;
         }
 
-        string action = args[0].Trim().ToLowerInvariant();
-        if (action == "status")
+        if (args[0].Equals("status", StringComparison.OrdinalIgnoreCase))
         {
-            string fams = string.Join(", ", new[]
-            {
-                cfg.EnableAugment ? "Augment" : null,
-                cfg.EnableRemove ? "Remove" : null,
-                cfg.EnableRemoveAdd ? "Remove-Add" : null,
-                cfg.EnableKeepPrefixesSuffixes ? "Keep Pre/Suf" : null,
-            }.Where(x => x is not null));
-            await who.Tell(
-                $"[classic-harvest] {(cfg.Enabled ? "ON" : "OFF")} · ×{cfg.CostMultiplier:0.##} · "
-                + $"families: {(fams.Length > 0 ? fams : "none")} · "
-                + $"influenced: {(cfg.AllowInfluencedItems ? "yes" : "no")} · "
-                + $"metamods: {(cfg.RespectMetamods ? "yes" : "no")}");
+            var enabled = Enum.GetValues<ClassicHarvestKind>().Where(k => IsFamilyEnabled(cfg, k));
+            await who.Tell($"[classic-harvest] {(cfg.Enabled ? "ON" : "OFF")} · ×{cfg.CostMultiplier:0.##} · "
+                + string.Join(", ", enabled) + " · " + (cfg.LiteralElemental ? "elemental" : "elemental + fire/cold/lightning"));
             return;
         }
 
         if (!cfg.Enabled)
         {
-            await who.Tell(InGameText.L(
-                "Классический крафт Жатвы выключен в Balance Studio.",
-                "Classic Harvest crafting is disabled in Balance Studio."));
+            await who.Tell(InGameText.L("Классическая Жатва отключена.", "Classic Harvest is disabled."));
             return;
         }
 
-        ClassicHarvestKind? kind = action switch
+        bool preview = args[0].Equals("preview", StringComparison.OrdinalIgnoreCase);
+        if (ParseRecipe(preview ? args[1..] : args) is not { } recipe)
         {
-            "aug" or "augment" => ClassicHarvestKind.Augment,
-            "rem" or "remove" => ClassicHarvestKind.Remove,
-            "ra" or "remadd" or "removeadd" or "remove-add" => ClassicHarvestKind.RemoveAdd,
-            "kp" or "keep_prefixes" or "keepprefixes" or "keep_prefix" => ClassicHarvestKind.KeepPrefixes,
-            "ks" or "keep_suffixes" or "keepsuffixes" or "keep_suffix" => ClassicHarvestKind.KeepSuffixes,
-            _ => null,
-        };
-
-        if (kind is null)
-        {
-            await who.Tell(InGameText.L(
-                "Неизвестная команда Жатвы. Введите /harvest help.",
-                "Unknown Harvest subcommand. Use /harvest help."));
+            await who.Tell(InGameText.L("Проверьте рецепт и тег через /harvest help.", "Check the recipe and tag with /harvest help."));
             return;
-        }
-
-        string? tag = null;
-        if (kind is ClassicHarvestKind.Augment or ClassicHarvestKind.Remove or ClassicHarvestKind.RemoveAdd)
-        {
-            if (args.Length < 2)
-            {
-                await who.Tell(InGameText.L(
-                    $"Укажите тег ({string.Join(", ", SupportedTags)}).",
-                    $"Specify a tag ({string.Join(", ", SupportedTags)})."));
-                return;
-            }
-            tag = NormalizeTag(args[1]);
-            if (tag is null)
-            {
-                await who.Tell(InGameText.L(
-                    $"Неизвестный тег '{args[1]}'. Доступно: {string.Join(", ", SupportedTags)}",
-                    $"Unknown tag '{args[1]}'. Available: {string.Join(", ", SupportedTags)}"));
-                return;
-            }
         }
 
         var items = Game.ItemsOf(player);
-        byte targetRow;
-        if (items.Items(HarvestStationSlot).Count == 1)
-            targetRow = HarvestStationSlot;
-        else if (items.Items(PlayerInventories.Cursor).Count == 1)
-            targetRow = PlayerInventories.Cursor;
-        else
+        var station = items.Items(HarvestStationSlot);
+        var cursor = items.Items(PlayerInventories.Cursor);
+        if (station.Count + cursor.Count != 1)
         {
-            await who.Tell(InGameText.L(
-                "Поместите предмет в слот Horticrafting Station или возьмите на курсор.",
-                "Place an item in the Horticrafting slot or hold it on your cursor."));
+            await who.Tell(InGameText.L("Оставьте один предмет в станке или на курсоре.", "Leave exactly one item in the station or on the cursor."));
             return;
         }
+        var request = station.Count == 1 ? new Request(snapshot, HarvestStationSlot, station[0], recipe)
+            : new Request(snapshot, PlayerInventories.Cursor, cursor[0], recipe);
 
+        ClassicHarvestOutcome outcome = new(null, [], "stale");
+        if (preview)
+            Saves.Atomically(() => Prepare(player, request, request.Expected.Item, true, out outcome));
+        else if (await Program.WorldOf(player).CraftInSlot(request.Row,
+            item => Prepare(player, request, item, false, out outcome), $"/harvest {recipe.Kind} {recipe.Tag}") is null)
+            outcome = new(null, [], outcome.RefusalReason ?? "stale");
+        if (outcome.Item is null)
+        {
+            await who.Tell(FormatRefusalMessage(outcome.RefusalReason, recipe.Kind, recipe.Tag));
+            return;
+        }
         var catalog = Game.ItemsFor(player);
-        var rolls = Game.RollsFor(player);
-        var stash = Game.PersonalStashOf(player);
-        var tierWindow = _state.Current.Exciting.AffixTierWindow;
-        var rng = Game.AreaRng(player);
-
-        string? refusal = null;
-        IReadOnlyList<(uint Currency, int Amount)>? paidCosts = null;
-
-        var craftedSlot = await Program.WorldOf(player).CraftInSlot(targetRow, item =>
-        {
-            var res = TryCraft(catalog, rolls, item, kind.Value, tag, cfg, rng, tierWindow);
-            if (res.Item is null)
-            {
-                refusal = res.RefusalReason;
-                return null;
-            }
-            foreach (var (currency, amount) in res.Costs)
-            {
-                if (amount < 0 || (long)items.Count(PlayerInventories.MainInventory, currency) + stash.CountOf(currency) < amount)
-                {
-                    refusal = "insufficient_lifeforce";
-                    return null;
-                }
-            }
-            paidCosts = res.Costs;
-            return new CraftResult(res.Item, res.Costs);
-        }, $"/harvest {action} {tag ?? ""}");
-
-        if (craftedSlot is null)
-        {
-            await who.Tell(FormatRefusalMessage(refusal, kind.Value, tag));
-            return;
-        }
-
-        string costSummary = paidCosts is null || paidCosts.Count == 0
-            ? ""
-            : " (" + string.Join(", ", paidCosts.Select(c => $"{c.Amount}× {catalog.ByHash(c.Currency)?.Name ?? "Lifeforce"}")) + ")";
-        await who.Tell($"[classic-harvest] OK: {action}{(tag is not null ? " " + tag : "")}{costSummary}");
+        string summary = string.Join(", ", outcome.Costs.Select(c => $"{c.Amount}× {catalog.ByHash(c.Currency)?.Name ?? "Lifeforce"}"));
+        string status = preview ? InGameText.L("Цена без списания", "Price only") : InGameText.L("Готово", "Done");
+        await who.Tell($"[classic-harvest] {status} · {recipe.Kind} {recipe.Tag} · {summary}");
     }
 
     static string FormatRefusalMessage(string? reason, ClassicHarvestKind kind, string? tag)
@@ -907,6 +700,13 @@ public sealed class ClassicHarvestEngine : IDisposable
             "no_eligible_remove_add" => InGameText.L(ru, $"Невозможно заменить мод с тегом '{tag}'.", $"Cannot replace a '{tag}' modifier on this item."),
             "no_eligible_reroll" => InGameText.L(ru, "Нельзя перероллить выбранную сторону (защищена Fractured или метамодами).", "Selected side cannot be rerolled (protected by Fractured or metamods)."),
             "insufficient_lifeforce" => InGameText.L(ru, "Недостаточно Lifeforce в инвентаре или сундуке.", "Insufficient Lifeforce in inventory or stash."),
+            "conflict" => InGameText.L(ru, "Рецепты Жатвы уже обслуживает harvestcrafts.", "Harvest recipes are already handled by harvestcrafts."),
+            "locked" => InGameText.L(ru, "Снимите предвидение или блокировку предмета.", "Remove the lock or foresight first."),
+            "stale" => InGameText.L(ru, "Слот, предмет или рецепт изменился. Повторите действие.", "The slot, item or recipe changed. Try again."),
+            "capacity" => InGameText.L(ru, "Для всех модов недостаточно подходящих мест.", "There are too few eligible slots for all modifiers."),
+            "cannot_fracture" => InGameText.L(ru, "Эту базу нельзя расколоть. Проверьте влияние, Синтез и раскол.", "Cannot fracture this base. Check influence, synthesis and existing fractures."),
+            "fracture_threshold" => InGameText.L(ru, "Нужно 5 модов либо 3 на выбранной стороне и доступный мод.", "Requires 5 modifiers or 3 on the selected side and an eligible modifier."),
+            "magic_only" => InGameText.L(ru, "Требуется магический предмет.", "A Magic item is required."),
             "empty_slot" => InGameText.L(ru, "Поместите предмет в слот Horticrafting Station.", "Place an item in the Horticrafting Station slot."),
             _ => InGameText.L(ru, $"Крафт Жатвы отклонён ({kind}).", $"Harvest craft refused ({kind})."),
         };
@@ -916,6 +716,7 @@ public sealed class ClassicHarvestEngine : IDisposable
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         Program.ServerModules.Reloaded -= OnReloaded;
+        _packetOwner = null;
         for (int i = 0; i < _subs.Count; i++)
         {
             try { _subs[i].Dispose(); }

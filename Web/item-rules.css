@@ -1,3 +1,52 @@
+.ir-command {
+  overflow-wrap: anywhere;
+  white-space: normal;
+  color: var(--accent);
+  font-size: 12px;
+}
+#cHarvestRecipes {
+  border-top: 1px solid var(--edge);
+  padding-block-start: 8px;
+  margin-block-start: 14px;
+  min-width: 0;
+}
+#cHarvestRecipes .ir-field { max-width: 320px; }
+.lf-tags, .lf-recipes, .lf-costs { display: grid; gap: 10px; min-width: 0; }
+.lf-tags { grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); }
+.lf-tag, .lf-toggle { display: flex; gap: 10px; align-items: center; min-width: 0; }
+.lf-tag { padding: 8px 10px; border-radius: var(--r-md); background: var(--level); }
+.lf-tag .ir-hint { margin: 2px 0 0; font-size: 12px; }
+.lf-recipe {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 14px;
+  align-items: center;
+  padding: 10px 12px;
+  border: 1px solid var(--edge);
+  border-radius: var(--r-md);
+}
+.lf-recipe:has(.lf-toggle input:checked) { border-color: var(--accent); }
+.lf-toggle { font-size: 13px; line-height: 1.5; cursor: pointer; }
+.lf-toggle .bs-toggle { flex-shrink: 0; }
+.lf-cost {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) minmax(76px, auto) 98px 94px;
+  gap: 8px;
+  align-items: center;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+.lf-cost input { min-width: 0; width: 100%; height: 32px; text-align: end; }
+.lf-cost input:invalid { border-color: var(--bad); }
+.lf-cost output { font-size: 12px; color: var(--text); text-align: end; }
+@media (max-width: 1240px) {
+  .lf-recipe { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 780px) {
+  .lf-cost { grid-template-columns: minmax(0, 1fr) minmax(82px, 1fr); }
+}
+
 .ir-pair {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));

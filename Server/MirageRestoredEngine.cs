@@ -733,6 +733,7 @@ public sealed partial class MirageRestoredEngine : IDisposable
         && _lakeRulesetActionSub is not null
         && _playerStatSourcesSub is not null
         && _commandsBuildingSub is not null
+        && _skillCoinOwner is not null
         && _mapDeviceOpenedSub is not null
         && _areaTickSub is not null
         && _grantedSkillsSub is not null
@@ -775,6 +776,7 @@ public sealed partial class MirageRestoredEngine : IDisposable
         _dropsSub ??= GameEvents.Drops.Add(id, OnDrops);
         _chestDropsSub ??= GameEvents.ChestDrops.Add(id, OnChestDrops);
         _currencyUseSub ??= GameEvents.CurrencyUse.Add(id, OnCurrencyUse);
+        RegisterSkillCoins(id);
         _mirroredCurrencyUseSub ??= GameEvents.MirroredCurrencyUse.Add(id, OnMirroredCurrencyUse);
         _grantedSkillsSub ??= GameEvents.GrantedSkills.Add(id, OnGrantedSkills);
         _skillBarBuildingSub ??= GameEvents.SkillBarBuilding.Add(id, OnSkillBarBuilding);
@@ -816,6 +818,7 @@ public sealed partial class MirageRestoredEngine : IDisposable
         _dropsSub?.Dispose(); _dropsSub = null;
         _chestDropsSub?.Dispose(); _chestDropsSub = null;
         _currencyUseSub?.Dispose(); _currencyUseSub = null;
+        DisposeSkillCoins();
         _mirroredCurrencyUseSub?.Dispose(); _mirroredCurrencyUseSub = null;
         _grantedSkillsSub?.Dispose(); _grantedSkillsSub = null;
         _skillBarBuildingSub?.Dispose(); _skillBarBuildingSub = null;
@@ -1803,22 +1806,31 @@ public sealed partial class MirageRestoredEngine : IDisposable
         RollCacheBonus(items, cfg, ilvl, rng, drops, 1);
     }
 
+    bool ClaimsCoin(CurrencyUseContext ctx, BalanceSnapshot snapshot, out bool repeatable)
+    {
+        repeatable = false;
+        if (_disposed != 0 || ctx.Result != null || ctx.Refusal != null) return false;
+        var cfg = snapshot.EffectiveMirageRestored;
+        bool wishes = cfg.Enabled && cfg.EnableWishCoins;
+        bool coins = CurrencyConfig.SkillCoinsEnabled(snapshot);
+        if (!wishes && !coins) return false;
+        if (!_wishCoinHashes.Value.Contains(ctx.Currency.TypeHash)) return false;
+        if (SkillCoinColour(Program.Items.ByHash(ctx.Currency.TypeHash)?.Id) == 0) return wishes;
+        if (Program.ServerMods.IsLoaded("qolcheats")) return false;
+        repeatable = coins;
+        return wishes || repeatable;
+    }
+
     internal Task OnCurrencyUse(CurrencyUseContext ctx)
     {
-        if (_disposed != 0) return Task.CompletedTask;
-        var cfg = _state.Current.EffectiveMirageRestored;
-        if (!cfg.Enabled || !cfg.EnableWishCoins) return Task.CompletedTask;
-        if (!_wishCoinHashes.Value.Contains(ctx.Currency.TypeHash)) return Task.CompletedTask;
-        return HandleWishCoinUseAsync(ctx, cfg);
+        var snapshot = _state.Current;
+        if (!ClaimsCoin(ctx, snapshot, out bool repeatable)) return Task.CompletedTask;
+        return HandleWishCoinUseAsync(ctx, snapshot, repeatable);
     }
 
     internal Task OnMirroredCurrencyUse(CurrencyUseContext ctx)
     {
-        if (_disposed != 0) return Task.CompletedTask;
-        var cfg = _state.Current.EffectiveMirageRestored;
-        if (!cfg.Enabled || !cfg.EnableWishCoins) return Task.CompletedTask;
-        if (!_wishCoinHashes.Value.Contains(ctx.Currency.TypeHash)) return Task.CompletedTask;
-
+        if (!ClaimsCoin(ctx, _state.Current, out _)) return Task.CompletedTask;
         ctx.Refusal = "mirrored";
         ctx.ErrorCode = InstanceItems.ItemErrorItemMirrored;
         if (!ctx.Preview)
@@ -4413,14 +4425,16 @@ public sealed partial class MirageRestoredEngine : IDisposable
 
     // ---- 5 CurrencyWish* Coins Handler (Atomic via Gateway CurrencyUse, Zero Loss / Zero Dupe) ----
 
-    async Task HandleWishCoinUseAsync(CurrencyUseContext ctx, MirageRestoredConfig cfg)
+    async Task HandleWishCoinUseAsync(CurrencyUseContext ctx, BalanceSnapshot snapshot, bool repeatable)
     {
+        var cfg = snapshot.EffectiveMirageRestored;
         var items = Game.ItemsFor(ctx.Player);
         var uniques = Game.UniquesFor(ctx.Player);
         var rolls = Game.RollsFor(ctx.Player);
         var supports = Game.Supports;
 
-        var applied = TryApplyWishCoin(items, uniques, rolls, supports, ctx.Currency, ctx.Target, cfg, ctx.Random);
+        var applied = TryApplyWishCoin(items, uniques, rolls, supports, ctx.Currency, ctx.Target, cfg, ctx.Random,
+            repeatable, ctx.Player);
         if (!applied.Ok || applied.Result is null)
         {
             ctx.Refusal = applied.RefusalReason ?? "invalid_target";
@@ -4430,6 +4444,20 @@ public sealed partial class MirageRestoredEngine : IDisposable
             return;
         }
 
+        if (repeatable)
+        {
+            // Gateway has already checked FirstCurrencyRefusal and owns payment. No await before it commits.
+            ctx.Result = applied.Result;
+            if (!ReferenceEquals(snapshot, _state.Current) || _disposed != 0 || StaleSkillPreview(ctx, applied.Result)
+                || !ctx.Preview && !ClaimCoinTarget(ctx.Target, ctx))
+            {
+                ctx.Result = null;
+                ctx.Refusal = "skill_coin_changed";
+                ctx.ErrorCode = LabEnchantOrbEngine.ItemErrorWrongBaseType;
+                return;
+            }
+            return;
+        }
         ctx.Result = applied.Result;
         if (!ctx.Preview && !string.IsNullOrEmpty(applied.Detail))
         {
@@ -4445,7 +4473,9 @@ public sealed partial class MirageRestoredEngine : IDisposable
         Item currency,
         Item target,
         MirageRestoredConfig cfg,
-        Random rng)
+        Random rng,
+        bool repeatable = false,
+        Player? player = null)
     {
         if (catalog.ByHash(currency.TypeHash) is not { Supported: true } coinType)
             return new(false, null, null, null, "unknown_coin", LabEnchantOrbEngine.ItemErrorWrongBaseType);
@@ -4453,17 +4483,19 @@ public sealed partial class MirageRestoredEngine : IDisposable
         if (target.Mirrored)
             return new(false, null, coinType.Id, null, "mirrored", InstanceItems.ItemErrorItemMirrored);
 
-        if (target.Corrupted)
+        int colour = SkillCoinColour(coinType.Id);
+        if (target.Corrupted && !(repeatable && colour > 0))
             return new(false, null, coinType.Id, null, "corrupted", InstanceItems.ItemErrorTargetCorrupted);
+        if (colour > 0 && (!SpendableCoin(currency) || target.MercenaryLocked || target.Vestigial ||
+            target.Stolen || target.Reservation != null))
+            return new(false, null, coinType.Id, null, "locked", LabEnchantOrbEngine.ItemErrorWrongBaseType);
 
         if (target.StackSize > 1)
             return new(false, null, coinType.Id, null, "wrong_base_type", LabEnchantOrbEngine.ItemErrorWrongBaseType);
 
+        if (colour != 0) return ApplySupportGemCoin(catalog, supports, target, colour, coinType.Id, cfg, rng, repeatable, player);
         return coinType.Id switch
         {
-            CoinKnowledgeBlueId => ApplySupportGemCoin(catalog, supports, target, requiredColour: 3, coinType.Id, cfg, rng),
-            CoinPowerRedId => ApplySupportGemCoin(catalog, supports, target, requiredColour: 1, coinType.Id, cfg, rng),
-            CoinSkillGreenId => ApplySupportGemCoin(catalog, supports, target, requiredColour: 2, coinType.Id, cfg, rng),
             CoinRestoreId => ApplyUniqueConversionCoin(catalog, uniques, rolls, target, desecrate: false, coinType.Id, rng),
             CoinDesecrateId => ApplyUniqueConversionCoin(catalog, uniques, rolls, target, desecrate: true, coinType.Id, rng),
             _ => new(false, null, coinType.Id, null, "unknown_coin", LabEnchantOrbEngine.ItemErrorWrongBaseType),
@@ -4477,7 +4509,9 @@ public sealed partial class MirageRestoredEngine : IDisposable
         int requiredColour,
         string coinId,
         MirageRestoredConfig cfg,
-        Random rng)
+        Random rng,
+        bool repeatable,
+        Player? player)
     {
         if (catalog.ByHash(target.TypeHash) is not { Supported: true } targetType
             || catalog.Gem(targetType) is not { IsSupport: false } gem)
@@ -4486,76 +4520,34 @@ public sealed partial class MirageRestoredEngine : IDisposable
         if (gem.IsVaal || gem.IsAwakened)
             return new(false, null, coinId, null, "cannot_imbue_vaal_or_awakened", LabEnchantOrbEngine.ItemErrorWrongBaseType);
 
-        if (target.SupportGemIndex > 0)
+        if (target.SupportGemIndex > 0 && !repeatable)
             return new(false, null, coinId, null, "already_imbued", LabEnchantOrbEngine.ItemErrorWrongBaseType);
 
-        int gemLevel = Math.Max(1, gem.Level(target.GemExperience));
+        int gemLevel = catalog.GemLevel(target);
         if (gemLevel < cfg.MinGemLevelForWishCoin)
             return new(false, null, coinId, null, "gem_level_too_low", LabEnchantOrbEngine.ItemErrorWrongBaseType);
 
         var variant = gem.Variant(target.GemVariant);
         var activeEffect = supports?.Of(variant.Effect);
-        if (activeEffect is { CannotBeSupported: true })
+        if (activeEffect is not { CannotBeSupported: false } || supports is null)
             return new(false, null, coinId, null, "cannot_be_supported", LabEnchantOrbEngine.ItemErrorWrongBaseType);
 
-        HashSet<int>? activeTypes = activeEffect is not null ? activeEffect.Types.ToHashSet() : null;
-        int[] activeMinionTypes = activeEffect?.MinionTypes ?? [];
-
-        var imbuedMap = GemSources.ImbuedSupports(catalog);
-        var candidates = new List<(string Name, int Index)>();
-        var fallbackByColour = new List<(string Name, int Index)>();
-
-        foreach (var (supportBaseId, index) in imbuedMap)
-        {
-            if (index <= 0 || index > ushort.MaxValue) continue;
-            if (catalog.ById(supportBaseId) is not { Supported: true } supType) continue;
-            if (catalog.Gem(supType) is not { IsSupport: true } supGem) continue;
-            if (supGem.Colour != requiredColour || supGem.IsAwakened) continue;
-            if (supType.Id.Contains("Royale", StringComparison.OrdinalIgnoreCase)) continue;
-
-            if (supports is not null)
-            {
-                var effects = supports.RandomSupportEffects(index);
-                if (effects.Count == 0) continue;
-
-                // Mirror AddImbuedSupport rule: never imbue hybrid supports that grant an active skill.
-                bool allPureSupports = true;
-                bool compatible = false;
-                for (int i = 0; i < effects.Count; i++)
-                {
-                    var eff = supports.Of(effects[i]);
-                    if (eff is not { Support: true })
-                    {
-                        allPureSupports = false;
-                        break;
-                    }
-                    if (activeTypes is not null && GemSupports.Compatible(eff, activeTypes, activeMinionTypes, weapon: null))
-                        compatible = true;
-                }
-                if (!allPureSupports) continue;
-
-                if (activeTypes is null || compatible)
-                    candidates.Add((supType.Name, index));
-            }
-            else
-            {
-                fallbackByColour.Add((supType.Name, index));
-            }
-        }
-
-        var pool = candidates.Count > 0 ? candidates : (supports is null ? fallbackByColour : candidates);
+        var pool = CompatibleSkillSupports(catalog, supports, variant.Effect, requiredColour, target.SupportGemIndex, player, gemLevel);
         if (pool.Count == 0)
             return new(false, null, coinId, null, "no_compatible_support", LabEnchantOrbEngine.ItemErrorFailedToGenerateMod);
 
         var chosen = pool[rng.Next(pool.Count)];
         var updated = target with
         {
-            Corrupted = true,
+            Corrupted = target.Corrupted || !repeatable,
             SupportGemIndex = (ushort)chosen.Index,
         };
-        string detail = InGameText.L(
-            $"Камень {targetType.Name} осквернён и наделён поддержкой ур. 1: {chosen.Name}.",
-            $"{targetType.Name} corrupted and imbued with Level 1 {chosen.Name}.");
+        if (repeatable) updated = ItemRolls.ClearForesee(updated);
+        string detail = repeatable
+            ? InGameText.L($"Камень {targetType.Name} получил поддержку ур. 1 «{chosen.Name}».",
+                $"{targetType.Name} imbued with Level 1 {chosen.Name}.")
+            : InGameText.L($"Камень {targetType.Name} осквернён и наделён поддержкой ур. 1 «{chosen.Name}».",
+                $"{targetType.Name} corrupted and imbued with Level 1 {chosen.Name}.");
         return new(true, updated, coinId, detail, null, null);
     }
 
@@ -4632,6 +4624,8 @@ public sealed partial class MirageRestoredEngine : IDisposable
         {
             "corrupted" => InGameText.L(ru, "Монета желаний не применяется к уже осквернённым предметам.", "Wish Coin cannot be used on corrupted items."),
             "mirrored" => InGameText.L(ru, "Монета желаний не применяется к отражённым предметам.", "Wish Coin cannot be used on mirrored items."),
+            "skill_coin_changed" => InGameText.L(ru, "Изменился камень, монета или режим. Монета не списана.", "Gem, coin or mode changed. No coin was spent."),
+            "blocked" => InGameText.L(ru, "Применение этой монеты заблокировано.", "This currency use is blocked."),
             "not_active_skill_gem" => InGameText.L(ru, "Эту монету можно применить только к активному камню умения.", "This coin applies only to an active Skill Gem."),
             "cannot_imbue_vaal_or_awakened" => InGameText.L(ru, "Нельзя наделить поддержкой камень Ваал или Пробуждённый камень.", "Cannot imbue a Vaal or Awakened gem."),
             "already_imbued" => InGameText.L(ru, "Этот камень уже наделён встроенной поддержкой.", "This gem already has an imbued support."),

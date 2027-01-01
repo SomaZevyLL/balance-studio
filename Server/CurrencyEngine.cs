@@ -111,7 +111,7 @@ public sealed class CurrencyEngine : IDisposable
         if (!CurrencyConfig.TryParse(config, strict: true, out var parsed, out _, out _, out string? err))
             throw new ArgumentException(err ?? "Invalid currency permissions configuration.");
 
-        if (!parsed.HasActiveEffect)
+        if (!parsed.HasRefusals)
             return new PreparedPlan(parsed, null);
 
         var idx = BuildActiveIndex(parsed);
@@ -440,6 +440,10 @@ public sealed class CurrencyEngine : IDisposable
         return new
         {
             Rows = rows,
+            SkillCoinConflict = Program.ServerMods.IsLoaded("qolcheats"),
+            SkillCoinIcons = new[] { MirageRestoredEngine.CoinPowerRedId, MirageRestoredEngine.CoinSkillGreenId,
+                MirageRestoredEngine.CoinKnowledgeBlueId }.Select(id => IconCatalog.ByBaseId(id)).ToArray(),
+            SkillCoinMinLevel = snapshot.EffectiveMirageRestored.MinGemLevelForWishCoin,
             SixLinkSupported = meta.SixLinkSupported,
             SixLinkCount = meta.SixLinkCount,
             ImprintAvailable = false,

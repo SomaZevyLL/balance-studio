@@ -120,12 +120,33 @@ const CRAFT_I18N = {
     harvestRemAdd: 'Remove-Add (заменить мод тега)',
     harvestKeep: 'Keep Prefixes / Keep Suffixes',
     harvestInf: 'Предметы с влиянием и Synthesis',
-    harvestInfHlp: 'Разрешить Augment / Remove / Remove-Add на influenced и synthesised предметах',
+    harvestInfHlp: 'Разрешить влияние и Синтез в рецептах по тегу, lucky и upgrade. Для fracture эти предметы всегда запрещены.',
     harvestMeta: 'Защита метамодов',
-    harvestMetaHlp: 'Уважать Prefixes/Suffixes Cannot Be Changed и Cannot Roll Attack/Caster; Fractured всегда защищены',
+    harvestMetaHlp: 'Учитывать защиту сторон и запреты модов атаки и чар в исходных рецептах. Расколотые моды защищены всегда.',
     harvestCost: 'Множитель цены Lifeforce (×)',
     harvestCostHlp: 'Диапазон 0.1–10.0. Итоговая стоимость каждого ресурса не ниже 1.',
-    harvestNote: 'В таблице клиента 3.29 присутствуют все 11 нативных рецептов Augment* (перехватываются на Horticrafting Station при включении). Remove, Remove-Add и Keep Prefixes/Suffixes доступны через команду /harvest для предмета в слоте станции или на курсоре.',
+    harvestDye: 'Тег elemental',
+    harvestExpanded: 'Расширенный · fire/cold/lightning',
+    harvestLiteral: 'Только буквальный тег elemental',
+    harvest311: 'Рецепты Жатвы 3.11',
+    harvestPriceHint: 'Введите базовую цену. Рядом показан итог с множителем. Тег выбирает вид Lifeforce. Для augment lucky без тега используется Wild.',
+    harvestPriceReset: 'Вернуть базовые цены',
+    harvestPriceError: 'Укажите целую цену Lifeforce в допустимом диапазоне.',
+    harvestHow: 'Поместите один предмет в станок или возьмите его на курсор. Команда /harvest preview перед рецептом проверяет цену без списания.',
+    harvestLocked: 'Расколотые моды и метамоды защищены во всех семи семействах. Идеальные броски станка действуют только на изменяемые значения.',
+    harvestConflict: 'Загружен harvestcrafts. Встроенные рецепты приостановлены.',
+    harvestTagged: 'По тегу',
+    harvestNon: 'Заменить мод без тега на мод с тегом',
+    harvestRandom: 'Перебросить числа у модов с тегом',
+    harvestLucky: 'Лучшее из двух значений с учётом направления характеристики',
+    harvestAugLucky: 'Добавить мод с двумя бросками значений',
+    harvestReforge: 'Перековать редкий предмет. more выбирает из 3 по совпадениям, best из 10 по среднему уровню модов.',
+    harvestFracture: 'Расколоть мод. Нужно 5 модов или 3 на стороне, без влияния и Синтеза.',
+    harvestUpgrade: 'Повысить магический предмет до редкого. Все новые моды должны поместиться. high берёт старшие тиры.',
+    harvestWild: 'Дикая',
+    harvestVivid: 'Яркая',
+    harvestPrimal: 'Первобытная',
+    harvestNote: 'Станок поддерживает 11 штатных Augment. Команда /harvest открывает 16 тегов и дополнительные рецепты. Введите /harvest help для списка.',
     benchOvTitle: 'Индивидуальные правки рецептов станка (Было → Стало)',
     benchBrowseTitle: 'Все свойства Станка крафта',
     benchSearchPh: 'Поиск станочного рецепта по названию или ID...',
@@ -323,12 +344,33 @@ const CRAFT_I18N = {
     harvestRemAdd: 'Remove-Add (replace tagged mod)',
     harvestKeep: 'Keep Prefixes / Keep Suffixes',
     harvestInf: 'Influenced & Synthesised items',
-    harvestInfHlp: 'Allow Augment / Remove / Remove-Add on influenced and synthesised items',
+    harvestInfHlp: 'Allow influence and synthesis in tagged, lucky and upgrade recipes. Fracturing these items is always blocked.',
     harvestMeta: 'Respect metamods',
-    harvestMetaHlp: 'Obey Prefixes/Suffixes Cannot Be Changed and Cannot Roll Attack/Caster; Fractured mods are always protected',
+    harvestMetaHlp: 'Respect side locks and attack or caster bans in original recipes. Fractured modifiers are always protected.',
     harvestCost: 'Lifeforce cost multiplier (×)',
     harvestCostHlp: 'Range 0.1–10.0. Each required currency cost is clamped to at least 1.',
-    harvestNote: 'Client table 3.29 includes all 11 native Augment* options (intercepted on the Horticrafting Station when enabled). Remove, Remove-Add, and Keep Prefixes/Suffixes are available via /harvest on the station slot or cursor item.',
+    harvestDye: 'Elemental tag',
+    harvestExpanded: 'Expanded · fire/cold/lightning',
+    harvestLiteral: 'Literal elemental tag only',
+    harvest311: 'Harvest 3.11 recipes',
+    harvestPriceHint: 'Enter base prices. The amount beside each price includes the multiplier. Tags select the Lifeforce type. Untagged augment lucky uses Wild.',
+    harvestPriceReset: 'Restore base prices',
+    harvestPriceError: 'Enter a whole Lifeforce price within the allowed range.',
+    harvestHow: 'Place one item in the station or on the cursor. Use /harvest preview before a recipe for a free price check.',
+    harvestLocked: 'All seven families protect fractured modifiers and metacrafts. Bench Perfect Rolls only affects changed values.',
+    harvestConflict: 'harvestcrafts is loaded. Built-in recipes are suspended.',
+    harvestTagged: 'By tag',
+    harvestNon: 'Replace an untagged modifier with a tagged one',
+    harvestRandom: 'Reroll numeric values of tagged modifiers',
+    harvestLucky: 'Keep the better of two rolls for each stat, accounting for lower-is-better values',
+    harvestAugLucky: 'Add a modifier with two value rolls',
+    harvestReforge: 'Reforge a rare item. More chooses the most matches in 3 rolls, best takes the highest mean modifier level in 10.',
+    harvestFracture: 'Fracture one modifier. Requires 5 modifiers or 3 on one side. No influence or synthesis.',
+    harvestUpgrade: 'Upgrade magic to rare. All new modifiers must fit. High picks the highest available tiers.',
+    harvestWild: 'Wild',
+    harvestVivid: 'Vivid',
+    harvestPrimal: 'Primal',
+    harvestNote: 'The station supports 11 native Augments. Use /harvest for all 16 tags and additional recipes. Type /harvest help for a list.',
     benchOvTitle: 'Per-Recipe Bench Overrides (Before → After)',
     benchBrowseTitle: 'All Crafting Bench Mods (Domain 9)',
     benchSearchPh: 'Search bench craft (e.g. life, resistance, attack speed, craft)...',
@@ -525,6 +567,7 @@ function applyLangCrafting() {
   set('lblCHarvestCostMult', t.harvestCost);
   set('hlpCHarvestCostMult', t.harvestCostHlp);
   set('cHarvestHonestNote', t.harvestNote);
+  if (craftingLoaded) bsHarvestRecipes.render(craftingDraft?.classicHarvest);
   set('lblCBenchOvTitle', t.benchOvTitle); set('lblCBenchBrowseTitle', t.benchBrowseTitle);
   if ($('cBenchSearchInput')) $('cBenchSearchInput').placeholder = t.benchSearchPh;
 
@@ -762,6 +805,119 @@ function wireCraftingEvents() {
   $('btnCraftModConfirm').onclick = confirmCraftModModal;
 }
 
+// Classic Harvest uses the existing crafting draft, including its save, discard and mirror paths.
+const bsHarvestRecipes = (() => {
+  const families = [
+    ['enableRemoveNon', 'harvestNon', [['removeNon', 'removenon <tag>']]],
+    ['enableRandomise', 'harvestRandom', [['randomise', 'randomise <tag>']]],
+    ['enableLucky', 'harvestLucky', [['luckyPrefixes', 'lucky prefixes', 1], ['luckySuffixes', 'lucky suffixes', 2], ['luckyAll', 'lucky all', 3]]],
+    ['enableAugmentLucky', 'harvestAugLucky', [['augmentLucky', 'augment [tag] lucky']]],
+    ['enableReforge', 'harvestReforge', [['reforge', 'reforge <tag>'], ['reforgeMore', 'reforge <tag> more'], ['reforgeBest', 'reforge best', 3]]],
+    ['enableFracture', 'harvestFracture', [['fracture', 'fracture [prefix|suffix]', 3]]],
+    ['enableUpgradeMagic', 'harvestUpgrade', [['upgradeMagic', 'upgrade magic 2|3|4', 1], ['upgradeMagicHigh', 'upgrade magic 2|3|4 high', 1]]]
+  ];
+
+  function node(tag, cls, ...children) {
+    const el = document.createElement(tag);
+    el.className = cls;
+    el.append(...children);
+    return el;
+  }
+
+  function updateTotals() {
+    const root = $('cHarvestRecipes');
+    if (!root) return;
+    const mult = $('cHarvestCostMult').valueAsNumber;
+    const fmt = new Intl.NumberFormat(lang === 'ru' ? 'ru-RU' : 'en-US');
+    for (const input of root.querySelectorAll('[data-lf-price]')) {
+      const valid = input.valueAsNumber > 0 && input.valueAsNumber <= Number(input.max)
+        && Number.isInteger(input.valueAsNumber) && mult >= 0.1 && mult <= 10;
+      const scaled = Math.round(input.valueAsNumber * (Math.round(mult * 100) / 100));
+      input.nextElementSibling.textContent = valid ? '→ ' + fmt.format(Math.max(1, scaled)) : '—';
+    }
+  }
+
+  function read(ch, report) {
+    const root = $('cHarvestRecipes');
+    if (!root?.querySelector?.('[data-lf-price]')) return true;
+    ch.prices = { ...ch.prices };
+    ch.literalElemental = root.querySelector('[data-lf-mode]').value === 'literal';
+    for (const input of root.querySelectorAll('[data-lf-family]')) ch[input.dataset.lfFamily] = input.checked;
+    for (const input of root.querySelectorAll('[data-lf-price]')) {
+      if (!Number.isInteger(input.valueAsNumber) || input.valueAsNumber < 1 || input.valueAsNumber > Number(input.max)) {
+        if (report) {
+          toast(CRAFT_T().harvestPriceError);
+          input.focus();
+          return false;
+        }
+      }
+      ch.prices[input.dataset.lfPrice] = input.valueAsNumber;
+    }
+    return true;
+  }
+
+  function render(ch) {
+    const root = $('cHarvestRecipes');
+    const meta = craftingState?.classicHarvestMeta;
+    if (!ch || !root || !meta?.defaultPrices) return;
+    const t = CRAFT_T();
+    const force = [t.harvestTagged, t.harvestWild, t.harvestVivid, t.harvestPrimal];
+    const mode = node('select', '');
+    mode.dataset.lfMode = 'elemental';
+    for (const [value, text] of [['expanded', t.harvestExpanded], ['literal', t.harvestLiteral]]) {
+      const opt = node('option', '', text);
+      opt.value = value;
+      mode.append(opt);
+    }
+    mode.value = ch.literalElemental ? 'literal' : 'expanded';
+    const reset = node('button', 'btn-sm', t.harvestPriceReset);
+    reset.type = 'button';
+    reset.dataset.lfReset = 'prices';
+    reset.onclick = () => {
+      for (const input of root.querySelectorAll('[data-lf-price]')) input.value = meta.defaultPrices[input.dataset.lfPrice];
+      root.dispatchEvent(new Event('input', { bubbles: true }));
+      studioNav.refresh('crafting');
+    };
+    const header = node('div', 'ir-line', node('strong', '', t.harvest311),
+      node('label', 'ir-field', t.harvestDye, mode), reset);
+    const tags = node('div', 'lf-tags');
+    for (const id of [1, 2, 3]) {
+      const names = meta.tags.filter(tag => meta.tagLifeforce[tag] === id);
+      tags.append(node('div', 'lf-tag',
+        window.bsSprites.frame(meta.lifeforceIcons[id - 1], { kind: 'currency', size: 28 }),
+        node('div', '', node('strong', '', force[id]), node('div', 'ir-hint', names.join(' · ')))));
+    }
+    const grid = node('div', 'lf-recipes');
+    for (const [property, hint, rows] of families) {
+      const toggle = node('input', 'bs-toggle');
+      toggle.type = 'checkbox';
+      toggle.checked = !!ch[property];
+      toggle.dataset.lfFamily = property;
+      const fields = node('div', 'lf-costs');
+      for (const [key, command, type = 0] of rows) {
+        const input = node('input', '');
+        input.type = 'number';
+        input.required = true;
+        input.min = '1';
+        input.max = String(meta.maxPrice);
+        input.step = '1';
+        input.dataset.lfPrice = key;
+        input.value = ch.prices?.[key] ?? meta.defaultPrices[key];
+        input.setAttribute('aria-label', command + ' · ' + force[type]);
+        fields.append(node('label', 'lf-cost', node('code', 'ir-command', command), node('small', '', force[type]),
+          input, node('output', '')));
+      }
+      grid.append(node('div', 'lf-recipe', node('label', 'lf-toggle', toggle, node('span', '', t[hint])), fields));
+    }
+    root.replaceChildren(header, node('p', 'ir-hint', t.harvestHow), tags, node('p', 'ir-hint', t.harvestPriceHint),
+      grid, node('p', 'ir-hint', t.harvestLocked));
+    if (meta.conflict) root.prepend(node('p', 'ir-error', t.harvestConflict));
+    updateTotals();
+    setCraftContainerEnabled('cHarvestRecipes', !!ch.enabled);
+  }
+  return { render, read, updateTotals, count: ch => families.filter(([prop]) => ch[prop]).length };
+})();
+
 function syncCraftingDraftFromDom() {
   if (!craftingDraft || !$('panelCrafting')) return;
   const setNum = (obj, prop, id) => {
@@ -856,6 +1012,8 @@ function syncCraftingDraftFromDom() {
     setChk(ch, 'allowInfluencedItems', 'cHarvestAllowInfluenced');
     setNum(ch, 'costMultiplier', 'cHarvestCostMult');
     setChk(ch, 'respectMetamods', 'cHarvestRespectMetamods');
+    bsHarvestRecipes.read(ch, false);
+    bsHarvestRecipes.updateTotals();
   }
 }
 
@@ -878,6 +1036,8 @@ function countCraftingActive(filterKey) {
     if (ch.enableRemoveAdd === false) n++;
     if (ch.enableKeepPrefixesSuffixes === false) n++;
     if (ch.allowInfluencedItems) n++;
+    if (ch.literalElemental) n++;
+    n += bsHarvestRecipes.count(ch);
     if (ch.respectMetamods === false) n++;
     if (Math.abs((ch.costMultiplier ?? 1) - 1) > 1e-6) n++;
     return n;
@@ -1092,6 +1252,7 @@ function fillCraftingFormFromDraft() {
   craftingDraft.classicHarvest = ch;
   const chMult = Number.isFinite(Number(ch.costMultiplier)) ? Math.min(10, Math.max(0.1, Number(ch.costMultiplier))) : 1;
   $('cHarvestEnabled').checked = !!ch.enabled;
+  bsHarvestRecipes.render(ch);
   $('cHarvestAugment').checked = ch.enableAugment !== false;
   $('cHarvestRemove').checked = ch.enableRemove !== false;
   $('cHarvestRemoveAdd').checked = ch.enableRemoveAdd !== false;
@@ -1153,6 +1314,8 @@ function syncCraftingDisabledStates() {
 
   const harvestOn = !!$('cHarvestEnabled')?.checked;
   setCraftContainerEnabled('cHarvestControlsWrap', harvestOn);
+  setCraftContainerEnabled('cHarvestRecipes', harvestOn);
+  bsHarvestRecipes.updateTotals();
 }
 
 function syncCraftSimGridMode() {
@@ -1266,6 +1429,7 @@ function readCraftingFormIntoDraft(report = true) {
   draft.bench.rollMultiplier = num('cBenchRollMult');
 
   draft.classicHarvest = {
+    ...(draft.classicHarvest || {}),
     enabled: $('cHarvestEnabled').checked,
     enableAugment: $('cHarvestAugment').checked,
     enableRemove: $('cHarvestRemove').checked,
@@ -1275,6 +1439,7 @@ function readCraftingFormIntoDraft(report = true) {
     costMultiplier: num('cHarvestCostMult'),
     respectMetamods: $('cHarvestRespectMetamods').checked
   };
+  if (!bsHarvestRecipes.read(draft.classicHarvest, report)) return null;
   const v = draft.vaal, s = draft.synthesis;
   const g = v.gems;
   const anyGemGuar = !!(g.guaranteeLevelPlusOne || g.guaranteeQuality23 || g.guaranteeVaalGem);

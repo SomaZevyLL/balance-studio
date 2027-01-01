@@ -233,6 +233,47 @@ public sealed record BenchConfig
         && (ModOverrides is null || ModOverrides.Count == 0);
 }
 
+public sealed record ClassicHarvestPrices
+{
+    public const int Maximum = 1000000;
+    internal static readonly ClassicHarvestPrices Default = new();
+    public int RemoveNon { get; init; } = 15000;
+    public int Randomise { get; init; } = 5000;
+    public int LuckyPrefixes { get; init; } = 10000;
+    public int LuckySuffixes { get; init; } = 10000;
+    public int LuckyAll { get; init; } = 20000;
+    public int AugmentLucky { get; init; } = 30000;
+    public int Reforge { get; init; } = 500;
+    public int ReforgeMore { get; init; } = 2000;
+    public int ReforgeBest { get; init; } = 5000;
+    public int Fracture { get; init; } = 10000;
+    public int UpgradeMagic { get; init; } = 2000;
+    public int UpgradeMagicHigh { get; init; } = 10000;
+
+    // An omitted or non-positive price must never turn a recipe into a free craft.
+    internal static ClassicHarvestPrices Normalize(ClassicHarvestPrices? prices)
+    {
+        var defaults = Default;
+        if (prices is null || prices == defaults) return defaults;
+        static int Price(int value, int fallback) => value <= 0 ? fallback : Math.Min(value, Maximum);
+        return new()
+        {
+            RemoveNon = Price(prices.RemoveNon, defaults.RemoveNon),
+            Randomise = Price(prices.Randomise, defaults.Randomise),
+            LuckyPrefixes = Price(prices.LuckyPrefixes, defaults.LuckyPrefixes),
+            LuckySuffixes = Price(prices.LuckySuffixes, defaults.LuckySuffixes),
+            LuckyAll = Price(prices.LuckyAll, defaults.LuckyAll),
+            AugmentLucky = Price(prices.AugmentLucky, defaults.AugmentLucky),
+            Reforge = Price(prices.Reforge, defaults.Reforge),
+            ReforgeMore = Price(prices.ReforgeMore, defaults.ReforgeMore),
+            ReforgeBest = Price(prices.ReforgeBest, defaults.ReforgeBest),
+            Fracture = Price(prices.Fracture, defaults.Fracture),
+            UpgradeMagic = Price(prices.UpgradeMagic, defaults.UpgradeMagic),
+            UpgradeMagicHigh = Price(prices.UpgradeMagicHigh, defaults.UpgradeMagicHigh),
+        };
+    }
+}
+
 public sealed record ClassicHarvestConfig
 {
     public bool Enabled { get; init; } = false;
@@ -240,13 +281,55 @@ public sealed record ClassicHarvestConfig
     public bool EnableRemove { get; init; } = true;
     public bool EnableRemoveAdd { get; init; } = true;
     public bool EnableKeepPrefixesSuffixes { get; init; } = true;
+    public bool EnableRemoveNon { get; init; }
+    public bool EnableRandomise { get; init; }
+    public bool EnableLucky { get; init; }
+    public bool EnableAugmentLucky { get; init; }
+    public bool EnableReforge { get; init; }
+    public bool EnableFracture { get; init; }
+    public bool EnableUpgradeMagic { get; init; }
+    public bool LiteralElemental { get; init; }
+    public ClassicHarvestPrices Prices { get; init; } = ClassicHarvestPrices.Default;
+
+    [JsonIgnore]
+    public bool HasClassicRecipes => ExtraFamilyCount > 0;
+
+    [JsonIgnore]
+    public int ExtraFamilyCount => (EnableRemoveNon ? 1 : 0) + (EnableRandomise ? 1 : 0) + (EnableLucky ? 1 : 0)
+        + (EnableAugmentLucky ? 1 : 0) + (EnableReforge ? 1 : 0) + (EnableFracture ? 1 : 0) + (EnableUpgradeMagic ? 1 : 0);
+
+    internal IEnumerable<(string Command, int Amount)> RecipePrices()
+    {
+        if (EnableRemoveNon) yield return ("removenon", Prices.RemoveNon);
+        if (EnableRandomise) yield return ("randomise", Prices.Randomise);
+        if (EnableLucky)
+        {
+            yield return ("lucky prefixes", Prices.LuckyPrefixes);
+            yield return ("lucky suffixes", Prices.LuckySuffixes);
+            yield return ("lucky all", Prices.LuckyAll);
+        }
+        if (EnableAugmentLucky) yield return ("augment lucky", Prices.AugmentLucky);
+        if (EnableReforge)
+        {
+            yield return ("reforge", Prices.Reforge);
+            yield return ("reforge more", Prices.ReforgeMore);
+            yield return ("reforge best", Prices.ReforgeBest);
+        }
+        if (EnableFracture) yield return ("fracture", Prices.Fracture);
+        if (EnableUpgradeMagic)
+        {
+            yield return ("upgrade magic", Prices.UpgradeMagic);
+            yield return ("upgrade magic high", Prices.UpgradeMagicHigh);
+        }
+    }
+
     public bool AllowInfluencedItems { get; init; } = false;
     public double CostMultiplier { get; init; } = 1.0;
     public bool RespectMetamods { get; init; } = true;
 
     [JsonIgnore]
     public bool HasAnyFamilyEnabled =>
-        EnableAugment || EnableRemove || EnableRemoveAdd || EnableKeepPrefixesSuffixes;
+        EnableAugment || EnableRemove || EnableRemoveAdd || EnableKeepPrefixesSuffixes || HasClassicRecipes;
 
     [JsonIgnore]
     public bool IsActive => Enabled && HasAnyFamilyEnabled;
@@ -258,6 +341,7 @@ public sealed record ClassicHarvestConfig
         && EnableRemove
         && EnableRemoveAdd
         && EnableKeepPrefixesSuffixes
+        && !HasClassicRecipes && !LiteralElemental && Prices == ClassicHarvestPrices.Default
         && !AllowInfluencedItems
         && Math.Abs(CostMultiplier - 1.0) < 1e-6
         && RespectMetamods;

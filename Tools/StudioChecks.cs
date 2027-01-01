@@ -9086,6 +9086,179 @@ internal static class StudioChecks
             "SmartIdentifyEngine.Dispose cleanly and idempotently unsubscribes");
     }
 
+    static ClassicHarvestConfig P65HarvestEnabled() => new()
+    {
+        Enabled = true, EnableRemoveNon = true, EnableRandomise = true, EnableLucky = true,
+        EnableAugmentLucky = true, EnableReforge = true, EnableFracture = true, EnableUpgradeMagic = true,
+    };
+
+    static void P65HarvestRecipes(ClassicHarvestEngine engine, Item simple, Item full, Item locked,
+        ModCatalog.Mod life, ModCatalog.Mod fire)
+    {
+        var catalog = Program.Items;
+        var rolls = Program.Rolls;
+        var enabled = P65HarvestEnabled();
+        var neutral = new ClassicHarvestConfig();
+        var all = ClassicHarvestEngine.SupportedTags;
+        Check(all.Count == 16 && all.Distinct().Count() == 16 && !neutral.HasClassicRecipes && !neutral.LiteralElemental
+            && !CurrencyConfig.Default.EnableSkillCoinReroll, "P6.5b neutral switches and 16 unique tags");
+        var clean = BalanceStudioState.NormalizeCrafting(new()
+        {
+            ClassicHarvest = enabled with { Prices = new() { RemoveNon = -1, Randomise = 0, LuckyAll = int.MaxValue } },
+        });
+        Check(clean.ClassicHarvest.Prices is { RemoveNon: 15000, Randomise: 5000, LuckyAll: 1000000 }
+            && BalanceStudioState.NormalizeCrafting(new() { ClassicHarvest = enabled with { Prices = null! } })
+                .ClassicHarvest.Prices == new ClassicHarvestPrices(), "P6.5b safe price defaults and caps");
+
+        foreach (string tag in all)
+        {
+            var literal = fire with { Tags = new HashSet<string> { tag }, SpawnWeights = [] };
+            Check(ClassicHarvestEngine.NormalizeTag(tag.ToUpperInvariant()) == tag
+                && ClassicHarvestEngine.Matches(literal, tag, true) == (tag != "influence")
+                && engine.ComputeCosts(catalog, ClassicHarvestKind.Augment, tag, 1).Count == 2
+                && engine.ComputeCosts(catalog, ClassicHarvestKind.RemoveNon, tag, 1).Single().Amount == 15000,
+                "P6.5b tag and lifeforce " + tag);
+        }
+        foreach (string suffix in new[] { "_shaper", "_elder", "_crusader", "_eyrie", "_basilisk", "_adjudicator" })
+        {
+            var mod = life with { SpawnWeights = [("ring" + suffix, 1)] };
+            Check(ClassicHarvestEngine.Matches(mod, "influence", false)
+                && !ClassicHarvestEngine.Matches(mod with { SpawnWeights = [("ring" + suffix, 0), ("ring" + suffix + "x", 100)] }, "influence", false),
+                "P6.5b exact positive influence weight " + suffix);
+        }
+        foreach (var tag in new[] { "fire", "cold", "lightning", "chaos", "elemental" })
+        {
+            var mod = life with { Tags = new HashSet<string> { tag } };
+            Check(ClassicHarvestEngine.Matches(mod, "elemental", false) == (tag != "chaos")
+                && ClassicHarvestEngine.Matches(mod, "elemental", true) == (tag == "elemental"), "P6.5b elemental " + tag);
+        }
+
+        ClassicHarvestOutcome Run(string command, Item? item = null, ClassicHarvestConfig? options = null,
+            Random? random = null, PerfectRollsConfig? perfect = null)
+        {
+            var r = ClassicHarvestEngine.ParseRecipe(command.Split(' '))!.Value;
+            return engine.TryCraft(catalog, rolls, item ?? simple, r.Kind, r.Tag, options ?? enabled,
+                random ?? new Random(371), count: r.Count, perfect: perfect);
+        }
+        foreach (string invalid in new[] { "removenon", "reforge best more", "lucky both", "augment wrong lucky",
+            "upgrade magic 1", "upgrade magic 5", "upgrade magic 2 extra", "fracture prefix suffix", "remove life extra" })
+            Check(ClassicHarvestEngine.ParseRecipe(invalid.Split(' ')) is null, "P6.5b strict syntax " + invalid);
+
+        var magic = simple with { Rarity = ItemRarity.Magic };
+        foreach (var (command, price, input) in new (string, int, Item)[]
+        {
+            ("removenon cold", 15000, simple), ("randomise life", 5000, simple),
+            ("lucky prefixes", 10000, simple), ("lucky suffixes", 10000, simple), ("lucky all", 20000, simple),
+            ("augment lucky", 30000, simple), ("augment cold lucky", 30000, simple),
+            ("reforge fire", 500, full), ("reforge cold more", 2000, full), ("reforge best", 5000, full),
+            ("fracture", 10000, full), ("fracture prefix", 10000, full), ("fracture suffix", 10000, full),
+            ("upgrade magic 2", 2000, magic), ("upgrade magic 3 high", 10000, magic), ("upgrade magic 4", 2000, magic),
+        })
+        {
+            var result = Run(command, input);
+            Check(result.Item is { } crafted && ItemCapacity.Fits(catalog, rolls, crafted) && result.Costs.Single().Amount == price
+                && Run(command, input, neutral with { Enabled = true }) is { Item: null, Costs.Count: 0 },
+                $"P6.5b {command} price, capacity and independent opt-in ({result.RefusalReason})");
+        }
+        var custom = enabled with { Prices = new() { AugmentLucky = 121 }, CostMultiplier = 0.5 };
+        Check(Run("augment lucky", options: custom).Costs.Single().Amount == 61
+            && Run("augment cold lucky", full).Item is null && Run("upgrade magic 2", simple).Item is null
+            && Run("randomise mana", simple).Item is null, "P6.5b configured price and strict inputs");
+
+        var alwaysSafe = enabled with { RespectMetamods = false, AllowInfluencedItems = true };
+        var broken = simple with { FracturedCount = 1 };
+        Check(Run("removenon fire", broken, alwaysSafe).Item is null && Run("removenon cold", locked, alwaysSafe).Item is null
+            && Run("randomise life", broken, alwaysSafe).Item is null && Run("randomise life", locked, alwaysSafe).Item is null
+            && Run("lucky prefixes", broken, alwaysSafe).Item is null && Run("lucky prefixes", locked, alwaysSafe).Item is null,
+            "P6.5b fractures, metacrafts and locked prefixes survive even when classic legacy toggle is off");
+        var replaced = Run("removenon cold").Item!;
+        Check(replaced.Mods.Count == simple.Mods.Count && ReferenceEquals(replaced.Mods[0], simple.Mods[0])
+            && replaced.Mods.Any(line => line.Section == ModSection.Explicit && catalog.Mods.ByHash(line.Hash)!.Tags.Contains("cold")),
+            "P6.5b remove non-tag and add exactly one matching affix");
+        var rerolled = Run("randomise life").Item!;
+        Check(rerolled.Mods.Select(x => x.Hash).SequenceEqual(simple.Mods.Select(x => x.Hash))
+            && ReferenceEquals(rerolled.Mods[0], simple.Mods[0]) && ReferenceEquals(rerolled.Mods[2], simple.Mods[2])
+            && !ReferenceEquals(rerolled.Mods[1], simple.Mods[1]), "P6.5b randomise only changes matching numeric values");
+
+        var cost = catalog.Mods.All.First(m => m.Stats.Count == 1 && ExcitingEngine.LessIsBetter(m.Stats[0].Name)
+            && m.RangeAt(0).Min > -70 && m.RangeAt(0).Max > m.RangeAt(0).Min && !StatBounds.IsProtectedStat(m, 0));
+        var low = new ItemMod(ModSection.Explicit, cost.Hash, [cost.RangeAt(0).Min]);
+        var high = low with { Values = [cost.RangeAt(0).Max] };
+        Check(ClassicHarvestEngine.BetterValues(cost, low, high).Values[0] == low.Values[0]
+            && ClassicHarvestEngine.BetterValues(cost, high, low).Values[0] == low.Values[0], "P6.5b lucky LessIsBetter both orders");
+        var cheap = simple with { Mods = [low] };
+        for (int i = 0; i < 8; i++)
+        {
+            var random = new Random(i);
+            var a = cost.Roll(ModSection.Explicit, random);
+            var b = cost.Roll(ModSection.Explicit, random);
+            Check(Run("lucky all", cheap, random: new Random(i)).Item!.Mods[0].Values[0] == Math.Min(a.Values[0], b.Values[0]),
+                "P6.5b lower of two actual numeric rolls " + i);
+        }
+        var perfect = new PerfectRollsConfig { Enabled = true };
+        var perfectLife = Run("lucky prefixes", simple, perfect: perfect).Item!;
+        Check(perfectLife.Mods[1].Values[0] == life.RangeAt(0).Max && ReferenceEquals(perfectLife.Mods[2], simple.Mods[2])
+            && Run("lucky all", cheap, perfect: perfect).Item!.Mods[0].Values[0] == low.Values[0]
+            && Run("lucky prefixes", simple, perfect: perfect with { ApplyToCraftingBench = false }).Item!.Mods[1].Values
+                .SequenceEqual(Run("lucky prefixes").Item!.Mods[1].Values), "P6.5b Perfect Rolls once, only on rolled lines");
+        var added = Run("augment cold lucky", simple, perfect: perfect).Item!;
+        var fresh = added.Mods.Single(line => !simple.Mods.Any(old => ReferenceEquals(old, line)));
+        Check(ReferenceEquals(fresh, PerfectRollsEngine.Improve(fresh, catalog.Mods.ByHash(fresh.Hash)!, null)),
+            "P6.5b lucky augment finishes with one idempotent perfect pass");
+
+        foreach (string command in new[] { "fracture", "fracture prefix", "fracture suffix" })
+        {
+            Check(Run(command, full with { FracturedCount = 1 }, alwaysSafe).Item is null
+                && Run(command, full with { Influences = ItemInfluence.Shaper }, alwaysSafe).Item is null
+                && Run(command, full with { Synthesised = true }, alwaysSafe).Item is null
+                && Run(command, simple, alwaysSafe).Item is null, "P6.5b cannot fracture " + command);
+            var item = Run(command, full).Item!;
+            int side = catalog.Mods.ByHash(item.Mods[item.FracturedIndexes().Single()].Hash)!.GenerationType;
+            Check(item.FracturedCount == 1 && (command == "fracture" || side == (command.EndsWith("prefix") ? 1 : 2))
+                && ReferenceEquals(item.Mods[0], full.Mods[0]), "P6.5b first explicit fractured on expected side " + command);
+        }
+        Check(Run("fracture", full with { Mods = full.Mods.Take(5).ToArray() }).Item is null
+            && Run("fracture", full with { Mods = full.Mods.Take(6).ToArray() }).Item != null
+            && Run("fracture suffix", full with { Mods = full.Mods.Take(6).ToArray() }).Item is null,
+            "P6.5b exact fracture thresholds exclude implicits");
+        var stream = new Random(1042);
+        var score = Enumerable.Range(0, 3).Select(_ => Run("reforge cold", full, random: stream).Item!)
+            .Max(item => ClassicHarvestEngine.ReforgeScore(catalog, item, "cold", false));
+        var more = Run("reforge cold more", full, random: new Random(1042)).Item!;
+        var best = Run("reforge best", broken).Item!;
+        var weakest = catalog.Mods.All.First(m => m.Domain == life.Domain && m.GenerationType == ItemRolls.Prefix && m.Level < life.Level);
+        var poor = simple with { Mods = [weakest.Roll(ModSection.Explicit, stream)] };
+        var top = simple with { Mods = [life.Roll(ModSection.Explicit, stream)] };
+        int visits = 0;
+        var winner = ClassicHarvestEngine.BestReforge(catalog, new(ClassicHarvestKind.ReforgeBest), false,
+            () => ++visits == 9 ? top : poor);
+        Check(visits == 10 && ReferenceEquals(winner, top), "P6.5b best compares all ten, including the ninth roll");
+        visits = 0;
+        var firePair = simple with { Mods = [fire.Roll(ModSection.Explicit, stream), fire.Roll(ModSection.Explicit, stream)] };
+        winner = ClassicHarvestEngine.BestReforge(catalog, new(ClassicHarvestKind.ReforgeMore, "fire"), false,
+            () => ++visits == 2 ? firePair : simple);
+        Check(visits == 3 && ReferenceEquals(winner, firePair), "P6.5b more compares exactly three by match count");
+        Check(score >= 1 && ClassicHarvestEngine.ReforgeScore(catalog, more, "cold", false) == score
+            && ReferenceEquals(best.Mods[1], broken.Mods[1]) && best.FracturedCount == 1
+            && ClassicHarvestEngine.ReforgeScore(catalog, best, null, false)
+                == best.Mods.Where(m => m.Section == ModSection.Explicit).Average(m => catalog.Mods.ByHash(m.Hash)!.Level),
+            "P6.5b reforge best of three tagged rolls and mean explicit level excluding implicit");
+        var upgraded = Run("upgrade magic 4", magic).Item!;
+        Check(upgraded.Rarity == ItemRarity.Rare && upgraded.Mods.Count == magic.Mods.Count + 4
+            && magic.Mods.All(old => upgraded.Mods.Any(m => ReferenceEquals(old, m))), "P6.5b upgrade adds exact amount and keeps existing mods");
+        string cls = catalog.ByHash(simple.TypeHash)!.Class;
+        using (var overlay = new ClassAffixOverlay("bs-test-P65b", [new(cls, -2, -2)]))
+        {
+            Check(ItemCapacity.Of(rolls, simple) == (1, 1)
+                && Run("augment cold", simple).Item is null && Run("augment lucky", simple).Item is null
+                && Run("upgrade magic 2", magic) is { Item: null, Costs.Count: 0 }
+                && Run("upgrade magic 4 high", magic).Item is null, "P6.5b class limits block augment and partial upgrade");
+        }
+        Check(Run("upgrade magic 2", magic).Item != null && Run("augment cold", simple).Item != null,
+            "P6.5b class limit cleanup restores eligibility");
+        Console.WriteLine("[OK] P6.5b 16 tags, 7 families, 12 prices, lucky direction, Perfect Rolls, fractures and ItemClass limits");
+    }
+
     static void ClassicHarvestChecks(string repoRoot)
     {
         var logs = new List<string>();
@@ -9125,7 +9298,8 @@ internal static class StudioChecks
         // Native HarvestCraftOptions discovery: all 11 Augment* rows must exist in client.db.
         var nativeAugs = engine.LoadNativeAugments();
         Check(nativeAugs.Count == 11
-            && ClassicHarvestEngine.SupportedTags.All(t => nativeAugs.Any(r => r.Tag == t && r.LifeforceCost > 0 && r.SacredCost > 0)),
+            && ClassicHarvestEngine.SupportedTags.Count == 16
+            && ClassicHarvestEngine.SupportedTags.Take(11).All(t => nativeAugs.Any(r => r.Tag == t && r.LifeforceCost > 0 && r.SacredCost > 0)),
             $"Expected all 11 native Augment* recipes in HarvestCraftOptions (got {nativeAugs.Count})");
 
         var catalog = Program.Items;
@@ -9330,6 +9504,8 @@ internal static class StudioChecks
             && engine.TryCraft(catalog, rolls, influencedItem, ClassicHarvestKind.Augment, "cold", onCfg with { AllowInfluencedItems = true }, rng).Item is not null
             && engine.TryCraft(catalog, rolls, synthItem, ClassicHarvestKind.Augment, "cold", onCfg with { AllowInfluencedItems = true }, rng).Item is not null,
             "AllowInfluencedItems gates influenced and synthesised items cleanly");
+
+        P65HarvestRecipes(engine, simpleRare, fullRare, lockedPreItem, lifeT1, fireResT1);
 
         // Cooperation with AffixTierWindowEngine: Keep Prefixes preserves low-tier prefix untouched while newly rolled suffixes obey T1-T2.
         var tierWindow = new AffixTierWindowConfig { Enabled = true, MinItemLevel = 80, MinTier = 1, MaxTier = 2, ApplyToCrafting = true };
@@ -14440,7 +14616,8 @@ internal static class StudioChecks
             long analysisBaseline = qolState.Version;
             foreach (string route in new[] { "admin/ops", "admin/ops/start", "admin/ops/stop",
                 "loot/analysis/explain", "loot/analysis/shares", "v14/trade", "admin/automation",
-                "admin/item-rules", "admin/item-rules/foulborn", "builder/give", "builder/preview" })
+                "admin/item-rules", "admin/item-rules/foulborn", "builder/give", "builder/preview",
+                "crafting/state", "crafting/save", "crafting/reset", "v14/currency" })
             {
                 using var read = await live.GetAsync(guestUrl + route);
                 using var write = await live.PostAsync(guestUrl + route, new StringContent("{}"));
@@ -21462,6 +21639,287 @@ internal static class StudioChecks
         }
     }
 
+    static async Task P65Payments()
+    {
+        const string owner = "p65b-recipe-payments";
+        const byte cursor = PlayerInventories.Cursor, main = PlayerInventories.MainInventory;
+        var state = new BalanceStudioState(Console.WriteLine);
+        var snapshot = state.Current;
+        var player = new Player(new AreaLayout(1, "1_1_2", 50, 50, 1, 1, (_, _) => true, []), 3, 3)
+        {
+            Instance = new(),
+            LeagueModule = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+                new HashSet<string> { owner }),
+        };
+        string name = "CraftQA" + Guid.NewGuid().ToString("N")[..8];
+        Program.DriveByServer(player, "recipes", new ServerDriven(EarnsProgress: true));
+        player.Character.Id = Guid.NewGuid();
+        player.Character.Name = name;
+        player.Character.Account = "QA" + name;
+        player.PlayerLife = 100;
+        player.Connection.PlayerSent = true;
+        CharacterSaves.Write(name, new CharacterSaves.Save([]));
+        var items = Game.ItemsOf(player);
+        var stash = Game.PersonalStashOf(player);
+        var catalog = Game.ItemsFor(player);
+        using var harvest = new ClassicHarvestEngine(state, Console.WriteLine);
+        using var mirage = new MirageRestoredEngine(state, Console.WriteLine);
+        using var v14 = new V14Engine(state, owner, Console.WriteLine);
+        v14.Start();
+        using var currency = new CurrencyEngine(Console.WriteLine);
+        currency.Register(v14);
+        var desc = V14Registry.Shared.Find("currency")!;
+        void Coins(bool enabled) => v14.ApplySectionUpdate(desc, state.Version, (CurrencyConfig.Default with
+            { Enabled = enabled, EnableSkillCoinReroll = enabled }).ToCanonicalJsonElement());
+        var settings = new CraftingPoolsConfig
+        {
+            ClassicHarvest = P65HarvestEnabled() with { Prices = new() { AugmentLucky = 3, Randomise = 2 } },
+        };
+        ChatCommands Commands() => GameEvents.RunCommandsBuilding(player, new ChatCommands
+        {
+            Send = (_, _) => Task.CompletedTask,
+            Reply = _ => Task.CompletedTask,
+        });
+        InventoryItem Cursor() => items.Items(cursor).Single();
+        InventoryItem Grant(string id, int x, int amount) =>
+            items.Add(main, (byte)x, 0, ItemCatalog.Create(catalog.ById(id)!) with { StackSize = (ushort)amount });
+        int Count(InventoryItem source) => items.Count(main, source.Item.TypeHash);
+        try
+        {
+            state.SetCraftingConfig(new());
+            Coins(false);
+            harvest.Register(owner);
+            mirage.Register(owner);
+            var commands = Commands();
+            var coin = Grant(MirageRestoredEngine.CoinKnowledgeBlueId, 0, 9);
+            var gem = ItemCatalog.Create(catalog.ById("Metadata/Items/Gems/SkillGemFireball")!);
+            var disabled = new CurrencyUseContext(player, coin.Item, gem, new Random(65));
+            var packet = GameEvents.Packet(InstanceHarvest.CraftId).For(player).Single(h => ReferenceEquals(h.Target, harvest));
+            byte[] bytes = new byte[InstanceHarvest.CraftLength];
+            for (int i = 0; i < 128; i++) { _ = mirage.OnCurrencyUse(disabled); _ = packet(player, bytes); }
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 10000; i++) _ = mirage.OnCurrencyUse(disabled);
+            long middle = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 10000; i++) _ = packet(player, bytes);
+            long finish = GC.GetAllocatedBytesForCurrentThread();
+            Check(start == middle && middle == finish && disabled.Result == null && disabled.Refusal == null,
+                $"P6.5b disabled hooks, allocated coin {middle - start} and packet {finish - middle} bytes");
+            Check(!await commands.RunAsync("/bs_reroll_imbue blue"), "P6.5b disabled profile has no coin command");
+            int beforeEdits = RevisionHistoryService.CountActiveEdits(state.Current);
+            state.SetCraftingConfig(settings);
+            Coins(true);
+            commands = Commands();
+            Check(CurrencyConfig.SkillCoinsEnabled(state.Current) && !currency.IsSubscribed,
+                "P6.5b coin-only currency config never attaches a competing refusal hook");
+            Check(RevisionHistoryService.CountActiveEdits(state.Current) == beforeEdits + 9,
+                "P6.5b revision counts Harvest, seven enabled families and one currency section");
+            var report = ModCompatibilityRegistry.Evaluate(["qolcheats", "harvestcrafts"], StudioSubsystemState.FromSnapshot(state.Current));
+            Check(report.Detected.Count(e => e.Severity == ModCompatibilityRegistry.Conflict) == 2
+                && report.Detected.All(e => e.SubsystemActive), "P6.5b both original providers flagged as conflicts");
+            foreach (bool ru in new[] { false, true })
+            {
+                var notes = new PatchNotes(ru, "Test", 1, "");
+                notes.Build(state.Current, new AccessConfig());
+                Check(notes.Text.Contains("reforge best 5000") && notes.Text.Contains("augment lucky 3")
+                    && notes.Text.Contains("Skill Coins") && (ru || !notes.Text.Any(c => c is >= '\u0400' and <= '\u04ff')),
+                    "P6.5b active recipe prices and coin change in RU/EN");
+            }
+            var wild = Grant(ClassicHarvestEngine.WildLifeforceId, 1, 7);
+            var ring = catalog.All.First(b => b.Name == "Shadowed Ring" && ItemCrafter.Craftable(catalog, b));
+            var plain = ItemCatalog.Create(ring) with { Rarity = ItemRarity.Rare, Identified = true, ItemLevel = 84, Mods = [] };
+            var first = items.Add(cursor, 0, 0, plain);
+            Check(await commands.RunAsync("/harvest preview augment lucky")
+                && ReferenceEquals(Cursor().Item, plain) && Count(wild) == 7, "P6.5b quote has no payment or mutation");
+            Check(await commands.RunAsync("/harvest randomise life") && Count(wild) == 7
+                && await commands.RunAsync("/harvest augment lucky extra") && Count(wild) == 7, "P6.5b rejected inputs free");
+            var request = new ClassicHarvestEngine.Request(state.Current, cursor, first, new(ClassicHarvestKind.AugmentLucky));
+            ItemMoves.SlotCraft? Apply(ClassicHarvestEngine.Request req) =>
+                ItemMoves.CraftInSlot(items, stash, req.Row, item => harvest.Prepare(player, req, item, false, out _));
+            items.Change(cursor, first.Id, i => i with { ItemLevel = 83 });
+            Check(Apply(request) == null && Count(wild) == 7 && Cursor().Item.ItemLevel == 83,
+                "P6.5b changed slot object under same id cannot spend");
+            request = request with { Expected = Cursor() };
+            state.SetCraftingConfig(settings with { ClassicHarvest = settings.ClassicHarvest with { EnableAugmentLucky = false } });
+            Check(Apply(request) == null && Count(wild) == 7 && await commands.RunAsync("/harvest augment lucky") && Count(wild) == 7,
+                "P6.5b recipe disabled after selection");
+            state.SetCraftingConfig(settings);
+            Check(await commands.RunAsync("/harvest augment lucky") && Count(wild) == 4 && Cursor().Id == first.Id
+                && Cursor().Item.Mods.Count == 1, "P6.5b one successful command pays once");
+            items.Remove(cursor, first.Id);
+            var station = items.Add(ClassicHarvestEngine.HarvestStationSlot, 0, 0, plain);
+            var native = harvest.LoadNativeAugments().Single(recipe => recipe.Tag == "fire");
+            player.ModuleWindow = ClassicHarvestEngine.HarvestWindowOwner;
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt16BigEndian(bytes, InstanceHarvest.CraftId);
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(2), native.Hash);
+            Check(await packet(player, bytes) && Count(wild) == 4, "P6.5b missing native payments cost nothing");
+            Grant(ClassicHarvestEngine.WildLifeforceId, 2, native.LifeforceCost);
+            var sacred = Grant(ClassicHarvestEngine.SacredLifeforceId, 3, native.SacredCost);
+            var staleRecipe = new ClassicHarvestEngine.Request(state.Current, ClassicHarvestEngine.HarvestStationSlot,
+                station, new(ClassicHarvestKind.Augment, "cold"), native.Hash);
+            Check(Apply(staleRecipe) == null && Count(wild) == native.LifeforceCost + 4 && Count(sacred) == native.SacredCost,
+                "P6.5b stale packet recipe cannot pay");
+            Check(await packet(player, bytes) && Count(wild) == 4 && Count(sacred) == 0
+                && items.Items(ClassicHarvestEngine.HarvestStationSlot).Single() is { } replaced
+                && replaced.Id == station.Id && replaced.Item.Mods.Count == 1,
+                "P6.5b native Augment and both native currencies paid together once");
+            player.ModuleWindow = null;
+            items.Remove(ClassicHarvestEngine.HarvestStationSlot, station.Id);
+            Console.WriteLine("[OK] P6.5b real Harvest packet and command, preview, refusal, stale slot, stale recipe, two-resource payment");
+            Check(await commands.RunAsync("/bs_reroll_imbue blue") && Count(coin) == 9, "P6.5b empty cursor is free");
+            var slot = items.Add(cursor, 0, 0, gem);
+            state.SetMirageRestoredConfig(snapshot.EffectiveMirageRestored with { MinGemLevelForWishCoin = 20 });
+            Check(await commands.RunAsync("/bs_reroll_imbue blue") && Count(coin) == 9 && ReferenceEquals(Cursor().Item, gem),
+                "P6.5b command honours configured minimum gem level");
+            state.SetMirageRestoredConfig(snapshot.EffectiveMirageRestored);
+            var auto = mirage.FindSkillCoin(player, Cursor(), 0, state.Current);
+            Check(auto != null && auto.Colour == 3 && mirage.FindSkillCoin(player, Cursor(), 1, state.Current) == null
+                && await commands.RunAsync("/bs_reroll_imbue purple") && await commands.RunAsync("/bs_reroll_imbue green")
+                && Count(coin) == 9 && ReferenceEquals(Cursor().Item, gem), "P6.5b automatic colour, wrong and absent coin");
+            using (GameEvents.CurrencyRefusal.Add(owner, (_, _, _) => "blocked"))
+            {
+                Check(await commands.RunAsync("/bs_reroll_imbue blue") && Count(coin) == 9
+                    && ReferenceEquals(Cursor().Item, gem), "P6.5b FirstCurrencyRefusal cannot spend");
+            }
+
+            items.Change(cursor, slot.Id, current => current with { GemExperience = -1, Corrupted = true, Foreseeing = true, ForeseeSeed = 1234 });
+            var lockedGem = Cursor().Item;
+            Check(mirage.CommitSkillCoin(player, auto!).Changed == null && Count(coin) == 9 && catalog.GemLevel(lockedGem) == 21,
+                "P6.5b cursor race with same id preserves old level 21 corruption");
+            var context = new CurrencyUseContext(player, coin.Item, lockedGem,
+                ItemRolls.ForeseeRandom(lockedGem, coin.Item.TypeHash), preview: true);
+            Check(await GameEvents.RunCurrencyUse(context) && context.Result is { Corrupted: true, SupportGemIndex: > 0 }
+                && Count(coin) == 9 && ReferenceEquals(Cursor().Item, lockedGem), "P6.5b pure foresight prediction");
+            void Cached(Item prediction) => player.ForesightRequest = (1, PlayerInventories.InventoryId(main), coin.Id,
+                PlayerInventories.InventoryId(cursor), slot.Id, lockedGem.ForeseeSeed, prediction);
+            Cached(context.Result! with { Corrupted = false });
+            await Game.UseItemOn(player, new(PlayerInventories.InventoryId(main), coin.Id,
+                PlayerInventories.InventoryId(cursor), slot.Id), "P65b cached");
+            Check(Count(coin) == 9 && ReferenceEquals(Cursor().Item, lockedGem)
+                && await commands.RunAsync("/bs_reroll_imbue blue") && Count(coin) == 9 && Cursor().Item.Foreseeing,
+                "P6.5b both paths refuse a cached preview that would clear prior corruption");
+            Cached(context.Result!);
+            Check(await commands.RunAsync("/bs_reroll_imbue blue")
+                && Cursor().Item.SupportGemIndex == context.Result!.SupportGemIndex && Cursor().Item.Corrupted
+                && !Cursor().Item.Foreseeing && catalog.GemLevel(Cursor().Item) == 21 && Count(coin) == 8,
+                "P6.5b command consumes once, matches foresight, preserves Lv21 and old corruption");
+            var stale = new CurrencyUseContext(player, coin.Item, lockedGem, new Random(554));
+            Check(await GameEvents.RunCurrencyUse(stale) && stale.Result == null && stale.Refusal != null
+                && Count(coin) == 8, "P6.5b stale native attempt after command refused");
+            var oldIndex = Cursor().Item.SupportGemIndex;
+            Check(await commands.RunAsync("/bs_reroll_imbue") && Count(coin) == 7
+                && Cursor().Item.SupportGemIndex != oldIndex && Cursor().Item.Corrupted,
+                "P6.5b second command uses a different compatible support for exactly one coin");
+
+            InventoryItem CurrentCoin() => items.Items(main).Single(c => c.Id == coin.Id);
+            Task UseNormally() => Game.UseItemOn(player,
+                new(PlayerInventories.InventoryId(main), coin.Id, PlayerInventories.InventoryId(cursor), slot.Id), "P65b");
+            items.Change(cursor, slot.Id, _ => gem with { });
+            var unspent = mirage.FindSkillCoin(player, Cursor(), 3, state.Current)!;
+            await UseNormally();
+            Check(Count(coin) == 6 && Cursor().Item is { Corrupted: false, SupportGemIndex: > 0 }
+                && mirage.CommitSkillCoin(player, unspent).Changed == null && Count(coin) == 6,
+                "P6.5b ordinary CurrencyUse first roll, stale command cannot spend again");
+            oldIndex = Cursor().Item.SupportGemIndex;
+            await UseNormally();
+            Check(Count(coin) == 5 && !Cursor().Item.Corrupted && Cursor().Item.SupportGemIndex != oldIndex,
+                "P6.5b ordinary CurrencyUse repeat roll with no new corruption");
+            items.Change(cursor, slot.Id, x => x with { Corrupted = true, GemExperience = -1 });
+            oldIndex = Cursor().Item.SupportGemIndex;
+            await UseNormally();
+            Check(Count(coin) == 4 && Cursor().Item.Corrupted && Cursor().Item.SupportGemIndex != oldIndex
+                && catalog.GemLevel(Cursor().Item) == 21, "P6.5b ordinary use preserves Lv21 and old corruption");
+
+            var pending = mirage.FindSkillCoin(player, Cursor(), 3, state.Current)!;
+            var claim = new CurrencyUseContext(player, CurrentCoin().Item, Cursor().Item, new Random(890));
+            Check(await GameEvents.RunCurrencyUse(claim) && claim.Result != null
+                && mirage.CommitSkillCoin(player, pending).Changed == null && Count(coin) == 4,
+                "P6.5b overlapping native claim and command cannot both commit");
+            Coins(false);
+            Coins(true);
+            commands = Commands();
+            pending = mirage.FindSkillCoin(player, Cursor(), 3, state.Current)!;
+            Check(await commands.RunAsync("/bs_reroll_imbue blue") && Count(coin) == 4
+                && ReferenceEquals(Cursor().Item, pending.Gem.Item),
+                "P6.5b re-enabling the command cannot invalidate an in-flight native payment");
+            claim.Result = null;
+            claim.Refusal = "cancelled";
+            Check(Count(coin) == 4 && ReferenceEquals(Cursor().Item, pending.Gem.Item)
+                && mirage.CommitSkillCoin(player, pending).Changed != null && Count(coin) == 3,
+                "P6.5b cancelled claim spends nothing and next explicit command may proceed");
+            var changedSource = mirage.FindSkillCoin(player, Cursor(), 3, state.Current)!;
+            items.Change(main, coin.Id, x => x with { });
+            Check(mirage.CommitSkillCoin(player, changedSource).Changed == null && Count(coin) == 3,
+                "P6.5b swapped coin stack under same id cannot pay");
+            var changedConfig = mirage.FindSkillCoin(player, Cursor(), 3, state.Current)!;
+            Coins(false);
+            Check(!await Commands().RunAsync("/bs_reroll_imbue blue")
+                && await commands.RunAsync("/bs_reroll_imbue blue") && Count(coin) == 3,
+                "P6.5b profile switch removes the command and stale delegates refuse payment");
+            Check(mirage.CommitSkillCoin(player, changedConfig).Changed == null && Count(coin) == 3,
+                "P6.5b switched profile cannot pay");
+            Coins(true);
+            commands = Commands();
+            var source = CurrentCoin().Item;
+            var active = catalog.Gem(catalog.ByHash(gem.TypeHash)!)!.Variant(gem.GemVariant).Effect;
+            var pool = MirageRestoredEngine.CompatibleSkillSupports(catalog, Game.Supports, active, 3, 0, player);
+            string[] excluded = ["Flamewood", "Shockwave", "ImpendingDoom", "ImpendingDoomRoyale", "KineticInstability",
+                "LivingLightning", "Deathmark", "PrismaticBurst", "SacredWisps", "Windburst", "CastOnDamageTaken"];
+            var forbidden = GemSources.ImbuedSupports(catalog).Where(x => excluded.Any(name =>
+                x.Key == "Metadata/Items/Gems/SupportGem" + name)).Select(x => x.Value).ToHashSet();
+            Check(pool.Count > 1 && pool.All(choice => !forbidden.Contains(choice.Index))
+                && MirageRestoredEngine.CompatibleSkillSupports(catalog, Game.Supports, active, 3, pool[0].Index, player)
+                    .All(x => x.Index != pool[0].Index), "P6.5b filtered supports and no duplicate current support");
+            foreach (var invalid in new[] { gem with { Mirrored = true }, gem.WithStolen(true),
+                gem with { Vestigial = true }, plain, source })
+            {
+                var refused = new CurrencyUseContext(player, source, invalid, new Random(19), preview: true);
+                Check(await GameEvents.RunCurrencyUse(refused) && refused.Refusal != null && refused.Result == null
+                    && Count(coin) == 3, "P6.5b invalid target refused without payment");
+            }
+            var red = ItemCatalog.Create(catalog.ById(MirageRestoredEngine.CoinPowerRedId)!) with { StackSize = 2 };
+            var green = ItemCatalog.Create(catalog.ById(MirageRestoredEngine.CoinSkillGreenId)!);
+            var withheld = items.Add(main, 5, 0, green.WithStolen(true));
+            Check(mirage.FindSkillCoin(player, Cursor(), 2, state.Current) == null, "P6.5b stolen coin is never payment");
+            items.Remove(main, withheld.Id);
+            var extra = items.Add(PlayerInventories.ExpandedInventory, 0, 0, green);
+            Check(await commands.RunAsync("/bs_reroll_imbue green")
+                && items.Items(PlayerInventories.ExpandedInventory).All(i => i.Id != extra.Id)
+                && Count(coin) == 3, "P6.5b single matching coin from expanded inventory");
+            Check(stash.Place(4, 0, 0, new InventoryItem(0, 0, 0, red), Game.ShapeOf, out _) != null
+                && mirage.FindSkillCoin(player, Cursor(), 1, state.Current) == null, "P6.5b closed personal stash");
+            player.StashOpen = true;
+            Check(mirage.FindSkillCoin(player, Cursor(), 1, state.Current) == null, "P6.5b unsent tab is not a source");
+            Game.MarkTabSent(player, stash, 4);
+            var chosen = mirage.FindSkillCoin(player, Cursor(), 1, state.Current);
+            Check(chosen is { Source.Tab: 4 } && stash.SetPublic(4, true)
+                && mirage.CommitSkillCoin(player, chosen).Changed == null && stash.CountOf(red.TypeHash) == 2
+                && mirage.FindSkillCoin(player, Cursor(), 1, state.Current) == null,
+                "P6.5b tab made public between selection and commit spends nothing");
+            Check(stash.SetPublic(4, false) && stash.Rename(4, "~price 1 chaos")
+                && mirage.FindSkillCoin(player, Cursor(), 1, state.Current) == null, "P6.5b priced stash tab is excluded");
+            Check(stash.Rename(4, "Skills") && await commands.RunAsync("/bs_reroll_imbue red")
+                && stash.CountOf(red.TypeHash) == 1 && Count(coin) == 3 && Cursor().Item.Corrupted,
+                "P6.5b exactly one red coin from the loaded private stash");
+            player.StashOpen = false;
+            harvest.Dispose();
+            mirage.Dispose();
+            Check(!GameEvents.CurrencyUse.For(player).Contains(mirage.OnCurrencyUse)
+                && !GameEvents.Packet(InstanceHarvest.CraftId).For(player).Contains(packet)
+                && !await Commands().RunAsync("/bs_reroll_imbue red") && !await Commands().RunAsync("/harvest help"),
+                "P6.5b packet, command and currency subscriptions released");
+            Console.WriteLine("[OK] P6.5b native CurrencyUse and command, old/new corruption, Lv21, lock, cancellation, races and zero allocations when off");
+        }
+        finally
+        {
+            mirage.Dispose();
+            harvest.Dispose();
+            state.SetMirageRestoredConfig(snapshot.EffectiveMirageRestored);
+            v14.ApplySectionUpdate(desc, state.Version, CurrencyConfig.ReadFromV14(snapshot.EffectiveV14).ToCanonicalJsonElement());
+            state.SetCraftingConfig(snapshot.Crafting);
+            GameEventOwners.Release(owner, GameEventOwners.ModuleRank);
+        }
+    }
+
     static async Task PlayerOptionsChecks()
     {
         const string owner = "p62a-options";
@@ -21514,6 +21972,7 @@ internal static class StudioChecks
             await P64FlasksAndGear(state, p, owner);
             await P65Standing(p, owner);
             P65DropEvents(state);
+            await P65Payments();
             Check(!PlayerVisualRules.SafeHub(p) && visuals.VisualClass(p, 4) == 0
                 && PlayerVisualRules.ParseModel("Templar") == 6 && PlayerVisualRules.ParseModel("Ведьма") == 1
                 && PlayerVisualRules.ParseModel("7") is null && PlayerVisualRules.ParseModel("-1") is null

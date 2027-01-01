@@ -9,6 +9,13 @@ const V14_CURRENCY_I18N = {
     second: 'Искажённая валюта',
     more: 'Осквернение',
     on: 'Включить',
+    coinTitle: 'Монеты навыков',
+    coinToggle: 'Повторный ролл без новой порчи',
+    coinHint: 'Первый и повторный ролл сохраняют порчу камня как есть. За одну монету вы получите другую совместимую поддержку выбранного цвета.',
+    coinCursor: 'Возьмите активный камень на курсор. Оплата из инвентаря или доступной вкладки личного сундука. Проверка предвидения бесплатна.',
+    coinLevel: 'Минимальный уровень камня',
+    coinConflict: 'Загружен qolcheats. Встроенный ролл приостановлен.',
+    coinInactive: 'Для применения включите правила валюты и сохраните изменения.',
     sixCardTitle: 'Защита шести связей',
     sixCardDesc: 'Отличает полную связку из 6 гнёзд от 6 отдельных гнёзд или раскладки 4+2.',
     sixLink: 'Защитить 6 связанных гнёзд (6-линк)',
@@ -84,6 +91,13 @@ const V14_CURRENCY_I18N = {
     second: 'Tainted currency',
     more: 'Corruption',
     on: 'Enable',
+    coinTitle: 'Skill Coins',
+    coinToggle: 'Reroll without new corruption',
+    coinHint: 'First rolls and rerolls preserve the gem’s corruption state. One coin grants a different compatible support of the chosen colour.',
+    coinCursor: 'Hold an active gem on the cursor. Payment comes from inventory or an accessible personal stash tab. Foresight previews are free.',
+    coinLevel: 'Minimum gem level',
+    coinConflict: 'qolcheats is loaded. Built-in rolls are suspended.',
+    coinInactive: 'Enable currency rules and save to apply this setting.',
     sixCardTitle: 'Six-link protection',
     sixCardDesc: 'Distinguishes a true 6-linked socket group from 6 unlinked sockets or a 4+2 layout.',
     sixLink: 'Protect 6 linked sockets (six-link)',
@@ -177,7 +191,7 @@ const v14Currency = (() => {
   const ui = {};
 
   function makeDefaultDraft() {
-    const obj = { enabled: false, protectSixLink: false };
+    const obj = { enabled: false, protectSixLink: false, enableSkillCoinReroll: false };
     for (const g of GROUP_ORDER) obj['deny:' + g] = false;
     return obj;
   }
@@ -230,6 +244,7 @@ const v14Currency = (() => {
     if (cfg && typeof cfg === 'object') {
       next.enabled = Boolean(cfg.enabled);
       next.protectSixLink = Boolean(cfg.protectSixLink);
+      next.enableSkillCoinReroll = Boolean(cfg.enableSkillCoinReroll);
       if (Array.isArray(cfg.deny)) {
         for (const g of cfg.deny) {
           if (GROUP_ORDER.includes(g)) next['deny:' + g] = true;
@@ -248,6 +263,7 @@ const v14Currency = (() => {
       enabled: Boolean(draft.enabled),
       deny,
       protectSixLink: Boolean(draft.protectSixLink),
+      enableSkillCoinReroll: Boolean(draft.enableSkillCoinReroll),
     };
   }
 
@@ -436,7 +452,15 @@ const v14Currency = (() => {
     const d = L();
     const rows = getGroupRows();
     const blockedNames = rows.filter(r => draft['deny:' + r.group]).map(labelForGroup);
-    const hasAnyRule = draft.protectSixLink || blockedNames.length > 0;
+    const hasAnyRule = draft.protectSixLink || blockedNames.length > 0 || draft.enableSkillCoinReroll;
+    if (ui.coinCard) {
+      ui.coinCb.checked = draft.enableSkillCoinReroll;
+      ui.coinCb.disabled = saving || !loaded;
+      ui.coinCard.setEditCount(draft.enableSkillCoinReroll ? 1 : 0);
+      ui.coinState.textContent = meta?.skillCoinConflict ? d.coinConflict
+        : draft.enableSkillCoinReroll && !draft.enabled ? d.coinInactive : '';
+      ui.coinState.hidden = !ui.coinState.textContent;
+    }
 
     if (ui.hdr) {
       if (ui.hdr.onInput) {
@@ -513,6 +537,14 @@ const v14Currency = (() => {
     if (ui.mainCard) ui.mainCard.setHeader(d.main);
     if (ui.secondCard) ui.secondCard.setHeader(d.second);
     if (ui.sixCard) ui.sixCard.setHeader(d.sixCardTitle, d.sixCardDesc);
+    if (ui.coinCard) {
+      ui.coinCard.setHeader(d.coinTitle, d.coinHint);
+      ui.coinLbl.textContent = d.coinToggle;
+      ui.coinLevel.textContent = d.coinLevel + ' · ' + (meta?.skillCoinMinLevel ?? 1);
+      ui.coinHint.textContent = d.coinCursor;
+      ui.coinArt.replaceChildren(...(meta?.skillCoinIcons || []).map(art =>
+        window.bsSprites.frame(art, { kind: 'currency', size: 26 })));
+    }
     if (ui.moreSummary) ui.moreSummary.textContent = d.more;
 
     if (ui.sixLbl) ui.sixLbl.textContent = d.sixLink;
@@ -752,7 +784,30 @@ const v14Currency = (() => {
     secondBody.className = 'bsu-group-body';
     secondCard.body.append(secondBody);
 
-    rightStack.append(sixCard.el, secondCard.el);
+    const coinCard = BSUI.createGroupCard({ id: 'v1432SkillCoins' });
+    const coinRow = document.createElement('div');
+    coinRow.className = 'bsu-inline-bar';
+    const coinWrap = document.createElement('label');
+    coinWrap.className = 'bsu-toggle-pill';
+    const coinCb = document.createElement('input');
+    coinCb.type = 'checkbox';
+    coinCb.className = 'bs-toggle';
+    coinCb.id = 'v1432Reroll';
+    coinCb.onchange = () => { draft.enableSkillCoinReroll = coinCb.checked; notifyDraftChanged(); };
+    const coinLbl = document.createElement('span');
+    const coinArt = document.createElement('span');
+    coinArt.className = 'bs-ico-row';
+    coinWrap.append(coinCb, coinLbl);
+    coinRow.append(coinArt, coinWrap);
+    const coinHint = document.createElement('small');
+    const coinLevel = document.createElement('small');
+    const coinState = document.createElement('small');
+    for (const el of [coinHint, coinLevel, coinState]) el.className = 'bsu-param-hint';
+    const coinCommand = document.createElement('code');
+    coinCommand.className = 'ir-command';
+    coinCommand.textContent = '/bs_reroll_imbue [red|green|blue]';
+    coinCard.body.append(coinRow, coinLevel, coinHint, coinCommand, coinState);
+    rightStack.append(coinCard.el, sixCard.el, secondCard.el);
     grid.append(mainCard.el, rightStack);
 
     // Corruption collapsible group
@@ -790,6 +845,7 @@ const v14Currency = (() => {
       mainCard, mainBody, secondCard, secondBody,
       moreDet, moreSummary, moreBody,
       sixCard, sixCb, sixLbl, sixBadge, sixHint, sixContrastLinked, sixContrastUnlinked,
+      coinCard, coinCb, coinLbl, coinHint, coinLevel, coinArt, coinState,
       imprintRow, imprintName, imprintBadge, imprintHint,
     });
 

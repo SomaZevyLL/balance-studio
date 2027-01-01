@@ -250,7 +250,8 @@ public sealed class RevisionHistoryService
                 + (snap.Crafting.Synthesis.Enabled ? 1 : 0)
                 + (snap.Crafting.Pools.Enabled ? 1 : 0)
                 + (snap.Crafting.Bench.Enabled ? 1 : 0)
-                + (snap.Crafting.ClassicHarvest.Enabled ? 1 : 0);
+                + (snap.Crafting.ClassicHarvest.Enabled ? 1 : 0)
+                + (snap.Crafting.ClassicHarvest is { Enabled: true } harvest ? harvest.ExtraFamilyCount : 0);
             total += craftEdits > 0 ? craftEdits : 1;
         }
         if (snap.HasAnyLeaguesOverrides)

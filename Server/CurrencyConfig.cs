@@ -12,7 +12,8 @@ namespace BalanceStudio;
 public sealed record CurrencyConfig(
     bool Enabled,
     ImmutableArray<string> Deny,
-    bool ProtectSixLink)
+    bool ProtectSixLink,
+    bool EnableSkillCoinReroll = false)
 {
     public const string SectionSlug = "currency";
 
@@ -158,6 +159,7 @@ public sealed record CurrencyConfig(
         "enabled",
         "deny",
         "protectSixLink",
+        "enableSkillCoinReroll",
     };
 
     static readonly ImmutableArray<string> CanonicalGroupOrder =
@@ -170,8 +172,15 @@ public sealed record CurrencyConfig(
 
     public static readonly JsonElement DefaultJsonElement = Default.ToCanonicalJsonElement();
 
-    public bool HasActiveEffect =>
-        Enabled && (Deny.Length > 0 || ProtectSixLink);
+    public bool HasRefusals => Enabled && (Deny.Length > 0 || ProtectSixLink);
+    public bool HasActiveEffect => HasRefusals || Enabled && EnableSkillCoinReroll;
+
+    // The canonical section has four fixed keys. No JSON reparsing, delegate or allocation on CurrencyUse.
+    internal static bool SkillCoinsEnabled(BalanceSnapshot snapshot) =>
+        snapshot.EffectiveV14.Sections.TryGetValue(SectionSlug, out var section)
+        && section.ValueKind == JsonValueKind.Object
+        && section.TryGetProperty("enabled"u8, out var enabled) && enabled.ValueKind == JsonValueKind.True
+        && section.TryGetProperty("enableSkillCoinReroll"u8, out var coins) && coins.ValueKind == JsonValueKind.True;
 
     public JsonElement ToCanonicalJsonElement()
     {
@@ -194,6 +203,7 @@ public sealed record CurrencyConfig(
             w.WriteEndArray();
 
             w.WriteBoolean("protectSixLink", ProtectSixLink);
+            if (EnableSkillCoinReroll) w.WriteBoolean("enableSkillCoinReroll", true);
             w.WriteEndObject();
         }
         using var doc = JsonDocument.Parse(ms.ToArray());
@@ -249,6 +259,7 @@ public sealed record CurrencyConfig(
 
         bool enabled = false;
         bool protectSixLink = false;
+        bool skillCoins = false;
         var seenDeny = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var prop in raw.EnumerateObject())
@@ -265,6 +276,17 @@ public sealed record CurrencyConfig(
                         errorStatus = 400;
                         errorCode = "invalid";
                         errorMessage = "'enabled' must be a boolean.";
+                        return false;
+                    }
+                    break;
+
+                case "enableSkillCoinReroll":
+                    if (V14JsonStrict.TryGetStrictBool(prop.Value, out bool parsedCoins))
+                        skillCoins = parsedCoins;
+                    else if (strict)
+                    {
+                        errorCode = "invalid";
+                        errorMessage = "'enableSkillCoinReroll' must be a boolean.";
                         return false;
                     }
                     break;
@@ -349,7 +371,7 @@ public sealed record CurrencyConfig(
                 orderedDeny.Add(key);
         }
 
-        config = new CurrencyConfig(enabled, orderedDeny.ToImmutable(), protectSixLink);
+        config = new CurrencyConfig(enabled, orderedDeny.ToImmutable(), protectSixLink, skillCoins);
         return true;
     }
 
@@ -364,6 +386,11 @@ public sealed record CurrencyConfig(
             var enNames = Deny.Select(k => GroupByKey[k].LabelEn);
             ruParts.Add($"запрещено: {string.Join(", ", ruNames)}");
             enParts.Add($"blocked: {string.Join(", ", enNames)}");
+        }
+        if (EnableSkillCoinReroll)
+        {
+            ruParts.Add("Skill Coins · одна монета за совместимую поддержку, состояние порчи сохраняется");
+            enParts.Add("Skill Coins · one coin per compatible support, corruption stays unchanged");
         }
         if (ProtectSixLink)
         {

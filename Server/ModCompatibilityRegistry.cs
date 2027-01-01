@@ -47,7 +47,8 @@ public sealed record StudioSubsystemState(
     bool PerfectRolls = false,
     bool DropSockets = false,
     AutomationConfig? Automation = null,
-    ItemRulesConfig? ItemRules = null)
+    ItemRulesConfig? ItemRules = null,
+    bool SkillCoinReroll = false)
 {
     public static StudioSubsystemState FromSnapshot(BalanceSnapshot snap)
     {
@@ -91,6 +92,7 @@ public sealed record StudioSubsystemState(
         DeathRecap: snap.EffectiveDeathRecap.Enabled,
         Automation: snap.EffectiveAutomation,
         ItemRules: snap.EffectiveItemRules,
+        SkillCoinReroll: CurrencyConfig.SkillCoinsEnabled(snap),
         CurrencyExchange: snap.EffectiveCurrencyExchange.Enabled,
         LabEnchantOrb: snap.EffectiveLabEnchantOrb.Enabled,
         CadiroFated: snap.EffectiveCadiroFated.CadiroEnabled,
@@ -134,6 +136,7 @@ public sealed record StudioSubsystemState(
         "antiClutterMerge" => AntiClutterMerge,
         "smartIdentify" => SmartIdentify,
         "classicHarvest" => ClassicHarvest,
+        "skillCoinReroll" => SkillCoinReroll,
         "passiveTrees" => PassiveTrees,
         "breachTree" => BreachTree,
         "autoLevelGems" => AutoLevelGems,
@@ -438,8 +441,8 @@ internal static class ModCompatibilityRegistry
             Category: "crafting",
             ActiveSeverity: Conflict,
             InactiveSeverity: Info,
-            ActiveRu: "Обе системы изменяют рецепты Жатвы на Horticrafting Station. Оставьте включённым только встроенный модуль «Классический крафт Жатвы» в Balance Studio или этот мод.",
-            ActiveEn: "Both modify Horticrafting Station recipes. Keep only Balance Studio's built-in Classic Harvest Crafting or this mod enabled.",
+            ActiveRu: "При загруженном harvestcrafts встроенные рецепты Жатвы 3.11 и замена Augment приостановлены. Выберите один мод.",
+            ActiveEn: "While harvestcrafts is loaded, Balance Studio suspends Classic Harvest 3.11 and its Augment override. Choose one mod.",
             InactiveRu: "Встроенный «Классический крафт Жатвы» в Balance Studio сейчас выключен; мод работает без конфликта.",
             InactiveEn: "Balance Studio's built-in Classic Harvest Crafting is currently off; this mod runs without conflict.",
             Subsystems: ["classicHarvest"],
@@ -682,7 +685,7 @@ internal static class ModCompatibilityRegistry
             ActiveEn: "Check duplicate automation, recipe unlocks and command permissions.",
             InactiveRu: "Проверьте доступ к командам стороннего мода удобств.",
             InactiveEn: "Review access to third-party convenience commands.",
-            Subsystems: ["smartIdentify", "craftingBenchUnlock", "autoLevelGems", "autoOpenCampaignDoors", "backpack"],
+            Subsystems: ["smartIdentify", "craftingBenchUnlock", "autoLevelGems", "autoOpenCampaignDoors", "backpack", "skillCoinReroll"],
             PeerMods: []),
         new(
             ModId: "deathrecap",
@@ -802,7 +805,8 @@ internal static class ModCompatibilityRegistry
             bool subsystemActive = entry.Subsystems.Any(subsystems.IsActive);
             bool peerConflict = loaded && entry.PeerMods.Any(loadedSet.Contains);
             bool active = subsystemActive || peerConflict;
-            string severity = active ? entry.ActiveSeverity : entry.InactiveSeverity;
+            bool coins = entry.ModId == "qolcheats" && subsystems.SkillCoinReroll;
+            string severity = coins ? Conflict : active ? entry.ActiveSeverity : entry.InactiveSeverity;
             string[] activeSubs = entry.Subsystems.Where(subsystems.IsActive).ToArray();
             string[] activePeers = loaded ? entry.PeerMods.Where(loadedSet.Contains).ToArray() : [];
 
@@ -813,8 +817,8 @@ internal static class ModCompatibilityRegistry
                 Loaded: loaded,
                 SubsystemActive: subsystemActive,
                 PeerConflict: peerConflict,
-                MessageRu: active ? entry.ActiveRu : entry.InactiveRu,
-                MessageEn: active ? entry.ActiveEn : entry.InactiveEn,
+                MessageRu: coins ? "При загруженном qolcheats встроенный повторный ролл Skill Coins приостановлен. Выберите один обработчик монет." : active ? entry.ActiveRu : entry.InactiveRu,
+                MessageEn: coins ? "While qolcheats is loaded, Balance Studio suspends Skill Coin rerolls. Choose one coin handler." : active ? entry.ActiveEn : entry.InactiveEn,
                 Subsystems: activeSubs.Length > 0 ? activeSubs : entry.Subsystems,
                 PeerMods: activePeers.Length > 0 ? activePeers : entry.PeerMods));
         }

@@ -1003,10 +1003,14 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             if (harvest.EnableRemove) fams.Add("Remove");
             if (harvest.EnableRemoveAdd) fams.Add("Remove-Add");
             if (harvest.EnableKeepPrefixesSuffixes) fams.Add("Keep Pre/Suf");
+            fams.AddRange(harvest.RecipePrices().Select(p => $"{p.Command} {p.Amount}"));
             string famText = fams.Count > 0 ? string.Join(", ", fams) : L("нет", "none");
             string infText = harvest.AllowInfluencedItems ? L("влияния: разрешены", "influenced: allowed") : L("влияния: запрещены", "influenced: blocked");
             string metaText = harvest.RespectMetamods ? L("метамоды: учёт", "metamods: respected") : L("метамоды: игнор", "metamods: ignored");
-            string after = $"{famText} · ×{harvest.CostMultiplier:0.##} · {infText} · {metaText}";
+            string elemental = harvest.LiteralElemental ? L("только elemental", "literal elemental") : "elemental + fire/cold/lightning";
+            string after = $"{famText} · ×{harvest.CostMultiplier:0.##} · {elemental} · {infText} · {metaText}";
+            if (harvest.HasClassicRecipes && !harvest.RespectMetamods)
+                after += L(" · новые рецепты защищают метамоды", " · new recipes protect metamods");
             string lbl = L("Рецепты за Lifeforce", "Lifeforce recipes");
             Sections[^1].Entries.Add(new(lbl, L("Выкл.", "Off"), after, "new", null, chEntity));
             AddAdmin("crafting", "crafting", "bench", "ClassicHarvest", $"{chEntity} · {lbl}", after, "new");

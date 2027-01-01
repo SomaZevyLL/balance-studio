@@ -666,6 +666,60 @@ async function checkItemRules({ js, until, shot, label, lang, width }) {
     }
     await js("document.querySelector('#adNavToggle').click();bsTheme.setTheme('default',false)");
   }
+  // Both profiles are reset before leaving their existing editor. All requests go to the isolated fixture.
+  await js('location.hash="#crafting/bench"');
+  assert(await until(visible('#cHarvestRecipes [data-lf-mode]'),20000),label+' P6.5b Harvest load');
+  const loadedSprites = selector => until('(() => {const images=[...document.querySelectorAll('+
+    q(selector+' .bs-sprite img[data-kind=currency]')+')];return images.length===3 && images.every(i=>i.complete && i.naturalWidth>0);})()',12000);
+  assert(await js('!document.querySelector("#cHarvestEnabled").checked && '+
+    'document.querySelectorAll("#cHarvestRecipes [data-lf-family]:disabled").length===7 && '+
+    'document.querySelectorAll("#cHarvestRecipes [data-lf-price]").length===12 && '+
+    'document.querySelector("[data-lf-mode]").value==="expanded"'),label+' P6.5b neutral recipe controls');
+  const edit = (selector,value) => js('(() => {const e=document.querySelector('+q(selector)+');e.value='+q(value)+
+    ';e.dispatchEvent(new Event("input",{bubbles:true}));e.dispatchEvent(new Event("change",{bubbles:true}));})()');
+  await js('document.querySelector("#cHarvestEnabled").click();document.querySelectorAll("[data-lf-family]").forEach(e=>e.click())');
+  await edit('[data-lf-mode]','literal');
+  await edit('[data-lf-price=removeNon]','0');
+  assert(await js('(async()=>document.querySelector("[data-lf-price=removeNon]").matches(":invalid") && !(await bsSync.get("crafting").save({silentToast:true})))()'),
+    label+' P6.5b zero price refused');
+  await js('document.querySelectorAll(".bs-toast-close").forEach(close=>close.click())');
+  await edit('#cHarvestCostMult','1.5');
+  await edit('[data-lf-price=removeNon]','121');
+  assert(await js('document.querySelector("[data-lf-price=removeNon]").nextElementSibling.textContent.endsWith("182") && '+
+    'bsSync.get("crafting").getDraft().classicHarvest.literalElemental && bsSync.get("crafting").dirtyCount()>0'),label+' P6.5b quote and dirty state');
+  await verify('#cHarvestRecipes','harvest');
+  assert(await loadedSprites('#cHarvestRecipes'),label+' P6.5b Lifeforce sprites');
+  assert(await js('bsSync.get("crafting").save({silentToast:true})') && await until('bsSync.get("crafting").getSaved().classicHarvest.prices.removeNon===121 && '+
+    'bsSync.get("crafting").getSaved().classicHarvest.enableLucky && bsSync.get("crafting").getSaved().classicHarvest.literalElemental && !bsSync.get("crafting").dirtyCount()',15000),
+    label+' P6.5b save tagged recipes');
+  await js('document.querySelector("[data-lf-reset]").click()');
+  assert(await js('document.querySelector("[data-lf-price=removeNon]").value==="15000" && '+
+    'document.querySelectorAll("[data-lf-family]:checked").length===7'),label+' P6.5b reset prices only');
+  await edit('[data-lf-mode]','expanded');
+  await edit('#cHarvestCostMult','1');
+  await js('document.querySelectorAll("[data-lf-family]").forEach(e=>e.click());document.querySelector("#cHarvestEnabled").click()');
+  assert(await js('bsSync.get("crafting").save({silentToast:true})') && await until('!bsSync.get("crafting").getSaved().classicHarvest.enabled && !bsSync.get("crafting").dirtyCount()',15000),
+    label+' P6.5b restore Harvest');
+  await js('location.hash="#crafting/currency"');
+  assert(await until(visible('#v1432Reroll:enabled'),20000),label+' P6.5b coin load');
+  const click = selector => js('document.querySelector('+q(selector)+').click()');
+  assert(await js('!document.querySelector("#v1432Reroll").checked'),label+' P6.5b neutral coins');
+  const wasEnabled = await js('document.querySelector("#v1432On").checked');
+  if (!wasEnabled) await click('#v1432On');
+  await click('#v1432Reroll');
+  await verify('#v1432SkillCoins','coins');
+  assert(await loadedSprites('#v1432SkillCoins'),label+' P6.5b skill coin sprites');
+  for (const checked of [true,false]) {
+    if(!checked) {
+      await click('#v1432Reroll');
+      if(!wasEnabled) await click('#v1432On');
+    }
+    assert(await until('!document.querySelector("#v1432SaveBtn").disabled',5000),label+' P6.5b currency dirty');
+    await click('#v1432SaveBtn');
+    assert(await until('document.querySelector("#v1432SaveBtn").disabled && !document.querySelector("#v1432Reroll").disabled && '+
+      'document.querySelector("#v1432Reroll").checked==='+checked,15000),label+' P6.5b coin save '+checked);
+  }
+  console.log('[P65] '+label+' P6.5b Harvest and Skill Coins save/restore, 8 themes × full/compact');
   for (const [route,id] of views) {
     const host = 'document.getElementById('+q(id)+')';
     await js('location.hash='+q('#'+route));
@@ -828,7 +882,7 @@ async function main() {
         const origin = new URL(params.request.url).origin;
         if (!origins.has(origin)) issues.push(current + ' request outside the test servers: ' + origin);
       } else if (method === 'Network.responseReceived' && (params.response.status >= 500 ||
-          (current.endsWith(' P6.5') && params.response.status >= 400 && /\/api\/(admin\/item-rules|builder)\b/.test(params.response.url)))) {
+          (current.endsWith(' P6.5') && params.response.status >= 400 && /\/api\/(admin\/item-rules|builder|crafting|v14\/currency)\b/.test(params.response.url)))) {
         issues.push(current + ' HTTP ' + params.response.status + ' ' + new URL(params.response.url).pathname);
       }
     };

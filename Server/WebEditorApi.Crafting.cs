@@ -488,9 +488,12 @@ public sealed partial class WebEditorServer
             if (ch.EnableRemove) fams.Add("Remove");
             if (ch.EnableRemoveAdd) fams.Add("Remove-Add");
             if (ch.EnableKeepPrefixesSuffixes) fams.Add("Keep Pre/Suf");
+            fams.AddRange(ch.RecipePrices().Select(p => $"{p.Command} {p.Amount}"));
             string famText = fams.Count > 0 ? string.Join(", ", fams) : (ru ? "нет" : "none");
             string infText = ch.AllowInfluencedItems ? (ru ? "влияния: да" : "influenced: allowed") : (ru ? "влияния: нет" : "influenced: blocked");
-            string metaText = ch.RespectMetamods ? (ru ? "метамоды: да" : "metamods: respected") : (ru ? "метамоды: игнор" : "metamods: ignored");
+            string metaText = ch.RespectMetamods ? (ru ? "метамоды защищены" : "metamods protected")
+                : (ru ? "защита метамодов в новых рецептах" : "metamods protected in new recipes");
+            metaText += ch.LiteralElemental ? (ru ? " · только elemental" : " · literal elemental") : " · elemental + fire/cold/lightning";
             lines.Add(ru
                 ? $"• Классический крафт Жатвы: ВКЛ (семейства: {famText}, цена ×{ch.CostMultiplier:0.##}, {infText}, {metaText})"
                 : $"• Classic Harvest Crafting: ON (families: {famText}, cost ×{ch.CostMultiplier:0.##}, {infText}, {metaText})");
@@ -681,6 +684,11 @@ public sealed partial class WebEditorServer
                 ch.AllowInfluencedItems,
                 ch.CostMultiplier,
                 ch.RespectMetamods,
+                ch.LiteralElemental,
+                Recipes = ch.RecipePrices().Select(p => new
+                {
+                    p.Command, Lifeforce = ClassicHarvestEngine.ScaleCost(p.Amount, ch.CostMultiplier),
+                }).ToArray(),
             };
         }
 
