@@ -174,6 +174,7 @@ const studioNav = (() => {
   function dirtyCount(tab) {
     let count = ownDirtyCount(tab);
     if (globalThis.bsAutomation?.draft(tab)) count++;
+    if (globalThis.bsItemRules?.draft(tab)) count++;
     for (const domain of extraLinkedDomains(tab)) {
       count += bsSync.dirtyCount(domain);
     }
@@ -199,7 +200,7 @@ const studioNav = (() => {
     const bar = $('bsUnsavedBar');
     if (!bar) return;
     const view = currentView();
-    const automation = globalThis.bsAutomation?.draft(view);
+    const automation = globalThis.bsItemRules?.draft(view) || globalThis.bsAutomation?.draft(view);
     if (!view || (!automation && typeof BS14 !== 'undefined' && typeof BS14.byId === 'function' && BS14.byId(view)?.readOnly) ||
         (view === 'challenges' && typeof chSubTab === 'string' && !['ladder', 'builder', 'milestones', 'dropfeed', 'deathrecap'].includes(chSubTab))) {
       setUnsavedBarHidden(bar, true);
@@ -244,7 +245,7 @@ const studioNav = (() => {
     if (!view || busy) return;
     setBarBusy(true);
     try {
-      const automation = globalThis.bsAutomation?.draft(view);
+      const automation = globalThis.bsItemRules?.draft(view) || globalThis.bsAutomation?.draft(view);
       if (automation) {
         automation.discard();
         if (!dirtyCount(view)) return;
@@ -308,7 +309,7 @@ const studioNav = (() => {
     if (!view || busy) return;
     setBarBusy(true);
     try {
-      const automation = globalThis.bsAutomation?.draft(view);
+      const automation = globalThis.bsItemRules?.draft(view) || globalThis.bsAutomation?.draft(view);
       if (automation) {
         await automation.save();
         if (automation.dirty || !dirtyCount(view)) return;
@@ -362,7 +363,7 @@ const studioNav = (() => {
   }
 
   function dirty(tab) {
-    if (globalThis.bsAutomation?.draft(tab)) return true;
+    if (globalThis.bsAutomation?.draft(tab) || globalThis.bsItemRules?.draft(tab)) return true;
     if (ownDirty(tab)) return true;
     return extraLinkedDomains(tab).some(d => bsSync.isDirty(d));
   }

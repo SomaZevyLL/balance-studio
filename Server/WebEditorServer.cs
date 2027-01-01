@@ -934,6 +934,11 @@ public sealed partial class WebEditorServer : IDisposable
                 }
                 await DispatchAdminApiAsync(ctx, method, path).ConfigureAwait(false);
             }
+            catch (InvalidDataException ex) when (ex.Message is "jewel_owner" or "jewel_tree" or "jewel_api" or
+                "affix_owner" or "attribute_owner" or "foulborn_owner" or "foulborn_api" or "itemforge_owner" or "pool_owner")
+            {
+                await WriteJsonAsync(ctx, 409, new { Ok = false, Code = ex.Message });
+            }
             finally
             {
                 BeforeSendResponse.Value = null;
@@ -978,6 +983,7 @@ public sealed partial class WebEditorServer : IDisposable
         }
         if (await TryHandleLiveOpsAsync(ctx, method, path)) return;
         if (await TryHandleAutomationAsync(ctx, method, path)) return;
+        if (await TryHandleItemRulesAsync(ctx, method, path)) return;
         if (await TryHandleLootAnalysisAsync(ctx, method, path)) return;
         if (await TryHandleAccessAdminApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (await TryHandleRevisionsApiAsync(ctx, method, path).ConfigureAwait(false)) return;

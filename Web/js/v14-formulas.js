@@ -950,7 +950,8 @@ const v14Formulas = (() => {
 
     tableCard.append(filterBar, region, pagerUi.el, legend);
 
-    root.replaceChildren(hdr.el, modeBar, calc88Card.el, diagNotice.el, loadErrNotice.el, tableCard);
+    const itemRules = root.querySelector('.ir-pair');
+    root.replaceChildren(hdr.el, ...(itemRules ? [itemRules] : []), modeBar, calc88Card.el, diagNotice.el, loadErrNotice.el, tableCard);
 
     const applySearchQuery = raw => {
       state.q = String(raw || '').trim().slice(0, 80);

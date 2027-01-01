@@ -1561,6 +1561,23 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             if (a.Merge) AddAdmin("campaign", "qol", "", "bsAutoGround",
                 L("Слияние на земле", "Ground merging"), $"/bs_loot merge · {a.Radius} / {a.Batch}", "new");
         }
+        if (adminItems != null && s.EffectiveItemRules is { ActiveCount: > 0 } rules)
+        {
+            if (rules.Affixes) AddAdmin("crafting", "crafting", "pools", "bsClassAffixes", L("Лимиты аффиксов", "Affix limits"),
+                string.Join(" · ", rules.Classes.Where(c => c.Prefix != 0 || c.Suffix != 0)
+                    .Select(c => $"{c.ItemClass} {c.Prefix:+0;-0;0}/{c.Suffix:+0;-0;0}")), "new");
+            if (rules.Caps) AddAdmin("campaign", "qol", "limits", "bsJewelCaps", L("Лимиты самоцветов", "Jewel limits"),
+                ProcessSettingsScope.Text(ru) + " · " + string.Join(", ", rules.Jewels.Select(j => $"{j.Key} = {j.Limit}")), "new");
+            if (rules.Attributes) AddAdmin("difficulty", "difficulty", "formulas", "bsAttributeRates",
+                L("Бонусы атрибутов", "Attribute bonuses"),
+                $"STR ×{rules.Rates.Life:G}/×{rules.Rates.Damage:G} · DEX ×{rules.Rates.Accuracy:G}/×{rules.Rates.Evasion:G} · INT ×{rules.Rates.Mana:G}/×{rules.Rates.Shield:G}", "new");
+            if (rules.Standing) AddAdmin("difficulty", "difficulty", "formulas", "bsStanding",
+                L("Классы и пороговые бонусы", "Class and threshold bonuses"), L("Правил", "Rules") + $" · {rules.Bonuses.Count(b => b.Value != 0)}", "new");
+            if (rules.Anywhere) AddAdmin("uniques", "uniques", "", "bsAnywhere", L("Общий пул уников", "Global unique pool"),
+                $"T0–T5 · {rules.Chance:G}% · " + L("Исключения", "Exceptions") + $" {rules.Exceptions.Length}", "new");
+            if (rules.Foulborn) AddAdmin("uniques", "uniques", "", "bsFoulborn",
+                L("Замены Foulborn", "Foulborn replacements"), L("Уникальные имена", "Unique names") + $" · {rules.Edits.Length}", "new");
+        }
         var v14Entries = V14Registry.Shared.CollectPatchEntries(s.EffectiveV14, ru);
         if (v14Entries.Count > 0)
         {

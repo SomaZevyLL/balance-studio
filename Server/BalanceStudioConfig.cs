@@ -223,8 +223,10 @@ public sealed record BalanceSnapshot(
     CadiroFatedConfig? CadiroFated = null,
     V14Config? V14 = null,
     MirageRestoredConfig? MirageRestored = null,
-    [property: JsonIgnore] AutomationConfig? Automation = null)
+    [property: JsonIgnore] AutomationConfig? Automation = null,
+    [property: JsonIgnore] ItemRulesConfig? ItemRules = null)
 {
+    [JsonIgnore] public ItemRulesConfig EffectiveItemRules => ItemRules ?? ItemRulesConfig.Default;
     [JsonIgnore] public AutomationConfig EffectiveAutomation => Automation ?? AutomationConfig.Default;
     [JsonIgnore] public BreachTreeConfig EffectiveBreachTree => Trees?.Breach ?? new();
     [JsonIgnore] public PassiveTreesConfig EffectiveTrees => Trees ?? new();
@@ -349,7 +351,7 @@ public sealed partial class BalanceStudioState
         var challenges = LoadChallenges();
         var ladder = LoadLadder();
         var skipCampaign = LoadSkipCampaign();
-        _snapshot = new BalanceSnapshot(gems, awakened, uniques, idols, loot, exciting, gamba, cosmetics, crafting, leagues, difficulty, challenges, ladder, skipCampaign, LoadFastCampaign(), LoadAffliction(), LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed(), LoadDeathRecap(), LoadCurrencyExchange(), LoadLabEnchantOrb(), LoadCadiroFated(), SnapshotV14(LoadV14()), LoadMirageRestored(), LoadAutomation());
+        _snapshot = new BalanceSnapshot(gems, awakened, uniques, idols, loot, exciting, gamba, cosmetics, crafting, leagues, difficulty, challenges, ladder, skipCampaign, LoadFastCampaign(), LoadAffliction(), LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed(), LoadDeathRecap(), LoadCurrencyExchange(), LoadLabEnchantOrb(), LoadCadiroFated(), SnapshotV14(LoadV14()), LoadMirageRestored(), LoadAutomation(), LoadItemRules());
     }
 
     public BalanceSnapshot Current => Volatile.Read(ref _snapshot);
@@ -3737,7 +3739,8 @@ public sealed partial class BalanceStudioState
             var targetV14 = next.V14 is null
                 ? V14Registry.Shared.RetainPrivateSections(Current.EffectiveV14)
                 : V14Config.Normalize(next.V14, V14Registry.Shared, strict: false);
-            next = next with { Trees = PassiveTreesConfig.Normalize(next.Trees, strict: true), V14 = SnapshotV14(targetV14) };
+            next = next with { Trees = PassiveTreesConfig.Normalize(next.Trees, strict: true), V14 = SnapshotV14(targetV14),
+                ItemRules = ItemRulesConfig.Normalize(next.ItemRules) };
             safety = history.RecordSnapshot("presets", "before_profile", isSafety: true);
             var files = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
             {
@@ -3763,13 +3766,14 @@ public sealed partial class BalanceStudioState
                 [DropFeedConfigFilePath] = JsonSerializer.Serialize(next.EffectiveDropFeed, JsonOptions),
                 [DeathRecapConfigFilePath] = JsonSerializer.Serialize(next.EffectiveDeathRecap, JsonOptions),
                 [AutomationFilePath] = JsonSerializer.Serialize(next.EffectiveAutomation, JsonOptions),
+                [ItemRulesFilePath] = JsonSerializer.Serialize(next.EffectiveItemRules, JsonOptions),
                 [CurrencyExchangeFilePath] = JsonSerializer.Serialize(next.EffectiveCurrencyExchange, JsonOptions),
                 [LabEnchantOrbFilePath] = JsonSerializer.Serialize(next.EffectiveLabEnchantOrb, JsonOptions),
                 [CadiroFatedFilePath] = JsonSerializer.Serialize(next.EffectiveCadiroFated, JsonOptions),
                 [MirageRestoredFilePath] = JsonSerializer.Serialize(next.EffectiveMirageRestored, JsonOptions),
                 [V14FilePath] = V14Config.Serialize(next.EffectiveV14),
             };
-            RevisionHistoryService.CommitFiles(files, _log);
+            WithItemRules(next.EffectiveItemRules, () => RevisionHistoryService.CommitFiles(files, _log));
             Volatile.Write(ref _snapshot, next);
             Interlocked.Increment(ref _version);
         }
@@ -3805,7 +3809,7 @@ public sealed partial class BalanceStudioState
             LoadSkipCampaign(),
             LoadFastCampaign(),
             LoadAffliction(),
-            LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed(), LoadDeathRecap(), LoadCurrencyExchange(), LoadLabEnchantOrb(), LoadCadiroFated(), SnapshotV14(LoadV14()), LoadMirageRestored(), LoadAutomation());
+            LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed(), LoadDeathRecap(), LoadCurrencyExchange(), LoadLabEnchantOrb(), LoadCadiroFated(), SnapshotV14(LoadV14()), LoadMirageRestored(), LoadAutomation(), LoadItemRules());
         Volatile.Write(ref _snapshot, next);
         Interlocked.Increment(ref _version);
     }
@@ -3830,7 +3834,9 @@ public sealed partial class BalanceStudioState
             configure(candidate);
             files = candidate._pending!;
             if (files.Count == 0) return;
-            RevisionHistoryService.CommitFiles(files, _log);
+            if (files.ContainsKey(ItemRulesFilePath))
+                WithItemRules(candidate.Current.EffectiveItemRules, () => RevisionHistoryService.CommitFiles(files, _log));
+            else RevisionHistoryService.CommitFiles(files, _log);
             Volatile.Write(ref _snapshot, candidate.Current);
             Interlocked.Increment(ref _version);
         }

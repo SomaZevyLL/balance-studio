@@ -422,11 +422,30 @@ public sealed partial class LootBalanceHooks : IDisposable
             DropContext.MonsterKill(MonsterRarity.Unique, true));
     }
 
-    bool BlockedUnique(LootBalanceConfig cfg, string name, string baseId, DropContext? ctx)
+    // UniqueWeight(name) adds matching source overlays without testing their source. Resolve a
+    // Studio source override against its own league's stock table, never the sum for all sources.
+    internal double AnywhereWeight(LootBalanceConfig cfg, ExcitingCatalogs pool, UniqueCatalog.Definition def,
+        DropContext? context, bool hardMode)
+    {
+        double effective = pool.Drops.UniqueWeight(def.Name);
+        if (effective <= 0 || !double.IsFinite(effective) || pool.Uniques.OverlayWeight(def.Name, hardMode) is <= 0
+            || BlockedItem(cfg, def.BaseTypeId)) return 0;
+        string key = UniqueCatalogBridge.MakeKey(def.Name, def.BaseTypeId);
+        var rule = cfg.UniqueWeights.GetValueOrDefault(key);
+        if (rule == null || rule.MonsterKillFactor == null && rule.StrongboxFactor == null && rule.ContainerFactor == null)
+            return BlockedUnique(cfg, def.Name, def.BaseTypeId, context, hardMode) ? 0 : effective;
+        if (rule.GlobalFactor == 0) return 0;
+        double stock = hardMode ? _catalog.StockRuthlessUniqueWeight(def.Name) : _catalog.StockUniqueWeight(def.Name);
+        double? factor = context is not { } ctx ? null : SourceFactor(rule, ctx);
+        return stock * LootCatalogBridge.TierMult("unique", stock, cfg.TierBoosts) * (factor ?? rule.GlobalFactor ?? 1);
+    }
+
+    internal bool BlockedUnique(LootBalanceConfig cfg, string name, string baseId, DropContext? ctx, bool hardMode = false)
     {
         var weights = cfg.UniqueWeights.GetValueOrDefault(UniqueCatalogBridge.MakeKey(name, baseId));
         return weights?.GlobalFactor == 0 || (weights != null && ctx is { } source && Blocked(weights, source))
-            || LootCatalogBridge.TierMult("unique", _catalog.StockUniqueWeight(name), cfg.TierBoosts) == 0;
+            || LootCatalogBridge.TierMult("unique", hardMode ? _catalog.StockRuthlessUniqueWeight(name)
+                : _catalog.StockUniqueWeight(name), cfg.TierBoosts) == 0;
     }
 
     bool BlockedItem(LootBalanceConfig cfg, string id) =>
@@ -478,18 +497,19 @@ public sealed partial class LootBalanceHooks : IDisposable
         }
     }
 
-    internal static bool Blocked(UniqueSourceWeights weights, DropContext ctx) => ctx.Source switch
+    internal static bool Blocked(UniqueSourceWeights weights, DropContext ctx) => SourceFactor(weights, ctx) == 0;
+    static double? SourceFactor(UniqueSourceWeights weights, DropContext ctx) => ctx.Source switch
     {
-        DropSourceMask.Strongbox => weights.StrongboxFactor == 0,
-        DropSourceMask.Container => weights.ContainerFactor == 0,
-        DropSourceMask.MonsterKill => weights.MonsterKillFactor == 0 && (weights.MonsterRarity switch
+        DropSourceMask.Strongbox => weights.StrongboxFactor,
+        DropSourceMask.Container => weights.ContainerFactor,
+        DropSourceMask.MonsterKill when (weights.MonsterRarity switch
         {
             "boss" => ctx.IsBoss,
             "unique_boss" => ctx.IsBoss || ctx.MonsterRarity == MonsterRarity.Unique,
             "rare_up" => ctx.IsBoss || ctx.MonsterRarity is MonsterRarity.Rare or MonsterRarity.Unique,
             _ => true,
-        }),
-        _ => false,
+        }) => weights.MonsterKillFactor,
+        _ => null,
     };
 
     static readonly string[] PinnacleBossMarkers =

@@ -14,6 +14,7 @@
 <link rel="stylesheet" href="/themes.css">
 <link rel="stylesheet" href="/design.css">
   <link rel="stylesheet" href="/admin.css">
+<link rel="stylesheet" href="/item-rules.css">
 </head>
 <body>
 <header id="studioHeader">
@@ -418,6 +419,10 @@
         </div>
       </div>
     </div>
+    <div class="ir-pair">
+      <details class="ir-sheet" id="bsAnywhere" data-ir="anywhere"></details>
+      <details class="ir-sheet" id="bsFoulborn" data-ir="foulborn"></details>
+    </div>
 
     <div class="bs-split">
       <div class="card">
@@ -552,6 +557,10 @@
     </div>
     <div class="v14-card" id="v1405" aria-labelledby="v1405Title" hidden>
       <h2 id="v1405Title" tabindex="-1"></h2>
+      <div class="ir-pair">
+        <details class="ir-sheet" id="bsAttributeRates" data-ir="attributes"></details>
+        <details class="ir-sheet" id="bsStanding" data-ir="baseStats"></details>
+      </div>
     </div>
   </section>
 
@@ -1944,6 +1953,7 @@
 
     <!-- SUB 3: CRAFTING POOLS (INFLUENCES / ESSENCES / FOSSILS / AFFIXES) -->
     <div id="craftSubPools" class="bs-page hidden">
+      <details class="ir-sheet" id="bsClassAffixes" data-ir="affixes"></details>
       <div class="card">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:12px">
           <div>
@@ -4467,6 +4477,7 @@
       </div>
 
       <div class="bsu-sheet" id="v1421Card" aria-labelledby="v1421Title">
+        <details class="ir-sheet" id="bsJewelCaps" data-ir="jewels"></details>
         <div class="bsu-editor-hdr">
           <div class="bsu-hdr-top">
             <div class="bsu-hdr-left">
@@ -6722,6 +6733,7 @@
 <script src="/js/loot-analysis.js"></script>
 <script src="/js/live-ops.js"></script>
 <script src="/js/automation.js"></script>
+<script src="/js/item-rules.js"></script>
 <script src="/js/routes.js"></script>
 <script src="/js/app.js"></script>
 <script src="/js/guide.js"></script>

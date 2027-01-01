@@ -7361,6 +7361,291 @@ internal static class StudioChecks
         Console.WriteLine($"[OK] {_count - start} PassiveTreesChecks passed.");
     }
 
+    static void P65Rules(ItemBuilder builder, ItemCatalog.BaseType ring, UniqueCatalogBridge unique, Design design)
+    {
+        const string owner = "bs65-tests";
+        int start = _count;
+        var state = new BalanceStudioState(Console.WriteLine);
+        var empty = state.Current.EffectiveItemRules;
+        Check(empty.ActiveCount == 0 && ItemRulesConfig.Normalize(null).ActiveCount == 0 &&
+            ItemRulesConfig.Normalize(JsonSerializer.Deserialize<ItemRulesConfig>("{}")).ActiveCount == 0 &&
+            ItemRulesConfig.Normalize(new() { Classes = null!, Rates = null!, Exceptions = null! }).Rates == new AttributeRates(),
+            "P6.5a old and null config");
+        static void Refused(Action action, string message)
+        {
+            try { action(); } catch (InvalidDataException) { Check(true, message); return; }
+            throw new InvalidOperationException(message);
+        }
+        Refused(() => ItemRulesConfig.Normalize(new() { Rates = new(double.NaN) }), "P6.5a rejects NaN");
+        Refused(() => ItemRulesConfig.Normalize(new() { Bonuses = [new("dex", 2, Attribute: "str", Every: 10)] }),
+            "P6.5a rejects threshold feedback through a different attribute");
+
+        var item = ItemCatalog.Create(ring, random: new Random(17)) with { Rarity = ItemRarity.Rare };
+        var stock = Program.Rolls.RareMaxAffixes(item);
+        var mods = item.Mods.ToArray();
+        _ = GameEvents.ItemExtraMods.Revision;
+        var wire = Item.ExtraModsOf;
+        var foreign = new ItemMod(ModSection.Hidden, 1, [12]);
+        Func<Item, IReadOnlyList<ItemMod>?> chain = i => [foreign, .. wire?.Invoke(i) ?? []];
+        Item.ExtraModsOf = chain;
+        try
+        {
+            using var overlay = new ClassAffixOverlay(owner, [new(ring.Class, 1, -1)]);
+            var effective = ItemCapacity.Of(Program.Rolls, item);
+            Check(effective == (stock.Prefix + 1, stock.Suffix - 1) && effective == Program.Rolls.RareMaxAffixes(item),
+                "P6.5a ItemClass deltas and ordinary crafting");
+            Check(GameEvents.ResolveItemExtraMods(item) is { Count: > 0 } extra && extra.Any(m =>
+                Program.Items.Mods.ByHash(m.Hash)?.Id == ClassAffixOverlay.ModId) && item.Mods.SequenceEqual(mods)
+                && !JsonSerializer.Serialize(CharacterSaves.ToSaved(item, Program.Items.Mods)).Contains(ClassAffixOverlay.ModId)
+                && Item.ExtraModsOf!(item) is [var sent] && ReferenceEquals(sent, foreign), "P6.5a hidden mod filtered from wire and save");
+            var options = JsonSerializer.SerializeToElement(builder.Options(ring.Id, [], null, design.Seed));
+            Check(options.GetProperty("Prefix").GetInt32() == effective.Prefix && options.GetProperty("Suffix").GetInt32() == effective.Suffix,
+                "P6.5a Builder uses both class caps");
+            var tooMany = Program.Rolls.Pool(ring, 84).Select(p => p.Mod).Where(m => m.GenerationType == 2)
+                .DistinctBy(m => m.Families.FirstOrDefault()).Take(effective.Suffix + 1)
+                .Select(m => new ItemCrafter.SpecMod(m.Id, "explicit", m.MaxValues())).ToArray();
+            Check(tooMany.Length == effective.Suffix + 1, "P6.5a enough distinct families to test a reduced cap");
+            Refused(() => builder.Build(design with { Mods = tooMany, Free = true }), "P6.5a free mode still enforces affix limits");
+            overlay.Dispose();
+            Check(ReferenceEquals(chain, Item.ExtraModsOf) && Program.Rolls.RareMaxAffixes(item) == stock
+                && Program.Items.Mods.ById(ClassAffixOverlay.ModId) == null, "P6.5a overlay and wire cleanup");
+            using var another = new ClassAffixOverlay(owner, [new(ring.Class, 2, 0)]);
+            Item.ExtraModsOf = wire;
+            another.Dispose();
+            Check(ReferenceEquals(Item.ExtraModsOf, wire), "P6.5a foreign wire wins on dispose");
+        }
+        finally { Item.ExtraModsOf = wire; }
+
+        var limits = LimitSettings.Default;
+        var original = limits.All;
+        try
+        {
+            Check(JewelLimitScope.Available && JewelLimitScope.Defaults().ContainsKey("impossible_escape") &&
+                JewelLimitScope.Defaults().Keys.Any(k => k.StartsWith("radius:")), "P6.5a process catalog and keys");
+            var spectrum = unique.All.Where(u => u.Name == "Grand Spectrum").Select(u => unique.CreateUniqueItem(u, new Random(11)))
+                .OfType<Item>().First(j => GrandSpectrum.IsSpectrum(j, Program.Items.Mods));
+            var reduced = new Dictionary<string, int> { ["grand_spectrum"] = 2 };
+            Check(JewelLimitScope.Fits([spectrum, spectrum with { }, item], Program.Items, reduced)
+                && !JewelLimitScope.Fits([spectrum, spectrum with { }, spectrum with { }], Program.Items, reduced),
+                "P6.5a actual passive jewels reject reductions invalidating a tree");
+            limits.Replace(new Dictionary<string, int> { ["other"] = 7 });
+            using var jewels = new JewelLimitScope(limits, _ => false);
+            jewels.Change([new("grand_spectrum", 4)], () => { });
+            Check(limits.Get("grand_spectrum", 3) == 4 && limits.Get("other", 0) == 7, "P6.5a preserves other keys");
+            Refused(() => jewels.Change([new("grand_spectrum", 2)], () => { }), "P6.5a tree reduction guard");
+            jewels.Dispose();
+            Check(limits.Get("grand_spectrum", 3) == 3 && limits.Get("other", 0) == 7, "P6.5a own rollback");
+            using var stale = new JewelLimitScope(limits);
+            stale.Change([new("grand_spectrum", 5)], () => { });
+            limits.Replace(new Dictionary<string, int> { ["grand_spectrum"] = 8 });
+            var newer = limits.All;
+            Refused(() => stale.Change([new("grand_spectrum", 9)], () => { }), "P6.5a changed process owner");
+            stale.Dispose();
+            Check(ReferenceEquals(limits.All, newer), "P6.5a does not revert a foreign snapshot");
+            using var blocked = new JewelLimitScope(limits);
+            Refused(() => blocked.Change([new("grand_spectrum", 10)], () => { }), "P6.5a occupied key blocked");
+        }
+        finally { limits.Replace(original); }
+
+        using var lab = new FormulaLabEngine(owner, Console.WriteLine);
+        var rates = new AttributeRates(2, 2, 2, 2, 2, 2);
+        Check(FormulaLabEngine.AttributeSheet(rates).Count == 7 && lab.SetAttributes(rates), "P6.5a Formula Lab publishes all seven");
+        Check(Quantities.Of("char_strength_life_grant", 50, ["strength","suppressed"], [100,0]) == 100
+            && Quantities.Of("char_strength_life_grant", 0, ["strength","suppressed"], [100,1]) == 0
+            && Quantities.Of("melee_physical_damage_+%_from_strength", 20, ["attribute","none"], [100,0]) == 40
+            && Quantities.OfDouble("strength_damage_bonus", 20, ["strength","disabled"], [100,0]) == 40
+            && Quantities.OfDouble("strength_damage_bonus", 30, ["strength","disabled"], [100,0]) == 30,
+            "P6.5a STR life, independent attack and sheet, preserve conversion");
+        Check(Quantities.Of("accuracy_rating_base", 217, ["level","per_level_extra","dexterity","no_dexterity_bonuses","dexterity_triple","flat","from_intelligence","from_strength"],
+                [1,0,100,0,0,15,0,0]) == 417
+            && Quantities.Of("evasion_rating_+%_from_dexterity", 21, ["attribute","none"], [101,0]) == 42
+            && Quantities.Of("char_intelligence_mana_grant", 50, ["intel","suppressed"], [100,0]) == 100
+            && Quantities.Of("energy_shield_+%_from_intelligence", 10, ["attribute","none"], [100,0]) == 20
+            && lab.SetAttributes(new()), "P6.5a DEX and INT bonuses, neutral reset");
+
+        using var engine = new ItemRulesEngine(state, owner, lab, unique.Catalog, Console.WriteLine);
+        var priorLimits = limits.All;
+        var transient = new ItemRulesConfig { JewelsEnabled = true, Jewels = [new("grand_spectrum", 6)],
+            AffixesEnabled = true, Classes = [new(ring.Class, 1, 1)], AttributesEnabled = true, Rates = rates };
+        Refused(() => engine.Change(transient, () => throw new InvalidDataException("test write failure")),
+            "P6.5a interrupted commit propagates failure");
+        Check(engine.Active.ActiveCount == 0 && limits.All.OrderBy(k => k.Key).SequenceEqual(priorLimits.OrderBy(k => k.Key))
+            && Program.Items.Mods.ById(ClassAffixOverlay.ModId) == null && ReferenceEquals(Item.ExtraModsOf, wire)
+            && Quantities.Of("char_strength_life_grant", 50, ["strength","suppressed"], [100,0]) == 50,
+            "P6.5a failed write rolls back class, jewel and attribute changes together");
+        var optionsWeb = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        Guid Preview(Design d) => JsonSerializer.SerializeToElement(builder.Preview(d), optionsWeb).GetProperty("previewId").GetGuid();
+        var preview = Preview(design);
+        Refused(() => builder.VerifyPreview(preview, design with { Seed = design.Seed + 1 }, true), "P6.5a mismatched preview");
+        Check(builder.VerifyPreview(preview, design, true).Length == 64, "P6.5a seeded preview matches build");
+        Refused(() => builder.VerifyPreview(preview, design, true), "P6.5a consumed preview");
+        var privateStatic = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
+        Check(typeof(ItemCrafter).GetField("ExtraSources", privateStatic) != null &&
+            typeof(ItemCrafter).GetMethod("WithReflection", privateStatic) != null &&
+            typeof(ItemCrafter).GetMethod("WithAbyssSockets", privateStatic) != null &&
+            typeof(ItemCrafter.Spec).GetProperty("Foulborn") != null && FoulbornOverlays.Available,
+            "P6.5a API metadata on target assembly");
+        var rolled = Program.Rolls.Pool(ring, 100).First(p => p.Mod.GenerationType == 1 && p.Mod.Stats.Count == 1).Mod;
+        var reflection = design with { States = [], Mods = [new(rolled.Id, "explicit", rolled.MaxValues())], Reflect = 150 };
+        Check(builder.Build(reflection).Mirrored && builder.VerifyPreview(Preview(reflection), reflection, false).Length == 64, "P6.5a native reflection");
+        var hollow = SourcePools.Delve(Program.Items).First(m => m.Stats.Any(x => x.Id == Stat.LocalHasXAbyssSockets));
+        var helm = Program.Items.All.First(b => b.Class == "Helmet" && ItemCrafter.Craftable(Program.Items, b)
+            && SourcePools.VeiledFor([hollow], b.Tags).Any() && Program.Rolls.Pool(b, 100).Any());
+        var withAbyss = design with { Base = helm.Id, Sockets = "RG A", States = [], Mods = [new(hollow.Id, "explicit", hollow.MaxValues())] };
+        Check(builder.Build(withAbyss).Sockets.Count(s => s.Colour == SocketColour.Abyss) == 1 &&
+            builder.Build(withAbyss with { Sockets = "RG" }).Sockets.Count(s => s.Colour == SocketColour.Abyss) == 1 &&
+            builder.VerifyPreview(Preview(withAbyss), withAbyss, false).Length == 64, "P6.5a Hollow Fossil and explicit A are not doubled");
+        Refused(() => builder.Build(withAbyss with { Sockets = "RG A A" }), "P6.5a conflicting Abyss socket count rejected");
+        Refused(() => builder.Build(design with { Free = true, Mods = [new("Crucible", "explicit", [])] }), "P6.5a unknown source rejected");
+
+        var selected = unique.All.First(u => FoulbornOverlays.Stock(u.Name) is { Length: > 0 } pairs
+            && pairs.Any(p => u.StockDefinition.Mods.Contains(p.Original) && Program.Items.Mods.ById(p.Foulborn) is { } m
+                && FoulbornOverlays.Allowed(m)) && unique.CreateUniqueItem(u, new Random(1)) != null);
+        var stockPairs = FoulbornOverlays.Stock(selected.Name)!;
+        var pair = stockPairs.First(p => selected.StockDefinition.Mods.Contains(p.Original)
+            && Program.Items.Mods.ById(p.Foulborn) is { } m && FoulbornOverlays.Allowed(m));
+        var edit = new FoulbornEdit(selected.Name, [new(pair.Original, pair.Foulborn)], [new(pair.Foulborn, 0, 7, 7)]);
+        var mutation = new ItemRulesConfig { FoulbornEnabled = true, Edits = [edit] };
+        Refused(() => ItemRulesConfig.Normalize(mutation with { Edits = [edit, edit with { Name = selected.Name.ToUpperInvariant() }] }),
+            "P6.5a duplicate Foulborn name");
+        using (MutatedUniqueCatalog.RegisterOverlay("other-mod", selected.Name, stockPairs))
+            Refused(() => engine.Validate(mutation), "P6.5a an equal list owned by another mod blocks mutation");
+        Refused(() => engine.Validate(mutation with { Edits = [edit with { Ranges = [new(pair.Foulborn, 100, 1, 2)] }] }),
+            "P6.5a invalid Foulborn range index");
+        engine.Change(mutation, () => { });
+        var mutated = MutatedUniqueCatalog.Mutate(unique.CreateUniqueItem(selected, new Random(1))!, selected.Name, 1, Program.Items.Mods, new Random(1));
+        Check(mutated is { Foulborn: true } && mutated.Mods.Any(m => m.Hash == Program.Items.Mods.ById(pair.Foulborn)!.Hash && m.Values[0] == 7),
+            "P6.5a overlay changes actual native mutation");
+        var initial = JsonSerializer.SerializeToElement(builder.Options(selected.BaseTypeId, [], selected.Key, 1, true), optionsWeb);
+        var foul = new Design(selected.BaseTypeId, "unique", 84, 0, "", [], initial.GetProperty("initial")
+            .Deserialize<ItemCrafter.SpecMod[]>(optionsWeb)!, Unique: selected.Key, Foulborn: true);
+        Check(builder.Build(foul).Foulborn && builder.VerifyPreview(Preview(foul), foul, false).Length == 64,
+            "P6.5a Foulborn in native Builder preview/build");
+        engine.Change(empty, () => { });
+        Check(ReferenceEquals(stockPairs, MutatedUniqueCatalog.PairsOf(selected.Name)), "P6.5a switching profiles releases name");
+        engine.Change(mutation, () => { });
+        using (MutatedUniqueCatalog.RegisterOverlay("foreign-late", selected.Name, stockPairs))
+        {
+            var takeover = MutatedUniqueCatalog.PairsOf(selected.Name);
+            Refused(() => engine.Change(mutation, () => { }), "P6.5a foreign Foulborn takeover blocks republishing");
+            engine.Change(mutation with { FoulbornEnabled = false }, () => { });
+            Check(ReferenceEquals(takeover, MutatedUniqueCatalog.PairsOf(selected.Name)), "P6.5a disabling preserves later owner");
+        }
+        Check(ReferenceEquals(stockPairs, MutatedUniqueCatalog.PairsOf(selected.Name)), "P6.5a old token is gone after foreign unload");
+        var pool = new ExcitingCatalogs(Program.Items, Program.Rolls, unique.Catalog,
+            new ItemDrops(Program.Items, Program.Rolls, uniques: unique.Catalog));
+        using var loot = new LootBalanceHooks(state, new LootCatalogBridge(unique), unique, Console.WriteLine);
+        using var anywhere = new AnywhereUniques(state, engine, loot, owner);
+        var rng = new Random(712);
+        var source = unique.Catalog.All.First(d => !d.EncounterOnly && !d.Corrupted && !d.Mirrored
+            && BossLootCatalogBridge.Current.Sources(d.Name) == null
+            && pool.Drops.IsDropEligibleUnique(d, 86) && pool.Drops.UniqueWeight(d.Name) > 0
+            && AnywhereUniques.Tier(d, pool.Drops.UniqueTierOf(d.Name), []) >= 0
+            && Program.Items.Find(d.BaseTypeId) is { Class: "Ring" } && unique.Catalog.Create(d, rng) != null);
+        var originalItem = unique.Catalog.Create(source, rng)! with { Identified = false, ItemLevel = 86 };
+        ItemDrops.Drop Run(Item i, OriginalDrop origin = OriginalDrop.Monster) =>
+            anywhere.Process(pool, new(i, Program.Items.ByHash(i.TypeHash)!), origin, null, 86, rng);
+        Check(ReferenceEquals(Run(originalItem).Item, originalItem) && !state.DropPipeline.Done(originalItem, DropStage.Anywhere),
+            "P6.5a neutral stage allocates no receipt");
+        var replace = new ItemRulesConfig { AnywhereEnabled = true, Chance = 100 };
+        engine.Change(replace, () => { });
+        var output = Run(originalItem);
+        Check(!ReferenceEquals(output.Item, originalItem) && output.Type.Hash == output.Item.TypeHash && !output.Item.Identified
+            && state.DropPipeline.Done(output.Item, DropStage.Anywhere) && state.DropPipeline.Done(originalItem, DropStage.Anywhere)
+            && ReferenceEquals(output.Item, Run(output.Item, OriginalDrop.Chest).Item)
+            && ReferenceEquals(output.Item, anywhere.OnGround(null!, output.Item))
+            && ReferenceEquals(originalItem, Run(originalItem, OriginalDrop.Ground).Item),
+            "P6.5a one roll on monster, chest and ground, both receipts");
+        var reserved = originalItem with { };
+        ItemDropPipeline.Protect(reserved);
+        foreach (var safe in new[] { reserved, originalItem with { RelicStyle = 7 }, originalItem with { Note = "keep" },
+            originalItem with { Identified = true }, originalItem with { CustomName = "custom" }, originalItem with { Foulborn = true } })
+            Check(ReferenceEquals(Run(safe).Item, safe), "P6.5a protected unique");
+        var special = source with { EncounterOnly = true };
+        using (UniqueCatalog.RegisterOverlay("bs65-special", special, 1, 1))
+        {
+            var reward = originalItem with { };
+            engine.Change(replace with { Exceptions = [source.Name] }, () => { });
+            Check(ReferenceEquals(Run(reward).Item, reward), "P6.5a exceptions never authorize replacing a special input");
+        }
+        engine.Change(replace, () => { });
+        var key = UniqueCatalogBridge.MakeKey(source.Name, source.BaseTypeId);
+        var weighted = new LootBalanceConfig { UniqueWeights = new() { [key] = new()
+            { MonsterKillFactor = 3, ContainerFactor = 0, StrongboxFactor = 2 } } };
+        double SourceWeight(DropContext ctx) => loot.AnywhereWeight(weighted, pool, source, ctx, ctx.HardMode);
+        Check(SourceWeight(DropContext.Container()) == 0 && SourceWeight(DropContext.Strongbox()) > 0 &&
+            Math.Abs(SourceWeight(DropContext.MonsterKill(MonsterRarity.Rare)) - 1.5 * SourceWeight(DropContext.Strongbox())) < 1e-8,
+            "P6.5a source-specific 0, x2 and x3 weights do not leak into other pools");
+        var hard = pool with { Drops = new ItemDrops(Program.Items, Program.Rolls, hardMode: true, uniques: unique.Catalog) };
+        using (UniqueCatalog.RegisterOverlay("bs65-modes", source, 1, 0))
+        {
+            Check(loot.AnywhereWeight(new(), pool, source, null, false) > 0
+                && loot.AnywhereWeight(new(), hard, source, null, true) == 0, "P6.5a independent Normal and Ruthless tables");
+        }
+        Check(AnywhereUniques.Tier(special, "T0", []) < 0 && AnywhereUniques.Tier(special, "T0", [source.Name]) == 0,
+            "P6.5a only explicitly allowed targets");
+        using (UniqueCatalog.RegisterOverlay("bs65-zero", source, 0, 0))
+        {
+            var zero = originalItem with { };
+            Check(ReferenceEquals(Run(zero).Item, zero), "P6.5a zero-weight input");
+        }
+        engine.Change(replace with { Tiers = [1, 0, 0, 0, 0, 0] }, () => { });
+        var low = originalItem with { ItemLevel = 70 };
+        Check(ReferenceEquals(low, Run(low).Item), "P6.5a empty T0 pool returns original");
+        anywhere.Dispose();
+        engine.Dispose();
+        Console.WriteLine($"[OK] P6.5a {_count - start} item rules, native overlay, pool and Builder checks");
+    }
+
+    static async Task P65Standing(Player player, string owner)
+    {
+        int Value(Player p) => Game.StatSourceValues(p).GetValueOrDefault(Stat.BaseMaximumLife);
+        int baseline = Value(player);
+        int row = player.Character.ClassRow;
+        var original = player.Pools;
+        var rules = new StandingBonus[] { new("life", 5, row), new("life", 2, row, Attribute: "dex", Every: 10) };
+        Check(StandingBonuses.Calculate(rules, new(row + 1, null, 0, 50, 0)).Length == 0
+            && StandingBonuses.Calculate([new("life", 7, row, "Test")], new(row, "Test", 0,0,0)) is [(_,7)],
+            "P6.5a class and ascendancy filters");
+        try
+        {
+            using var service = new StandingBonuses(owner, rules);
+            player.Pools = original with { Dexterity = 50 };
+            await service.Tick(player, .1);
+            Check(Value(player) == baseline + 15, "P6.5a class plus threshold");
+            for (int i = 0; i < 64; i++) _ = service.Tick(player, .1);
+            long allocation = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 10000; i++) _ = service.Tick(player, .1);
+            Check(allocation == GC.GetAllocatedBytesForCurrentThread() && Value(player) == baseline + 15, "P6.5a stable tick zero allocation and no stacking");
+            player.Pools = original with { Dexterity = 30 };
+            await service.Tick(player, .1);
+            Check(Value(player) == baseline + 11, "P6.5a older standing grant expires");
+            service.Dispose();
+            using var next = new StandingBonuses(owner, rules);
+            await next.Tick(player, .1);
+            Check(Value(player) == baseline + 11, "P6.5a no duplicate after generation change");
+            var relog = new Player(player.Layout, 3, 3) { Instance = new(), LeagueModule = player.LeagueModule };
+            Program.DriveByServer(relog, "bs65-relog", new ServerDriven(EarnsProgress: true));
+            relog.Character.Id = player.Character.Id;
+            relog.Character.Name = player.Character.Name;
+            relog.Character.Account = player.Character.Account;
+            relog.Character.ClassRow = row;
+            relog.Pools = original with { Dexterity = 30 };
+            int before = Value(relog);
+            await next.Tick(relog, .1);
+            await next.Tick(relog, .1);
+            Check(Value(relog) == before + 11, "P6.5a new session for same character receives exactly one standing grant");
+            relog.Character.ClassRow = (row + 1) % 7;
+            await next.Tick(relog, .1);
+            Check(Value(relog) == before, "P6.5a class change retires old grant");
+            relog.Closed = true;
+        }
+        finally { player.Pools = original; Game.MarkPlayerStats(player, PlayerStatStep.Sources); }
+        Check(Value(player) == baseline, "P6.5a standing disposal");
+        Console.WriteLine("[OK] P6.5a standing stats and 10000 unchanged ticks");
+    }
+
+
     static async Task BuilderChecks(string root)
     {
         Directory.CreateDirectory("data");
@@ -7402,6 +7687,7 @@ internal static class StudioChecks
         var previewJson = JsonSerializer.SerializeToElement(builder.Preview(new Design(ring.Id, "rare", 82, 0, "", [], [new(lifeMod.Id, "explicit", [100])])), new JsonSerializerOptions(JsonSerializerDefaults.Web));
         Check(previewJson.GetProperty("lines").EnumerateArray().Any(l => l.GetProperty("text").GetString() == "+100 to maximum Life"), "Exact roll tooltip");
         var design = new Design(ring.Id, "rare", 84, 0, "", ["shaper"], []);
+        P65Rules(builder, ring, unique, design);
         var entry = builder.Edit(Guid.Empty, "Ring", design).Single();
         var targets = new[] { new { Name = "PlayedHero", Account = "DualAcc", Online = false } };
         var jsonOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web);
@@ -7427,7 +7713,8 @@ internal static class StudioChecks
             "Well-Rolled preserves fractured explicit mod when implicits precede it");
         Check(builder.Edit(Guid.Empty, "Copy", design).Length == 2, "Duplicate blueprint");
         foreach (var row in builder.Read().Items) builder.Edit(row.Id, null, null);
-        Check(await builder.Give("TestAccount", "Offline", design) == "queued" &&
+        var previewId = JsonSerializer.SerializeToElement(builder.Preview(design), jsonOptions).GetProperty("previewId").GetGuid();
+        Check(await builder.Give("TestAccount", "Offline", design, previewId) == "queued" &&
             builder.Read().Pending.Single() is { Processing:false, Character:"Offline" }, "Offline queue");
         var armour = Program.Items.All.First(b => b.Components.Contains("Quality") && ItemCrafter.Craftable(Program.Items,b)
             && CurrencyEffects.SocketCapacity(ItemCatalog.Create(b), b) == 6);
@@ -13004,6 +13291,7 @@ internal static class StudioChecks
         object? Argument(System.Reflection.ParameterInfo p) => p.Name switch
         {
             "port" => port, "modFolder" => mod, "uniqueCatalog" => unique,
+            "state" => new BalanceStudioState(Console.WriteLine),
             "access" => new AccessControl(Console.WriteLine), "log" => (Action<string>)Console.WriteLine,
             _ => null
         };
@@ -13028,6 +13316,8 @@ internal static class StudioChecks
         var before = Files();
         foreach (string op in new[]{"catalog","options","preview","save","delete","give"})
             foreach (bool post in new[]{false,true}) await Request(true, "api/builder/"+op, 403, post);
+        foreach (string path in new[]{"api/admin/item-rules","api/admin/item-rules/foulborn?key=test", "js/item-rules.js","item-rules.css"})
+            foreach (bool post in new[]{false,true}) await Request(true, path, 403, post);
         foreach (string file in new[]{"index.html","js/tab-builder.js","builder.css","js/tab-trees.js","js/v14.js","js/sync-bridge.js"}) await Request(true,file,403);
         string adminHomeHtml = await Request(false, "", 200);
         Check(adminHomeHtml.Contains("/js/v14.js", StringComparison.Ordinal), "Admin GET / includes /js/v14.js");
@@ -13998,6 +14288,7 @@ internal static class StudioChecks
         qolProgression.Register(qolV14, subscribePlayerEvents: false);
         using var qolFormulas = new FormulaLabEngine(qolV14.OwnerId, Console.WriteLine);
         qolFormulas.Register(qolV14);
+        using var itemRules = new ItemRulesEngine(qolState, qolV14.OwnerId, qolFormulas, unique.Catalog, Console.WriteLine);
         using var qolLeagues = new LeagueMechanicsEngine(qolState, qolSettings, Console.WriteLine);
         using var qolModules = new ModulesEngine(Console.WriteLine, rootDir: root, subscribeDefaultHost: false, writableOverride: _ => false);
         qolModules.Register(qolV14);
@@ -14122,6 +14413,7 @@ internal static class StudioChecks
             _ => null
         };
         using var qolServer = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(QolArg).ToArray());
+        qolServer.Builder = new ItemBuilder(unique, Console.WriteLine);
 
         if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1")
         {
@@ -14135,6 +14427,7 @@ internal static class StudioChecks
             while (guestPort == adminPort) guestPort = LoopbackPort();
             using var listeners = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(p =>
                 p.Name == "port" ? adminPort : QolArg(p)).ToArray());
+            listeners.Builder = qolServer.Builder;
             listeners.ApplyListenerMode(false, true, guestPort);
             using var live = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(15) };
             string adminUrl = $"http://localhost:{adminPort}/api/";
@@ -14146,7 +14439,8 @@ internal static class StudioChecks
             Check((int)forbidden.StatusCode == 403, "Guest listener refuses writes");
             long analysisBaseline = qolState.Version;
             foreach (string route in new[] { "admin/ops", "admin/ops/start", "admin/ops/stop",
-                "loot/analysis/explain", "loot/analysis/shares", "v14/trade", "admin/automation" })
+                "loot/analysis/explain", "loot/analysis/shares", "v14/trade", "admin/automation",
+                "admin/item-rules", "admin/item-rules/foulborn", "builder/give", "builder/preview" })
             {
                 using var read = await live.GetAsync(guestUrl + route);
                 using var write = await live.PostAsync(guestUrl + route, new StringContent("{}"));
@@ -14766,6 +15060,7 @@ internal static class StudioChecks
             }
             await P63LootAnalysisHttp(http, qPort, qolState, qolServer);
             await P64AutomationHttp(http, qPort, qolState, qolServer);
+            await P65RulesHttp(http, qPort, qolState, qolServer);
             await P62cLootBatch(http, qPort, qolState, qolLootCatalog, qolServer);
             foreach (string section in new[] { "fullstack", "anticlutter", "smartid" })
                 foreach (string action in new[] { "save", "reset" })
@@ -21217,6 +21512,8 @@ internal static class StudioChecks
                 "Active ring, counter and model registered");
             Check(GameEvents.RunStats(p).GetValueOrDefault(Stat.EnableRingSlot3) == 1, "One third-ring grant");
             await P64FlasksAndGear(state, p, owner);
+            await P65Standing(p, owner);
+            P65DropEvents(state);
             Check(!PlayerVisualRules.SafeHub(p) && visuals.VisualClass(p, 4) == 0
                 && PlayerVisualRules.ParseModel("Templar") == 6 && PlayerVisualRules.ParseModel("Ведьма") == 1
                 && PlayerVisualRules.ParseModel("7") is null && PlayerVisualRules.ParseModel("-1") is null
@@ -38281,6 +38578,121 @@ internal static class StudioChecks
             if (Interlocked.Exchange(ref _disposed, 1) == 0)
                 onDispose();
         }
+    }
+
+    static void P65DropEvents(BalanceStudioState state)
+    {
+        const string owner = "bs65-events";
+        var unique = new UniqueCatalogBridge(StatDescriptionFormatter.Load());
+        using var lab = new FormulaLabEngine(owner, Console.WriteLine);
+        using var engine = new ItemRulesEngine(state, owner, lab, unique.Catalog, Console.WriteLine);
+        using var loot = new LootBalanceHooks(state, new LootCatalogBridge(unique), unique, Console.WriteLine);
+        var league = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false), new HashSet<string> { owner });
+        var p = new Player(new AreaLayout(1, "2_10_1", 50, 50, 1, 1, (_, _) => true, []), 2, 2)
+            { Instance = new(), LeagueModule = league };
+        p.Character.League = "Standard";
+        var pool = ExcitingCatalogs.For(p);
+        var rng = new Random(99);
+        var def = pool.Uniques.All.First(d => !d.EncounterOnly && !d.Corrupted && !d.Mirrored && d.CustomName == null
+            && BossLootCatalogBridge.Current.Sources(d.Name) == null && pool.Drops.IsDropEligibleUnique(d, 86)
+            && loot.AnywhereWeight(state.Current.Loot, pool, d, null, false) > 0 && pool.Items.Find(d.BaseTypeId)?.Class == "Ring"
+            && AnywhereUniques.Tier(d, pool.Drops.UniqueTierOf(d.Name), []) >= 0 && pool.Uniques.Create(d, rng) != null);
+        Item Fresh() => pool.Uniques.Create(def, rng)! with { ItemLevel = 86, Identified = false };
+        var before = engine.Active;
+        using var action = new AnywhereUniques(state, engine, loot, owner);
+        try
+        {
+            var original = Fresh();
+            for (int i = 0; i < 64; i++) action.OnGround(p, original);
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 10000; i++) action.OnGround(p, original);
+            Check(start == GC.GetAllocatedBytesForCurrentThread() && !state.DropPipeline.Done(original, DropStage.Anywhere),
+                "P6.5a disabled unique hook is allocation-free");
+            engine.Change(new() { AnywhereEnabled = true, Chance = 100 }, () => { });
+            var monster = new MonsterInfo("m", "m", 86, MonsterRarity.Rare, 0, 0);
+            var list = new List<ItemDrops.Drop> { new(original, pool.Items.ByHash(original.TypeHash)!) };
+            var kill = GameEvents.RunDrops(p, monster)!;
+            kill.ApplyTransforms(list, rng);
+            var replaced = list.Single().Item;
+            Check(!ReferenceEquals(original, replaced) && list[0].Type.Hash == replaced.TypeHash,
+                "P6.5a real Drops.AddTransform processes the unique");
+            GameEvents.RunChestDrops(p, "chest", "qa", list);
+            Check(ReferenceEquals(list[0].Item, replaced) && ReferenceEquals(GameEvents.PrepareGroundItem(p, replaced), replaced)
+                && ReferenceEquals(GameEvents.PrepareGroundItem(p, original), original), "P6.5a no repeat across all three event paths");
+            var box = Fresh();
+            list[0] = new(box, pool.Items.ByHash(box.TypeHash)!);
+            GameEvents.RunChestDrops(p, "strongbox", "qa", list);
+            Check(!ReferenceEquals(box, list[0].Item) && ReferenceEquals(GameEvents.PrepareGroundItem(p, list[0].Item), list[0].Item),
+                "P6.5a chest first and ground fallback");
+            var ground = Fresh();
+            var result = GameEvents.PrepareGroundItem(p, ground);
+            Check(!ReferenceEquals(ground, result) && ReferenceEquals(GameEvents.PrepareGroundItem(p, result), result),
+                "P6.5a ground-only roll is idempotent");
+            var gamba = Fresh();
+            state.DropPipeline.Get(gamba, OriginalDrop.Ground).Enter(DropStage.Exciting);
+            Check(ReferenceEquals(GameEvents.PrepareGroundItem(p, gamba), gamba), "P6.5a Gamba/Voidborn takes priority");
+        }
+        finally { engine.Change(before, () => { }); }
+        Console.WriteLine("[OK] P6.5a real drop/chest/ground dispatch and no allocations when off");
+    }
+
+    static async Task P65RulesHttp(HttpClient http, int port, BalanceStudioState state, WebEditorServer server)
+    {
+        string url = $"http://127.0.0.2:{port}/api/admin/item-rules";
+        var history = server.Revisions;
+        var backup = history.CaptureFilesInMemory();
+        var original = state.Current;
+        var active = new ItemRulesConfig { AffixesEnabled = true, Classes = [new("Ring", 1, -1)],
+            BaseStatsEnabled = true, Bonuses = [new("life", 5)], AnywhereEnabled = true, Chance = 20 };
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        async Task Send(ItemRulesConfig config, long version, int status)
+        {
+            using var message = new HttpRequestMessage(HttpMethod.Post, url);
+            message.Headers.Add("X-BS-Item-Rules", "1");
+            message.Content = new StringContent(JsonSerializer.Serialize(new { config, version }, options),
+                System.Text.Encoding.UTF8, "application/json");
+            using var reply = await http.SendAsync(message);
+            string error = (int)reply.StatusCode == status ? "" : await reply.Content.ReadAsStringAsync();
+            Check((int)reply.StatusCode == status, $"P6.5a HTTP expected {status}, got {reply.StatusCode} {error[..Math.Min(180, error.Length)]}");
+        }
+        long initial = state.Version;
+        using var get = JsonDocument.Parse(await http.GetStringAsync(url));
+        Check(get.RootElement.GetProperty("ok").GetBoolean() && get.RootElement.GetProperty("jewelApi").GetBoolean()
+            && get.RootElement.GetProperty("foulbornApi").GetBoolean(), "P6.5a enabled target APIs");
+        await Send(active with { Chance = 200 }, initial, 422);
+        await Send(active with { Classes = [new("Ring"), new("Ring")] }, initial, 422);
+        await Send(active, initial, 200);
+        await Send(new(), initial, 409);
+        var current = state.Current;
+        Check(RevisionHistoryService.CountActiveEdits(current) == RevisionHistoryService.CountActiveEdits(original) + 3,
+            "P6.5a count");
+        Check(new BalanceStudioState(_ => { }).Current.EffectiveItemRules.ActiveCount == 3, "P6.5a reload");
+        var recorded = history.ListSummaries()[0];
+        Check(recorded.Section == "itemrules" && history.TryLoadRevision(recorded.Id, out var revision, out _)
+            && revision?.SchemaVersion == 4, $"P6.5a revision ({recorded.Section})");
+        var report = ModCompatibilityRegistry.Evaluate(["itemforge", "excitingitems"], StudioSubsystemState.FromSnapshot(current));
+        Check(report.Detected.Count(x => x.SubsystemActive) == 2, "P6.5a compatibility");
+        foreach (bool ru in new[] { false, true })
+        {
+            var notes = new PatchNotes(ru, "Test", 1, "");
+            string details = JsonSerializer.Serialize(notes.BuildAdminChanges(current, new AccessConfig()));
+            Check(details.Contains("bsClassAffixes") && details.Contains("bsAnywhere") && details.Contains("bsStanding")
+                && (ru || !System.Text.RegularExpressions.Regex.IsMatch(details, @"\\u04[\da-fA-F]{2}")), "P6.5a private RU/EN changelog");
+            notes.Build(current, new AccessConfig());
+            Check(!JsonSerializer.Serialize(notes.Sections).Contains("bsAnywhere"), "P6.5a no public projection");
+        }
+        var snapshot = history.CaptureFilesInMemory();
+        await Send(new(), state.Version, 200);
+        var legacy = new Dictionary<string,string?>(snapshot);
+        legacy.Remove("itemRules");
+        history.RestoreFilesToDisk(new() { SchemaVersion = 3, Files = legacy }, balanceOnly: true);
+        Check(state.Current.EffectiveItemRules.ActiveCount == 0, "P6.5a schema 3 preserves current settings");
+        history.RestoreFilesToDisk(new() { SchemaVersion = 4, Files = snapshot }, balanceOnly: true);
+        Check(state.ItemRulesRuntime?.Active.Affixes == true, "P6.5a revision re-applies the overlay");
+        history.RestoreFilesToDisk(new() { SchemaVersion = 4, Files = backup }, balanceOnly: true);
+        Check(state.Current.EffectiveItemRules.ActiveCount == 0 && Program.Items.Mods.ById(ClassAffixOverlay.ModId) == null,
+            "P6.5a restoring neutral releases the overlay");
+        Console.WriteLine("[OK] P6.5a admin HTTP, revision restore, private RU/EN notes, ownership and guest isolation");
     }
 
     static async Task P64FlasksAndGear(BalanceStudioState state, Player ringOwner, string owner)

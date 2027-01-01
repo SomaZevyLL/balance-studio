@@ -226,6 +226,8 @@ public sealed class BalanceStudioMod : IMod, IDisposable
             verificationLeague: verificationLeague);
         mod.Lifetime.Own(_formulaLab);
         _formulaLab.Register(_v14Engine);
+        var itemRules = new ItemRulesEngine(state, id, _formulaLab, uniqueCatalog.Catalog, mod.Log);
+        mod.Lifetime.Own(itemRules);
 
         _defenceEngine = new DefenceEngine(_formulaLab, _settingsCoordinator, mod.Log);
         mod.Lifetime.Own(_defenceEngine);
@@ -352,6 +354,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _scheduleEngine.Start(mod.Lifetime.Stopping);
         // Apply smart rolls once per final chest copy, after both quantity handlers.
         _synthEngine.Register(id);
+        mod.Lifetime.Own(new AnywhereUniques(state, itemRules, _lootHooks, id));
         _excitingHooks.Register(id);
 
         _affixTierWindow = new AffixTierWindowEngine(state, mod.Log);

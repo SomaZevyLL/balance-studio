@@ -1684,6 +1684,50 @@ public sealed class FormulaLabEngine : IDisposable
         }
     }
 
+    // Both STR keys consume the native bonus independently (character sheet and attack damage).
+    // Replace the contribution once at each site and preserve special conversions such as Iron Fortress.
+    internal static Dictionary<string, string> AttributeSheet(AttributeRates rates)
+    {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        static string Factor(double n) => n.ToString("0.########", CultureInfo.InvariantCulture);
+        if (rates.Life != 1)
+            map["char_strength_life_grant"] = $"suppressed == 1 ? 0 : floor(strength * {Factor(rates.Life)} / 2)";
+        if (rates.Damage != 1)
+        {
+            string Damage(string input, string disabled) =>
+                $"{disabled} == 1 ? 0 : code == floor(max(0, {input}) / 5) ? floor(max(0, {input}) * {Factor(rates.Damage)} / 5) : code";
+            map["melee_physical_damage_+%_from_strength"] = Damage("attribute", "none");
+            map["strength_damage_bonus"] = Damage("strength", "disabled");
+        }
+        if (rates.Accuracy != 1)
+            map["accuracy_rating_base"] = $"no_dexterity_bonuses == 1 ? code : code - dexterity * (dexterity_triple == 1 ? 3 : 2) + floor(dexterity * (dexterity_triple == 1 ? 3 : 2) * {Factor(rates.Accuracy)})";
+        if (rates.Evasion != 1)
+            map["evasion_rating_+%_from_dexterity"] = $"none == 1 ? 0 : floor(code * {Factor(rates.Evasion)})";
+        if (rates.Mana != 1)
+            map["char_intelligence_mana_grant"] = $"suppressed == 1 ? 0 : floor(intel * {Factor(rates.Mana)} / 2)";
+        if (rates.Shield != 1)
+            map["energy_shield_+%_from_intelligence"] = $"none == 1 ? 0 : floor(max(0, attribute) * {Factor(rates.Shield)} / 10)";
+        return map;
+    }
+
+    internal bool SetAttributes(AttributeRates rates)
+    {
+        const string key = "inherent-attributes";
+        var sheet = AttributeSheet(rates);
+        lock (_gate)
+        {
+            if (_disposed != 0) return sheet.Count == 0;
+            var original = _sheetOverrides.GetValueOrDefault(key);
+            if (sheet.Count == 0 && original == null) return true;
+            if (sheet.Count > 0) _sheetOverrides[key] = sheet;
+            else _sheetOverrides.Remove(key);
+            if (PublishMergedLocked(null, null, sheet.Count == 0, out _)) return true;
+            if (original != null) _sheetOverrides[key] = original;
+            else _sheetOverrides.Remove(key);
+            return false;
+        }
+    }
+
     bool PublishMergedLocked(
         LeagueRuntime? verifyLeague,
         Action? betweenVersionReadsHook,

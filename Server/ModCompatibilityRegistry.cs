@@ -46,7 +46,8 @@ public sealed record StudioSubsystemState(
     bool NobleBlood = false,
     bool PerfectRolls = false,
     bool DropSockets = false,
-    AutomationConfig? Automation = null)
+    AutomationConfig? Automation = null,
+    ItemRulesConfig? ItemRules = null)
 {
     public static StudioSubsystemState FromSnapshot(BalanceSnapshot snap)
     {
@@ -89,6 +90,7 @@ public sealed record StudioSubsystemState(
         DropFeed: snap.EffectiveDropFeed.Enabled,
         DeathRecap: snap.EffectiveDeathRecap.Enabled,
         Automation: snap.EffectiveAutomation,
+        ItemRules: snap.EffectiveItemRules,
         CurrencyExchange: snap.EffectiveCurrencyExchange.Enabled,
         LabEnchantOrb: snap.EffectiveLabEnchantOrb.Enabled,
         CadiroFated: snap.EffectiveCadiroFated.CadiroEnabled,
@@ -138,6 +140,12 @@ public sealed record StudioSubsystemState(
         "chatHub" => ChatHub,
         "dropFeed" => DropFeed,
         "deathRecap" => DeathRecap,
+        "classAffixes" => ItemRules?.Affixes == true,
+        "jewelLimits" => ItemRules?.Caps == true,
+        "attributeRates" => ItemRules?.Attributes == true,
+        "baseStats" => ItemRules?.Standing == true,
+        "anywhere" => ItemRules?.Anywhere == true,
+        "foulborn" => ItemRules?.Foulborn == true,
         "autoFlask" => Automation?.AutoFlask == true,
         "equipmentLevel" => Automation?.NoLevelReq == true,
         "uniqueTracker" => Automation?.UniqueTracker == true,
@@ -217,6 +225,17 @@ internal static class ModCompatibilityRegistry
             Subsystems: ["lootWeights"],
             PeerMods: []),
         new(
+            ModId: "itemforge",
+            Category: "items",
+            ActiveSeverity: Conflict,
+            InactiveSeverity: Info,
+            ActiveRu: "Глобальные лимиты, атрибуты или пары Foulborn требуют одного владельца. Запись заблокирована.",
+            ActiveEn: "Global limits, attributes or Foulborn pairs need a single owner. Changes are blocked.",
+            InactiveRu: "При загруженном ItemForge правила предметов недоступны.",
+            InactiveEn: "Item rules are unavailable while ItemForge is loaded.",
+            Subsystems: ["classAffixes", "jewelLimits", "attributeRates", "baseStats", "foulborn"],
+            PeerMods: []),
+        new(
             ModId: "excitingitems",
             Category: "items",
             ActiveSeverity: Partial,
@@ -225,7 +244,7 @@ internal static class ModCompatibilityRegistry
             ActiveEn: "Overlaps with Exciting / Smart Loot (Well-Rolled and special modifiers). Do not disable this mod while characters hold its items.",
             InactiveRu: "Подсистема Exciting сейчас выключена. Не отключайте мод, если на персонаже уже есть его предметы.",
             InactiveEn: "Exciting is currently off. Do not disable this mod while characters hold its items.",
-            Subsystems: ["exciting"],
+            Subsystems: ["exciting", "anywhere"],
             PeerMods: []),
         new(
             ModId: "cosmeticdrops",

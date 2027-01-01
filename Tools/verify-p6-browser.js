@@ -638,6 +638,83 @@ function checkPrivateRecapCard() {
   }
 }
 
+async function checkItemRules({ js, until, shot, label, lang, width }) {
+  const q = JSON.stringify;
+  const views = [
+    ['crafting/pools', 'bsClassAffixes'], ['qol/limits', 'bsJewelCaps'],
+    ['combat/formulas', 'bsAttributeRates'], ['combat/formulas', 'bsStanding'],
+    ['balance/uniques', 'bsAnywhere'], ['balance/uniques', 'bsFoulborn']
+  ];
+  const visible = selector => 'document.querySelector(' + q(selector) + ')?.getClientRects().length';
+  async function verify(selector, key) {
+    const required = {bsClassAffixes:1, bsStanding:4, bsJewelCaps:1, bsAnywhere:1, bsFoulborn:3};
+    const fields = await js('(() => {const e=document.querySelector('+q(selector)+');return {selects:e.querySelectorAll("select").length,'+
+      'broken:e.innerText.includes("[object ") || e.innerText.includes("undefined") || !!e.querySelector(".ir-error:not(:empty)")};})()');
+    assert(!fields.broken && fields.selects >= (required[key] || 0),label+' '+key+' selectors '+JSON.stringify(fields));
+    for (const rail of ['full', 'compact']) {
+      await js("if(document.documentElement.dataset.rail !== " + q(rail) + ")document.querySelector('#adNavToggle').click()");
+      for (const theme of ['obsidian','slate','parchment','default','atlas','vaal','faridun','newyear-2027']) {
+        await js('bsTheme.setTheme(' + q(theme) + ',false)');
+        const status = await js('(async () => {const e=document.querySelector(' + q(selector) + ');' +
+          'e.scrollIntoView({block:"center"});await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));' +
+          'const d=document.documentElement, b=e.getBoundingClientRect(); return {theme:d.dataset.theme, rail:d.dataset.rail,' +
+          'left:b.left,right:b.right,scroll:d.scrollWidth,overflow:e.scrollWidth-e.clientWidth,ru:e.innerText.match(/[\\u0400-\\u04ff][^\\n]{0,50}/)?.[0]};})()');
+        assert(status.theme === theme && status.rail === rail && status.left >= -1 && status.right <= width+1 &&
+          status.scroll <= width+1 && status.overflow < 3 && !(lang === 'en' && status.ru), label+' '+key+' '+JSON.stringify(status));
+        if (width===1366 && rail==='full' && theme===(lang==='ru'?'slate':'parchment')) await shot('p65-'+lang+'-'+key);
+      }
+    }
+    await js("document.querySelector('#adNavToggle').click();bsTheme.setTheme('default',false)");
+  }
+  for (const [route,id] of views) {
+    const host = 'document.getElementById('+q(id)+')';
+    await js('location.hash='+q('#'+route));
+    assert(await until(visible('#'+id+' summary'),15000), label+' '+id+' route '+await js('location.hash'));
+    await js(host+'.open=true');
+    assert(await until(visible('#'+id+' [data-ir-enabled]'),18000), label+' '+id+' load '+await js(host+'.innerText.slice(-190)'));
+    if(id==='bsFoulborn') assert(await until(visible('#bsFoulborn [data-ir-builder]'),15000), label+' Foulborn context '+await js(host+'.innerText.slice(-220)'));
+    const toggle=host+'.querySelector("[data-ir-enabled]")';
+    assert(await js('!'+toggle+'.checked && !'+toggle+'.disabled'),label+' '+id+' neutral');
+    await js(toggle+'.click()');
+    assert(await js('!!bsItemRules.draft(studioNav.currentView())'),label+' '+id+' private draft');
+    assert(await js('!bsItemRules.draft(studioNav.currentView()==="crafting"?"uniques":"crafting")'),label+' '+id+' draft scope');
+    if (id === 'bsClassAffixes') {
+      await js(host+'.querySelector(".ir-fields > button").click()');
+      await js('(() => {const e=document.querySelector("#bsClassAffixes [data-value=prefix]");e.value="1";e.dispatchEvent(new Event("input",{bubbles:true}));})()');
+      await verify('#'+id,id);
+      const save = host+'.querySelector("[data-ir-save]")';
+      await js(save+'.click()');
+      assert(await until('!bsItemRules.draft("crafting") && '+toggle+'.checked && '+save+'.disabled',12000),
+        label+' class save '+await js(host+'.innerText.slice(-180)'));
+      await js(host+'.querySelector(".ir-remove").click()');
+      await js(toggle+'.click()');
+      await js(save+'.click()');
+      assert(await until('!bsItemRules.draft("crafting") && !'+toggle+'.checked && '+save+'.disabled',12000),label+' class reset');
+    } else {
+      await js(toggle+'.click()');
+      if (['bsJewelCaps','bsStanding','bsFoulborn'].includes(id)) {
+        await js(host+'.querySelector(".ir-fields > button:not([data-ir-builder])").click()');
+        assert(await until(visible('#'+id+' .ir-remove')),label+' '+id+' row');
+      }
+      await verify('#'+id,id);
+      await js('bsItemRules.draft(studioNav.currentView())?.discard()');
+    }
+    if(id!=='bsFoulborn')await js(host+'.open=false');
+  }
+  assert(await until(visible('#bsFoulborn [data-ir-builder]:enabled'),15000), label+' restored Foulborn context');
+  await js('document.querySelector("#bsFoulborn [data-ir-builder]").click()');
+  assert(await until(visible('#panelBuilder .ir-builder')+' && '+visible('#panelBuilder .ib-tip .ib-ico-48'),20000),
+    label+' seeded context '+await js('location.hash+" "+document.querySelector("#panelBuilder").innerText.slice(-360)'));
+  await verify('#panelBuilder .ir-builder','builder');
+  await js('(() => {const e=document.querySelector("#panelBuilder [data-seed]");e.value="501";e.dispatchEvent(new Event("input",{bubbles:true}));})()');
+  assert(await js('document.querySelector("#panelBuilder [data-save]").disabled'), label+' invalidate previous seed');
+  await js('document.querySelector("#panelBuilder [data-seed]").dispatchEvent(new Event("change",{bubbles:true}))');
+  assert(await until(visible('#panelBuilder [data-save]:enabled')+' && document.querySelector("#panelBuilder [data-seed]").value==="501"',15000),
+    label+' new seeded preview');
+  await js('document.querySelector("#bsFoulborn").open=false');
+  console.log('[P65] ' + label+' 6 panels + seeded Builder, 8 themes × full/compact');
+}
+
 async function checkAnalysisViews({ js, until, shot, label, lang, width }) {
   const views = [
     ['combat/flasks', '#bsAutoFlasks', 'autoFlask'],
@@ -750,7 +827,8 @@ async function main() {
       } else if (method === 'Network.requestWillBeSent' && /^https?:/.test(params.request.url)) {
         const origin = new URL(params.request.url).origin;
         if (!origins.has(origin)) issues.push(current + ' request outside the test servers: ' + origin);
-      } else if (method === 'Network.responseReceived' && params.response.status >= 500) {
+      } else if (method === 'Network.responseReceived' && (params.response.status >= 500 ||
+          (current.endsWith(' P6.5') && params.response.status >= 400 && /\/api\/(admin\/item-rules|builder)\b/.test(params.response.url)))) {
         issues.push(current + ' HTTP ' + params.response.status + ' ' + new URL(params.response.url).pathname);
       }
     };
@@ -891,6 +969,8 @@ async function main() {
       if (theme === 'default') {
         current = label + ' analysis';
         await checkAnalysisViews({ js, until, shot, label, lang, width });
+        current = label + ' P6.5';
+        await checkItemRules({ js, until, shot, label, lang, width });
       }
       current = label + ' editor clicks';
       await p62cAdmin({ js, until, send, width, height, lang, theme, label });

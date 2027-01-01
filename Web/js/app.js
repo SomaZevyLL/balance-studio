@@ -964,6 +964,7 @@ function apiErrorMessage(status, body) {
   if (body?.code === 'unknown_stat' && !body.stat) return lang === 'ru' ? 'Неизвестная характеристика.' : 'Unknown stat.';
   if (body?.code === 'unknown_stat') return (lang === 'ru' ? 'Неизвестная характеристика гема — ' : 'Unknown gem stat — ') + body.stat;
   if (body?.code === 'save_failed') return T().diskSaveError;
+  if (body?.code && window.bsItemRules?.error(body.code)) return window.bsItemRules.error(body.code);
   if (body?.code === 'invalid_preset') return T().presetInvalid;
   if (body?.code === 'affliction_range') return lang === 'ru' ? 'Проверьте настройки Affliction.' : 'Check Affliction settings.';
   if (body?.code === 'fast_range') return lang === 'ru' ? 'Множитель опыта от 1 до 100, скорость от 0 до 300%.' : 'XP must be 1–100 and speed 0–300%.';
@@ -2096,6 +2097,7 @@ async function deleteSelectedPreset(scope) {
 }
 
 async function reloadTabsAfterPreset(scope, combined = false) {
+  if (scope === 'all') await window.bsItemRules?.reload();
   if ((scope === 'ladder' || scope === 'all') && typeof loadLadderState === 'function') {
     await loadLadderState();
   }
@@ -3297,6 +3299,7 @@ function applyLang() {
   document.documentElement.lang = lang;
   window.lootCurrencyShares?.(lang);
   window.bsAutomation?.(lang);
+  window.bsItemRules?.mount(lang);
   const t = T();
   if (adminRouteActivated && studioNav.currentView() === 'filter') {
     studioSignal = bsView('filter', true);

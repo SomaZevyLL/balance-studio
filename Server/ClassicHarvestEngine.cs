@@ -392,7 +392,7 @@ public sealed class ClassicHarvestEngine : IDisposable
         if (costs.Count == 0)
             return new(null, [], "missing_currency_def");
 
-        var max = item.Rarity == ItemRarity.Magic ? (Prefix: 1, Suffix: 1) : rolls.RareMaxAffixes(item);
+        var max = ItemCapacity.Of(rolls, item);
         var fractured = item.FracturedIndexes();
         var rules = cfg.RespectMetamods ? new MetacraftRules(item, catalog.Mods) : null;
 

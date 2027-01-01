@@ -6,7 +6,7 @@ namespace BalanceStudio;
 internal enum OriginalDrop { Ground, Monster, Strongbox, Chest }
 
 [Flags]
-internal enum DropStage { None = 0, Synthesis = 1, Exciting = 2, TierWindow = 4, Perfect = 8, Sockets = 16, FullStack = 32, IncreasedStack = 64 }
+internal enum DropStage { None = 0, Synthesis = 1, Exciting = 2, TierWindow = 4, Perfect = 8, Sockets = 16, FullStack = 32, IncreasedStack = 64, Anywhere = 128 }
 
 // A receipt belongs to one drop, never to an item hash, type or player.
 // All replacement records point at it. A chance miss also completes a stage.
@@ -62,6 +62,7 @@ internal sealed class ItemDropPipeline
 
     public static void Protect(Item item) => FixedRewards.AddOrUpdate(item, Fixed);
     public static void ProtectProgress(Item item) => FixedRewards.TryAdd(item, Progress);
+    internal static bool Reserved(Item item) => FixedRewards.TryGetValue(item, out _);
     public static bool Guaranteed(Item item) => FixedRewards.TryGetValue(item, out var tag) && ReferenceEquals(tag, Fixed);
     public static bool Protected(ItemDrops.Drop d) => d.Type.Id == MirageRestoredEngine.BlackBaryaId
         || d.Type.Quest is not null || d.Type.QuestContract is not null || FixedRewards.TryGetValue(d.Item, out _);

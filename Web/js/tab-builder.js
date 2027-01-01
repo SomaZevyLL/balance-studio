@@ -45,20 +45,41 @@ const itemBuilder = (() => {
   const isMap = cls => plural(cls) === 'Maps';
 
   return async (root, language, signal) => {
-    if (mounted?.language === language && mounted.resume(signal)) return;
+    if (!window.bsBuilderRequest && mounted?.language === language && mounted.resume(signal)) return;
     mounted = null;
     const tr = (ru,en) => language === 'ru' ? ru : en;
     const loading = tr('Загрузка…','Loading…');
     const error = tr('Не удалось выполнить запрос. Проверьте предмет и подключение.','Request failed. Check the item and connection.');
+    const explain = res => ({
+      preview_required: tr('Результат изменился. Проверьте новый предпросмотр.', 'The result changed. Review the new preview.'),
+      local_only: tr('Выдача доступна только на сервере.', 'Item delivery requires local admin access.'),
+      invalid_design: tr('Проверьте базу, свойства и гнёзда предмета.', 'Check the base, modifiers and socket layout.'),
+      affix_limit: tr('Превышен лимит свойств класса.', 'Class affix limit exceeded.'),
+      foulborn_pair: tr('Нет подходящей пары Foulborn.', 'No matching Foulborn pair.')
+    })[res.code] || error;
     const rarities = {normal:tr('Обычный','Normal'), magic:tr('Волшебный','Magic'), rare:tr('Редкий','Rare'), unique:tr('Уникальный','Unique')};
     const kinds = {prefix:tr('Префиксы','Prefixes'), suffix:tr('Суффиксы','Suffixes'), implicit:tr('Собственные','Implicits'),
-      crafted:tr('Крафт','Crafted'), enchant:tr('Чары','Enchants'), corruption:tr('Осквернения','Corruptions'), unique:rarities.unique};
+      crafted:tr('Крафт','Crafted'), enchant:tr('Чары','Enchants'), corruption:tr('Осквернения','Corruptions'), unique:rarities.unique,
+      essence:tr('Сущности','Essence'), beastcraft:tr('Бестиарий','Beastcraft'), incursion:tr('Храм','Incursion'),
+      veiled:tr('Завуалированные','Veiled'), delve:tr('Спуск','Delve'), recombinator:tr('Рекомбинатор','Recombinator'),
+      elevated:tr('Возвышенные','Elevated'), synthesis:tr('Синтез','Synthesis')};
     const flags = {corrupted:tr('Осквернён','Corrupted'),split:tr('Расколот','Split'),synthesised:tr('Синтезирован','Synthesised'),mirrored:tr('Отражён','Mirrored')};
     const influences = {shaper:tr('Создатель','Shaper'),elder:tr('Древний','Elder'),crusader:tr('Крестоносец','Crusader'),
       redeemer:tr('Избавительница','Redeemer'),hunter:tr('Охотник','Hunter'),warlord:tr('Вождь','Warlord')};
     const states = {...flags,...influences};
-    const opt = (value,text) => `<option value="${esc(value)}">${esc(text)}</option>`;
-    const choices = obj => Object.entries(obj).map(([k,v])=>opt(k,v)).join('');
+    const el = (tag, attrs = {}, ...children) => {
+      const element = document.createElement(tag);
+      for (const [name, value] of Object.entries(attrs)) {
+        if (value !== false && value != null) element.setAttribute(name, value === true ? '' : String(value));
+      }
+      element.append(...children);
+      return element;
+    };
+    const block = (cls, ...nodes) => el('div', { class:cls }, ...nodes);
+    const opt = (value,text) => new Option(text, value);
+    const choices = obj => Object.entries(obj).map(([k,v]) => opt(k,v));
+    const title = text => el('h3', {}, text);
+    const button = (key, text, cls='btn', value='') => el('button', {type:'button', class:cls, ['data-'+key]:value}, text);
     const level = tr('Уровень предмета','Item level'), quality = tr('Качество','Quality');
     const importTitle = tr('Импорт из PoB / игры','Import from PoB / game');
     const id = ++revision;
@@ -70,8 +91,8 @@ const itemBuilder = (() => {
     if (!result.ok) { root.textContent=error; return; }
     cached = result;
     const {catalog,targets} = cached.data;
-    const targetOptions = () => opt('',tr('Выберите персонажа','Select character')) +
-      targets.map((p,i)=>opt(i,p.name+' · '+(p.online?tr('в игре','online'):tr('офлайн','offline')))).join('');
+    const targetOptions = () => [opt('',tr('Выберите персонажа','Select character')),
+      ...targets.map((p,i)=>opt(i,p.name+' · '+(p.online?tr('в игре','online'):tr('офлайн','offline'))))];
     let uniqueSource, uniqueArt;
     function syncArt() {
       if (typeof allUniques !== 'undefined' && uniqueSource !== allUniques) {
@@ -135,50 +156,40 @@ const itemBuilder = (() => {
     const baseArt = (b, uniqueKey = '') => {
       return (uniqueKey && uniqueArt?.get(uniqueKey)) || BUILDER_CLASS_ART[plural(b?.class)] || '';
     };
-    const iconHtml = (b, uniqueKey, size, isUnique, extraCls = '') => {
+    const icon = (b, uniqueKey, size, isUnique, extra = '') => {
       const art = baseArt(b, uniqueKey);
-      const kind = isUnique ? 'unique' : 'item';
-      const cls = `ib-ico-frame ib-ico-${size}${isUnique ? ' is-unique' : ''}${extraCls ? ' ' + extraCls : ''}`;
-      if (!art) return `<span class="${cls}" aria-hidden="true"><span class="bs-ico-fallback">${BS_ICO_SVG[kind] || BS_ICO_SVG.item}</span></span>`;
-      return `<span class="${cls}" aria-hidden="true"><img width="${size}" height="${size}" data-kind="${kind}" loading="lazy" decoding="async" alt="" src="${window.bsSprites.url(art)}" onerror="bsIconFail(this)"></span>`;
+      const frame = window.bsSprites.frame(art, { kind: isUnique ? 'unique' : 'item', size });
+      frame.classList.add('ib-ico-frame', 'ib-ico-' + size);
+      if (isUnique) frame.classList.add('is-unique');
+      if (extra) frame.classList.add(extra);
+      return frame;
     };
+    let contract = {}, previewId;
     let options = new Map(), busy = false, pending = false, previewVersion = 0, mapTierRange = 'all';
     const find = selector => root.querySelector(selector);
     const all = selector => root.querySelectorAll(selector);
     const post = (op,payload,valid) => apiRequest('/api/builder/'+op,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)},valid);
-    root.innerHTML = `<div class="ib">
-      <div class="card ib-source">
-        <h3>${tr('База предмета','Item base')}</h3>
-        <select data-class>${opt('',tr('Все категории','All categories'))}${classes.map(c=>opt(c,formatClassLabel(c))).join('')}</select>
-        <div class="ib-tier-bar hidden" data-tier-bar>
-          <button type="button" class="pill active" data-tier="all">${tr('Все тиры','All tiers')}</button>
-          <button type="button" class="pill" data-tier="1-5">T1–T5</button>
-          <button type="button" class="pill" data-tier="6-10">T6–T10</button>
-          <button type="button" class="pill" data-tier="11-16">T11–T16</button>
-        </div>
-        <input class="input" type="search" data-search placeholder="${tr('Поиск базы или уника','Search bases or uniques')}">
-        <div class="ib-bases"></div>
-      </div>
-      <div class="card ib-edit"></div>
-      <div class="card ib-side">
-        <div class="ib-row"><h3>${tr('Предпросмотр','Preview')}</h3><button class="btn sm" data-import>${importTitle}</button></div>
-        <div class="ib-tip"></div>
-        <input type="text" maxlength="120" data-label placeholder="${tr('Название шаблона','Template name')}">
-        <div class="ib-row"><button class="btn" data-save>${tr('Сохранить в библиотеку','Save to library')}</button>
-          <button class="btn" data-copy>${tr('Копия','Duplicate')}</button></div>
-        <div class="ib-delivery">
-          <h3>${tr('Получатель','Recipient')}</h3>
-          <select data-target aria-label="${tr('Персонаж','Character')}">${targetOptions()}</select>
-          <button class="btn sm" data-reload>${tr('Обновить персонажей и библиотеку','Refresh characters and library')}</button>
-          <button class="btn primary" data-give>${tr('Выдать персонажу','Give to character')}</button>
-        </div>
-        <output role="status"></output>
-        <h3>${tr('Библиотека','Library')}</h3><div class="ib-library"></div>
-      </div>
-      <dialog><h3>${importTitle}</h3><textarea rows="14" maxlength="32000" placeholder="Ctrl+V"></textarea>
-        <div class="ib-row"><button class="btn primary" data-parse>${tr('Импортировать','Import')}</button>
-        <button class="btn" data-cancel>${tr('Отмена','Cancel')}</button></div></dialog>
-    </div>`;
+    const tierBar = block('ib-tier-bar hidden',
+      ...['all','1-5','6-10','11-16'].map(k => button('tier', k === 'all' ? tr('Все тиры','All tiers') : 'T'+k,
+        k === 'all' ? 'pill active' : 'pill', k)));
+    tierBar.dataset.tierBar = '';
+    const source = block('card ib-source',title(tr('База предмета','Item base')),
+      el('select',{'data-class':'','aria-label':tr('Категория','Category')},opt('',tr('Все категории','All categories')),
+        ...classes.map(c=>opt(c,formatClassLabel(c)))),tierBar,
+      el('input',{class:'input',type:'search','data-search':'',placeholder:tr('Поиск базы или уника','Search bases or uniques')}),
+      block('ib-bases'));
+    const delivery = block('ib-delivery',title(tr('Получатель','Recipient')),
+      el('select',{'data-target':'','aria-label':tr('Персонаж','Character')}, ...targetOptions()),
+      button('reload', tr('Обновить персонажей и библиотеку','Refresh characters and library'),'btn sm'),
+      button('give',tr('Выдать персонажу','Give to character'),'btn primary'));
+    const side = block('card ib-side',
+      block('ib-row', title(tr('Предпросмотр','Preview')),button('import',importTitle,'btn sm')),
+      block('ib-tip'), el('input',{type:'text',maxlength:120,'data-label':'',placeholder:tr('Название шаблона','Template name')}),
+      block('ib-row',button('save',tr('Сохранить в библиотеку','Save to library')),button('copy',tr('Копия','Duplicate'))),
+      delivery,el('output',{role:'status'}),title(tr('Библиотека','Library')),block('ib-library'));
+    const dialog = el('dialog',{},title(importTitle),el('textarea',{rows:14,maxlength:32000,placeholder:'Ctrl+V'}),
+      block('ib-row',button('parse',tr('Импортировать','Import'),'btn primary'),button('cancel',tr('Отмена','Cancel'))));
+    root.replaceChildren(block('ib',source,block('card ib-edit'),side,dialog));
     const status = s => find('output').textContent=s;
     function tierMatch(b) {
       if (mapTierRange === 'all' || !isMap(b.class)) return true;
@@ -223,30 +234,21 @@ const itemBuilder = (() => {
       if (signal.aborted || cursor >= rows.length) return;
       const batch = rows.slice(cursor, cursor + batchSize);
       cursor += batch.length;
-      list.insertAdjacentHTML('beforeend', batch.map(r => {
+      list.append(...batch.map(r => {
         const b=bases.get(r.base);
-        const variants = r.variants || [b];
-        const isUnique = Boolean(r.key);
-        const pressed = selected(r);
-        let chip = '';
+        const variants=r.variants || [b], isUnique=Boolean(r.key);
+        const top=el('span',{class:'ib-base-top'},el('span',{class:'ib-base-name'},r.name));
         if (!isUnique && variants.length > 1) {
           const tiers = variants.map(mapTier).filter(t => t > 0);
-          if (tiers.length) {
-            const minT = Math.min(...tiers), maxT = Math.max(...tiers);
-            chip = `<span class="ib-tier-chip">${minT === maxT ? 'T' + minT : 'T' + minT + '–T' + maxT} · ×${variants.length}</span>`;
-          } else {
-            const lvls = variants.map(v => v.dropLevel);
-            const minL = Math.min(...lvls), maxL = Math.max(...lvls);
-            chip = `<span class="ib-tier-chip">${minL === maxL ? tr('ур.','lvl') + ' ' + minL : minL + '–' + maxL} · ×${variants.length}</span>`;
-          }
+          const levels = tiers.length ? tiers : variants.map(v => v.dropLevel);
+          const a = Math.min(...levels), z = Math.max(...levels);
+          const prefix = tiers.length ? 'T' : tr('ур. ', 'lvl ');
+          top.append(el('span',{class:'ib-tier-chip'},prefix + a + (a===z ? '' : '–' + (tiers.length ? 'T' : '') + z) + ' · ×' + variants.length));
         }
-        return `<button class="ib-base-btn ${isUnique?'ib-unique':''}" data-base="${esc(b.id)}" data-key="${esc(r.key||'')}" aria-pressed="${pressed}">
-          ${iconHtml(b, r.key || '', 24, isUnique)}
-          <span class="ib-base-text">
-            <span class="ib-base-top"><span class="ib-base-name">${esc(r.name)}</span>${chip}</span>
-            <small>${esc(isUnique?b.name:b.class)} · ${tr('ур.','lvl')} ${b.dropLevel}</small>
-          </span></button>`;
-      }).join(''));
+        return el('button',{class:'ib-base-btn' + (isUnique ? ' ib-unique' : ''),type:'button','data-base':b.id,
+          'data-key':r.key || '', 'aria-pressed':String(selected(r))},icon(b,r.key,24,isUnique),
+          el('span',{class:'ib-base-text'},top,el('small',{},(isUnique?b.name:formatClassLabel(b.class)) + ' · ' + tr('ур.','lvl') + ' ' + b.dropLevel)));
+      }));
     }
     list.onscroll = () => {
       if (list.scrollTop + list.clientHeight >= list.scrollHeight - 240) appendBases();
@@ -255,23 +257,34 @@ const itemBuilder = (() => {
     function actions() {
       const imp = find('[data-import]');
       if (imp) imp.hidden = !item;
-      find('[data-save]').disabled=busy||pending||!item;
-      find('[data-copy]').disabled=busy||pending||!current;
+      find('[data-save]').disabled=busy||pending||!item||!previewId;
+      find('[data-copy]').disabled=busy||pending||!current||!previewId;
       const targetSel = find('[data-target]');
       const giveBtn = find('[data-give]');
-      giveBtn.disabled=busy||pending||!item||!targetSel.value;
+      giveBtn.disabled=busy||pending||!item||!targetSel.value||!previewId;
       const targetName = targetSel.value ? (targetSel.selectedOptions?.[0]?.textContent || '').split('·')[0].trim() : '';
       giveBtn.textContent = targetName ? `${tr('Выдать: ','Give to ')}${targetName}` : tr('Выдать персонажу','Give to character');
     }
     async function load(next,initial=false,entry=null,importLines=null) {
       const version=++revision;
+      previewId=null;
       busy=true; actions(); status('');
       find('.ib-edit').textContent=loading;
       find('.ib-tip').textContent='';
-      const query=new URLSearchParams({base:next.base,states:next.states.join(','),unique:next.unique||'',seed:next.seed});
+      const query=new URLSearchParams({base:next.base,states:next.states.join(','),unique:next.unique||'',seed:next.seed,foulborn:next.foulborn?'1':'0'});
       const res=await apiRequest('/api/builder/options?'+query,{signal},()=>version===revision);
       if(signal.aborted || version!==revision) return;
-      if(!res.ok || !bases.has(next.base)){find('.ib-edit').textContent=error;return;}
+      if(!res.ok || !bases.has(next.base)){
+        busy=false;pending=false;actions();
+        find('.ib-edit').textContent=next.foulborn?tr('Для этой базы нет активной пары Foulborn.','No active Foulborn pair for this base.'):error;
+        if(next.foulborn){
+          const fallback=button('plain',tr('Открыть оригинал','Open original'));
+          fallback.onclick=()=>load({...next,foulborn:false},true,entry);
+          find('.ib-edit').append(fallback);
+        }
+        return;
+      }
+      contract=res.data;
       options=new Map(res.data.options.map(m=>[m.id,m]));
       item=next;
       if(initial) item.mods=res.data.initial;
@@ -282,103 +295,174 @@ const itemBuilder = (() => {
       updateSelection(); editor(); library();
     }
     function library(){
-      find('.ib-library').innerHTML=catalog.library.map(x=>`<div class="ib-row">
-        <button class="btn" data-load="${x.id}" aria-pressed="${current===x.id}">${esc(x.label)}</button>
-        <button class="btn sm" data-delete="${x.id}" title="${tr('Удалить','Delete')}">×</button></div>`).join('')||tr('Шаблонов пока нет','No saved items');
+      const list=find('.ib-library');
+      list.replaceChildren(...catalog.library.map(x=>{
+        const open=button('load',x.label,'btn',x.id);
+        open.setAttribute('aria-pressed',String(current===x.id));
+        const del=button('delete','×','btn sm',x.id);
+        del.title=tr('Удалить','Delete');
+        return block('ib-row',open,del);
+      }));
+      if(!catalog.library.length)list.textContent=tr('Шаблонов пока нет','No saved items');
     }
     const count = a=>item.mods.filter(m=>m.section==='explicit' && options.get(m.id)?.affix===a).length;
-    const cap = ()=>item.free?48:({normal:0,magic:1,rare:3,unique:3})[item.rarity];
-    const blocked = m=>!item.free && (m.level>item.itemLevel && ['prefix','suffix','crafted'].includes(m.kind)
-      || [1,2].includes(m.affix) && count(m.affix)>=cap()
-      || item.mods.some(x=>options.get(x.id)?.family===m.family));
-    const section = m=>m.kind==='enchant'?'enchant':['implicit','corruption'].includes(m.kind)?'implicit':'explicit';
+    const cap = a=>({normal:0,magic:1,rare:(a===1?contract.prefix:contract.suffix)??3,unique:48})[item.rarity];
+    const blocked = m=>[1,2].includes(m.affix) && count(m.affix)>=cap(m.affix)
+      || !item.free && (m.level>item.itemLevel && ['prefix','suffix','crafted'].includes(m.kind)
+        || item.mods.some(x=>options.get(x.id)?.family===m.family));
+    const section = m=>m.kind==='enchant'?'enchant':['implicit','corruption','synthesis'].includes(m.kind)?'implicit':'explicit';
     function modList(){
       const kind=find('select[data-kind]').value, query=find('[data-mod-search]').value.toLowerCase();
       const seen=new Set();
-      find('.ib-pool').innerHTML=[...options.values()].filter(m=>{
+      const matches=[...options.values()].filter(m=>{
         if(m.kind!==kind || ![m.text,m.id,m.name,m.family].join(' ').toLowerCase().includes(query))return false;
         if(!item.free && m.level>item.itemLevel && ['prefix','suffix','crafted'].includes(kind))return false;
         if(find('[data-best]').checked && seen.has(m.family))return false;
         seen.add(m.family);return true;
-      }).map(m=>`<button data-add="${esc(m.id)}" title="${esc(m.id)}" ${blocked(m)?'disabled':''}>
-        <b>T${m.tier}</b> ${esc(m.text)}<small>${esc(m.name||m.id)} · ilvl ${m.level} · ${esc(m.family)}</small></button>`).join('') || tr('Нет доступных свойств','No matching modifiers');
+      }).map(m=>el('button',{'data-add':m.id,title:m.id,disabled:blocked(m)},el('b',{},'T'+m.tier),' '+m.text,
+        el('small',{},(m.name||m.id)+' · ilvl '+m.level+' · '+m.family)));
+      const pool=find('.ib-pool');
+      pool.replaceChildren(...matches);
+      if(!matches.length)pool.textContent=tr('Нет доступных свойств','No matching modifiers');
     }
     function sockets(edit){
-      let i=0, linked=false, html='';
+      let i=0, linked=false;
+      const result=block('ib-sockets');
       for(const c of item.sockets){
         if(c===' '){linked=false;continue;}
-        if(i) html+=edit?`<button class="ib-link" data-link="${i}" title="${tr('Связь','Link')}">${linked?'━':'┄'}</button>`:linked?'━':'　';
-        html+=edit?`<select data-color="${i}" class="ib-${c}">${[...'RGBWA'].map(k=>`<option ${k===c?'selected':''}>${k}</option>`).join('')}</select>`:`<b class="ib-${c}">${c}</b>`;
+        if(i) result.append(edit ? el('button',{class:'ib-link','data-link':i,title:tr('Связь','Link')},linked?'━':'┄') : linked?'━':'　');
+        if(edit){
+          const colors=el('select',{'data-color':i,class:'ib-'+c,'aria-label':tr('Гнездо ','Socket ')+(i+1)},
+            ...[...'RGBWA'].map(k=>opt(k,k)));
+          colors.value=c;
+          result.append(colors);
+        }else result.append(el('b',{class:'ib-'+c},c));
         i++;linked=true;
       }
-      return html;
+      return result;
     }
     function preview(){
       const ticket=++previewVersion, version=revision;
       const valid=()=>!signal.aborted && ticket===previewVersion && version===revision;
       clearTimeout(previewTimer);
-      pending=true;actions();
+      pending=true;previewId=null;actions();
       const tip=find('.ib-tip');
-      if([1,2].some(a=>count(a)>cap())) {tip.textContent=tr('Превышен лимит свойств','Affix limit exceeded');return;}
+      if([1,2].some(a=>count(a)>cap(a))) {tip.textContent=tr('Превышен лимит свойств','Affix limit exceeded');return;}
       previewTimer=setTimeout(async()=>{
         const res=await post('preview',{item},valid);
         if(!valid())return;
-        if(!res.ok){tip.textContent=error;return;}
+        if(!res.ok){tip.textContent=explain(res);return;}
         const b=bases.get(item.base),{name,lines}=res.data;
         tip.dataset.rarity=item.rarity;
-        tip.innerHTML=`<strong>${name?esc(name)+'<br>':''}${esc(b.name)}</strong>
-          <div class="ib-tip-art-row">${iconHtml(b, item.unique || '', 48, item.rarity==='unique', 'ib-tip-ico')}</div>
-          <div>${esc(b.class)} · ${level} ${item.itemLevel}${item.quality?' · '+quality+' +'+item.quality+'%':''}</div>
-          ${item.sockets?`<div class="ib-sockets">${sockets(false)}</div>`:''}
-          ${['enchant','implicit','explicit'].map(k=>lines.filter(l=>l.section===k).map(l=>esc(l.text)).join('<br>')).filter(Boolean).map(s=>`<div class="ib-lines">${s}</div>`).join('')}
-          ${item.states.length?`<div>${item.states.map(s=>`<span class="ib-${s}">${influences[s]?'◆ ':''}${states[s]}</span>`).join(' · ')}</div>`:''}`;
+        const head=el('strong',{});
+        if(name)head.append(name,el('br'));
+        head.append(b.name);
+        tip.replaceChildren(head,block('ib-tip-art-row',icon(b,item.unique || '',48,item.rarity==='unique','ib-tip-ico')),
+          block('',formatClassLabel(b.class)+' · '+level+' '+item.itemLevel+(item.quality?' · '+quality+' +'+item.quality+'%':'')));
+        if(res.data.sockets?.length){
+          const colors={Abyss:'A',Red:'R',Green:'G',Blue:'B',White:'W'};
+          const actual=res.data.sockets.map(k=>colors[k]||k[0]).join('');
+          if(actual===item.sockets.replaceAll(' ','')) tip.append(sockets(false));
+          else tip.append(block('ib-sockets',...Array.from(actual,c=>el('b',{class:'ib-'+c},c))));
+        }else if(item.sockets)tip.append(sockets(false));
+        for(const section of ['enchant','implicit','explicit']){
+          const rows=lines.filter(l=>l.section===section);
+          if(rows.length)tip.append(block('ib-lines',...rows.map(r=>block('',r.text))));
+        }
+        const flags=[...item.states];
+        if(res.data.mirrored && !flags.includes('mirrored'))flags.push('mirrored');
+        if(res.data.foulborn)flags.push('foulborn');
+        if(flags.length)tip.append(block('',...flags.map(k=>el('span',{class:'ib-'+k},(influences[k]?'◆ ':'')+(states[k]||'Foulborn')+' '))));
+        previewId=res.data.previewId;
         pending=false;actions();
       },110);
     }
     function slider(key,title,value,min,max) {
-      return `<div class="ib-range"><span>${esc(title)}</span>
-        <input aria-label="${esc(title)}" type="range" data-field="${key}" min="${min}" max="${max}" value="${value}" ${min===max?'disabled':''}>
-        <input aria-label="${esc(title)}" type="number" data-field="${key}" min="${min}" max="${max}" value="${value}"></div>`;
+      const attrs={'aria-label':title,'data-field':key,min,max,value};
+      return block('ib-range',el('span',{},title),el('input',{...attrs,type:'range',disabled:min===max}),el('input',{...attrs,type:'number'}));
     }
     function mods(){
-      find('.ib-count').textContent=[1,2].map(a=>(a===1?kinds.prefix:kinds.suffix)+' '+count(a)+'/'+cap()).join(' · ');
-      find('.ib-selected').innerHTML=item.mods.map((x,i)=>{
+      find('.ib-count').textContent=item.unique ? tr('Свойства','Modifiers')+' · '+item.mods.length :
+        [1,2].map(a=>(a===1?kinds.prefix:kinds.suffix)+' '+count(a)+'/'+cap(a)).join(' · ');
+      find('.ib-selected').replaceChildren(...item.mods.map((x,i)=>{
         const m=options.get(x.id);
-        return `<div><div class="ib-row"><span>${m?'T'+m.tier+' · '+esc(m.text):esc(x.id)}</span><button class="btn sm" data-remove="${i}">×</button></div>
-          ${m?m.stats.map((s,j)=>slider(i+'-'+j,s.min+' … '+s.max,x.values[j],Math.min(s.min,s.max),Math.max(s.min,s.max))).join(''):''}</div>`;
-      }).join('');
+        const row=block('ib-row',el('span',{},m?'T'+m.tier+' · '+m.text:x.id),button('remove','×','btn sm',i));
+        if(item.reflect && x.section==='explicit'){
+          const negative=el('input',{type:'checkbox',checked:x.negative});
+          negative.onchange=()=>{ x.negative=negative.checked;preview(); };
+          row.append(el('label',{},negative,tr(' Инверсия',' Negative')));
+        }
+        return block('',row,...(m?.stats||[]).map((s,j)=>slider(i+'-'+j,s.min+' … '+s.max,x.values[j],Math.min(s.min,s.max),Math.max(s.min,s.max))));
+      }));
       modList(); preview();
+    }
+    function tools(){
+      const bar=block('ir-builder');
+      const seed=el('input',{type:'number',min:0,max:2147483647,value:item.seed,required:true,'data-seed':''});
+      seed.oninput=()=>{ ++previewVersion; previewId=null; pending=true; actions(); };
+      seed.onchange=()=>{
+        if(seed.reportValidity())load({...item,seed:seed.valueAsNumber},!!item.unique);
+        else {seed.value=item.seed;preview();}
+      };
+      bar.append(el('label',{class:'ir-field'},tr('Зерно','Seed'),seed));
+      if(item.unique){
+        const mutate=el('input',{type:'checkbox',checked:item.foulborn,disabled:!contract.foulborn,'data-foulborn':''});
+        mutate.onchange=()=>load({...item,foulborn:mutate.checked},true);
+        bar.append(el('label',{class:'chk-label'},mutate,contract.foulborn?'Foulborn':tr('Нет пары Foulborn','No Foulborn pair')));
+      }else if(item.rarity==='rare' && contract.reflect){
+        const reflect=el('input',{type:'checkbox',checked:!!item.reflect,'data-reflect':''});
+        reflect.onchange=()=>{
+          item.reflect=reflect.checked?150:null;
+          for(const m of item.mods)m.negative=false;
+          editor();
+        };
+        bar.append(el('label',{class:'chk-label'},reflect,tr('Отражение','Reflection')));
+        if(item.reflect)bar.append(slider('reflect',tr('Отражение, %','Reflection, %'),item.reflect,130,160));
+      }
+      return bar;
     }
     function editor() {
       const b=bases.get(item.base), uniques=catalog.uniques.filter(u=>u.base===b.id);
-      const siblings = groupsByKey.get(`${b.class}|${b.name}`) || [b];
+      const siblings = groupsByKey.get(b.class+'|'+b.name) || [b];
       const n=item.sockets.replaceAll(' ','').length;
-      const variantHtml = siblings.length > 1 ? `<div class="ib-variant-row"><span>${tr('Вариант / тир базы','Base variant / tier')}</span>
-        <select data-base-variant>${siblings.map(v => {
-          const t = mapTier(v);
-          const lbl = t > 0 ? `T${t} · ${tr('ур.','lvl')} ${v.dropLevel}` : `${tr('ур.','lvl')} ${v.dropLevel} · ${v.id.split('/').pop()}`;
-          return opt(v.id, lbl);
-        }).join('')}</select></div>` : '';
-      find('.ib-edit').innerHTML=`<div class="ib-row"><h3>${esc(b.name)}</h3>
-        <select data-rarity>${choices(rarities)}</select></div>
-        ${variantHtml}
-        ${item.rarity==='unique'?`<select data-unique>${uniques.map(u=>opt(u.key,u.name)).join('')}</select>`:''}
-        ${slider('itemLevel',level,item.itemLevel,1,100)}
-        ${b.quality?slider('quality',quality+' %',item.quality,0,30):''}
-        <div class="ib-flags">${Object.entries(states).map(([k,v])=>`<button class="btn sm" data-state="${k}" aria-pressed="${item.states.includes(k)}"
-          ${influences[k] && !item.states.includes(k) && item.states.filter(s=>influences[s]).length>=2?'disabled':''}>${v}</button>`).join('')}</div>
-        ${b.sockets?`<div class="ib-row"><label>${tr('Гнёзда','Sockets')} <select data-slots>${Array.from({length:b.sockets+1},(_,i)=>opt(i,i)).join('')}</select></label>
-          <div class="ib-sockets">${sockets(true)}</div></div>`:''}
-        <div class="ib-row"><small class="ib-count"></small><label><input data-free type="checkbox" ${item.free?'checked':''}> ${tr('Свободный режим админа','Admin free mode')}</label></div>
-        <div class="ib-selected"></div>
-        <div class="ib-row"><select data-kind>${choices(kinds)}</select><input type="search" class="input" data-mod-search placeholder="${tr('Поиск свойств','Search modifiers')}"></div>
-        <label><input type="checkbox" data-best checked> ${tr('Только лучший доступный тир','Best available tier only')}</label>
-        <div class="ib-pool"></div>`;
-      find('[data-rarity]').value=item.rarity;
-      find('[data-rarity] option[value=unique]').disabled=!uniques.length;
-      if(find('[data-base-variant]')) find('[data-base-variant]').value=item.base;
-      if(find('[data-unique]')) find('[data-unique]').value=item.unique;
-      if(b.sockets)find('[data-slots]').value=n;
+      const rarity=el('select',{'data-rarity':'','aria-label':tr('Редкость','Rarity')},...choices(rarities));
+      rarity.value=item.rarity;
+      rarity.querySelector('option[value=unique]').disabled=!uniques.length;
+      edit.replaceChildren(block('ib-row',title(b.name),rarity));
+      if(siblings.length>1){
+        const variant=el('select',{'data-base-variant':''},...siblings.map(v=>{
+          const t=mapTier(v);
+          return opt(v.id,(t>0?'T'+t+' · ':'')+tr('ур. ','lvl ')+v.dropLevel+(t?'':' · '+v.id.split('/').pop()));
+        }));
+        variant.value=b.id;
+        edit.append(block('ib-variant-row',el('span',{},tr('Вариант / тир базы','Base variant / tier')),variant));
+      }
+      if(item.rarity==='unique'){
+        const unique=el('select',{'data-unique':'','aria-label':rarities.unique},...uniques.map(u=>opt(u.key,u.name)));
+        unique.value=item.unique;
+        edit.append(unique);
+      }
+      edit.append(tools(),slider('itemLevel',level,item.itemLevel,1,100));
+      if(b.quality)edit.append(slider('quality',quality+' %',item.quality,0,30));
+      edit.append(block('ib-flags',...Object.entries(states).map(([k,v])=>{
+        const flag=button('state',v,'btn sm',k);
+        flag.setAttribute('aria-pressed',String(item.states.includes(k)));
+        flag.disabled=!!influences[k] && !item.states.includes(k) && item.states.filter(s=>influences[s]).length>=2;
+        return flag;
+      })));
+      if(b.sockets){
+        const slots=el('select',{'data-slots':''},...Array.from({length:b.sockets+1},(_,i)=>opt(i,i)));
+        slots.value=n;
+        edit.append(block('ib-row',el('label',{},tr('Гнёзда ','Sockets '),slots),sockets(true)));
+      }
+      const kindsHere=Object.fromEntries(Object.entries(kinds).filter(([key])=>!contract.sources?.includes(key)
+        || [...options.values()].some(m=>m.kind===key)));
+      edit.append(block('ib-row',el('small',{class:'ib-count'}),el('label',{},el('input',{type:'checkbox','data-free':'',checked:item.free}),
+        tr(' Игнорировать уровень и группы',' Ignore levels and families'))),
+        block('ib-selected'),block('ib-row',el('select',{'data-kind':'','aria-label':tr('Источник','Source')},...choices(kindsHere)),
+          el('input',{type:'search',class:'input','data-mod-search':'',placeholder:tr('Поиск свойств','Search modifiers')})),
+        el('label',{},el('input',{type:'checkbox','data-best':'',checked:true}),tr(' Только лучший доступный тир',' Best available tier only')),
+        block('ib-pool'));
       mods();
     }
     const edit=find('.ib-edit');
@@ -397,23 +481,24 @@ const itemBuilder = (() => {
       const el=e.target, d=el.dataset;
       if(d.field && (!el.value||!el.validity.valid)) {el.value=find(`input[type=range][data-field="${d.field}"]`).value;return;}
       if('rarity' in d){
-        const next={...item,rarity:el.value,unique:''};
+        const next={...item,rarity:el.value,unique:'',reflect:null,foulborn:false,mods:item.mods.map(m=>({...m,negative:false}))};
         if(next.rarity==='unique')next.unique=catalog.uniques.find(u=>u.base===item.base).key;
         if(next.unique||item.unique)return load(next,true);
-        item=next;mods();return;
+        item=next;editor();return;
       }
       if('baseVariant' in d)return load({...item,base:el.value},true);
-      if('unique' in d)return load({...item,unique:el.value},true);
+      if('unique' in d)return load({...item,unique:el.value,foulborn:false},true);
       if('slots' in d){
         const n=+el.value;
         let layout=item.sockets;
         while(layout.replaceAll(' ','').length>n)layout=layout.slice(0,-1).trim();
-        item.sockets=layout+'R'.repeat(n-layout.replaceAll(' ','').length);
+        item.sockets=layout+(layout.endsWith('A') && n>layout.replaceAll(' ','').length?' ':'')+'R'.repeat(n-layout.replaceAll(' ','').length);
         editor();
       }
       if('color' in d){
         let k=0;
-        item.sockets=item.sockets.replace(/[RGBWA]/g,c=>k++===+d.color?el.value:c);
+        item.sockets=item.sockets.replace(/[RGBWA]/g,c=>k++===+d.color?el.value:c)
+          .replaceAll('A',' A ').trim().replace(/ +/g,' ');
         editor();
       }
       if('kind' in d || 'best' in d)modList();
@@ -459,7 +544,7 @@ const itemBuilder = (() => {
       if (!response.ok) return;
       targets.splice(0, targets.length, ...response.data.targets);
       catalog.library = response.data.catalog.library;
-      find('[data-target]').innerHTML = targetOptions();
+      find('[data-target]').replaceChildren(...targetOptions());
       library();
       actions();
     };
@@ -481,14 +566,15 @@ const itemBuilder = (() => {
       busy=true;actions();status(loading);
       const version=revision;
       try{
-        const res=await post(op,payload);
+        const res=await post(op,{...payload,previewId});
         if(res.ok && res.data.library) {
           catalog.library=res.data.library;
           if(signal.aborted || version!==revision) mounted?.refreshLibrary();
         }
         if(signal.aborted || version!==revision)return;
-        if(!res.ok){status(error);return;}
+        if(!res.ok){status(explain(res));if(op!=='delete')preview();return;}
         if(op==='give'){
+          preview();
           const msg = res.data.status==='delivered'?tr('Предмет выдан','Item delivered'):tr('В очереди. Получение в игре через /bs_claim','Queued. Use /bs_claim in game');
           status(msg);
           toast(msg, 'ok');
@@ -578,25 +664,16 @@ const itemBuilder = (() => {
         if (picked.length >= 3) break;
         if (!picked.some(x => x.id === b.id)) picked.push(b);
       }
-      edit.innerHTML = `<div class="ib-quickstart">
-        <div class="ib-qs-head">
-          <span class="ib-qs-badge" aria-hidden="true">${BS_ICO_SVG.item}</span>
-          <div>
-            <h3>${tr('Быстрый старт конструктора','Item Builder Quick Start')}</h3>
-            <p>${tr('Выберите базу слева, начните с популярной заготовки ниже или импортируйте предмет из PoB / игры.','Choose a base on the left, start from a popular base below, or import an item from PoB / game.')}</p>
-          </div>
-        </div>
-        <div class="ib-qs-presets">
-          ${picked.map(b => `<button type="button" class="ib-qs-btn" data-quick-base="${esc(b.id)}">
-            ${iconHtml(b, '', 24, false)}
-            <span class="ib-qs-btn-text"><strong>${esc(b.name)}</strong><small>${esc(b.class)} · ilvl 84</small></span>
-          </button>`).join('')}
-        </div>
-        <div class="ib-qs-foot">
-          <span>${tr('Поддерживается Ctrl+V из Path of Building и клиента PoE','Supports Ctrl+V from Path of Building and PoE client')}</span>
-          <button type="button" class="btn sm primary" data-qs-import>${importTitle}</button>
-        </div>
-      </div>`;
+      const choices=picked.map(b=>el('button',{class:'ib-qs-btn','data-quick-base':b.id,type:'button'},
+        icon(b,'',24,false),el('span',{class:'ib-qs-btn-text'},el('strong',{},b.name),el('small',{},formatClassLabel(b.class)+' · ilvl 84'))));
+      edit.replaceChildren(block('ib-quickstart',block('ib-qs-head',
+        el('span',{class:'ib-qs-badge','aria-hidden':'true'},window.bsSprites.glyph('item')),
+        block('',title(tr('Быстрый старт конструктора','Item Builder Quick Start')),
+          el('p',{},tr('Выберите базу слева, начните с заготовки или импортируйте предмет из PoB или игры.',
+            'Choose a base on the left, start from a popular base below, or import an item from PoB or the game.')))),
+        block('ib-qs-presets',...choices),
+        block('ib-qs-foot',el('span',{},tr('Поддерживается Ctrl+V из Path of Building и клиента PoE','Supports Ctrl+V from Path of Building and PoE client')),
+          button('qs-import',importTitle,'btn sm primary'))));
       actions();
     }
     find('[data-import]').onclick=()=>{find('dialog').showModal();find('textarea').focus();};
@@ -626,7 +703,11 @@ const itemBuilder = (() => {
       }
     };
     listBases();library();actions();
-    if(item)await load(item);
+    const request=window.bsBuilderRequest;
+    if(request){
+      delete window.bsBuilderRequest;
+      await load({...fresh(request.base,request.key),foulborn:request.foulborn},true,{});
+    }else if(item)await load(item);
     else renderQuickStart();
   };
 })();

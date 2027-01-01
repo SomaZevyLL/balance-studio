@@ -614,7 +614,13 @@ const builderCss = read('builder.css');
 check(!/#[0-9a-fA-F]{3,8}\b/.test(builderCss), 'builder.css must use only :root tokens (no hardcoded hex)');
 check(!/startViewTransition|withViewTransition/.test(source + portal), 'Tab clicks must run without document snapshots');
 const builderJs = scripts.get('js/tab-builder.js');
-check(builderJs.includes('ib-quickstart') && builderJs.includes('data-quick-base') && builderJs.includes('ib-tier-chip') && builderJs.includes('data-base-variant') && builderJs.includes('window.bsSprites.url(art)') && scripts.get('js/studio-sprites.js').includes('/api/portal/icon?art='), 'tab-builder.js must render quickstart, icons, and grouped map tiers');
+check(builderJs.includes('ib-quickstart') && builderJs.includes('data-quick-base') && builderJs.includes('ib-tier-chip') && builderJs.includes('data-base-variant') && builderJs.includes('window.bsSprites.frame(art,') && scripts.get('js/studio-sprites.js').includes('/api/portal/icon?art='), 'tab-builder.js must render quickstart, icons, and grouped map tiers');
+const itemRulesJs = scripts.get('js/item-rules.js');
+check(!/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test(builderJs + itemRulesJs) &&
+  !/#[0-9a-fA-F]{3,8}\b/.test(read('item-rules.css')) && itemRulesJs.includes('window.bsSprites.frame') &&
+  builderJs.includes('previewId') && itemRulesJs.includes('#server/tools/builder') &&
+  !portal.includes('/api/admin/item-rules') && !read('portal.html').includes('item-rules.js'),
+  'P6.5a pure DOM, tokens, private Builder and settings');
 const uniquesJs = scripts.get('js/tab-uniques.js');
 check(uniquesJs.includes("$('uEdIcon').replaceChildren(window.bsSprites.frame(art, { kind: 'unique', size: 36 }))")
   && scripts.get('js/studio-sprites.js').includes('img.width = img.height = size;') && uniquesJs.includes('selectUnique(first.key)'), 'tab-uniques.js must auto-select first unique and render 36x36 icon');

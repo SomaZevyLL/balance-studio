@@ -386,6 +386,7 @@ async function selectUnique(key, force = false) {
   }
   const current = uniqueRequest.begin();
   selectedUniqueKey = key;
+  window.bsItemRules?.select(key);
   $('uDropSync').checked = false;
   closeModModal();
   $('uniqueList').querySelectorAll('.gem-item').forEach(row => {

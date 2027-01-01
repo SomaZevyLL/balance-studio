@@ -1,0 +1,101 @@
+.ir-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+  gap: 10px;
+  align-items: start;
+  margin-block-end: 12px;
+}
+.ir-sheet {
+  min-width: 0;
+  margin-block: 0 12px;
+  border: 1px solid var(--edge);
+  background: var(--panel);
+  border-radius: var(--r-lg);
+  color: var(--text);
+}
+.ir-pair:has(> .ir-sheet[open]) { grid-template-columns: minmax(0, 1fr); }
+.ir-pair > .ir-sheet { margin-block: 0; }
+.ir-sheet > summary { cursor: pointer; padding: 12px 14px; font-weight: 650; overflow-wrap: anywhere; }
+.ir-sheet > summary::marker { color: var(--accent); }
+.ir-sheet > summary:hover { color: var(--accent); }
+.ir-state { float: inline-end; margin-inline-start: 8px; color: var(--muted); font-size: 12px; }
+.ir-state.is-on { color: var(--good); }
+.ir-body { padding: 12px 14px; border-top: 1px solid var(--edge); }
+.ir-fields {
+  display: block;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  border: none;
+}
+.ir-fields > button { margin: 6px 8px 0 0; }
+.ir-line, .ir-actions, .ir-builder {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
+  margin: 8px 0;
+}
+.ir-line > :is(span, strong, .bs-ico, p) { align-self: center; }
+.ir-actions {
+  align-items: center;
+  padding-block-start: 12px;
+  margin-block: 12px 0;
+  border-top: 1px solid var(--edge);
+}
+.ir-rates {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr));
+  gap: 10px;
+  margin-block: 8px;
+}
+.ir-field { flex: 1 1 140px; display: grid; gap: 4px; color: var(--muted); min-width: 0; font-size: 12px; }
+.ir-field:has(select) { flex-basis: 190px; }
+.ir-field :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  border: 1px solid var(--field);
+  background: var(--level);
+  border-radius: var(--r-md);
+  color: var(--text);
+  padding-inline: 8px;
+}
+.ir-field input[type="number"] { text-align: end; font-variant-numeric: tabular-nums; }
+.ir-field input:invalid { border-color: var(--bad); }
+.ir-hint, .ir-message, .ir-stat { color: var(--muted); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.ir-hint { margin: 8px 0; }
+.ir-error, .ir-remove { color: var(--bad); }
+.ir-scope {
+  display: block;
+  width: fit-content;
+  margin-block-start: 10px;
+  padding: 4px 8px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--edge);
+  color: var(--accent);
+  background: var(--level);
+  font-size: 12px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.ir-rows { max-height: 48vh; min-height: 0; overflow-y: auto; }
+.ir-rows > :is(.ir-line, .ir-pair-edit), .ir-side {
+  padding: 10px;
+  background: var(--level);
+  border: 1px solid var(--edge);
+  border-radius: var(--r-md);
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}
+.ir-side { align-self: stretch; flex: 1 1 240px; min-width: 0; font-size: 13px; line-height: 1.6; }
+.ir-side strong { color: var(--accent); }
+.ir-builder { align-items: center; padding: 8px; background: var(--level); border-radius: var(--r-md); }
+.ir-builder .ir-field { max-width: 180px; }
+.ir-builder .chk-label { flex-wrap: wrap; }
+.ir-builder .ir-message { flex: 1 0 100%; }
+@media (max-width: 640px) {
+  .ir-line > .ir-field { flex-basis: 100%; }
+  .ir-state { float: none; }
+}

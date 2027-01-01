@@ -5,12 +5,12 @@ using System.Net;
 namespace BalanceStudio;
 
 internal sealed record Design(string Base, string Rarity, int ItemLevel, int Quality, string Sockets,
-    string[] States, ItemCrafter.SpecMod[] Mods, string? Unique = null, bool Free = false, int Seed = 1);
+    string[] States, ItemCrafter.SpecMod[] Mods, string? Unique = null, bool Free = false, int Seed = 1, bool Foulborn = false, int? Reflect = null);
 internal sealed record Blueprint(Guid Id, string Label, Design Item);
-internal sealed record Delivery(Guid Id, string Account, string Character, Design Item, bool Processing = false);
+internal sealed record Delivery(Guid Id, string Account, string Character, Design Item, bool Processing = false, string? PreviewHash = null);
 internal sealed record Library(List<Blueprint> Items, List<Delivery> Pending);
 
-internal sealed class ItemBuilder(UniqueCatalogBridge uniques, Action<string> log)
+internal sealed partial class ItemBuilder(UniqueCatalogBridge uniques, Action<string> log)
 {
     const string FileName = "data/mods/balance-studio-items.json";
     static readonly string[] Influences = ["shaper", "elder", "crusader", "redeemer", "hunter", "warlord"];
@@ -68,24 +68,14 @@ internal sealed class ItemBuilder(UniqueCatalogBridge uniques, Action<string> lo
         uniques.ByKey(key) is { } u && u.BaseTypeId == id && uniques.CreateUniqueItem(u, new Random(seed)) is { } item
             ? item : throw new InvalidDataException();
 
-    internal object Options(string id, string[] states, string? unique, int seed)
+    internal object Options(string id, string[] states, string? unique, int seed, bool foulborn = false)
     {
         var items = Program.Items;
         var b = items.Find(id) ?? throw new InvalidDataException();
-        var list = new List<(ModCatalog.Mod Mod, string Kind)>();
-        foreach (var m in b.Implicits ?? []) list.Add((m, "implicit"));
-        foreach (var (m, _) in Program.Rolls.Pool(b, 100, Influence(states)))
-            list.Add((m, m.GenerationType == 1 ? "prefix" : "suffix"));
-        foreach (var recipe in Program.Bench.All.Where(r => r.Classes.Contains(b.ClassRow)))
-        {
-            if (recipe.Mod is { Domain: 9 } m) list.Add((m, "crafted"));
-            if (recipe.Enchant is { } e) list.Add((e, "enchant"));
-        }
-        foreach (var m in items.Mods.All.Where(m => m.GenerationType is 5 or 10 or 21 or 22 && m.WeightFor(b.Tags) > 0))
-            list.Add((m, m.GenerationType == 5 ? "corruption" : "enchant"));
-        Item? template = string.IsNullOrEmpty(unique) ? null : Unique(unique, id, seed);
+        var list = Sources(b, Influence(states)).Rows.ToList();
+        Item? template = string.IsNullOrEmpty(unique) ? null : Template(unique, id, seed, foulborn);
         var initial = new List<ItemCrafter.SpecMod>();
-        foreach (var m in template?.Mods ?? ItemCatalog.Create(b).Mods)
+        foreach (var m in template?.Mods ?? ItemCatalog.Create(b, random: new Random(seed)).Mods)
         {
             if (m.Section == ModSection.Hidden || items.Mods.ByHash(m.Hash) is not { } mod) continue;
             list.Add((mod, template == null ? "implicit" : "unique"));
@@ -97,9 +87,16 @@ internal sealed class ItemBuilder(UniqueCatalogBridge uniques, Action<string> lo
             {
                 x.Mod.Id, x.Mod.Name, x.Mod.Level, x.Kind, g.Key.Family, Tier = i + 1,
                 Affix = x.Mod.GenerationType, Text = uniques.Formatter.FormatMod(x.Mod),
-                Stats = x.Mod.Stats.Select((s, j) => new { s.Name, x.Mod.RangeAt(j).Min, x.Mod.RangeAt(j).Max })
+                Stats = x.Mod.Stats.Select((s, j) =>
+                {
+                    var range = Range(template, x.Mod, j, Section(x.Kind));
+                    return new { s.Name, range.Min, range.Max };
+                })
             }));
-        return new { options, initial };
+        var cap = ItemCapacity.Of(Program.Rolls, ItemCatalog.Create(b, random: new Random(seed)) with { Rarity = ItemRarity.Rare });
+        return new { Ok = true, options, initial, cap.Prefix, cap.Suffix, Sources = ExtraFamilies,
+            Reflect = ItemRolls.CanReflect(b), Foulborn = template != null &&
+                MutatedUniqueCatalog.HasFoulborn(uniques.ByKey(unique!)!.Name, items.Mods) };
     }
 
     internal Item Build(Design d)
@@ -109,37 +106,65 @@ internal sealed class ItemBuilder(UniqueCatalogBridge uniques, Action<string> lo
             || d.Quality is < 0 or > 30 || d.Quality > 0 && !b.Components.Contains("Quality")
             || d.States == null || d.Sockets == null || d.Mods is not { Length: <= 48 }
             || d.Sockets.Any(c => !"RGBWA ".Contains(c))) throw new InvalidDataException();
-        Influence(d.States);
-        int[] counts = new int[3];
+        if (d.Foulborn && d.Rarity != "unique" || d.Reflect != null && d.Rarity != "rare"
+            || !ItemCrafter.Craftable(Program.Items, b) && d.Rarity != "unique") throw new InvalidDataException();
+        var allowed = Sources(b, Influence(d.States)).Rows.ToDictionary(x => x.Mod.Id, x => Section(x.Kind), StringComparer.Ordinal);
+        var u = d.Rarity == "unique" ? Template(d.Unique ?? "", d.Base, d.Seed, d.Foulborn) : null;
+        var original = u ?? ItemCatalog.Create(b, random: new Random(d.Seed));
+        var required = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var native in original.Mods)
+            if (native.Section != ModSection.Hidden && Program.Items.Mods.ByHash(native.Hash) is { } row)
+            {
+                allowed[row.Id] = native.Section.ToString().ToLowerInvariant();
+                if (d.Foulborn && FoulbornOverlays.Allowed(row)) required.Add(row.Id);
+            }
         foreach (var m in d.Mods)
         {
-            if (m == null || string.IsNullOrEmpty(m.Id) || Program.Items.Mods.ById(m.Id) is not { } mod
-                || m.Section is not ("implicit" or "explicit" or "enchant") || m.Values?.Count != mod.Stats.Count)
+            if (m == null || string.IsNullOrEmpty(m.Id) || !allowed.TryGetValue(m.Id, out var section) || section != m.Section
+                || Program.Items.Mods.ById(m.Id) is not { } mod || m.Values?.Count != mod.Stats.Count)
                 throw new InvalidDataException();
-            if (m.Section == "explicit" && mod.GenerationType is 1 or 2) counts[mod.GenerationType]++;
+            required.Remove(m.Id);
             for (int i = 0; i < m.Values.Count; i++)
             {
-                var (min, max) = mod.RangeAt(i);
-                if (m.Values[i] < Math.Min(min, max) || m.Values[i] > Math.Max(min, max)) throw new InvalidDataException();
+                var (min, max) = Range(u, mod, i, section);
+                if (m.Values[i] < min || m.Values[i] > max) throw new InvalidDataException();
             }
         }
-        int limit = d.Rarity switch { "normal" => 0, "magic" => 1, _ => 3 };
-        if (!d.Free && counts.Max() > limit) throw new InvalidDataException();
-        var spec = new ItemCrafter.Spec(d.Base, d.Rarity, d.ItemLevel, d.Quality, States: d.States,
-            Sockets: d.Sockets.Replace('A', 'W'), Mods: d.Mods);
-        var item = ItemCrafter.Build(Program.Items, Program.Rolls, JsonSerializer.Serialize(spec),
-            d.ItemLevel, new Random(d.Seed), out var error) ?? throw new InvalidDataException(error);
-        if (d.Rarity == "unique")
+        if (required.Count != 0) throw new InvalidDataException("foulborn_pair");
+        string layout = d.Sockets;
+        bool nativeAbyss = u == null && d.Mods.Any(m => Program.Items.Mods.ById(m.Id)!.Stats.Any(
+            x => x.Id == Stat.LocalHasXAbyssSockets));
+        if (nativeAbyss && layout.Contains('A'))
         {
-            var u = Unique(d.Unique ?? "", d.Base, d.Seed);
-            item = u with { ItemLevel = item.ItemLevel, Quality = item.Quality, Sockets = item.Sockets, Links = item.Links,
-                Mods = [.. item.Mods, .. u.Mods.Where(m => m.Section == ModSection.Hidden)],
-                Corrupted = u.Corrupted || item.Corrupted, Mirrored = item.Mirrored, Split = item.Split,
-                Synthesised = item.Synthesised, Influences = u.Influences | item.Influences };
+            if (layout.Split(' ').Any(group => group.Contains('A') && group != "A")) throw new InvalidDataException();
+            layout = string.Join(" ", layout.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(group => group != "A"));
         }
+        var spec = new ItemCrafter.Spec(d.Base, d.Rarity, d.ItemLevel, d.Quality, States: d.States,
+            Sockets: layout.Replace('A', 'W'), Mods: d.Mods)
+        {
+            Reflect = d.Reflect, Foulborn = d.Foulborn, Unique = u == null ? null : uniques.ByKey(d.Unique!)!.Name
+        };
+        var item = ItemCrafter.Build(Program.Items, Program.Rolls, uniques.Catalog, JsonSerializer.Serialize(spec),
+            d.ItemLevel, new Random(d.Seed), out var error) ?? throw new InvalidDataException(error);
+        // ItemCrafter's base creation can draw armour defence from Random.Shared on this build.
+        // Reproduce that roll through the native hook using the template seed, including in the delivery queue.
+        if (b.Components.Contains("Armour") && item.DefenceBaseRoll != Item.SpecialDefenceBaseRoll)
+            item = item with { DefenceBaseRoll = ItemCatalog.RollDefence(new Random(d.Seed)) };
+        if (u != null)
+            item = item with { Mods = [.. item.Mods, .. u.Mods.Where(m => m.Section == ModSection.Hidden)] };
+        else if (!ItemCapacity.Fits(Program.Items, Program.Rolls, item)) throw new InvalidDataException("affix_limit");
         string colors = d.Sockets.Replace(" ", "");
-        if (colors.Contains('A')) item = item with { Sockets = item.Sockets.Select((s, i) =>
-            colors[i] == 'A' ? new ItemSocket(SocketColour.Abyss) : s).ToArray() };
+        if (nativeAbyss)
+        {
+            if (colors.Contains('A') && item.Sockets.Count(s => s.Colour == SocketColour.Abyss) != colors.Count(c => c == 'A'))
+                throw new InvalidDataException();
+        }
+        else if (colors.Contains('A'))
+        {
+            if (item.Sockets.Count != colors.Length) throw new InvalidDataException();
+            item = item with { Sockets = item.Sockets.Select((s, i) =>
+                colors[i] == 'A' && s.Colour != SocketColour.Abyss ? new ItemSocket(SocketColour.Abyss) : s).ToArray() };
+        }
         return item;
     }
 
@@ -148,6 +173,8 @@ internal sealed class ItemBuilder(UniqueCatalogBridge uniques, Action<string> lo
         var item = Build(design);
         return new
         {
+            Ok = true, PreviewId = Remember(design, item), item.Foulborn, item.Mirrored,
+            Sockets = item.Sockets.Select(s => s.Colour.ToString()),
             Name = design.Rarity == "unique" ? uniques.ByKey(design.Unique!)?.Name :
                 design.Rarity == "rare" ? Program.Rolls.NameOf(item.NameWords) : "",
             Lines = item.Mods.Where(m => m.Section != ModSection.Hidden).Select(m => new
@@ -159,10 +186,10 @@ internal sealed class ItemBuilder(UniqueCatalogBridge uniques, Action<string> lo
         };
     }
 
-    internal async Task<string> Give(string account, string character, Design design)
+    internal async Task<string> Give(string account, string character, Design design, Guid previewId)
     {
-        Build(design);
-        var ticket = new Delivery(Guid.NewGuid(), account, character, design);
+        var hash = VerifyPreview(previewId, design, consume: true);
+        var ticket = new Delivery(Guid.NewGuid(), account, character, design, PreviewHash: hash);
         lock (gate)
         {
             var library = Read();
@@ -187,7 +214,10 @@ internal sealed class ItemBuilder(UniqueCatalogBridge uniques, Action<string> lo
         var ticket = Read().Pending.FirstOrDefault(t => (id == null || t.Id == id) && Matches(player, t));
         if (ticket is null) return id == null ? "empty" : "queued";
         string receipt = $"bs.item.delivery.{ticket.Id:N}";
-        var item = Build(ticket.Item);
+        Item item;
+        try { item = Build(ticket.Item); }
+        catch (InvalidDataException) { return "queued"; }
+        if (ticket.PreviewHash != null && ticket.PreviewHash != Fingerprint(item)) return "queued";
         PlayerInventories.Stacking? change = null;
         PlayerInventories? inv = null;
         bool delivered = Saves.Atomically(() =>

@@ -159,12 +159,16 @@ internal sealed class BossLootEngine(BalanceStudioState state, Action<string> lo
         bool Give(List<ItemDrops.Drop> drops, BossPool pool, BossRow row, int index = -1)
         {
             if (!Allowed(row) || Create(pool, row) is not { } drop || !roll.AllowsBossReward(drop.Type.Id)) return false;
+            if (state.ItemRulesRuntime?.Active.Anywhere == true)
+                state.DropPipeline.Get(drop.Item, OriginalDrop.Monster).Enter(DropStage.Anywhere);
             if (index < 0) drops.Add(drop);
             else drops[index] = drop;
             if (king && row.ItemId == "The Light of Meaning"
                 && Allowed(new("That Which Was Taken", "unique", "", 1))
                 && Create(pool, new("That Which Was Taken", "unique", "", 1)) is { } paired)
             {
+                if (state.ItemRulesRuntime?.Active.Anywhere == true)
+                    state.DropPipeline.Get(paired.Item, OriginalDrop.Monster).Enter(DropStage.Anywhere);
                 drops.Add(paired);
             }
             return true;

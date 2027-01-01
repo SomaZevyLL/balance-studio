@@ -32,7 +32,7 @@ public sealed record ConfigRevisionRecord
 /// </summary>
 public sealed class RevisionHistoryService
 {
-    const int CurrentSchema = 3;
+    const int CurrentSchema = 4;
     public const int MaxRevisions = 20;
     public static readonly string DefaultHistoryDir = Path.Combine("data", "mods", "balance-studio-history");
 
@@ -60,6 +60,7 @@ public sealed class RevisionHistoryService
         ("dropfeed", BalanceStudioState.DropFeedConfigFilePath),
         ("deathrecap", BalanceStudioState.DeathRecapConfigFilePath),
         ("automation", BalanceStudioState.AutomationFilePath),
+        ("itemRules", BalanceStudioState.ItemRulesFilePath),
         ("faustus", BalanceStudioState.CurrencyExchangeFilePath),
         ("laborb", BalanceStudioState.LabEnchantOrbFilePath),
         ("cadiro", BalanceStudioState.CadiroFatedFilePath),
@@ -283,6 +284,7 @@ public sealed class RevisionHistoryService
         // and the transient opcode observer never modify a saved revision.
         if (snap.EffectiveDeathRecap.Enabled) total++;
         total += snap.EffectiveAutomation.ActiveCount;
+        total += snap.EffectiveItemRules.ActiveCount;
         if (snap.EffectiveCurrencyExchange.Enabled) total++;
         if (snap.EffectiveLabEnchantOrb.Enabled) total++;
         if (snap.EffectiveCadiroFated.CadiroEnabled)
@@ -457,7 +459,8 @@ public sealed class RevisionHistoryService
         if (record.SchemaVersion is < 0 or > CurrentSchema || record.Files is not { Count: > 0 }
             || !ManagedFiles.Any(f => record.Files.ContainsKey(f.Key))
             || (record.SchemaVersion >= 2 && ManagedFiles.Any(f =>
-                (f.Key != "automation" || record.SchemaVersion >= 3) && !record.Files.ContainsKey(f.Key))))
+                (f.Key != "automation" || record.SchemaVersion >= 3) && (f.Key != "itemRules" || record.SchemaVersion >= 4)
+                && !record.Files.ContainsKey(f.Key))))
             throw new InvalidDataException("Invalid or incomplete revision.");
     }
 
@@ -508,8 +511,18 @@ public sealed class RevisionHistoryService
             }
             changes[path] = value;
         }
-        try { CommitFiles(changes, _log, _access); }
-        finally { _state.ReloadAllFromDiskLocked(); }
+        void Commit()
+        {
+            try { CommitFiles(changes, _log, _access); }
+            finally { _state.ReloadAllFromDiskLocked(); }
+        }
+        if (changes.TryGetValue(BalanceStudioState.ItemRulesFilePath, out var rules))
+        {
+            var next = ItemRulesConfig.Normalize(rules == null ? null : JsonSerializer.Deserialize<ItemRulesConfig>(rules, JsonOptions));
+            if (rules != null) changes[BalanceStudioState.ItemRulesFilePath] = JsonSerializer.Serialize(next, JsonOptions);
+            _state.WithItemRules(next, Commit);
+        }
+        else Commit();
     }
 
     static readonly string Journal = Path.Combine("data", "mods", "balance-studio.pending");
