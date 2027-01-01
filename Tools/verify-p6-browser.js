@@ -173,6 +173,29 @@ async function p62cAdmin({ js, until, send, width, height, lang, theme, label })
     await send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor:1, mobile:false});
   }
 
+  // A cosmetic filter can hide .ad-rail while the toggle and grid still work.
+  // Exercise the actual hit targets, including the compact and mobile menus.
+  await visit('combat/guard', '#v1406');
+  assert(await js("!$('studioRail').classList.contains('ad-rail')"), label + ' sidebar class collides with a cosmetic filter');
+  await click('#adNavToggle', false);
+  await need("document.documentElement.dataset.rail==='compact'", 'collapse sidebar');
+  await click('#tabBtnBalance');
+  await need(visible('#pageBalance') + " && location.hash.startsWith('#balance')", 'compact sidebar opens Balance');
+  await click('#adNavToggle', false);
+  await need("document.documentElement.dataset.rail==='full'", 'expand sidebar');
+  await click('#tabBtnCombat');
+  await need(visible('#pageCombat') + " && location.hash.startsWith('#combat')", 'expanded sidebar opens Combat');
+  if (width === 1366) {
+    await send('Emulation.setDeviceMetricsOverride', {width:390, height:844, deviceScaleFactor:1, mobile:false});
+    await need("document.documentElement.dataset.rail==='mobile' && !$('studioRail').getClientRects().length", 'drawer initially hidden');
+    await click('#adNavToggle', false);
+    await click('#tabBtnContent');
+    await need(visible('#pageContent') + " && !$('studioRail').getClientRects().length && !document.querySelector('main').inert",
+      'mobile selection closes the drawer and releases the editor');
+    await send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor:1, mobile:false});
+    await need(visible('#studioRail') + " && document.documentElement.dataset.rail==='full'", 'restore desktop sidebar');
+  }
+
   await visit('content/mirage', '#mirageMinAreaLevel', 'mirageLoaded && mirageData.wishes.length===49');
   await fire('#mirageMinAreaLevel', 77);
   await fire('#mirageSigilWeightBonusPct', 50);
@@ -275,10 +298,6 @@ async function p62dEditor({ js, send, need, fire, click, label, theme }) {
       $('mrWishesBody').rows.length === 49 && !!$('adClean').offsetHeight;
   })()`;
   await need(layout, 'three groups, active breadcrumb and dedicated save area');
-  await click('#adNavToggle', false);
-  await need("document.documentElement.dataset.rail==='compact'", 'collapse sidebar');
-  await click('#adNavToggle', false);
-  await need("document.documentElement.dataset.rail==='full'", 'expand sidebar');
   for (const id of ['parchment',theme]) {
     await click('#bsThemeBtn', false);
     await need("document.querySelectorAll('#bsThemePopover [data-theme-option]').length===8", 'all themes');

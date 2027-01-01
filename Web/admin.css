@@ -27,7 +27,7 @@ html[data-surface="admin"] #studioHeader {
   box-shadow: none;
 }
 #studioHeader [hidden] { display: none; }
-.ad-rail {
+#studioRail {
   position: absolute;
   top: 0;
   right: 100%;
@@ -383,7 +383,7 @@ main :is(.btn, .btn-sm):disabled { border-style: dashed; }
   #studioHeader .bs-chg-popover { right: -140px; }
 }
 @media (max-width: 930px) {
-  #studioHeader .ad-rail { width: min(265px, 88vw); right: auto; left: 0; box-shadow: var(--shadow-pop); }
+  #studioHeader #studioRail { width: min(265px, 88vw); right: auto; left: 0; box-shadow: var(--shadow-pop); }
   #studioHeader .ad-nav-group .tab { height: 38px; font-size: 14px; }
   #adCloseRail { display: inline-flex; margin-left: auto; }
   #adScrim {
