@@ -141,6 +141,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         mod.Lifetime.Own(_v14Engine.Rates);
         _v14Engine.Deposit = new DepositEngine(id);
         mod.Lifetime.Own(_v14Engine.Deposit);
+        _v14Engine.Deposit.StartAffinities(new StashAffinityStore(log: mod.Log), state);
 
         _lootHooks = new LootBalanceHooks(state, lootCatalog, uniqueCatalog, mod.Log, _settingsCoordinator);
         mod.Lifetime.Own(_lootHooks);

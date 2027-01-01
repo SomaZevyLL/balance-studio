@@ -54,7 +54,8 @@ public sealed record StudioSubsystemState(
     [property: System.Text.Json.Serialization.JsonIgnore] bool MercenaryExile = false,
     [property: System.Text.Json.Serialization.JsonIgnore] bool Sentinel = false,
     [property: System.Text.Json.Serialization.JsonIgnore] bool Outfits = false,
-    [property: System.Text.Json.Serialization.JsonIgnore] bool Namesmith = false)
+    [property: System.Text.Json.Serialization.JsonIgnore] bool Namesmith = false,
+    [property: System.Text.Json.Serialization.JsonIgnore] bool StashAffinities = false)
 {
     public static StudioSubsystemState FromSnapshot(BalanceSnapshot snap)
     {
@@ -69,6 +70,7 @@ public sealed record StudioSubsystemState(
         Sentinel: snap.EffectiveSentinel.Enabled,
         Outfits: snap.EffectiveOutfits.Enabled,
         Namesmith: snap.EffectiveNamesmith.Enabled,
+        StashAffinities: snap.StashAffinitiesActive,
         NobleBlood: MercenaryConfig.ReadFromV14(snap.EffectiveV14) is { Enabled: true, RemoveNobleBloodPenalty: true },
         SkipCampaign: snap.SkipCampaign.Enabled,
         Difficulty: snap.Difficulty.AnyActive,
@@ -128,6 +130,7 @@ public sealed record StudioSubsystemState(
         "sentinel" => Sentinel,
         "outfits" => Outfits,
         "namesmith" => Namesmith,
+        "stashAffinities" => StashAffinities,
         "skipCampaign" => SkipCampaign,
         "difficulty" => Difficulty,
         "ladder" => Ladder,
@@ -646,6 +649,14 @@ internal static class ModCompatibilityRegistry
             InactiveRu: "Мод усиливает монстров.", InactiveEn: "This mod empowers monsters.",
             Subsystems: ["sentinel"], PeerMods: []),
         new(
+            ModId: "stashaffinities",
+            Category: "qol", ActiveSeverity: Conflict, InactiveSeverity: Info,
+            ActiveRu: "Правила и приоритеты BS приостановлены, пока загружен stashaffinities.",
+            ActiveEn: "BS rules and tab priorities are paused while stashaffinities is loaded.",
+            InactiveRu: "Оставьте один обработчик распределения предметов по вкладкам.",
+            InactiveEn: "Use one handler for stash tab routing.",
+            Subsystems: ["stashAffinities"], PeerMods: []),
+        new(
             ModId: "namesmith",
             Category: "qol", ActiveSeverity: Conflict, InactiveSeverity: Info,
             ActiveRu: "Переименование и генераторы BS приостановлены, пока загружен namesmith.",
@@ -830,7 +841,7 @@ internal static class ModCompatibilityRegistry
         _ => 2,
     };
 
-    internal static bool AdminOnly(string id) => id.ToLowerInvariant() is "mercenaries326" or "sentinel" or "namesmith";
+    internal static bool AdminOnly(string id) => id.ToLowerInvariant() is "mercenaries326" or "sentinel" or "namesmith" or "stashaffinities";
 
     public static ModCompatibilityReport Evaluate(IEnumerable<string> loadedModIds, StudioSubsystemState subsystems, bool publicOnly = false)
     {

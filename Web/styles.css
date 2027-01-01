@@ -16931,6 +16931,85 @@ dialog#guideModal.bs-guide-dialog::backdrop {
   opacity: 0.65;
 }
 
+/* Private stash rules and read-only route inspector */
+#v1448Card .bs68-root {
+  container: routing / inline-size;
+  margin-block: 18px 24px;
+  overflow-wrap: anywhere;
+}
+#v1448Card .bs68-root h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 auto 0 0;
+  color: var(--text);
+  font-size: 1rem;
+}
+#v1448Card .bs68-root h3 svg { color: var(--accent); }
+#v1448Card .bs68-root :is(p, h4) { margin: 0; line-height: 1.5; }
+#v1448Card .bs68-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-width: 0;
+}
+#v1448Card .bs68-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 14px;
+  margin-top: 12px;
+}
+#v1448Card :is(.bs68-panel, .bs68-rule, .bs68-report, .bs68-verdict) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+}
+#v1448Card :is(.bs68-panel, .bs68-rule) {
+  padding: 16px;
+  border: 1px solid var(--edge);
+  border-radius: var(--r-lg);
+  background: var(--level);
+}
+#v1448Card .bs68-rule {
+  padding: 12px;
+  border-radius: var(--r-md);
+  background: var(--panel);
+}
+#v1448Card .bs68-root label { min-width: 0; max-width: 100%; font-size: .9rem; }
+#v1448Card .bs68-root :is(input, select, textarea) { min-width: 0; max-width: 100%; }
+#v1448Card .bs68-root input[type="number"] { width: 6.5rem; }
+#v1448Card .bs68-root input[type="text"] { width: 13rem; }
+#v1448Card .bs68-root textarea { width: 100%; resize: vertical; }
+#v1448Card .bs68-root button { white-space: normal; justify-self: start; }
+#v1448Card .bs68-list {
+  margin: 0;
+  padding-inline-start: 1.5rem;
+  max-height: min(45vh, 24rem);
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+#v1448Card .bs68-list li { padding: 6px 0; }
+#v1448Card .bs68-list li + li { border-top: 1px solid var(--edge); }
+#v1448Card .bs68-list li::marker { color: var(--accent); font-variant-numeric: tabular-nums; }
+#v1448Card .bs68-list small { display: block; color: var(--muted); margin-top: 3px; }
+#v1448Card .bs68-verdict {
+  gap: 5px;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid var(--field);
+}
+#v1448Card .bs68-result { color: var(--accent); font-size: 1rem; }
+#v1448Card .bs68-match { color: var(--good); }
+#v1448Card .bs68-root :is(.bs68-report, .bs68-list):empty { display: none; }
+@container routing (max-width: 860px) {
+  #v1448Card .bs68-split { grid-template-columns: minmax(0, 1fr); }
+}
+@container routing (max-width: 500px) {
+  #v1448Card :is(.bs68-panel, .bs68-rule) { padding: 10px; }
+}
+
 /* V14-41 Economy Flows separated cards */
 .bsu-flows-section {
   padding: 14px;

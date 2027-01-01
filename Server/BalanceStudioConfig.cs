@@ -230,6 +230,7 @@ public sealed record BalanceSnapshot(
     [property: JsonIgnore] CosmeticOutfitsConfig? Outfits = null,
     [property: JsonIgnore] NamesmithConfig? Namesmith = null)
 {
+    [JsonIgnore] internal bool StashAffinitiesActive { get; init; }
     [JsonIgnore] public SentinelConfig EffectiveSentinel => Sentinel ?? SentinelConfig.Default;
     [JsonIgnore] public CosmeticOutfitsConfig EffectiveOutfits => Outfits ?? CosmeticOutfitsConfig.Default;
     [JsonIgnore] public NamesmithConfig EffectiveNamesmith => Namesmith ?? NamesmithConfig.Default;
@@ -3800,7 +3801,7 @@ public sealed partial class BalanceStudioState
                 [V14FilePath] = V14Config.Serialize(next.EffectiveV14),
             };
             WithItemRules(next.EffectiveItemRules, () => RevisionHistoryService.CommitFiles(files, _log));
-            Volatile.Write(ref _snapshot, next);
+            Volatile.Write(ref _snapshot, next with { StashAffinitiesActive = _snapshot.StashAffinitiesActive });
             Interlocked.Increment(ref _version);
         }
         NotifyChanged(null);
@@ -3836,7 +3837,7 @@ public sealed partial class BalanceStudioState
             LoadFastCampaign(),
             LoadAffliction(),
             LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed(), LoadDeathRecap(), LoadCurrencyExchange(), LoadLabEnchantOrb(), LoadCadiroFated(), SnapshotV14(LoadV14()), LoadMirageRestored(), LoadAutomation(), LoadItemRules(), LoadTargeted(), LoadSentinel(), LoadOutfits(), LoadNamesmith());
-        Volatile.Write(ref _snapshot, next);
+        Volatile.Write(ref _snapshot, next with { StashAffinitiesActive = _snapshot.StashAffinitiesActive });
         Interlocked.Increment(ref _version);
     }
 

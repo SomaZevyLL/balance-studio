@@ -10,6 +10,7 @@ const v14Deposit = (() => {
 
   function clear() {
     generation++;
+    if (typeof v14StashAffinities !== 'undefined') v14StashAffinities.clear();
     sent = busy = false;
     errorMsg = '';
     draft = accepted = null;
@@ -43,12 +44,17 @@ const v14Deposit = (() => {
     if (seq !== generation) return;
     busy = false;
     if (response.ok) {
-      if (path === 'deposit/request') {
+      if (path === 'deposit/unbind') {
+        clear();
+      } else if (path === 'deposit/request') {
+        if (typeof v14StashAffinities !== 'undefined') v14StashAffinities.clear();
+        draft = accepted = null;
         sent = true;
       } else {
         sent = false;
         accepted = response.data;
         draft = structuredClone(accepted);
+        if (path === 'deposit' && typeof v14StashAffinities !== 'undefined') v14StashAffinities.invalidate();
         if (path === 'deposit' && typeof toast === 'function') {
           toast(tr('Приоритеты вкладок сохранены.', 'Tab priorities saved.'), 'ok');
         }
@@ -109,7 +115,7 @@ const v14Deposit = (() => {
     const btnEl = document.getElementById('v1448Btn');
     if (btnEl) btnEl.textContent = tr('Приоритет вкладок', 'Tab priority');
     const titleEl = document.getElementById('v1448Title');
-    if (titleEl) titleEl.textContent = tr('Приоритет вкладок при Ctrl+Click', 'Ctrl+Click tab priority');
+    if (titleEl) titleEl.textContent = tr('Личный тайник и маршруты предметов', 'Personal stash and item routing');
 
     const form = node('fieldset');
     form.disabled = busy;
@@ -128,7 +134,8 @@ const v14Deposit = (() => {
     const moreLbl = node('strong', tr('Личный тайник · до выхода', 'Personal stash · until logout'), 'v1448More');
     sessionBar.append(tools(moreLbl, sessionPill));
     if (isBound) {
-      sessionBar.append(button(tr('Сбросить привязку', 'Unbind session'), () => { clear(); localize(); }));
+      sessionBar.append(button(tr('Сбросить привязку', 'Unbind session'), () =>
+        send('deposit/unbind', { binding: draft.binding })));
     }
     form.append(sessionBar);
 
@@ -229,7 +236,14 @@ const v14Deposit = (() => {
       return;
     }
 
-    form.append(orderCard);
+    if (draft.binding && typeof v14StashAffinities !== 'undefined') {
+      v14StashAffinities.mount(form, draft.binding, () => {
+        clear();
+        errorMsg = tr('Подтвердите владельца заново.', 'Verify the owner again.');
+        localize();
+      });
+    }
+    form.append(node('h3', tr('Приоритет вкладок при Ctrl+Click', 'Ctrl+Click tab priority')), orderCard);
     const types = [...new Set((draft.eligible || []).flatMap(t => t.affinities || []))].sort((a, b) => a - b);
     if (!types.length) {
       form.append(statePanel('empty', tr('Нет доступных назначений', 'No eligible affinities')));

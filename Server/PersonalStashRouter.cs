@@ -23,15 +23,14 @@ internal static class PersonalStashRouter
             || s.StartsWith("~exact", StringComparison.OrdinalIgnoreCase);
     }
 
+    internal static string? Rejection(int index, bool shown, bool isPublic, byte? type, string? name = null) =>
+        index is < 0 or >= ushort.MaxValue || type is not byte t ? "stale" :
+        !shown ? "hidden" : t == StashRules.Folder ? "folder" : t == StashRules.Trade ? "trade" :
+        isPublic ? "public" : IsPricedTabName(name) ? "priced" :
+        !AccountStash.Types.ContainsKey(t) ? "unsupported" : null;
+
     internal static bool IsEligibleTab(int index, bool shown, bool isPublic, byte? type, string? name = null) =>
-        index is >= 0 and < ushort.MaxValue
-        && shown
-        && !isPublic
-        && !IsPricedTabName(name)
-        && type is byte t
-        && t != StashRules.Folder
-        && t != StashRules.Trade
-        && AccountStash.Types.ContainsKey(t);
+        Rejection(index, shown, isPublic, type, name) == null;
 
     internal static bool IsEligibleTab(AccountStash stash, int index)
     {
@@ -88,6 +87,11 @@ internal static class PersonalStashRouter
         if (dest < 0) return -1;
         dest = stash.MapDestination(dest, item, shapeOf);
         if (dest < 0 || dest >= stash.Count) return -1;
+        // A collection page is deliberately not a shown tab. Only accept
+        // a page resolved by the core for this exact, eligible parent.
+        if (dest != logicalTab && (stash.UniqueParent(dest) != logicalTab || stash.PageKeyOf(dest) == 0
+            || stash.TabType(dest) != stash.TabType(logicalTab) || stash.IsPublic(dest)
+            || IsPricedTabName(stash.NameOf(dest)))) return -1;
         if (!stash.Holds(dest, item)) return -1;
         return dest;
     }

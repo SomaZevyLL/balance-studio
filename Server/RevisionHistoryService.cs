@@ -295,6 +295,8 @@ public sealed class RevisionHistoryService
         if (snap.EffectiveSentinel.Enabled) total++;
         if (snap.EffectiveOutfits.Enabled) total++;
         if (snap.EffectiveNamesmith.Enabled) total++;
+        // Count the feature, never snapshot account/league books into global revisions.
+        if (snap.StashAffinitiesActive) total++;
         // Mercenary exile belongs to the existing v14 section, counted once by CountActiveSections.
         if (snap.EffectiveCurrencyExchange.Enabled) total++;
         if (snap.EffectiveLabEnchantOrb.Enabled) total++;

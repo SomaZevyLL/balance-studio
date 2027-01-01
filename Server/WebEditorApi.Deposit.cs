@@ -11,12 +11,36 @@ public sealed partial class WebEditorServer
         if (path == "/api/v14/deposit/request")
         {
             Exact(body, "token");
-            return await deposit.Request(session, inspector.Resolve(session, TextField(body,"token"))).ConfigureAwait(false);
+            return await deposit.Request(session, inspector.Resolve(session, TextField(body,"token")));
         }
         if (path == "/api/v14/deposit/confirm")
         {
             Exact(body, "code");
             return deposit.Confirm(session, TextField(body,"code"));
+        }
+        if (path == "/api/v14/deposit/unbind")
+        {
+            Exact(body, "binding");
+            return deposit.Unbind(session, TextField(body, "binding"));
+        }
+        if (path == "/api/v14/deposit/rules")
+        {
+            if (body.ValueKind == JsonValueKind.Undefined) return deposit.ReadRules(session);
+            Exact(body, "binding", "book");
+            var book = body.GetProperty("book").Deserialize<StashAffinityStore.Book>(StashAffinityStore.Strict)
+                ?? throw new StudioOperationError(400);
+            return deposit.WriteRules(session, TextField(body, "binding"), book.Version, book);
+        }
+        if (path == "/api/v14/deposit/rules/delete")
+        {
+            Exact(body, "binding", "version");
+            return deposit.WriteRules(session, TextField(body, "binding"), body.GetProperty("version").GetInt64(), null);
+        }
+        if (path == "/api/v14/deposit/explain")
+        {
+            Exact(body, "binding", "version", "id");
+            return deposit.Explain(session, TextField(body, "binding"), body.GetProperty("version").GetInt64(),
+                body.GetProperty("id").GetUInt32());
         }
         if (body.ValueKind == JsonValueKind.Undefined) return deposit.ReadOrSet(session);
         Exact(body, "version", "enabled", "priorities");

@@ -874,6 +874,8 @@ public sealed partial class WebEditorServer : IDisposable
                 return;
 
             // Everything else under /api/* requires admin authorization
+            if (path.StartsWith("/api/v14/deposit/", StringComparison.Ordinal))
+                ctx.Response.Headers["Cache-Control"] = "no-store";
             var (authorized, isLocal, externalNoPass) = CheckAuthorization(ctx);
             if (!authorized)
             {

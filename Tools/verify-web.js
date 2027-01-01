@@ -6912,13 +6912,17 @@ async function runV14FrameworkVmTests() {
       'V14-39/41/42 RU->EN emits 0 Cyrillic, preserves all 3 unsaved drafts, and never calls bsView(..., true)');
 
     // Wave 3-3: separate private reads/operations. No balance drafts or guest imports.
-    const privateFiles = ['inspect','trade','rates','deposit'];
+    const privateFiles = ['inspect','trade','rates','stash-affinities','deposit'];
     for (const slug of privateFiles) {
       const file = 'v14-' + slug + '.js', src = scripts.get('js/' + file);
       check(src && !/\b(?:innerHTML|outerHTML|insertAdjacentHTML|localStorage|sessionStorage|bsView|fetch)\b/.test(src)
         && !guestHtmlSrc.includes(file) && !portal.includes('/api/v14/' + slug), 'Private DOM and transport ' + slug);
     }
     const qol = html.split('id="panelQol"')[1].split('id="panelCampaign"')[0];
+    const stashPrivate = scripts.get('js/v14-stash-affinities.js');
+    check(!/#[0-9a-f]{3,8}\b/i.test(stashPrivate + read('styles.css').split('/* Private stash rules')[1].split('/* V14-41')[0])
+      && stashPrivate.includes('window.bsSprites.frame') && stashPrivate.includes("request('explain'")
+      && !guestHtmlSrc.includes('stash-affinities'), 'P6.8 private routing, local sprites and theme tokens');
     check(qol.includes('id="v1448Card"') && qol.includes('id="v1448Title"') &&
       qol.split('id="qolQuickAnchors"')[1].split('</div>')[0].includes('id="btnJumpQolDeposit"') &&
       scripts.get('js/app.js').includes("return 'campaign/deposit'") && (html.match(/id="bsUnsavedBar"/g)||[]).length === 1,

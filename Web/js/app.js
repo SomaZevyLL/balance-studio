@@ -3089,6 +3089,7 @@ function switchTab(tab, requestedView, opts = {}) {
     window.v14Recombinator.setMode(recombinatorActive);
   }
   if (typeof v14Deposit !== 'undefined') {
+    if (v14Deposit.route && view === 'qol' && !opts.depositRoute) v14Deposit.leave();
     v14Deposit.route = view === 'qol' && !!opts.depositRoute;
     if (view !== 'qol') v14Deposit.leave();
   }

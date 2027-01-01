@@ -1159,6 +1159,102 @@ async function checkAnalysisViews({ js, until, shot, label, lang, width }) {
   }
 }
 
+async function checkStash({ js, until, send, shot, issues }) {
+  const selector = key => 'document.querySelector(\'[data-stash="' + key + '"]\')';
+  const click = key => js(selector(key) + '.click()');
+  const need = async (expr, step) => {
+    if (!await until(expr, 15000)) {
+      const state = await js("({hash:location.hash,view:document.querySelector('#v1448Card')?.innerText.slice(0,440)})");
+      throw Error(step + ' ' + JSON.stringify(state) + ' ' + issues.slice(0, 3));
+    }
+  };
+  let first = true, tested = 0;
+  for (const [width, height] of [[1366, 768], [1920, 1080]]) {
+    for (const locale of ['en', 'ru']) {
+      const tag = width + 'x' + height + '-' + locale;
+      await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+      const init = await send('Page.addScriptToEvaluateOnNewDocument', { source:
+        "localStorage.setItem('bs_lang'," + JSON.stringify(locale) + ");localStorage.setItem('bs_theme_fx','off');" +
+        "localStorage.setItem('bs_admin_tab','balance');localStorage.setItem('bs_admin_rail','full');" +
+        "new MutationObserver(()=>{}).observe(document,{subtree:true,attributes:true,childList:true});" +
+        "window.p68Flash=0;function frames(){const p=document.querySelector('#pageBalance');" +
+        "if(p&&p.offsetWidth&&getComputedStyle(p).visibility==='visible')p68Flash++;requestAnimationFrame(frames)}requestAnimationFrame(frames);" });
+      await send('Page.navigate', { url: 'http://localhost:' + admin + '/?p68=' + tag + '#qol/deposit' });
+      await need("location.search==='?p68=" + tag + "'&&document.readyState==='complete'&&document.querySelector('#v1448Title')?.offsetWidth", tag);
+      if (first) {
+        await js("document.querySelector('#v1448Body .v14-tools button')?.click()");
+        await need("document.querySelector('#v1448Body select')?.options.length>1", 'owners');
+        await js("const e=document.querySelector('#v1448Body select');e.value='0';e.onchange();");
+        await js("Array.from(document.querySelectorAll('#v1448Body button')).find(b=>b.textContent==='Request code').click()");
+        await need("document.querySelector('#v1448Confirm')", 'request');
+        const pin = fs.readFileSync('p68-fixture-pin', 'utf8');
+        assert(/^\d{6}$/.test(pin));
+        await js("document.querySelector('#v1448Body input[type=password]').value=" + JSON.stringify(pin)
+          + ";document.querySelector('#v1448Confirm').click()");
+        await need(selector('add-rule'), 'confirm');
+        await click('enabled');
+        await click('add-rule');
+        await click('rule-on');
+        await js("const t=" + selector('target') + ";t.value='0';t.onchange()");
+        await click('save');
+        await need(selector('preview') + "?.matches(':enabled')&&document.querySelector('.bs68-root .badge')?.innerText.includes('1')", 'save rule');
+        first = false;
+      } else {
+        await js("document.querySelectorAll('#v1448Body .v14-tools button')[1].click()");
+        await need(selector('preview') + "?.matches(':enabled')", 'load binding');
+      }
+      await click('preview');
+      await need("document.querySelector('.bs68-result')?.innerText.includes('#0')", 'explain route');
+      assert(await js("document.querySelector('.bs68-verdict .bs68-match')!=null"), tag + ' rule verdict');
+      await need("document.querySelector('.bs68-panel .bs-sprite img')?.naturalWidth>0", 'real item icon');
+      for (const rail of ['full', 'compact']) {
+        if (rail === 'compact') await js("document.querySelector('#adNavToggle').click()");
+        for (const theme of ['obsidian','slate','parchment','default','atlas','vaal','faridun','newyear-2027']) {
+          const label = tag + '-' + rail + '-' + theme;
+          await js("bsTheme.setTheme(" + JSON.stringify(theme) + ",false);document.querySelector('.bs68-root').scrollIntoView({block:'start'})");
+          await js('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))');
+          const view = await js(`(()=>{
+            const root=document.documentElement, panel=document.querySelector('.bs68-root');
+            const controls=[...panel.querySelectorAll('input,button,textarea,select')];
+            return {width:innerWidth, height:innerHeight, theme:root.dataset.theme, rail:root.dataset.rail, lang:root.lang,
+              flash:p68Flash, hash:location.hash, ru:/[\u0400-\u04ff]/.test(panel.innerText),
+              wide:[...panel.querySelectorAll('.bs68-rule,.bs68-row,.bs68-panel,.bs68-split')].filter(x=>x.scrollWidth>x.clientWidth+2).map(x=>x.className),
+              clipped:controls.filter(x=>{const r=x.getBoundingClientRect();return r.left<0||r.right>innerWidth+1||!r.width;}).map(x=>x.dataset.stash||x.tagName),
+              dup:[...document.querySelectorAll('[id]')].filter(x=>document.getElementById(x.id)!==x).length};
+          })()`);
+          assert(view.width === width && view.height === height && view.theme === theme && view.rail === rail
+            && view.lang === locale && view.hash === '#qol/deposit' && !view.dup && !view.flash && view.ru === (locale === 'ru')
+            && !view.wide.length && !view.clipped.length, label + ' ' + JSON.stringify(view));
+          if (rail === 'full' && ['obsidian','parchment'].includes(theme)) await shot('p68-' + label);
+          tested++;
+        }
+      }
+      await js("document.querySelector('#adNavToggle').click()");
+      await js("document.querySelector('#langBtn').click()");
+      await need("document.querySelector('.bs68-result')?.innerText.includes(" +
+        JSON.stringify(locale === 'en' ? 'Физическая вкладка' : 'Physical tab') + ")", 'live language change');
+      await js("document.querySelector('#langBtn').click()");
+      await js("const sel=" + selector('item') + ";sel.selectedIndex=1;sel.onchange()");
+      await click('preview');
+      await need("document.querySelector('.bs68-result')?.innerText.includes('Keep')", 'Keep explanation');
+      await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: init.identifier });
+      assert.equal(issues.length, 0, [...new Set(issues)].slice(0, 20).join('\n'));
+    }
+  }
+  await send('Page.reload', {ignoreCache:true});
+  await need("document.readyState==='complete'&&document.querySelector('#v1448Title')?.offsetWidth&&!document.querySelector('.bs68-root')", 'reload');
+  await js("document.querySelectorAll('#v1448Body .v14-tools button')[1].click()");
+  await need(selector('delete') + "?.matches(':enabled')", 'rebind after reload');
+  await click('delete');
+  await need("document.querySelector('#bsConfirmOk')?.offsetWidth", 'confirm delete');
+  await js("document.querySelector('#bsConfirmOk').click()");
+  await need("!document.querySelector('.bs68-rule')&&" + selector('enabled') + "?.checked===false", 'deleted');
+  await js("location.hash='#qol/limits'");
+  await need("document.querySelector('#v1421Title')?.offsetWidth", 'neighbour');
+  assert(await js("!document.querySelector('.bs68-root')"), 'release private view');
+  console.log('[OK] P6.8 Headless Chrome ' + tested + ' stash views, 8 themes, RU/EN, full/compact, 1366x768/1920x1080. No console, HTTP or external request errors.');
+}
+
 async function main() {
   let ownerPin = process.argv[4] === '--outfits' && process.env.BS_OUTFIT_PIN;
   delete process.env.BS_OUTFIT_PIN;
@@ -1199,7 +1295,7 @@ async function main() {
         const origin = new URL(params.request.url).origin;
         if (!origins.has(origin)) issues.push(current + ' request outside the test servers: ' + origin);
       } else if (method === 'Network.responseReceived' && (params.response.status >= 500 ||
-          (/ P6\.[679]/.test(current) && params.response.status >= 400) ||
+        (/ P6\.[6789]/.test(current) && params.response.status >= 400) ||
           (current.endsWith(' P6.5') && params.response.status >= 400 && /\/api\/(admin\/item-rules|builder|crafting|v14\/currency)\b/.test(params.response.url)))) {
         issues.push(current + ' HTTP ' + params.response.status + ' ' + new URL(params.response.url).pathname);
       }
@@ -1229,6 +1325,12 @@ async function main() {
       return false;
     };
     const q = JSON.stringify;
+    if (process.argv[4] === '--stash') {
+      current = 'owner P6.8';
+      await checkStash({ js, until, send, shot, issues });
+      assert.equal(issues.length, 0, [...new Set(issues)].slice(0, 20).join('\n'));
+      return;
+    }
     const configs = [];
     if (process.argv[4] === '--outfits') {
       assert(ownerPin, 'Missing isolated owner session');

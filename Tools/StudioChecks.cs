@@ -14700,7 +14700,7 @@ internal static class StudioChecks
             using var oversized = await live.PostAsync(adminUrl + "auth/login", new ByteArrayContent(new byte[8388609]));
             Check((int)oversized.StatusCode == 413, "Admin JSON byte ceiling");
             Console.WriteLine("[OK] Both production listeners, byte ceiling, public calculation and guest write rejection.");
-            async Task ChromeP6(string? pin = null)
+            async Task ChromeP6(string? pin = null, bool stash = false)
             {
                 var info = new System.Diagnostics.ProcessStartInfo("node")
                 {
@@ -14712,6 +14712,7 @@ internal static class StudioChecks
                     StandardOutputEncoding = System.Text.Encoding.UTF8,
                     StandardErrorEncoding = System.Text.Encoding.UTF8
                 };
+                if (stash) info.ArgumentList.Add("--stash");
                 if (pin != null)
                 {
                     info.ArgumentList.Add("--outfits");
@@ -14725,6 +14726,7 @@ internal static class StudioChecks
                 Console.Write(await browserError);
                 Check(chromeChecks.ExitCode == 0, "P6 Chrome verification on temporary production listeners");
             }
+            await P68HttpChecks(qolV14, qolState, adminUrl, guestUrl, () => ChromeP6(stash: true));
             if (p6Browser || Environment.GetEnvironmentVariable("BS_P69_BROWSER") == "1")
             {
                 var original = qolState.Current.EffectiveOutfits;
@@ -34039,13 +34041,14 @@ internal static class StudioChecks
         try
         {
             Directory.CreateDirectory(root);
-            foreach (string path in new[] { "trade","inspect","inspect/targets","rates","rates/preview","rates/publish","deposit","deposit/request","deposit/confirm" })
+            foreach (string path in new[] { "trade","inspect","inspect/targets","rates","rates/preview","rates/publish",
+                "deposit","deposit/request","deposit/confirm","deposit/rules","deposit/rules/delete","deposit/explain","deposit/unbind" })
             {
                 using var get = await http.GetAsync(guest+"/api/v14/"+path);
                 using var post = await http.PostAsync(guest+"/api/v14/"+path,new StringContent("{}"));
                 Check((int)get.StatusCode==403 && (int)post.StatusCode==403, $"V14 private GET/POST 403 {mode} {path}");
             }
-            foreach (string slug in new[] {"inspect","trade","rates","deposit"})
+            foreach (string slug in new[] {"inspect","trade","rates","deposit","stash-affinities"})
             {
                 using var denied = await http.GetAsync(guest+"/js/v14-"+slug+".js");
                 Check((int)denied.StatusCode==403, $"V14 private JS denied {mode} {slug}");
@@ -35060,6 +35063,274 @@ internal static class StudioChecks
         _ = sentPackets;
     }
 
+    static async Task P68HttpChecks(V14Engine v14, BalanceStudioState state, string admin, string guest, Func<Task> chrome)
+    {
+        var previousInspect = v14.Inspect;
+        var previousDeposit = v14.Deposit;
+        const string account = "P68Owner";
+        var target = new InspectEngine.Target(account, "Standard", account);
+        var player = new Player(new AreaLayout(1, "1_1_1", 50, 50, 1, 1, (_, _) => true, []), 3, 3)
+        {
+            Instance = new(), StashOpen = true, PlayerLife = 100,
+            LeagueModule = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+                new HashSet<string> { "studio-check-p68" })
+        };
+        player.Connection.PlayerSent = true;
+        player.Character.Name = "P68Hero";
+        player.Character.Account = account;
+        player.Character.League = "Standard";
+        player.Character.Id = Guid.NewGuid();
+        CharacterSaves.Write(player.Character.Name, new CharacterSaves.Save([]));
+        var stash = Game.PersonalStashOf(player);
+        stash.Rename(0, "P68 Private Grid");
+        stash.SetAffinities(1, [(3, true)]);
+        var items = Game.ItemsOf(player);
+        var slot = items.Add(0, 0, 0, ItemCatalog.Create(Program.Items.All.First(t => t.Name == "Chaos Orb")));
+        items.Add(0, 1, 0, ItemCatalog.Create(Program.Items.All.First(t => t.Name == "Portal Scroll")));
+        var saved = JsonSerializer.Serialize(Saves.LoadStash(account));
+        using var inspect = new InspectEngine(source: () => [target]);
+        string code = "";
+        using var deposit = new DepositEngine("studio-check-p68", _ => player, (_, pin) =>
+        {
+            code = pin;
+            return Task.CompletedTask;
+        });
+        deposit.StartAffinities(new("data/p68-http"), state);
+        using var http = new HttpClient(new HttpClientHandler { UseProxy = false });
+        var opts = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        async Task<JsonElement> Call(string path, int status = 200, object? body = null)
+        {
+            string url = admin + "v14/" + path;
+            using var response = body == null ? await http.GetAsync(url)
+                : await http.PostAsync(url, new StringContent(JsonSerializer.Serialize(body, opts), System.Text.Encoding.UTF8, "application/json"));
+            Check((int)response.StatusCode == status && response.Headers.CacheControl?.NoStore == true,
+                $"P6.8 private {path} expected {status}, got {(int)response.StatusCode}");
+            return JsonSerializer.Deserialize<JsonElement>(await response.Content.ReadAsStringAsync());
+        }
+        try
+        {
+            v14.Inspect = inspect;
+            v14.Deposit = deposit;
+            await Call("deposit/rules", 403);
+            var token = (await Call("inspect/targets")).GetProperty("rows")[0].GetProperty("token").GetString();
+            await Call("deposit/request", 200, new { token });
+            await Call("deposit/confirm", 200, new { code });
+            var data = await Call("deposit/rules");
+            string binding = data.GetProperty("binding").GetString()!;
+            var book = StashAffinityStore.Book.Empty with
+            {
+                Enabled = true, Keep = ["P68 private Keep", "Portal Scroll", "Scroll of Wisdom"],
+                Rules = [new("rule", "P68 private rule", 1, true, [new("baseType", "Chaos Orb", null, null, false)],
+                    [new(0, stash.NameOf(0), stash.TabType(0)!.Value)])]
+            };
+            await Call("deposit/rules", 400, new { binding, book, account });
+            await Call("deposit/rules", 403, new { binding = "wrong", book });
+            await Call("deposit/rules", 200, new { binding, book });
+            await Call("deposit/rules", 409, new { binding, book });
+            await Call("deposit/rules/delete", 409, new { binding, version = 0 });
+            var report = await Call("deposit/explain", 200, new { binding, version = 1, id = slot.Id });
+            Check(report.GetProperty("physical").GetInt32() == 0 && !report.GetProperty("spaceGuaranteed").GetBoolean(),
+                "P6.8a bound owner HTTP report");
+            foreach (string path in new[] { "core-status/mods", "core-status/overview", "portal/summary",
+                "portal/patchnotes", "portal/v14/rules", "filter/version", "filter/catalog" })
+            {
+                using var response = await http.GetAsync(guest + path);
+                string json = await response.Content.ReadAsStringAsync();
+                Check(response.IsSuccessStatusCode && !json.Contains("P68 private", StringComparison.OrdinalIgnoreCase)
+                    && !json.Contains("stashAffinities", StringComparison.OrdinalIgnoreCase)
+                    && !json.Contains(binding) && !json.Contains("P68Owner"), "P6.8 guest projection " + path);
+            }
+            await Call("deposit/rules/delete", 200, new { binding, version = 1 });
+            await Call("deposit/unbind", 200, new { binding });
+            await Call("deposit/rules", 403);
+            if (Environment.GetEnvironmentVariable("BS_P68_BROWSER") == "1")
+            {
+                // Use a fresh test service to avoid reusing the HTTP challenge throttle.
+                using var ui = new DepositEngine("studio-check-p68-ui", _ => player, (_, pin) =>
+                {
+                    File.WriteAllText("p68-fixture-pin", pin);
+                    return Task.CompletedTask;
+                });
+                ui.StartAffinities(new("data/p68-browser"), state);
+                v14.Deposit = ui;
+                await chrome();
+            }
+            Check(JsonSerializer.Serialize(Saves.LoadStash(account)) == saved && items.Items(0).Count == 2,
+                "P6.8a HTTP and browser leave stash and inventory intact");
+            Console.WriteLine("[OK] P6.8 private owner HTTP, no-store and guest isolation.");
+        }
+        finally
+        {
+            File.Delete("p68-fixture-pin");
+            v14.Inspect = previousInspect;
+            v14.Deposit = previousDeposit;
+            state.StashAffinitiesChanged(false);
+        }
+    }
+
+    static async Task P68AffinityChecks(Player player, Player collection, Item map, Item unique)
+    {
+        const string hook = "studio-checks.p32-autodeposit";
+        int before = _count;
+        player.Connection.PlayerSent = true;
+        player.StashOpen = true;
+        string key = PersonalStashRouter.PlayerStashKey(player);
+        var target = new InspectEngine.Target(player.Character.Account!, player.Character.League!, key);
+        var account = StashAffinityStore.Owner.Of(player);
+        var store = new StashAffinityStore("data/p68-rules");
+        var defaults = StashAffinityStore.Book.Empty;
+        var state = new BalanceStudioState(_ => { });
+        var baseline = state.Current;
+        Check(!defaults.Enabled && !store.Active && defaults.Keep.SequenceEqual(["Portal Scroll", "Scroll of Wisdom"])
+            && !Directory.Exists("data/p68-rules"), "P6.8a neutral defaults, zero writes on load");
+        Check(store.FileFor(new("../a", "b_c")) != store.FileFor(new("../a_b", "c"))
+            && Path.GetFileName(store.FileFor(new("../a", "b_c"))).Length == 69, "P6.8a safe owner keys");
+        var catalog = Game.ItemsFor(player);
+        var chaos = ItemCatalog.Create(catalog.All.First(b => b.Name == "Chaos Orb"));
+        var stash = Game.PersonalStashOf(player);
+        stash.SetAffinities(0, [(3, true)]);
+        stash.SetAffinities(1, [(3, true)]);
+        stash.Rename(2, "QA Grid");
+        var items = Game.ItemsOf(player);
+        var slot = items.Add(0, 0, 0, chaos);
+        var originalInventory = items.Items(0);
+        var session = new InspectEngine.Session("qa", () => true);
+        string pin = "";
+        using var engine = new DepositEngine(hook, _ => player, (_, code) => { pin = code; return Task.CompletedTask; });
+        engine.StartAffinities(store, state);
+        Check(engine.ChooseTabs(player, stash, chaos) == null, "P6.8a neutral click");
+        await engine.Request(session, target);
+        var opts = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var linked = JsonSerializer.SerializeToElement(engine.Confirm(session, pin), opts);
+        string token = linked.GetProperty("binding").GetString()!;
+        static bool Denied(Action work, int status)
+        {
+            try { work(); return false; }
+            catch (StudioOperationError e) { return e.Status == status; }
+        }
+        StashAffinityRules.Target Tab(int i) => new(i, stash.NameOf(i), stash.TabType(i)!.Value);
+        var baseRule = new StashAffinityRules.Rule("b", "QA secret rule", 2, true,
+            [new("baseType", "Chaos Orb", null, null, false)], [Tab(1), Tab(0)]);
+        var book = defaults with { Enabled = true, Rules = [baseRule, baseRule with
+            { Id = "a", Priority = 1, Tabs = [Tab(2), Tab(1)] }] };
+        Check(Denied(() => engine.WriteRules(session, "other", 0, book), 403)
+            && Denied(() => engine.ReadRules(new("other", () => true)), 403), "P6.8a foreign binding");
+        Check(Denied(() => engine.WriteRules(session, token, 0, book with { Rules = [baseRule, baseRule] }), 422)
+            && Denied(() => engine.WriteRules(session, token, 0, book with { Rules = [baseRule with
+                { Tabs = [new(9999, "missing", 0)] }] }), 409), "P6.8a duplicate IDs and unavailable tabs");
+        var initial = JsonSerializer.Serialize(Saves.LoadStash(key));
+        int writes = 0;
+        Saves.FailWrite = _ => { writes++; return false; };
+        try
+        {
+            engine.WriteRules(session, token, 0, book);
+            Check(store.Read(account) is { Schema: 1, Version: 1, Rules: [{ Id: "a" }, { Id: "b" }] }
+                && store.Read(account with { Account = "other" }) == defaults
+                && store.Read(account with { League = "Hardcore" }) == defaults, "P6.8a schema, ordering and account/league isolation");
+            Check(Denied(() => engine.WriteRules(session, token, 0, book), 409)
+                && Denied(() => engine.WriteRules(session, token, 0, null), 409), "P6.8a save and delete compare versions");
+            var plan = engine.Route(player, stash, chaos, new(), true);
+            Check(plan.Choices.Take(3).Select(t => t.Tab).SequenceEqual([2, 1, 0])
+                && plan.Choices.Select(t => t.Tab).Distinct().Count() == plan.Choices.Count
+                && plan.Steps.Any(s => s.Reason == "duplicate") && plan.Rules.All(v => v.Status == "match"),
+                "P6.8a dry run allows ordinary targets, deduplicates and explains");
+            Check(engine.ChooseTabs(player, stash, chaos)?.SequenceEqual([(1, (byte)3), (0, (byte)3)]) == true,
+                "P6.8a hook only returns compatible real masks");
+            var report = JsonSerializer.SerializeToElement(engine.Explain(session, token, 1, slot.Id), opts);
+            Check(report.GetProperty("physical").GetInt32() == 2 && !report.GetProperty("spaceGuaranteed").GetBoolean(),
+                "P6.8a inspector physical tab, no space promise");
+            var budget = new StashRouteBudget(3);
+            Check(engine.Route(player, stash, chaos, budget, true) is { Stop: "budget", Choices.Count: 0 }
+                && !budget.Spend(), "P6.8a whole request runs out of shared budget");
+            Check(RevisionHistoryService.CountActiveEdits(state.Current) == RevisionHistoryService.CountActiveEdits(baseline) + 1
+                && StudioSubsystemState.FromSnapshot(state.Current).IsActive("stashAffinities"), "P6.8a private feature activity only");
+            foreach (bool ru in new[] { true, false })
+            {
+                string notes = JsonSerializer.Serialize(new PatchNotes(ru, "Private", 1, "").BuildAdminChanges(state.Current, new()));
+                Check(notes.Contains("v1448Title") && !notes.Contains("QA secret") && !notes.Contains("QA Grid")
+                    && (ru || !System.Text.RegularExpressions.Regex.IsMatch(notes, @"\\u04[\da-fA-F]{2}")), "P6.8a admin notes RU/EN");
+            }
+            GameEvents.RunModLoaded("stashaffinities", ".", 0);
+            Check(engine.Conflict && engine.ChooseTabs(player, stash, chaos) == null
+                && engine.Route(player, stash, chaos, new(), false).Stop == "conflict", "P6.8a donor conflict");
+            GameEvents.RunModUnloaded("stashaffinities", 0);
+            var reload = new StashAffinityStore("data/p68-rules");
+            engine.StartAffinities(reload, state);
+            Check(!engine.Conflict && reload.Read(account).Version == 1 &&
+                GameEvents.DepositTabsFor(player, stash, chaos).Select(t => t.Tab).SequenceEqual([1, 0]), "P6.8a single hook after reload");
+            engine.WriteRules(session, token, 1, book with { Keep = ["Chaos Orb"] });
+            Check(engine.ChooseTabs(player, stash, chaos)?.Count == 2 &&
+                engine.Route(player, stash, chaos, new(), true) is { Stop: "keep", Choices.Count: 0 }, "P6.8a Keep never changes manual click");
+            engine.WriteRules(session, token, 2, null);
+            Check(reload.Read(account) is { Version: 3, Enabled: false, Rules.Length: 0 } && !state.Current.StashAffinitiesActive
+                && Denied(() => engine.WriteRules(session, token, 0, book), 409)
+                && Denied(() => store.Write(account, 1, book), 409)
+                && engine.ChooseTabs(player, stash, chaos) == null, "P6.8a tombstone rejects stale writes across reload");
+            engine.Dispose();
+            engine.Dispose();
+            Check(writes == 0 && initial == JsonSerializer.Serialize(Saves.LoadStash(key)) && items.Items(0).SequenceEqual(originalInventory)
+                && !Directory.EnumerateFiles("data/p68-rules", "*.tmp.*").Any(), "P6.8a zero save writes and transfers");
+        }
+        finally { Saves.FailWrite = null; GameEvents.RunModUnloaded("stashaffinities", 0); }
+
+        var armor = catalog.All.First(t => t.Supported && t.Class == "Body Armour" && !t.Unmodifiable && t.ModDomain == 1);
+        var rolls = Game.RollsFor(player);
+        var mod = rolls.Pool(armor, 100).First(e => e.Weight > 0 && e.Mod is { Families.Count: > 0, Stats.Count: 1 }
+            && !e.Mod.EssenceOnly && e.Mod.GenerationType is ItemRolls.Prefix or ItemRolls.Suffix).Mod;
+        var rare = ItemCatalog.Create(armor) with
+        {
+            Identified = true, Rarity = ItemRarity.Rare, Influences = ItemInfluence.Shaper,
+            Mods = [new(ModSection.Explicit, mod.Hash, [12345])],
+            Sockets = [new(SocketColour.Red), new(SocketColour.Green), new(SocketColour.Blue)], Links = [1, 2]
+        };
+        var stat = new StashAffinityRules.Condition("stat", mod.Stats[0].Id.ToString(), 12345, 12345, false);
+        var tier = stat with { Field = "tier", Min = 1, Max = 100 };
+        var facts = new StashAffinityRules(catalog, rolls, rare, armor, new());
+        Check(facts.Check(stat) == "match"
+            && facts.Check(new("links", "", 2, 2, false)) == "match"
+            && facts.Check(new("rarity", "Rare", null, null, false)) == "match"
+            && facts.Check(new("itemClass", armor.Class, null, null, false)) == "match"
+            && facts.Check(new("influence", "Shaper", null, null, false)) == "match",
+            "P6.8a identified stats, links, rarity, class and influence");
+        var plain = new StashAffinityRules(catalog, rolls, rare with { Influences = ItemInfluence.None }, armor, new());
+        Check(plain.Check(tier) == "match" && plain.Check(tier with { Value = "missing", Not = true }) == "unknown",
+            "P6.8a known tier and unknown tier under NOT");
+        var hidden = StashRouteExplainer.Build(player, stash, rare with { Identified = false },
+            book with { Rules = [baseRule with { Conditions = [stat, tier with { Not = true }, new("future", "", null, null, true)] }] },
+            null, new(), explain: true);
+        Check(hidden.Rules.Single().Conditions.SequenceEqual(["unidentified", "unidentified", "unknown"])
+            && hidden.Steps.All(s => s.Source != "rule") && !JsonSerializer.Serialize(hidden.Report()).Contains("12345"),
+            "P6.8a unidentified explicit rolls never match or leak, NOT unknown");
+        var mixed = AccountStash.Key("P68Mixed", "Standard");
+        Saves.PutStash(mixed, new([
+            new("Hidden", 0, 0, 0, 0, [], Hidden: true), new("Public", 0, 0, 0, 0, [], Public: true),
+            new("~price 1", 0, 0, 0, 0, []), new("Trade", StashRules.Trade, 0, 0, 0, []),
+            new("Folder", StashRules.Folder, 0, 0, 0, []), new("New", 0, 0, 0, 0, [])
+        ], ModuleData: new() { ["stash.public-tabs.v1"] = "[1]" }));
+        var invalid = AccountStash.For(mixed, catalog);
+        var excluded = StashRouteExplainer.Build(player, invalid, chaos, book with { Rules = [baseRule with
+            { Tabs = [new(0, "Hidden", 0), new(1, "Public", 0), new(2, "~price 1", 0),
+                new(3, "Trade", StashRules.Trade), new(4, "Folder", StashRules.Folder), new(5, "Old", 0)] },
+            baseRule with { Id = "c", Tabs = [new(65530, "Gone", 0)] }] }, null, new(), explain: true);
+        string?[] reasons = excluded.Steps.Where(s => s.Source == "rule").Select(s => s.Reason).ToArray();
+        Check(reasons.SequenceEqual(["hidden", "public", "priced", "trade", "folder", "stale", "stale"]),
+            "P6.8a exclusion diagnostics " + string.Join(", ", reasons));
+        var special = Game.PersonalStashOf(collection);
+        foreach (var (item, kind) in new[] { (map, StashRules.Map), (unique, StashRules.Unique) })
+        {
+            int tab = Enumerable.Range(0, special.Count).First(i => special.IsShownTab(i) && special.TabType(i) == kind);
+            var expected = PersonalStashRouter.ResolvePhysicalTab(special, tab, item, Game.ShapeOf);
+            var child = StashRouteExplainer.Build(collection, special, item, book with
+            {
+                Rules = [baseRule with { Conditions = [new("baseType", catalog.ByHash(item.TypeHash)!.Id, null, null, false)],
+                    Tabs = [new(tab, special.NameOf(tab), kind)] }]
+            }, null, new(), explain: true);
+            Check(expected >= 0 && expected != tab && child.Choices.FirstOrDefault()?.Physical == expected,
+                $"P6.8a physical child {kind} (tabs {special.Count}, stop {child.Stop})");
+        }
+        Console.WriteLine($"[OK] {_count - before} P6.8a affinity and read-only routing checks passed.");
+    }
+
     static async Task P32PetTiersAndAutoDepositChecks(string repo)
     {
         const string owner = "studio-checks.p32-autodeposit";
@@ -35534,6 +35805,7 @@ internal static class StudioChecks
         specStash.SetAffinities(mapTabIdx, [(5, true)]);
         specStash.SetAffinities(uniqTabIdx, [(StashRules.Unique, true)]);
 
+        await P68AffinityChecks(MakePlayer("P68Qa", "P68QaHero"), pSpec, ItemCatalog.Create(mapType), collectionUniqueItem!);
         int? affCur = specStash.FindAffinityTab(ItemCatalog.Create(chaosType), Game.ShapeOf);
         int physMap = PersonalStashRouter.ResolvePhysicalTab(specStash, mapTabIdx, ItemCatalog.Create(mapType), Game.ShapeOf);
         int physUniq = PersonalStashRouter.ResolvePhysicalTab(specStash, uniqTabIdx, collectionUniqueItem!, Game.ShapeOf);

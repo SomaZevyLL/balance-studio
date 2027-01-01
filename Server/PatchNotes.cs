@@ -1588,6 +1588,9 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         if (adminItems != null && s.EffectiveOutfits is { Enabled: true } wardrobe)
             AddAdmin("cosmetics", "cosmetics", "collection", "bsOutfits", L("Личные образы", "Private outfits"),
                 L($"До {wardrobe.MaxOutfitsPerAccount} образов на аккаунт", $"Up to {wardrobe.MaxOutfitsPerAccount} outfits per account"), "new");
+        if (adminItems != null && s.StashAffinitiesActive)
+            AddAdmin("campaign", "qol", "deposit", "v1448Title", L("Правила личного тайника", "Personal stash rules"),
+                L("Активны правила распределения предметов", "Item routing rules are enabled"), "new");
         if (adminItems != null && s.EffectiveNamesmith is { Enabled: true } names)
         {
             if (names.AllowItemRename) AddAdmin("campaign", "qol", "qol", "bsNamesmith", "Namesmith · /rename",
