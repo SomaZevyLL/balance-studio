@@ -3,6 +3,7 @@ using System.Text.Json;
 using GameServer.Core.Chat;
 using ClientTable = GameServer.Core.ClientTable;
 using ClientTables = GameServer.Core.ClientTables;
+using Outfit = BalanceStudio.CosmeticOutfitsService;
 using GameServer.Core.Protocol.Instance;
 
 namespace BalanceStudio;
@@ -2961,7 +2962,7 @@ internal static class StudioChecks
                 AuditFixPack4Checks(args[0]).GetAwaiter().GetResult();
                 Console.WriteLine($"[OK] {_count - beforeWave} AuditFixPack4 checks passed.");
                 beforeWave = _count;
-                PlayerOptionsChecks().GetAwaiter().GetResult();
+                PlayerOptionsChecks(args[0]).GetAwaiter().GetResult();
                 Console.WriteLine($"[OK] {_count - beforeWave} P6.2a player options and QuestRewards checks passed.");
                 beforeWave = _count;
                 StashClientRefreshChecks().GetAwaiter().GetResult();
@@ -7676,6 +7677,7 @@ internal static class StudioChecks
         Program.Stats = new();
         GameTables.Isolated(() => GameData.Open("data/world.db"));
         WorldLoader.Load();
+        CheckOutfitTables();
         var unique = new UniqueCatalogBridge(StatDescriptionFormatter.Load());
         var builder = new ItemBuilder(unique, Console.WriteLine);
         var ring = Program.Items.All.First(b => b.Name == "Shadowed Ring" && ItemCrafter.Craftable(Program.Items, b));
@@ -7726,7 +7728,7 @@ internal static class StudioChecks
         await CheckWeakUniquesPreset(root, unique);
         await CheckTcpFallbackAsync(root, unique);
         ChestSubcategoriesChecks(root, unique);
-        if (Environment.GetEnvironmentVariable("BS_P6_BROWSER") == "1")
+        // Earlier suites can touch Game before WorldLoader. Always start the owner HTTP fixture after WorldLoader.
         {
             // Preserve fixture order. The following gem preset checks need the neutral state left by QoL.
             using var browser = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("dotnet")
@@ -7742,7 +7744,6 @@ internal static class StudioChecks
             Console.Write(await errors);
             Check(browser.ExitCode == 0, "QoL checks on a freshly initialized Game runtime");
         }
-        else await QolChecks(root, unique);
         await CheckWeakGemsPreset(root, unique);
         CheckLootFilterBaseTypes(root, unique);
         await CheckVaalGemCorruption();
@@ -10528,6 +10529,18 @@ internal static class StudioChecks
                 long oldFeedVersion = svc.Version;
                 svc.ApplyConfig(state.Current.EffectiveDropFeed with { RevealUnidentifiedUniqueName = !state.Current.EffectiveDropFeed.RevealUnidentifiedUniqueName });
                 Check(svc.Version > oldFeedVersion && svc.QueryPortal(oldFeedVersion).Changed, "Reveal policy invalidates feed");
+                foreach (string custom in new[] { "Mageblood", "Mirror of Kalandra", "<b>Unsafe</b>\u202E", "Line\nInjection" })
+                {
+                    var rare = sixLinkItem with { Rarity = ItemRarity.Rare, CustomName = custom, Identified = true };
+                    svc.OnGroundItemClaiming(otherPlayer, new WorldItemObject(1, 1, rare));
+                    var admin = svc.QueryAdmin().Entries[0];
+                    var portal = svc.QueryPortal().Entries[0];
+                    Check(admin.Rarity == "Rare" && admin.Category == "six_link" && !DropFeedService.IsUniqueEntry(admin)
+                        && admin.Tags?.Any(t => t is "unique" or "jackpot" or "mirror") == false
+                        && admin.ItemName == (StudioPlainName.Valid(custom) ? custom : bodyBt.Name)
+                        && portal.Rarity == "Rare" && portal.ItemName == admin.ItemName,
+                        "P6.9 DropFeed six-link Rare name is sanitized in both views and cannot set categories");
+                }
                 long verBeforeBulk = svc.Version;
                 for (int i = 0; i < 60; i++)
                     svc.OnGroundItemClaiming(otherPlayer, new WorldItemObject(1, 1, ItemCatalog.Create(divineBt)));
@@ -14591,6 +14604,8 @@ internal static class StudioChecks
         };
         using var qolServer = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(QolArg).ToArray());
         qolServer.Builder = new ItemBuilder(unique, Console.WriteLine);
+        using var outfits = new Outfit(qolState, "studio-check-outfits");
+        qolServer.Outfits = outfits;
 
         if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1")
         {
@@ -14605,6 +14620,7 @@ internal static class StudioChecks
             using var listeners = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(p =>
                 p.Name == "port" ? adminPort : QolArg(p)).ToArray());
             listeners.Builder = qolServer.Builder;
+            listeners.Outfits = outfits;
             listeners.ApplyListenerMode(false, true, guestPort);
             using var live = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(15) };
             string adminUrl = $"http://localhost:{adminPort}/api/";
@@ -14684,14 +14700,9 @@ internal static class StudioChecks
             using var oversized = await live.PostAsync(adminUrl + "auth/login", new ByteArrayContent(new byte[8388609]));
             Check((int)oversized.StatusCode == 413, "Admin JSON byte ceiling");
             Console.WriteLine("[OK] Both production listeners, byte ceiling, public calculation and guest write rejection.");
-            if (p6Browser)
+            async Task ChromeP6(string? pin = null)
             {
-                using var catalog = await live.GetAsync(adminUrl + "restored/mirage/config");
-                var jsonCatalog = JsonSerializer.Deserialize<JsonElement>(await catalog.Content.ReadAsStringAsync());
-                Check(catalog.IsSuccessStatusCode && jsonCatalog.GetProperty("wishes").GetArrayLength() == 49,
-                    $"P6.2c Mirage catalog HTTP {catalog.StatusCode} " +
-                    (jsonCatalog.TryGetProperty("error", out var problem) ? problem.ToString() : ""));
-                using var chromeChecks = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("node")
+                var info = new System.Diagnostics.ProcessStartInfo("node")
                 {
                     ArgumentList = { Path.Combine(mod, "Tools/verify-p6-browser.js"), adminPort.ToString(), guestPort.ToString() },
                     UseShellExecute = false,
@@ -14700,13 +14711,46 @@ internal static class StudioChecks
                     RedirectStandardError = true,
                     StandardOutputEncoding = System.Text.Encoding.UTF8,
                     StandardErrorEncoding = System.Text.Encoding.UTF8
-                })!;
+                };
+                if (pin != null)
+                {
+                    info.ArgumentList.Add("--outfits");
+                    info.Environment["BS_OUTFIT_PIN"] = pin;
+                }
+                using var chromeChecks = System.Diagnostics.Process.Start(info)!;
                 var browserOut = chromeChecks.StandardOutput.ReadToEndAsync();
                 var browserError = chromeChecks.StandardError.ReadToEndAsync();
                 await chromeChecks.WaitForExitAsync();
                 Console.Write(await browserOut);
                 Console.Write(await browserError);
                 Check(chromeChecks.ExitCode == 0, "P6 Chrome verification on temporary production listeners");
+            }
+            if (p6Browser || Environment.GetEnvironmentVariable("BS_P69_BROWSER") == "1")
+            {
+                var original = qolState.Current.EffectiveOutfits;
+                try
+                {
+                    Check(qolState.SetOutfits(new() { Enabled = true }, qolState.Version), "P6.9 Chrome enable outfits");
+                    await WithOutfitPlayer(player =>
+                    {
+                        uint skin = ClientTables.Table("MtxTypeGameSpecific")
+                            .Where(r => r.Ints("__col6").Contains(7) && r.TextOrNull("DDSFile") is { Length: > 0 })
+                            .Select(r => r.UInt("HASH32")).First(h => Game.Mtx.ByHash(h) != null && Game.MtxEffects.Of(h) is { Visual: > 0 });
+                        CharacterSaves.SetCosmetic(player.Character.Name!, 7, new(Game.Mtx.ByHash(skin)!.Id, 0, skin));
+                        player.Character.WornCosmetics = null;
+                        return ChromeP6(outfits.Issue(player));
+                    });
+                }
+                finally { Check(qolState.SetOutfits(original, qolState.Version), "P6.9 Chrome restore outfits"); }
+            }
+            if (p6Browser)
+            {
+                using var catalog = await live.GetAsync(adminUrl + "restored/mirage/config");
+                var jsonCatalog = JsonSerializer.Deserialize<JsonElement>(await catalog.Content.ReadAsStringAsync());
+                Check(catalog.IsSuccessStatusCode && jsonCatalog.GetProperty("wishes").GetArrayLength() == 49,
+                    $"P6.2c Mirage catalog HTTP {catalog.StatusCode} " +
+                    (jsonCatalog.TryGetProperty("error", out var problem) ? problem.ToString() : ""));
+                await ChromeP6();
                 // These clicks create real revisions. Keep them separate from the following empty-history fixture.
                 var sandbox = new DirectoryInfo(Environment.CurrentDirectory);
                 string history = Path.GetFullPath(listeners.Revisions.HistoryDirectory);
@@ -15242,6 +15286,7 @@ internal static class StudioChecks
             await P66ExcitingHttp(http, qPort, qolState, qolServer);
             await P66TargetedHttp(http, qPort, qolState, qolServer);
             await P67Http(http, qPort, qolState, qolServer);
+            await P69Http(http, qPort, qolState, qolServer, outfits);
             await P62cLootBatch(http, qPort, qolState, qolLootCatalog, qolServer);
             foreach (string section in new[] { "fullstack", "anticlutter", "smartid" })
                 foreach (string action in new[] { "save", "reset" })
@@ -15597,6 +15642,7 @@ internal static class StudioChecks
                 DropSeed(ItemCatalog.Create(bBody) with
                 {
                     Rarity = ItemRarity.Rare,
+                    CustomName = "Mirror of Kalandra",
                     ItemLevel = 84,
                     Identified = true,
                     Sockets =
@@ -15606,7 +15652,8 @@ internal static class StudioChecks
                     ],
                     Links = [6],
                 }, "strongbox", "Armourer's Strongbox");
-                DropSeed(ItemCatalog.Create(bIdol) with { Rarity = ItemRarity.Rare, ItemLevel = 83, Identified = true }, "monster", "Ziggurat");
+                DropSeed(ItemCatalog.Create(bIdol) with { Rarity = ItemRarity.Rare, CustomName = "<b>NeverPublish</b>\u202e",
+                    ItemLevel = 83, Identified = true }, "monster", "Ziggurat");
                 qolDropFeed.RecordCosmeticDrop(bPlayer, "Celestial Cat Pet", "Pet", tier: "T0", source: "boss", sourceDetail: "The Maven");
                 qolDropFeed.RecordCosmeticDrop(bPlayer, "Twilight Mystery Box", "Mystery Box", source: "box", isMysteryBox: true);
 
@@ -22193,7 +22240,7 @@ internal static class StudioChecks
         }
     }
 
-    static async Task PlayerOptionsChecks()
+    static async Task PlayerOptionsChecks(string root)
     {
         const string owner = "p62a-options";
         const byte slot = PlayerInventories.Ring3, main = PlayerInventories.MainInventory, extra = PlayerInventories.ExpandedInventory;
@@ -22253,6 +22300,25 @@ internal static class StudioChecks
             await P67Mercenary(state, p, owner);
             await P67Sentinel(state, p, owner);
             Console.WriteLine($"[OK] {_count - beforeP67} P6.7 exile and Sentinel checks passed.");
+            int beforeP69 = _count;
+            var previousLogic = Program.GameLogicOrNull;
+            var previousLifetime = Game.CombatLifetime;
+            var lifetime = new MirageTestLifetime();
+            Game.CombatLifetime = lifetime;
+            Program.SetGameLogic(new GameServer.Modules.Game.GameLogic(lifetime));
+            try
+            {
+                string studioFolder = Path.Combine(root, "Mods", "Binaries", "balance-studio");
+                await P69Outfits(state, owner, studioFolder);
+                await P69Names(state, p, owner, studioFolder);
+                Console.WriteLine($"[OK] {_count - beforeP69} P6.9 outfit and Namesmith checks passed.");
+            }
+            finally
+            {
+                lifetime.Stop();
+                Game.CombatLifetime = previousLifetime;
+                Program.SetGameLogic(previousLogic!);
+            }
             await P65Payments();
             Check(!PlayerVisualRules.SafeHub(p) && visuals.VisualClass(p, 4) == 0
                 && PlayerVisualRules.ParseModel("Templar") == 6 && PlayerVisualRules.ParseModel("Ведьма") == 1
@@ -22967,7 +23033,14 @@ internal static class StudioChecks
 
             string testSnapDir = Path.Combine("data", "mods", "pack4-snaps-k10-" + Guid.NewGuid().ToString("N"));
             string snapChar = "Pack4SnapHero_" + Guid.NewGuid().ToString("N")[..8];
-            CharacterSaves.Write(snapChar, new CharacterSaves.Save([]));
+            var rareRing = new CharacterSaves.SavedItem(Program.Items.All.First(t => t.Supported && t.Class == "Ring").Hash)
+                with { Rarity = ItemRarity.Rare, Identified = true, CustomName = "Safe Rare" };
+            CharacterSaves.Write(snapChar, new CharacterSaves.Save(new()
+            {
+                [PlayerInventories.Ring1] = [new(1, 0, 0, rareRing)],
+                [PlayerInventories.Ring2] = [new(2, 0, 0, rareRing with { CustomName = "<never-publish>\u202e" })],
+                [PlayerInventories.Ring3] = [new(3, 0, 0, rareRing with { CustomName = "Hidden Rare", Identified = false })]
+            }));
             try
             {
                 var snaps = new BuildSnapshotService(StatDescriptionFormatter.Load(), _ => { }, testSnapDir);
@@ -22975,6 +23048,11 @@ internal static class StudioChecks
                 var (gid1, cnt1) = snaps.SaveGroupSnapshots("g_old_1", "Old 1", "Old 1", "manual", null, "", [meta], maxManualSnapshots: 1);
                 string oldDir = Path.Combine(testSnapDir, gid1);
                 Check(cnt1 == 1 && Directory.Exists(oldDir), "First manual snapshot persisted cleanly");
+                var captured = snaps.LoadCharacterSnapshot(snapChar, gid1);
+                Check(captured?.Equipment is [{ Rarity: "Rare", Name: "Safe Rare" }, var unsafeName, var unidentified]
+                    && unsafeName.Name == unsafeName.BaseName && unidentified.Name == unidentified.BaseName
+                    && !JsonSerializer.Serialize(captured).Contains("never-publish"),
+                    "P6.9 real Rare snapshot retains the plain name and hides markup and unidentified names");
 
                 // Lock index.json so second save fails during index write; old snapshot dir MUST NOT be deleted
                 string idxPath = Path.Combine(testSnapDir, "index.json");
@@ -29212,6 +29290,13 @@ internal static class StudioChecks
             }
 
             // Missing / conflicting (null) bandit -> attribute "None" + note about missing data + old JSON compat
+            var badRare = new SnapshotItem("Belt", 1, 0, 0, "NeverPublish\n<xml>{color}\u2066", "Heavy Belt", "Belt",
+                "Rare", 85, 20, false, false, 0, false, false, [], [], [], [], [], [], [], []);
+            var safeRare = badRare with { Name = "Тихая буря" };
+            Check(BuildSnapshotService.SafeItemName(badRare).Name == "Heavy Belt"
+                && BuildSnapshotService.SafeItemName(safeRare).Name == safeRare.Name
+                && !UnpackPobXml(PobExportService.GenerateCode(MakePobBuild(null) with { Equipment = [badRare] }).Item1).Contains("NeverPublish"),
+                "P6.9 malicious rare name removed from public snapshot and PoB");
             var (nullCode, nullBytes) = PobExportService.GenerateCode(MakePobBuild(null, level: 105, paragon: 3));
             string nullXml = UnpackPobXml(nullCode);
             var nullDoc = System.Xml.Linq.XDocument.Parse(nullXml);
@@ -40017,12 +40102,28 @@ internal static class StudioChecks
         }
         foreach (string url in new[] { "portal/summary?fixture=actual", "portal/patchnotes?fixture=actual&lang=en",
             "portal/v14/rules?lang=en", "portal/cosmetics/accounts", "portal/cosmetics/tracker?view=collection&account=SmokeHero",
-            "portal/drop-feed", "portal/deaths", "portal/ladder", "core-status/overview", "core-status/mods", "filter/version" })
+            "portal/drop-feed", "portal/deaths", "portal/ladder", "core-status/overview", "core-status/mods", "filter/version", "filter/catalog" })
         {
             using var response = await http.GetAsync(guest + "/api/" + url);
+            await Public(response, url);
+        }
+        foreach (string url in new[] { "core-status/check-build", "filter/generate", "filter/evaluate", "filter/patch", "filter/simulate" })
+        {
+            string body = url switch
+            {
+                "core-status/check-build" => """{"terms":["Spark"]}""",
+                "filter/evaluate" => JsonSerializer.Serialize(new { items = new[] {
+                    new FilterDrop("Chaos Orb", "Stackable Currency", "Normal", 83, 83, 1, 0, 0, 0, false, false, false, 1, 0) } }),
+                _ => "{}"
+            };
+            using var response = await http.PostAsync(guest + "/api/" + url, new StringContent(body, System.Text.Encoding.UTF8, "application/json"));
+            await Public(response, url);
+        }
+        async Task Public(HttpResponseMessage response, string url)
+        {
             var text = await response.Content.ReadAsStringAsync();
             Check(response.IsSuccessStatusCode && !privateValues.Any(k => text.Contains(k, StringComparison.OrdinalIgnoreCase)),
-                $"Guest endpoint {url} returned {(int)response.StatusCode}, private matches: {string.Join(",", privateValues.Where(k => text.Contains(k, StringComparison.OrdinalIgnoreCase)))}");
+                $"Guest endpoint {url} returned {(int)response.StatusCode} or exposed a private field");
         }
     }
 
@@ -40099,6 +40200,493 @@ internal static class StudioChecks
         }
         finally { history.RestoreFilesToDisk(new() { SchemaVersion = 5, Files = original }, balanceOnly: true); }
         Console.WriteLine("[OK] P6.7 HTTP isolation, donor checks, preview, localized admin notes and revisions");
+    }
+
+    static void CheckOutfitTables()
+    {
+        var slots = ClientTables.Table("MicrotransactionSlot");
+        var types = ClientTables.Table("MtxTypes").Select(t => t.UInt("HASH32")).ToHashSet();
+        var slotIds = slots.Select(r => r.IntOrNull("Id") ?? 0).ToHashSet();
+        var rows = ClientTables.Table("MtxTypeGameSpecific").Where(r => types.Contains(r.UInt("HASH32"))).ToArray();
+        foreach (int id in new[] { 7, 12, 18, 19, 20, 35, 49 })
+            Check(slotIds.Contains(id) && rows.Any(r => r.Ints("__col6").Contains(id)), $"P6.9 HASH32 and exact compatible slot {id}");
+    }
+
+    static async Task P69Outfits(BalanceStudioState state, string owner, string folder)
+    {
+        string server = Path.Combine(folder, "Server");
+        var sources = Directory.EnumerateFiles(server, "CosmeticOutfits*.cs")
+            .Append(Path.Combine(server, "WebEditorApi.Cosmetics.cs"))
+            .Append(Path.Combine(folder, "Web", "js", "tab-cosmetics.js"));
+        foreach (string path in sources)
+        {
+            string codeText = File.ReadAllText(path);
+            Check(!codeText.Contains("Clipboard", StringComparison.OrdinalIgnoreCase)
+                && !System.Text.RegularExpressions.Regex.IsMatch(codeText,
+                    @"(?i)GameEvents\s*\.\s*Packet\s*\(|\b0x0*1f[9abc]\b|\b(?:LibraryImport|DllImport|rawAccess|datPatch)\b"),
+                "P6.9 manual text exchange and typed operations only in " + Path.GetFileName(path));
+        }
+        var initial = state.Current.EffectiveOutfits;
+        Game.Mtx ??= new MtxCatalog();
+        Game.MtxEffects ??= new CosmeticEffects();
+        Game.Cosmetics ??= new CosmeticCatalog();
+        var league = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+            new HashSet<string> { owner, "Cosmetics" });
+        var p = new Player(new AreaLayout(1, "1_1_2", 50, 50, 1, 1, (_, _) => true, []), 3, 3) { Instance = new(), LeagueModule = league };
+        Program.DriveByServer(p, "outfits", new ServerDriven(EarnsProgress: true));
+        p.Connection.PlayerSent = true;
+        p.Character.Id = Guid.NewGuid();
+        string hero = "Outfit" + Guid.NewGuid().ToString("N")[..8];
+        p.Character.Name = hero;
+        string account = p.Character.Account = "QA" + hero;
+        CharacterSaves.Write(hero, new CharacterSaves.Save([]));
+        var service = new Outfit(state, owner);
+        static void Refuses(Action action, string reason)
+        {
+            try { action(); }
+            catch (Outfit.Rejected e) when (e.Reason == reason) { Check(true, reason); return; }
+            Check(false, "P6.9 outfit must reject " + reason);
+        }
+        uint ForSlot(int slot, uint exclude = 0) => ClientTables.Table("MtxTypeGameSpecific")
+            .Where(r => r.Ints("__col6").Contains(slot)).Select(r => r.UInt("HASH32"))
+            .First(h => h != exclude && Game.Mtx.ByHash(h) != null && Game.MtxEffects.Of(h) != null);
+        try
+        {
+            Check(!initial.Enabled && !service.Enabled && !File.Exists(Outfit.FileFor(account)),
+                "P6.9 OFF leaves no wardrobe");
+            Refuses(() => service.Issue(p), "player");
+            Check(state.SetOutfits(new() { Enabled = true, MaxOutfitsPerAccount = 2 }, state.Version) && service.Enabled
+                && new BalanceStudioState(_ => { }).Current.EffectiveOutfits.MaxOutfitsPerAccount == 2, "P6.9 outfits enabled and loaded");
+            Check(ModCompatibilityRegistry.Evaluate(["transmog-outfits"], StudioSubsystemState.FromSnapshot(state.Current)).ConflictCount == 1,
+                "P6.9 outfit conflict");
+            Check(Path.GetFileName(Outfit.FileFor("../test:account")).Length == 69 && Outfit.FileFor("ABC") == Outfit.FileFor("abc")
+                && Outfit.FileFor("a") != Outfit.FileFor("b"), "P6.9 safe wardrobe key");
+            var session = new InspectEngine.Session("outfit-session", () => true);
+            var other = new InspectEngine.Session("other-session", () => true);
+            string pin = service.Issue(p);
+            Check(service.Resolve(session, pin) == p && service.Resolve(other) == null, "P6.9 owner-only browser binding");
+            ChatCommands Chat() => GameEvents.RunCommandsBuilding(p, new ChatCommands
+            {
+                Send = (_, _) => Task.CompletedTask, Reply = _ => Task.CompletedTask
+            });
+            int OutfitCommands() => Chat().Usages.Count(u => u.Name == "outfit");
+            Check(OutfitCommands() == 1, "P6.9 unique outfit command");
+            GameEvents.RunModLoaded("transmog-outfits", ".", 0);
+            Check(!service.Enabled && OutfitCommands() == 0, "P6.9 outfit donor takes over while loaded");
+            GameEvents.RunModUnloaded("transmog-outfits", 0);
+            Check(service.Enabled && OutfitCommands() == 1 && service.Resolve(session) == null, "P6.9 no stale binding after donor unload");
+            service.Resolve(session, service.Issue(p));
+            Refuses(() => service.Resolve(other, pin), "link");
+            Refuses(() => service.Resolve(session with { Valid = () => false }), "forbidden");
+            p.Connection.PlayerSent = false;
+            Refuses(() => service.Issue(p), "player");
+            Check(service.Resolve(session) == null, "P6.9 session revoked before player is visible");
+            p.Connection.PlayerSent = true;
+            service.Resolve(session, service.Issue(p));
+            p.Character.Account = "other";
+            Check(service.Resolve(session) == null, "P6.9 switched account loses the session");
+            p.Character.Account = account;
+            foreach (byte slot in new byte[] { 0, 16, 17, 22, 23, 50 })
+                Refuses(() => Outfit.Encode([new(slot, 1)]), "slot");
+            Refuses(() => Outfit.Encode([new(20, 0)]), "hash");
+            Refuses(() => Outfit.Encode([new(20, 0, 1), new(20, 0, 2)]), "duplicate");
+            Refuses(() => Outfit.Decode(new string('x', 1601)), "code");
+            Refuses(() => Outfit.Decode("BSO1.??"), "code");
+            Refuses(() => Outfit.Store(account, 2, "../bad", "a"), "name");
+            uint helmet = ForSlot(7), pet = ForSlot(18), effect = ForSlot(35);
+            var record = Game.Mtx.ByHash(helmet)!;
+            p.Character.WornCosmetics = [new(7, record.Id, helmet), new(16, 3, 11), new(17, 4, 12), new(22, 5, 13), new(23, 6, 14), new(20, 0, 0, 0, 2)];
+            var picks = Outfit.Capture(p);
+            Check(picks is [{ Slot: 7 }, { Slot: 20, Hash: 0, Option: 2 }], "P6.9 personal slots omitted, random portal preserved");
+            string code = Outfit.Encode(picks);
+            Check(Outfit.Decode(code).SequenceEqual(picks), "P6.9 stable HASH32 text round trip");
+            Refuses(() => Outfit.Decode(code[..6] + (code[6] == 'A' ? "B" : "A") + code[7..]), "code");
+            Refuses(() => service.Plan(p, [new(20, uint.MaxValue)]), "hash");
+            Refuses(() => service.Plan(p, [new(20, helmet)]), "slot");
+            Refuses(() => service.Plan(p, [new(7, helmet, 255)]), "option");
+            Refuses(() => service.Plan(p, [new(Outfit.Skill, helmet, Gem: 1)]), "slot");
+            Task<Outfit.Result> Action(string operation, string name, string code = "") =>
+                service.Execute(p, operation, name, code, () => true);
+            Check((await Action("save", "One")).Status == "saved" && (await Action("export", "One")).Code == code
+                && (await Action("import", "Два", code)).Rows?.Length == 2, "P6.9 owner save, export and import");
+            Refuses(() => Outfit.Store(account, 2, "one", code), "exists");
+            Refuses(() => Outfit.Store(account, 2, "Third", code), "quota");
+            Check(Outfit.Store("another" + account, 2).Length == 0 && (await Action("delete", "Два")).Rows?.Length == 1,
+                "P6.9 isolated accounts, deletion and quota");
+            Check(!Directory.EnumerateFiles(Path.GetDirectoryName(Outfit.FileFor(account))!, "*.tmp.*").Any(), "P6.9 atomic outfit write");
+            CharacterSaves.SetCosmetic(hero, 20, new(0, 1));
+            CharacterSaves.SetCosmetic(hero, 7, new(777, 0, 1234));
+            CharacterSaves.SetCosmetic(hero, 16, new(77, 0, 111));
+            p.Character.WornCosmetics = null;
+            using var filter = GameEvents.OwnedCosmetics.Add(owner, (_, all) => all.Where(r => r.MtxTypeHash != helmet).ToArray());
+            var preview = (await Action("preview", "One")).Pieces!;
+            Check(preview is [{ Status: "unowned" }, { Status: "ready" }] && CharacterSaves.Cosmetics(hero)[20].Option == 1,
+                "P6.9 missing isolated from available, preview is read-only");
+            var plan = service.Plan(p, [.. picks, new(18, pet), new(Outfit.Extra, effect)]);
+            Check(plan[2].Status is "petApi" or "pet" && plan[3].Status == "ready", "P6.9 no pet respawn API, extra effect permitted");
+            var changes = new Outfit.ChangeSet(p, plan);
+            CharacterSaves.ChangeModuleData(hero, "cosmetics.extraSlots", _ => "[broken");
+            Refuses(() => changes.Commit(() => true), "changed");
+            Check(CharacterSaves.ModuleData(hero, "cosmetics.extraSlots") == "[broken" && CharacterSaves.Cosmetics(hero)[20].Option == 1,
+                "P6.9 damaged extra list cannot be erased by a partial wardrobe change");
+            CharacterSaves.RemoveModuleData(hero, "cosmetics.extraSlots");
+            int calls = 0;
+            Refuses(() => changes.Commit(() => ++calls < 2), "write");
+            Check(CharacterSaves.Cosmetics(hero)[20].Option == 1 && Game.SavedExtraCosmetics(p).Count == 0,
+                "P6.9 real Saves.Atomically rollback after worn and extra writes");
+            changes.Commit(() => true);
+            var after = CharacterSaves.Cosmetics(hero);
+            Check(after[20].Option == 2 && after[7].Record == 777 && after[16].Record == 77 && !after.ContainsKey(18)
+                && Game.ExtraCosmetics(p).Single().MtxTypeHash == effect, "P6.9 partial wear leaves missing and personal slots unchanged");
+            Check(service.Plan(p, [.. picks, new(Outfit.Extra, effect)])[2].Status == "same", "P6.9 no duplicate on repeat");
+            changes.Commit(() => true, restore: true);
+            Check(CharacterSaves.Cosmetics(hero)[20].Option == 1 && Game.SavedExtraCosmetics(p).Count == 0, "P6.9 guarded restore");
+            int refreshes = 0;
+            try
+            {
+                await changes.Apply(() => true, _ =>
+                {
+                    if (++refreshes == 1) throw new IOException("test refresh failure");
+                    return Task.CompletedTask;
+                });
+                Check(false, "P6.9 failed refresh must never report success");
+            }
+            catch (Outfit.Rejected ex) when (ex.Reason == "restored")
+            {
+                Check(refreshes == 2 && CharacterSaves.Cosmetics(hero)[20].Option == 1 && CharacterSaves.Cosmetics(hero)[7].Record == 777
+                    && CharacterSaves.Cosmetics(hero)[16].Record == 77 && Game.SavedExtraCosmetics(p).Count == 0,
+                    "P6.9 failed refresh restores the previous appearance and retries synchronization");
+            }
+            var catalog = Game.ItemsFor(p);
+            var arc = catalog.FindGem("Arc")!.Value.Type;
+            uint skillHash = ClientTables.Table("MtxTypeGameSpecific").Select(r => r.UInt("HASH32"))
+                .First(h => Game.Mtx.ByHash(h) != null && Game.MtxEffects.FitsSkill(h, arc, 0));
+            var skill = new Outfit.Piece(Outfit.Skill, skillHash, Gem: arc.Hash);
+            // Vanishing Dye fits both the helmet and the alternate weapon. The ownership filter rejects the helmet hash.
+            var blocked = service.Plan(p, [new(36, ForSlot(36, helmet)), new(49, skillHash)]);
+            Check(blocked is [{ Status: "target" }, { Status: "target" }],
+                "P6.9 alternate model and untargeted gem cannot bypass typed slot checks: " + string.Join(",", blocked.Select(d => d.Status)));
+            Check(service.Plan(p, [skill]) is [{ Status: "socket" }], "P6.9 gem effect cannot target a missing gem");
+            Refuses(() => service.Plan(p, [skill with { Gem = uint.MaxValue }]), "gem");
+            var body = catalog.All.First(t => t.Supported && t.Class == "Body Armour");
+            Game.ItemsOf(p).Add(PlayerInventories.BodyArmour, 0, 0,
+                ItemCatalog.Create(body) with { Sockets = [new ItemSocket(SocketColour.Blue, ItemCatalog.Create(arc))] });
+            var oldSlots = p.Character.SkillSlots;
+            uint oldKey = p.Character.NextSkillCosmeticKey;
+            Check(service.Plan(p, [skill]) is [{ Status: "ready" }] && ReferenceEquals(oldSlots, p.Character.SkillSlots)
+                && p.Character.NextSkillCosmeticKey == oldKey, "P6.9 gem preview does not consume skill slot keys");
+            using (var stopping = new CancellationTokenSource())
+            {
+                p.Frames.Attach(p, new ClientInbox(), stopping);
+                try
+                {
+                    var bound = await service.Browser(session, "link", "", service.Issue(p)).WaitAsync(TimeSpan.FromSeconds(10));
+                    Check(bound.Character == hero && bound.Rows is [{ Name: "One" }], "P6.9 verified owner in live server frame");
+                    var worn = await service.Browser(session, "wear", "One", "").WaitAsync(TimeSpan.FromSeconds(10));
+                    Check(worn.Pieces is [{ Status: "unowned" }, { Status: "applied" }]
+                        && CharacterSaves.Cosmetics(hero)[20].Option == 2 && CharacterSaves.Cosmetics(hero)[7].Record == 777,
+                        "P6.9 partial wear on AreaFrames with typed refresh");
+                    uint skin = ClientTables.Table("MtxTypeGameSpecific")
+                        .Where(r => r.Ints("__col6").Contains(7)).Select(r => r.UInt("HASH32"))
+                        .First(h => h != helmet && Game.Mtx.ByHash(h) != null && Game.MtxEffects.Of(h) is { Visual: > 0 } fx && fx.Fits(25));
+                    var armor = Outfit.Encode([new(7, skin), new(Outfit.Extra, effect), skill]);
+                    await service.Browser(session, "import", "Skin", armor);
+                    var equipped = await service.Browser(session, "wear", "Skin", "");
+                    Check(equipped.Pieces is [{ Status: "applied" }, { Status: "applied" }, { Status: "applied" }]
+                        && CharacterSaves.Cosmetics(hero)[7].Hash == skin && Game.ExtraCosmetics(p).Single().MtxTypeHash == effect
+                        && Game.WornCosmetics(p).Any(c => c.Slot == 7 && c.MtxTypeHash == skin)
+                        && CharacterSaves.Cosmetics(hero)[16].Record == 77
+                        && CharacterSaves.SkillCosmetics(hero)[CharacterSaves.SkillCosmeticKey(arc.Hash, 0)].Hash == skillHash
+                        && Outfit.Capture(p).Contains(skill), "P6.9 actual skin, extra and gem in the game frame: "
+                            + string.Join(",", equipped.Pieces!.Select(d => d.Status)));
+                    await service.Browser(session, "delete", "Skin", "");
+                    var chat = Chat();
+                    Check(await chat.RunAsync("/outfit save Rare Set") && Outfit.Store(account, 2).Any(r => r.Name == "Rare Set")
+                        && await chat.RunAsync("/outfit delete Rare Set") && Outfit.Store(account, 2).Length == 1,
+                        "P6.9 owner chat command accepts a multi-word name and deletes only that outfit");
+                    Check(await chat.RunAsync("/outfit import Copy " + code) && Outfit.Store(account, 2).Last().Code == code
+                        && await chat.RunAsync("/outfit preview Copy") && await chat.RunAsync("/outfit list")
+                        && await chat.RunAsync("/outfit export Copy") && await chat.RunAsync("/outfit wear Copy")
+                        && await chat.RunAsync("/outfit delete Copy") && Outfit.Store(account, 2).Length == 1,
+                        "P6.9 chat code and partial outfit round trip");
+                }
+                finally
+                {
+                    p.Frames.Detach(p);
+                    stopping.Cancel();
+                    for (int i = 0; i < 100 && p.Frames.Running; i++) await Task.Delay(10);
+                    Check(!p.Frames.Running, "P6.9 test frame cleanup");
+                }
+            }
+            service.Resolve(session, service.Issue(p));
+            Check(state.SetOutfits(initial, state.Version) && !service.Enabled && Outfit.Store(account, 2).Length == 1, "P6.9 OFF preserves outfits");
+            Check(state.SetOutfits(new() { Enabled = true }, state.Version) && service.Resolve(session) == null, "P6.9 reload revokes binding");
+            service.Dispose();
+            service.Dispose();
+            GameEvents.RunModUnloaded("transmog-outfits", 0);
+            Check(!service.Enabled && OutfitCommands() == 0, "P6.9 dispose outfits");
+        }
+        finally
+        {
+            service.Dispose();
+            state.SetOutfits(initial, state.Version);
+        }
+    }
+
+    static async Task P69Names(BalanceStudioState state, Player p, string owner, string folder)
+    {
+        var original = state.Current.EffectiveNamesmith;
+        bool sent = p.Connection.PlayerSent;
+        p.Connection.PlayerSent = true;
+        var catalog = Game.ItemsFor(p);
+        var type = catalog.All.First(t => t.Supported && t.Class == "Ring" && t.Components.Contains("Mods") && t.Quest == null);
+        var plain = ItemCatalog.Create(type) with { ItemLevel = 82, Identified = true, Rarity = ItemRarity.Rare,
+            ContentData = new Dictionary<string, string> { ["test.before"] = "keep" } };
+        var items = Game.ItemsOf(p);
+        const byte cursor = PlayerInventories.Cursor;
+        var engine = new NamesmithEngine(state, owner, folder, Console.WriteLine);
+        ChatCommands Commands() => GameEvents.RunCommandsBuilding(p, new ChatCommands
+        {
+            Send = (_, _) => Task.CompletedTask, Reply = _ => Task.CompletedTask
+        });
+        void Set(NamesmithConfig c) => Check(state.SetNamesmith(c, state.Version), "P6.9 names update");
+        try
+        {
+            Check(!engine.Enabled && original is { AllowItemRename: false, NameRareMonsters: false, NameRareItems: false,
+                ItemChancePct: 0, MonsterChancePct: 0 } && !Commands().Usages.Any(u => u.Name == "rename")
+                && !GameEvents.GroundItemPreparing.For(p).Contains(engine.OnGround) && !GameEvents.MonsterName.For(p).Contains(engine.Monster)
+                && !GameEvents.CurrencyCrafted.For(p).Contains(engine.OnCrafted), "P6.9 neutral Namesmith has no hooks");
+            var dictionary = new NamesmithWords(folder);
+            var rng = new Random(741);
+            foreach (bool ru in new[] { false, true })
+                for (int i = 0; i < 128; ++i)
+                {
+                    var itemName = dictionary.Item("One Hand Sword", ru, rng);
+                    var monsterName = dictionary.Monster("Skeleton", ru, rng);
+                    Check(StudioPlainName.Valid(itemName) && StudioPlainName.Valid(monsterName)
+                        && (itemName + monsterName).Any(c => c is >= 'А' and <= 'я') == ru, "P6.9 localized, bounded weighted names");
+                }
+            Set(new() { AllowItemRename = true });
+            Check(Commands().Usages.Count(u => u.Name == "rename") == 1 && !GameEvents.GroundItemPreparing.For(p).Contains(engine.OnGround)
+                && !GameEvents.MonsterName.For(p).Contains(engine.Monster) && GameEvents.CurrencyCrafted.For(p).Contains(engine.OnCrafted)
+                && ModCompatibilityRegistry.Evaluate(["namesmith"], StudioSubsystemState.FromSnapshot(state.Current)).ConflictCount == 1,
+                "P6.9 manual naming alone, donor conflict");
+            var rare = plain with { NameWords = [1, 2] };
+            var service = rare with { CustomName = "Reserved" };
+            GameEvents.RunModLoaded("namesmith", ".", 0);
+            Check(!engine.Enabled && Commands().Usages.All(u => u.Name != "rename") && engine.Renamed(rare, type, "New") == null
+                && !GameEvents.CurrencyCrafted.For(p).Contains(engine.OnCrafted), "P6.9 release command and hooks to Namesmith");
+            GameEvents.RunModUnloaded("namesmith", 0);
+            Check(engine.Enabled && Commands().Usages.Count(u => u.Name == "rename") == 1
+                && GameEvents.CurrencyCrafted.For(p).Count(callback => callback == engine.OnCrafted) == 1,
+                "P6.9 Namesmith donor unload reattaches each hook once");
+            var relicType = catalog.All.First(t => t.Class == "SanctumRelic" || t.Id.Contains("SanctumRelic"));
+            var excluded = new[] { plain with { Rarity = ItemRarity.Normal }, plain with { Rarity = ItemRarity.Magic },
+                plain with { Rarity = ItemRarity.Unique }, service, rare with { Components = [] }, rare with { MercenaryLocked = true },
+                rare with { Foreseeing = true }, rare with { Mirrored = true }, rare with { Corrupted = true },
+                rare with { TypeHash = relicType.Hash }, rare with { Components = ["Mods", "SanctumRelic"] } };
+            foreach (var item in excluded)
+                foreach (string cmd in new[] { "Test", "random", "clear" })
+                    Check(engine.Renamed(item, catalog.ByHash(item.TypeHash), cmd) == null, "P6.9 ordinary Rare only, protected service name");
+            foreach (string bad in new[] { "", new string('x', 41), "a<red>", "{bold}", "[color]", "a|b", "a^7b", "\rBad", "Bad\nName",
+                "Name\0", "Name\t", "Foo\u202eBar", "A\u2067", "A\u200d", "A\u200b", "A\u00ad", "A\ufeff", "A\u3164", "A\u034f", "A\ud800" })
+                Check(engine.Renamed(rare, type, bad) == null && !StudioPlainName.Valid(bad), "P6.9 rejects formatting, controls and hidden text");
+            var manual = engine.Renamed(rare, type, new string('Я', 40))!;
+            Check(manual.CustomName?.Length == 40 && manual.ContentData!["test.before"] == "keep"
+                && engine.Renamed(manual, type, "clear") is { CustomName: null, ContentData.Count: 1 }
+                && !manual.NameWords.Except(rare.NameWords).Any() && manual.RequiredLevel == rare.RequiredLevel,
+                "P6.9 40 characters and own marker only");
+            var commands = Commands();
+            var held = items.Add(cursor, 0, 0, plain);
+            Check(await commands.RunAsync("/rename Тихая буря") && items.Items(cursor).Single().Item.CustomName == "Тихая буря",
+                "P6.9 real cursor rename through the game world");
+            Check(await commands.RunAsync("/rename random") && StudioPlainName.Valid(items.Items(cursor).Single().Item.CustomName),
+                "P6.9 cursor random name");
+            Check(await commands.RunAsync("/rename clear") && items.Items(cursor).Single().Item.CustomName == null, "P6.9 clear cursor");
+            items.Change(cursor, held.Id, _ => plain with { Rarity = ItemRarity.Magic });
+            Check(await commands.RunAsync("/rename Wrong") && items.Items(cursor).Single().Item.CustomName == null, "P6.9 Magic cursor rejected");
+            items.Remove(cursor, held.Id);
+            Set(new() { NameRareMonsters = true, MonsterChancePct = 100 });
+            Check(!Commands().Usages.Any(u => u.Name == "rename") && !GameEvents.GroundItemPreparing.For(p).Contains(engine.OnGround)
+                && !GameEvents.CurrencyCrafted.For(p).Contains(engine.OnCrafted) && GameEvents.MonsterName.For(p).Contains(engine.Monster),
+                "P6.9 independent monster mode");
+            Check(StudioPlainName.Valid(GameEvents.NameMonster(p, "Skeleton", MonsterRarity.Rare, 80, false, null))
+                && engine.Monster(p, "Boss", MonsterRarity.Unique, 80, false, null) == null
+                && engine.Monster(p, "Friend", MonsterRarity.Rare, 80, true, null) == null
+                && engine.Monster(p, "Named", MonsterRarity.Rare, 80, false, "Keep") == null, "P6.9 unnamed rare hostiles only");
+            Set(new() { NameRareItems = true, ItemChancePct = 100 });
+            Check(GameEvents.GroundItemPreparing.For(p).Contains(engine.OnGround) && !GameEvents.MonsterName.For(p).Contains(engine.Monster)
+                && new BalanceStudioState(_ => { }).Current.EffectiveNamesmith is { NameRareItems: true, ItemChancePct: 100 }, "P6.9 item mode reload");
+            foreach (var item in excluded) Check(ReferenceEquals(engine.OnGround(p, item), item), "P6.9 protected ground item");
+            var generated = GameEvents.PrepareGroundItem(p, rare);
+            Check(StudioPlainName.Valid(generated.CustomName) && ReferenceEquals(engine.OnGround(p, generated), generated),
+                "P6.9 generated exactly once");
+            Item Craft(Item before, Item after, bool preview = false) =>
+                GameEvents.ResolveCurrencyCrafted(p, before, after, 0, rng, preview: preview);
+            var normal = generated with { Rarity = ItemRarity.Normal, NameWords = [] };
+            var magic = normal with { Rarity = ItemRarity.Magic };
+            Check(ReferenceEquals(Craft(generated, normal, true), normal) && ReferenceEquals(Craft(magic, rare, true), rare),
+                "P6.9 Hinekora preview preserves identity and data");
+            Check(Craft(generated, normal) is { CustomName: null, ContentData.Count: 1 }
+                && Craft(generated, magic).CustomName == null && Craft(manual, manual with { Rarity = ItemRarity.Magic }).CustomName == null,
+                "P6.9 Scouring and Magic downgrade remove only owned names");
+            Check(Craft(service, service with { Rarity = ItemRarity.Magic }).CustomName == "Reserved"
+                && ReferenceEquals(Craft(plain with { Rarity = ItemRarity.Unique }, rare), rare)
+                && Craft(generated, service with { Rarity = ItemRarity.Unique }).CustomName == "Reserved"
+                && Craft(manual, manual with { NameWords = [3] }).CustomName == manual.CustomName, "P6.9 no service or manual overwrite");
+            var recrafted = Craft(generated, generated with { NameWords = [3] });
+            Check(StudioPlainName.Valid(recrafted.CustomName) && ReferenceEquals(Craft(recrafted, recrafted), recrafted)
+                && StudioPlainName.Valid(Craft(plain with { Rarity = ItemRarity.Magic }, rare).CustomName), "P6.9 real reroll, repeated craft and upgrade");
+            Set(new() { NameRareItems = true, NameRareMonsters = true });
+            Check(ReferenceEquals(engine.OnGround(p, rare), rare) && engine.Monster(p, "Wolf", MonsterRarity.Rare, 1, false, null) == null,
+                "P6.9 zero chances");
+            Set(original);
+            Check(!engine.Enabled && !GameEvents.CurrencyCrafted.For(p).Contains(engine.OnCrafted), "P6.9 names OFF");
+            Set(new() { AllowItemRename = true, NameRareItems = true, ItemChancePct = 100, NameRareMonsters = true, MonsterChancePct = 100 });
+            engine.Dispose();
+            engine.Dispose();
+            Check(!Commands().Usages.Any(u => u.Name == "rename") && !GameEvents.CurrencyCrafted.For(p).Contains(engine.OnCrafted)
+                && !GameEvents.GroundItemPreparing.For(p).Contains(engine.OnGround) && !GameEvents.MonsterName.For(p).Contains(engine.Monster),
+                "P6.9 names dispose releases all hooks");
+        }
+        finally
+        {
+            engine.Dispose();
+            state.SetNamesmith(original, state.Version);
+            p.Connection.PlayerSent = sent;
+        }
+    }
+
+    static async Task WithOutfitPlayer(Func<Player, Task> test)
+    {
+        var previousLogic = Program.GameLogicOrNull;
+        var previousLifetime = Game.CombatLifetime;
+        var lifetime = new MirageTestLifetime();
+        var p = new Player(new AreaLayout(1, "1_1_2", 50, 50, 1, 1, (_, _) => true, []), 3, 3)
+        {
+            Instance = new(),
+            LeagueModule = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+                new HashSet<string> { "studio-check-outfits", "Cosmetics" })
+        };
+        using var stop = new CancellationTokenSource();
+        try
+        {
+            Game.CombatLifetime = lifetime;
+            Program.SetGameLogic(new GameServer.Modules.Game.GameLogic(lifetime));
+            Game.Mtx ??= new MtxCatalog();
+            Game.MtxEffects ??= new CosmeticEffects();
+            Game.Cosmetics ??= new CosmeticCatalog();
+            Program.DriveByServer(p, "outfit-check", new ServerDriven(EarnsProgress: true));
+            p.Connection.PlayerSent = true;
+            p.Character.Id = Guid.NewGuid();
+            string hero = p.Character.Name = "OutfitQA" + Guid.NewGuid().ToString("N")[..6];
+            p.Character.Account = "Owner" + hero;
+            p.PlayerLife = 100;
+            CharacterSaves.Write(hero, new CharacterSaves.Save([]));
+            CharacterSaves.SetCosmetic(hero, 20, new(0, 2));
+            p.Frames.Attach(p, new ClientInbox(), stop);
+            await test(p);
+        }
+        finally
+        {
+            p.Frames.Detach(p);
+            stop.Cancel();
+            for (int i = 0; i < 150 && p.Frames.Running; i++) await Task.Delay(10);
+            lifetime.Stop();
+            Game.CombatLifetime = previousLifetime;
+            Program.SetGameLogic(previousLogic!);
+            Check(!p.Frames.Running, "P6.9 owner frame stopped");
+        }
+    }
+
+    static async Task P69Http(HttpClient http, int port, BalanceStudioState state, WebEditorServer server, Outfit service)
+    {
+        string admin = $"http://127.0.0.2:{port}", guest = $"http://127.0.0.2:{port + 1}";
+        const string config = "/api/admin/outfits", names = "/api/admin/namesmith", api = "/api/cosmetics/outfits";
+        var history = server.Revisions;
+        var original = history.CaptureFilesInMemory();
+        var snapshot = state.Current;
+        using var owner = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(12) };
+        async Task<JsonElement> Call(HttpClient client, string action, object? payload = null, int status = 200, bool header = true)
+        {
+            using var request = new HttpRequestMessage(payload == null ? HttpMethod.Get : HttpMethod.Post, admin + api + action);
+            if (payload != null)
+            {
+                if (header) request.Headers.Add("X-BS-Outfit", "1");
+                request.Content = new StringContent(JsonSerializer.Serialize(payload), System.Text.Encoding.UTF8, "application/json");
+            }
+            using var response = await client.SendAsync(request);
+            var result = JsonSerializer.Deserialize<JsonElement>(await response.Content.ReadAsStringAsync());
+            Check((int)response.StatusCode == status && response.Headers.CacheControl?.NoStore == true
+                && result.GetProperty("ok").GetBoolean() == (status == 200),
+                $"P6.9 {action} returned {(int)response.StatusCode} {(result.TryGetProperty("code", out var error) ? error.GetString() : "")}");
+            return status == 200 ? result.GetProperty("data") : result;
+        }
+        try
+        {
+            await Call(owner, "", status: 503);
+            foreach (string path in new[] { config, names })
+            {
+                using var read = await http.GetAsync(admin + path);
+                Check(read.IsSuccessStatusCode && read.Headers.CacheControl?.NoStore == true, "P6.9 private config GET");
+                await FeaturePost(http, admin + path, state.Version, new { unknown = true }, 400);
+            }
+            long stamp = state.Version;
+            await FeaturePost(http, admin + config, stamp, new { enabled = true, maxOutfitsPerAccount = 2 });
+            await FeaturePost(http, admin + config, stamp, new { enabled = false }, 409);
+            await FeaturePost(http, admin + names, state.Version, new { allowItemRename = true, nameRareItems = true, itemChancePct = 39,
+                nameRareMonsters = true, monsterChancePct = 76 });
+            Check(service.Enabled && state.Current.EffectiveNamesmith.ItemChancePct == 39
+                && RevisionHistoryService.CountActiveEdits(state.Current) == RevisionHistoryService.CountActiveEdits(snapshot) + 2,
+                "P6.9 active private changes");
+            foreach (bool ru in new[] { true, false })
+            {
+                string notes = JsonSerializer.Serialize(new PatchNotes(ru, "Private", 1, "").BuildAdminChanges(state.Current, new AccessConfig()));
+                Check(notes.Contains("bsOutfits") && notes.Contains("bsNamesmith")
+                    && (ru || !System.Text.RegularExpressions.Regex.IsMatch(notes, @"\\u04[\da-fA-F]{2}")), "P6.9 private notes RU/EN");
+            }
+            var saved = history.CaptureFilesInMemory();
+            await WithOutfitPlayer(async player =>
+            {
+                string pin = service.Issue(player);
+                var empty = await Call(owner, "");
+                Check(empty.GetProperty("status").GetString() == "unlinked", "P6.9 no automatic account selection");
+                await Call(owner, "/link", new { code = pin }, 403, false);
+                await Call(owner, "/link", new { code = pin, account = "other" }, 400);
+                var linked = await Call(owner, "/link", new { code = pin });
+                Check(linked.GetProperty("character").GetString() == player.Character.Name
+                    && linked.GetProperty("remainingMs").GetInt64() is > 0 and <= 300000, "P6.9 session bound and limited");
+                await Call(http, "/link", new { code = pin }, 403);
+                await Call(http, "/save", new { name = "Other" }, 403);
+                await Call(owner, "/save", new { name = "OwnerOnly" });
+                var export = await Call(owner, "/export", new { name = "OwnerOnly" });
+                string code = export.GetProperty("code").GetString()!;
+                Check(Outfit.Decode(code) is [{ Slot: 20, Option: 2 }], "P6.9 private code");
+                await Call(owner, "/import", new { name = "Second", code = code + "+" }, 422);
+                await Call(owner, "/import", new { name = "Second", code });
+                await Call(owner, "/save", new { name = "Overflow" }, 409);
+                await Call(owner, "/preview", new { name = "Second" });
+                await Call(owner, "/wear", new { name = "Second" });
+                await Call(owner, "/export?name=Second", status: 400);
+                var list = await Call(owner, "");
+                Check(list.GetProperty("rows").GetArrayLength() == 2 && !list.GetRawText().Contains("BSO1.")
+                    && !JsonSerializer.Serialize(history.CaptureFilesInMemory()).Contains("BSO1."), "P6.9 codes never in lists or revisions");
+                await CheckFeatureIsolation(http, guest, [config, names, api, "/api/filter/export-local",
+                    "/js/admin-features.js", "/js/tab-cosmetics.js", "/js/qol-convenience.js", .. new[] { "link", "unlink", "save", "wear", "preview",
+                    "export", "import", "delete" }.Select(a => api + "/" + a)],
+                    ["bsOutfits", "bsNamesmith", "allowItemRename", "nameRareItems", "nameRareMonsters", "maxOutfitsPerAccount",
+                     "itemChancePct", "monsterChancePct", "OwnerOnly", "BSO1.", player.Character.Account!, pin]);
+                await Call(owner, "/delete", new { name = "Second" });
+                await Call(owner, "/unlink", new { });
+                await Call(owner, "/export", new { name = "OwnerOnly" }, 403);
+            });
+            history.RestoreFilesToDisk(new() { SchemaVersion = 5, Files = original }, balanceOnly: true);
+            Check(!service.Enabled && !state.Current.EffectiveNamesmith.Enabled, "P6.9 reset private controls");
+            history.RestoreFilesToDisk(new() { SchemaVersion = 5, Files = saved }, balanceOnly: true);
+            Check(service.Enabled && state.Current.EffectiveNamesmith.MonsterChancePct == 76, "P6.9 restore private controls");
+        }
+        finally { history.RestoreFilesToDisk(new() { SchemaVersion = 5, Files = original }, balanceOnly: true); }
+        Console.WriteLine("[OK] P6.9 HTTP account binding, owner actions, revisions and guest isolation");
     }
 
     static async Task P66TargetedHttp(HttpClient http, int port, BalanceStudioState state, WebEditorServer server)

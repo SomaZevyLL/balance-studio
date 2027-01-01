@@ -685,8 +685,9 @@ public sealed class BuildSnapshotService
 
     string ResolveItemName(CharacterSaves.SavedItem saved, string baseName)
     {
-        if (!string.IsNullOrWhiteSpace(saved.CustomName))
-            return saved.CustomName.Trim();
+        bool rare = saved.Rarity == ItemRarity.Rare;
+        if ((!rare || saved.Identified) && StudioPlainName.Display(saved.CustomName, rare) is { } custom)
+            return custom;
 
         if (saved.Name is { Count: > 0 })
         {
@@ -703,6 +704,11 @@ public sealed class BuildSnapshotService
 
         return baseName;
     }
+
+    internal static SnapshotItem SafeItemName(SnapshotItem item) =>
+        string.Equals(item.Rarity, "Rare", StringComparison.OrdinalIgnoreCase)
+            && item.Name != item.BaseName && !StudioPlainName.Valid(item.Name)
+            ? item with { Name = item.BaseName } : item;
 
     Dictionary<uint, string> EnsureWordsLookup()
     {
@@ -944,7 +950,8 @@ public sealed class BuildSnapshotService
         if (!File.Exists(fullPath)) return null;
         try
         {
-            return JsonSerializer.Deserialize<BuildSnapshot>(File.ReadAllText(fullPath), JsonOptions);
+            var build = JsonSerializer.Deserialize<BuildSnapshot>(File.ReadAllText(fullPath), JsonOptions);
+            return build == null ? null : build with { Equipment = build.Equipment.Select(SafeItemName).ToList() };
         }
         catch (Exception ex)
         {

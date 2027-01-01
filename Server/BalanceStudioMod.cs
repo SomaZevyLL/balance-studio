@@ -408,6 +408,9 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         mod.Lifetime.Own(new AutoFlaskEngine(state, id, mod.Log));
         mod.Lifetime.Own(new EquipmentRequirementsEngine(state, id, mod.Log));
         mod.Lifetime.Own(new SentinelEngine(state, id));
+        var outfits = new CosmeticOutfitsService(state, id);
+        mod.Lifetime.Own(outfits);
+        mod.Lifetime.Own(new NamesmithEngine(state, id, mod.Folder, mod.Log));
         mod.Lifetime.Own(new UniqueTrackerEngine(state, id, mod.Log));
         mod.Lifetime.Own(new GroundToolsEngine(state, id, mod.Log));
         mod.Lifetime.Own(new BonusDropsEngine(state, id, mod.Log, _v14Engine.Rates, _lootHooks));
@@ -495,6 +498,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
             _server = new WebEditorServer(choices.Port, mod.Folder, state, access, stashAdmin, _skipCampaign, _convenience, _chatHub, _dropFeed, _deathRecap, catalog, uniqueCatalog, _uniqueHooks, idolCatalog, _idolHooks, _idolSystem, lootCatalog, _lootHooks, gambaCatalog, _cosmeticsDrops, _petAutoLoot, _modBridge, _craftingEngine, _vaalEngine, _synthEngine, _leaguesEngine, _monsterDifficultyEngine, _campaignEngine, _telemetryService, _challengesEngine, _ladderService, consoleService, presets, mod.Log, _moderation, currencyExchangeCatalog, _currencyExchange, labEnchantCatalog, _labEnchantOrb, cadiroFatedCatalog, _cadiroFated, _v14Engine, _mirageRestored);
             mod.Lifetime.Own(_server);
             _server.Builder = builder;
+            _server.Outfits = outfits;
             _server.Start(mod.Lifetime.Stopping);
         }
 

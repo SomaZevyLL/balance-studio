@@ -751,6 +751,73 @@ async function checkP67(ctx) {
   console.log('[P6.7] ' + label + ' Sentinel, exile, 3.18, 8 themes × full/compact, private saves and restore');
 }
 
+async function checkP69(ctx) {
+  const {js, until, label} = ctx;
+  await js("location.hash='#qol/qol'");
+  assert(await until("$('bsNamesmith')?.getClientRects().length"), label + ' Namesmith route');
+  await checkFeatureCard(ctx, 'bsNamesmith', 'nameRareItems', 'itemChancePct', {itemChancePct: 65}, {itemChancePct: 0});
+  assert(await js("['allowItemRename','nameRareMonsters'].every(k=>!$('bsNamesmith').querySelector('[data-feature-key='+k+']').checked)" +
+    " && $('bsNamesmith').querySelector('[data-feature-key=monsterChancePct]').valueAsNumber===0"), label + ' independent generators');
+  await js("location.hash='#cosmetics/collection'");
+  assert(await until("$('bsOutfits')?.getClientRects().length && studioNav.canBaseline('cosmetics')"), label + ' Outfits route');
+  await checkFeatureCard(ctx, 'bsOutfits', 'enabled', 'maxOutfitsPerAccount', {maxOutfitsPerAccount: 4}, {maxOutfitsPerAccount: 50});
+  console.log('[P6.9] ' + label + ' Namesmith and private outfits, 8 themes × full/compact, save/reload/restore');
+}
+
+async function checkOwner(ctx, pin, last) {
+  const {js, until, label, lang} = ctx;
+  const el = key => "document.querySelector('[data-outfit=" + key + "]')";
+  const count = "document.querySelectorAll('.outfit-list [data-outfit=preview]').length";
+  const expect = async (expression, what) => assert(await until(expression, 12000), label + ' ' + what +
+    ' ' + await js("document.querySelector('.outfit-manager .ir-message')?.textContent"));
+  const click = async key => {
+    await expect(el(key) + '?.matches(":enabled")', key);
+    await js(el(key) + '.click()');
+  };
+  const confirm = async key => {
+    await click(key);
+    await expect("document.querySelector('dialog[open] #bsConfirmOk')", key + ' confirmation');
+    await js("$('bsConfirmOk').click()");
+  };
+  await expect("$('bsOutfits')?.getClientRects().length && studioNav.canBaseline('cosmetics')", 'collection');
+  await js("$('bsOutfits').open=true");
+  if (pin) {
+    await expect(el('pin'), 'link code field');
+    await js(el('pin') + '.value=' + JSON.stringify(pin));
+    await click('link');
+  }
+  await expect(el('name'), 'linked character');
+  await js(el('name') + ".value='Wardrobe'");
+  await click('save');
+  await expect(count + '===1', 'saved');
+  await click('export');
+  await expect(el('code') + '?.readOnly', 'explicit export');
+  const code = await js(el('code') + '.value');
+  assert(code.startsWith('BSO1.'), label + ' code format');
+  await click('close');
+  assert(await js("!" + el('code') + '.value'), label + ' cleared export');
+  await js("document.querySelector('.outfit-code').open=true;" + el('name') + ".value='Second';" + el('code') + '.value=' + JSON.stringify(code));
+  await click('import');
+  await expect(count + '===2', 'imported');
+  await click('preview');
+  await expect("document.querySelector('.outfit-details')?.textContent.includes('20')" +
+    " && document.querySelector('.outfit-details .bs-sprite img')", 'portal slot and real MTX sprite');
+  await confirm('wear');
+  await expect("document.querySelector('.outfit-details p')?.textContent.startsWith('" +
+    (lang === 'ru' ? 'Надето 0 · Уже надето 2' : 'Applied 0 · Already equipped 2') + "')", 'unchanged');
+  await checkDropPanel(ctx, '#bsOutfits', 'p69-linked');
+  assert(await js("!JSON.stringify([localStorage,sessionStorage]).includes('BSO1.')"), label + ' transient codes');
+  for (const expected of [1, 0]) {
+    await confirm('delete');
+    await expect(count + '===' + expected, 'delete');
+  }
+  if (last) {
+    await click('unlink');
+    await expect(el('pin') + ' && !' + el('name'), 'revoked');
+  }
+  console.log('[P6.9] ' + label + ' owner session, save, exchange, preview, wear, delete, 8 themes × full/compact');
+}
+
 async function checkExcitingDrops(ctx) {
   const { js, until, label, lang } = ctx;
   await js('location.hash="#loot/exciting/exciting"');
@@ -1093,6 +1160,8 @@ async function checkAnalysisViews({ js, until, shot, label, lang, width }) {
 }
 
 async function main() {
+  let ownerPin = process.argv[4] === '--outfits' && process.env.BS_OUTFIT_PIN;
+  delete process.env.BS_OUTFIT_PIN;
   assert([admin, portal].every(x => Number.isInteger(x) && x > 1024 && x <= 65535 && x !== 7075 && x !== 7076) && admin !== portal);
   assert(/^balance-studio-verify-[a-f0-9]{32}$/i.test(path.basename(process.cwd())), 'Chrome requires the isolated verification folder');
   const profile = fs.mkdtempSync(path.resolve('chrome-p6-'));
@@ -1161,6 +1230,25 @@ async function main() {
     };
     const q = JSON.stringify;
     const configs = [];
+    if (process.argv[4] === '--outfits') {
+      assert(ownerPin, 'Missing isolated owner session');
+      for (const [width, height] of [[1366, 768], [1920, 1080]]) {
+        for (const lang of ['ru', 'en']) {
+          const label = width + 'x' + height + '-' + lang;
+          current = label + ' P6.9 owner';
+          await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+          const init = await send('Page.addScriptToEvaluateOnNewDocument', { source:
+            "localStorage.clear();localStorage.setItem('bs_lang'," + q(lang) + ");localStorage.setItem('bs_theme_fx','off')" });
+          await send('Page.navigate', {url: 'http://localhost:' + admin + '/?p69=' + label + '#cosmetics/collection'});
+          assert(await until("location.search === '?p69=" + label + "' && document.readyState === 'complete'", 30000), current);
+          await checkOwner({js, until, shot, label, lang, width}, ownerPin, width === 1920 && lang === 'en');
+          ownerPin = null;
+          await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: init.identifier });
+          assert.equal(issues.length, 0, [...new Set(issues)].slice(0, 20).join('\n'));
+        }
+      }
+      return;
+    }
     for (const [width, height] of [[1366, 768], [1920, 1080]])
       for (const lang of ['ru', 'en'])
         for (const theme of ['default', 'newyear-2027']) configs.push({ width, height, lang, theme });
@@ -1272,6 +1360,8 @@ async function main() {
       if (theme === 'default') {
         current = label + ' P6.7';
         await checkP67({ js, until, shot, label, lang, width });
+        current = label + ' P6.9';
+        await checkP69({ js, until, shot, label, lang, width });
         current = label + ' analysis';
         await checkAnalysisViews({ js, until, shot, label, lang, width });
         current = label + ' P6.6a';

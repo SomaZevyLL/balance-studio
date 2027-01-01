@@ -7,7 +7,7 @@ namespace BalanceStudio;
 public sealed record SentinelConfig
 {
     internal static readonly SentinelConfig Default = new();
-    internal static bool External => Program.ServerMods.IsLoaded("sentinel");
+    internal static bool External => FeatureConflict.Detected("sentinel");
     public bool Enabled { get; init; }
     public int Radius { get; init; } = 40;
     public int Targets { get; init; } = 8;
@@ -51,17 +51,20 @@ public sealed partial class BalanceStudioState
 
     SentinelConfig LoadSentinel() => LoadFeature<SentinelConfig>(SentinelFilePath, SentinelConfig.Normalize);
 
-    internal bool SetSentinel(SentinelConfig? value, long version)
+    internal bool SetSentinel(SentinelConfig? value, long version) =>
+        SaveFeature(SentinelFilePath, SentinelConfig.Normalize(value), version,
+            static (s, c) => s with { Sentinel = c }, SentinelChanged);
+
+    bool SaveFeature<T>(string path, T next, long version, Func<BalanceSnapshot, T, BalanceSnapshot> update, Action? notify) where T : class
     {
-        var next = SentinelConfig.Normalize(value);
         lock (_saveLock)
         {
             if (version != _version) return false;
-            SaveJson(SentinelFilePath, next);
-            Volatile.Write(ref _snapshot, _snapshot with { Sentinel = next });
+            SaveJson(path, next);
+            Volatile.Write(ref _snapshot, update(_snapshot, next));
             Interlocked.Increment(ref _version);
         }
-        if (_pending == null) SentinelChanged?.Invoke();
+        if (_pending == null) notify?.Invoke();
         return true;
     }
 }

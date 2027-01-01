@@ -247,9 +247,8 @@ try {
         & dotnet exec --runtimeconfig $runtimeConfig $driver $ModDir $refPath (Join-Path $ScriptDir 'StudioChecks.cs')
         if ($LASTEXITCODE -ne 0) { throw "Gateway Roslyn compilation failed." }
         $checkDll = Join-Path $TempDir 'StudioChecks.dll'
-        if ($env:BS_P6_BROWSER -eq '1') {
-            Copy-Item -LiteralPath $runtimeConfig -Destination (Join-Path $TempDir 'StudioChecks.runtimeconfig.json')
-        }
+        # Owner HTTP checks use AreaFrames in the isolated QoL process even without a browser.
+        Copy-Item -LiteralPath $runtimeConfig -Destination (Join-Path $TempDir 'StudioChecks.runtimeconfig.json')
         & dotnet exec --runtimeconfig $runtimeConfig $checkDll $RepoRoot
         if ($LASTEXITCODE -ne 0) { throw "C# behavior checks failed." }
         # Initialize Game after WorldLoader in a fresh process using BuilderChecks' TEMP catalogs.

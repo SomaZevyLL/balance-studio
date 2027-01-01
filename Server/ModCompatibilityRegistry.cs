@@ -52,7 +52,9 @@ public sealed record StudioSubsystemState(
     bool ExcitingExtras = false,
     bool LegacyRewards = false,
     [property: System.Text.Json.Serialization.JsonIgnore] bool MercenaryExile = false,
-    [property: System.Text.Json.Serialization.JsonIgnore] bool Sentinel = false)
+    [property: System.Text.Json.Serialization.JsonIgnore] bool Sentinel = false,
+    [property: System.Text.Json.Serialization.JsonIgnore] bool Outfits = false,
+    [property: System.Text.Json.Serialization.JsonIgnore] bool Namesmith = false)
 {
     public static StudioSubsystemState FromSnapshot(BalanceSnapshot snap)
     {
@@ -65,6 +67,8 @@ public sealed record StudioSubsystemState(
         CharacterModel: snap.Cosmetics.CharacterModel.Enabled,
         MercenaryExile: MercenaryConfig.ReadFromV14(snap.EffectiveV14) is { Enabled: true, ExileDuel: true },
         Sentinel: snap.EffectiveSentinel.Enabled,
+        Outfits: snap.EffectiveOutfits.Enabled,
+        Namesmith: snap.EffectiveNamesmith.Enabled,
         NobleBlood: MercenaryConfig.ReadFromV14(snap.EffectiveV14) is { Enabled: true, RemoveNobleBloodPenalty: true },
         SkipCampaign: snap.SkipCampaign.Enabled,
         Difficulty: snap.Difficulty.AnyActive,
@@ -122,6 +126,8 @@ public sealed record StudioSubsystemState(
         "nobleBlood" => NobleBlood,
         "mercenaryExile" => MercenaryExile,
         "sentinel" => Sentinel,
+        "outfits" => Outfits,
+        "namesmith" => Namesmith,
         "skipCampaign" => SkipCampaign,
         "difficulty" => Difficulty,
         "ladder" => Ladder,
@@ -640,6 +646,13 @@ internal static class ModCompatibilityRegistry
             InactiveRu: "Мод усиливает монстров.", InactiveEn: "This mod empowers monsters.",
             Subsystems: ["sentinel"], PeerMods: []),
         new(
+            ModId: "namesmith",
+            Category: "qol", ActiveSeverity: Conflict, InactiveSeverity: Info,
+            ActiveRu: "Переименование и генераторы BS приостановлены, пока загружен namesmith.",
+            ActiveEn: "BS renaming and name generation are paused while namesmith is loaded.",
+            InactiveRu: "Мод задаёт имена предметам и монстрам.", InactiveEn: "This mod names items and monsters.",
+            Subsystems: ["namesmith"], PeerMods: []),
+        new(
             ModId: "merc-no-penalty",
             Category: "leagues",
             ActiveSeverity: Partial,
@@ -817,13 +830,14 @@ internal static class ModCompatibilityRegistry
         _ => 2,
     };
 
-    internal static bool AdminOnly(string id) => id is "mercenaries326" or "sentinel";
+    internal static bool AdminOnly(string id) => id.ToLowerInvariant() is "mercenaries326" or "sentinel" or "namesmith";
 
     public static ModCompatibilityReport Evaluate(IEnumerable<string> loadedModIds, StudioSubsystemState subsystems, bool publicOnly = false)
     {
         var loadedArray = loadedModIds
             .Where(id => !string.IsNullOrWhiteSpace(id) && !string.Equals(id.Trim(), SelfModId, StringComparison.OrdinalIgnoreCase))
             .Select(id => id.Trim())
+            .Where(id => !publicOnly || !AdminOnly(id))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(id => id, StringComparer.OrdinalIgnoreCase)
             .ToArray();
@@ -834,13 +848,15 @@ internal static class ModCompatibilityRegistry
         {
             if (publicOnly && AdminOnly(entry.ModId)) continue;
             bool loaded = loadedSet.Contains(entry.ModId);
-            bool subsystemActive = entry.Subsystems.Any(subsystems.IsActive);
+            bool wardrobe = !publicOnly && entry.ModId == "transmog-outfits" && subsystems.Outfits;
+            bool subsystemActive = wardrobe || entry.Subsystems.Any(subsystems.IsActive);
             bool peerConflict = loaded && entry.PeerMods.Any(loadedSet.Contains);
             bool active = subsystemActive || peerConflict;
             bool coins = entry.ModId == "qolcheats" && subsystems.SkillCoinReroll;
             bool extras = entry.ModId == "excitingitems" && subsystems.ExcitingExtras;
-            string severity = coins || extras ? Conflict : active ? entry.ActiveSeverity : entry.InactiveSeverity;
+            string severity = coins || extras || wardrobe ? Conflict : active ? entry.ActiveSeverity : entry.InactiveSeverity;
             string[] activeSubs = entry.Subsystems.Where(subsystems.IsActive).ToArray();
+            if (wardrobe) activeSubs = [.. activeSubs, "outfits"];
             string[] activePeers = loaded ? entry.PeerMods.Where(loadedSet.Contains).ToArray() : [];
 
             all.Add(new ModCompatibilityFinding(
@@ -850,9 +866,11 @@ internal static class ModCompatibilityRegistry
                 Loaded: loaded,
                 SubsystemActive: subsystemActive,
                 PeerConflict: peerConflict,
-                MessageRu: extras ? "Пока загружен excitingitems, Balance Studio приостанавливает самоцветы Восхождения, усиленные камни, джекпот и парные предметы."
+                MessageRu: wardrobe ? "Образы BS приостановлены, пока загружен transmog-outfits."
+                    : extras ? "Пока загружен excitingitems, Balance Studio приостанавливает самоцветы Восхождения, усиленные камни, джекпот и парные предметы."
                     : coins ? "При загруженном qolcheats встроенный повторный ролл Skill Coins приостановлен. Выберите один обработчик монет." : active ? entry.ActiveRu : entry.InactiveRu,
-                MessageEn: extras ? "While excitingitems is loaded, Balance Studio suspends Ascendant Jewels, Empowered Gems, Jackpot and Symbiotic Pairs."
+                MessageEn: wardrobe ? "BS outfits are paused while transmog-outfits is loaded."
+                    : extras ? "While excitingitems is loaded, Balance Studio suspends Ascendant Jewels, Empowered Gems, Jackpot and Symbiotic Pairs."
                     : coins ? "While qolcheats is loaded, Balance Studio suspends Skill Coin rerolls. Choose one coin handler." : active ? entry.ActiveEn : entry.InactiveEn,
                 Subsystems: activeSubs.Length > 0 ? activeSubs : entry.Subsystems,
                 PeerMods: activePeers.Length > 0 ? activePeers : entry.PeerMods));

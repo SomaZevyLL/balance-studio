@@ -804,6 +804,7 @@ function parseTierNum(raw) {
 }
 
 function focusCosmeticChange(section, target) {
+  if (target === 'bsOutfits') { window.bsFeatures.focus($('bsOutfits')); return; }
   if (section === 'collection') return highlightTargetElement($('cModelCard'));
   if (section !== 'pets') return highlightTargetElement($('cosmSubDrops').querySelector('.is-modified, .card'));
   const [group, key, child] = String(target || '').split('.');
@@ -846,6 +847,7 @@ function switchCosmSubtab(sub, opts = {}) {
   $('cosmSubDrops').classList.toggle('hidden', valid !== 'drops');
   $('cosmSubPets').classList.toggle('hidden', valid !== 'pets');
   $('cosmSubCollection').classList.toggle('hidden', valid !== 'collection');
+  window.bsFeatures.activate('cosmetics');
   if (valid === 'collection' && cosmSelectedAccount && !opts.skipLoad) loadAccountCollection();
 }
 
@@ -2671,6 +2673,207 @@ function wireCosmeticsEvents() {
     clearCollection();
     collectionRequest.schedule(loadAccountCollection, 200);
   };
+}
+
+window.bsFeatures.register('outfits', {
+  view: 'cosmetics', art: 'Armours/Helmets/HelmetStr1', donor: 'transmog-outfits',
+  title: ['Личные образы', 'Private outfits'],
+  help: [
+    '/outfit сохраняет косметику героя, режим портала, эффекты камней и дополнительные эффекты. Портрет, рамка, интерфейс и курсор остаются личными. Слоты питомцев доступны для просмотра.',
+    '/outfit saves worn cosmetics, portal mode, gem effects and extra effects. Portrait, frame, HUD and cursor remain personal. Pet slots are preview only.'
+  ],
+  fields: [
+    ['enabled', 'Включить образы и /outfit', 'Enable outfits and /outfit'],
+    ['maxOutfitsPerAccount', 'Лимит на аккаунт', 'Outfits per account', 1, 100]
+  ],
+  attach: mountOutfitManager
+});
+
+function mountOutfitManager(host, settings) {
+  const { node, button } = window.bsUI;
+  const t = (ru, en) => lang === 'ru' ? ru : en;
+  const messages = {
+    player: ['Персонаж недоступен. Вернитесь в игру и повторите привязку.', 'Character unavailable. Return to the game and link again.'],
+    link: ['Код истёк или уже использован. Введите в игре /outfit link.', 'Code expired or already used. Enter /outfit link in game.'],
+    forbidden: ['Нужна локальная сессия владельца.', 'A local owner session is required.'],
+    unavailable: ['Образы отключены или доступ приостановлен.', 'Outfits are off or paused.'],
+    invalid: ['Проверьте название и код.', 'Check the name and code.'],
+    method: ['Действие недоступно.', 'Action unavailable.'],
+    action: ['Неизвестное действие.', 'Unknown action.'],
+    missing: ['Образ не найден. Обновите список.', 'Outfit not found. Refresh the list.'],
+    changed: ['Состояние изменилось. Повторите просмотр.', 'State changed. Preview again.'],
+    busy: ['Дождитесь завершения операции.', 'Wait for the current operation to finish.'],
+    name: ['Введите название до 32 символов без разметки.', 'Enter a plain name up to 32 characters.'],
+    exists: ['Название уже занято.', 'That name is already in use.'],
+    quota: ['Достигнут лимит образов.', 'Outfit limit reached.'],
+    empty: ['Нет надетой косметики.', 'No cosmetics equipped.'],
+    size: ['Код слишком длинный или в образе больше 96 элементов.', 'Code too long or more than 96 pieces.'],
+    code: ['Код повреждён или имеет неверный формат.', 'Invalid or damaged code.'],
+    duplicate: ['В коде повторяется слот.', 'Duplicate slot in code.'],
+    hash: ['Неизвестный MTX.', 'Unknown MTX.'],
+    slot: ['Недопустимый слот для этого MTX.', 'Invalid slot for this MTX.'],
+    option: ['Неизвестный уровень эффекта.', 'Invalid effect tier.'],
+    gem: ['Камень и эффект несовместимы.', 'Gem and effect do not match.'],
+    catalog: ['Каталог косметики изменился.', 'Cosmetics catalog changed.'],
+    write: ['Не удалось сохранить изменения. Запись отменена.', 'Save failed. The change was rolled back.'],
+    restored: ['Ошибка синхронизации. Исходный образ восстановлен.', 'Sync failed. The previous outfit was restored.'],
+    sync: ['Обновление не подтверждено. Проверьте образ после входа.', 'Sync unconfirmed. Check the outfit on re-entry.'],
+    storage: ['Не удалось обработать данные образа.', 'Could not process outfit data.'],
+    saved: ['Образ сохранён.', 'Outfit saved.'],
+    imported: ['Образ импортирован.', 'Outfit imported.'],
+    deleted: ['Образ удалён.', 'Outfit deleted.'],
+    exported: ['Скопируйте код из поля. Передавайте его только по своему решению.', 'Copy the code from the field. Share it only if you choose.'],
+    ready: ['Можно надеть', 'Ready'],
+    applied: ['Надето', 'Applied'],
+    same: ['Уже надето', 'Already equipped'],
+    unowned: ['Нет этого MTX', 'MTX not owned'],
+    locked: ['Уровень закрыт', 'Tier locked'],
+    model: ['Не подходит модели или снаряжению', 'Incompatible model or equipment'],
+    target: ['Нет проверяемой активной цели для этого слота', 'No verifiable active target for this slot'],
+    socket: ['Нет подходящего камня', 'No matching socketed gem'],
+    capacity: ['Дополнительные слоты заняты', 'Extra slots full'],
+    pet: ['Несовместимый питомец', 'Incompatible pet'],
+    petApi: ['Нет открытого API обновления питомцев', 'Pet refresh API unavailable'],
+    portal: ['Вариант портала недоступен', 'Portal variation unavailable']
+  };
+  const msg = key => t(...(messages[key] || messages.storage));
+  const notice = node('div', 'ir-message');
+  notice.setAttribute('role', 'status');
+  const body = node('fieldset', 'ir-fields');
+  const container = node('div', 'ir-body outfit-manager', notice, body);
+  host.append(container);
+  let active = true, rows = [], character = '', busy = false, expiry;
+  const signal = studioSignal;
+  const act = (key, text, fn, primary = false) => {
+    const b = button(text, primary ? 'btn primary' : 'btn', fn);
+    b.dataset.outfit = key;
+    return b;
+  };
+  const input = (key, label, maxLength, type = 'text') => {
+    const field = node(type === 'textarea' ? 'textarea' : 'input');
+    if (type !== 'textarea') field.type = type;
+    Object.assign(field, { autocomplete: 'off', maxLength, spellcheck: false });
+    field.dataset.outfit = key;
+    return [field, node('label', 'bsu-field', node('span', '', label), field)];
+  };
+  function render(data, name) {
+    if (data.status === 'unlinked') {
+      clearTimeout(expiry);
+      rows = [];
+      character = '';
+      const [pin, label] = input('pin', t('Одноразовый код', 'One-time code'), 16, 'password');
+      const link = act('link', t('Привязать героя', 'Link character'), () => send('link', {code: pin.value.trim()}), true);
+      pin.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); link.click(); } };
+      body.replaceChildren(node('p', 'ir-hint', t(
+        'Введите /outfit link в игре и укажите полученный код в течение 90 секунд. Привязка действует до 5 минут или до смены области.',
+        'Enter /outfit link in game and use the code within 90 seconds. The link lasts up to 5 minutes or until you change areas.'
+      )), node('div', 'ir-line', label, link));
+      return;
+    }
+
+    if (data.remainingMs != null) {
+      clearTimeout(expiry);
+      expiry = setTimeout(() => {
+        render({status:'unlinked'});
+        notice.textContent = msg('link');
+      }, data.remainingMs);
+    }
+    if (data.rows) rows = data.rows;
+    if (data.character) character = data.character;
+    const [title, titleLabel] = input('name', t('Название нового образа', 'New outfit name'), 32);
+    const [code, codeLabel] = input('code', t('Код образа', 'Outfit code'), 1600, 'textarea');
+    code.rows = 2;
+    const transfer = node('details', 'outfit-code', node('summary', '', t('Обмен кодом', 'Share a code')), codeLabel);
+    if (data.code) {
+      code.readOnly = true;
+      code.value = data.code;
+      transfer.open = true;
+      transfer.append(act('select', t('Выделить код', 'Select code'), () => code.select()),
+        act('close', t('Скрыть код', 'Hide code'), () => render({}, '')));
+    } else {
+      transfer.append(node('p', 'ir-hint', t(
+        'При импорте через чат ядро пишет команду и код в журнал. Для приватного обмена используйте это поле.',
+        'The server logs in-game import commands and codes. Use this field for private transfers.'
+      )), act('import', t('Импортировать под новым названием', 'Import with new name'),
+        () => send('import', { name: title.value.trim(), code: code.value.trim() })));
+    }
+    const list = node('div', 'outfit-list');
+    if (!rows.length) list.append(node('p', 'ir-hint', t('Сохраните первый образ или импортируйте код.', 'Save your first outfit or import a code.')));
+    for (const row of rows) {
+      const item = {name: row.name};
+      const use = async () => {
+        if (await bsConfirm(t('Надеть доступные элементы? Остальные слоты сохранятся.', 'Wear available pieces? Other slots will stay unchanged.') + ' · ' + row.name))
+          await send('wear', item);
+      };
+      const remove = async () => {
+        if (await bsConfirm(t('Удалить образ?', 'Delete outfit?') + ' · ' + row.name)) await send('delete', item);
+      };
+      list.append(node('div', 'outfit-row',
+        node('strong', '', row.name + ' · ' + row.count), act('preview', t('Состав', 'Preview'), () => send('preview', item)),
+        act('wear', t('Надеть', 'Wear'), use), act('export', t('Экспорт', 'Export'), () => send('export', item)),
+        act('delete', t('Удалить', 'Delete'), remove)));
+    }
+    const details = node('div', 'outfit-details');
+    if (data.pieces?.length) {
+      const n = status => data.pieces.filter(d => d.status === status).length;
+      const applied = data.status === 'worn';
+      const count = n(applied ? 'applied' : 'ready');
+      const missing = n('unowned');
+      const blocked = data.pieces.length - count - missing - n('same');
+      details.append(node('strong', '', name), node('p', 'ir-hint',
+        (applied ? msg('applied') : msg('ready')) + ' ' + count + ' · ' + msg('same') + ' ' + n('same')
+        + ' · ' + t('Нет MTX', 'Missing MTX') + ' ' + missing + ' · ' + t('Недоступно', 'Unavailable') + ' ' + blocked));
+      for (const d of data.pieces) {
+        const p = d.piece;
+        const slot = p.slot === 255 ? t('Камень ', 'Gem ') + p.gem.toString(16) + '/' + p.skillType
+          : p.slot === 254 ? t('Доп. эффект', 'Extra effect') : t('Слот ', 'Slot ') + p.slot;
+        const label = p.hash ? d.name : t('Случайный портал · режим ', 'Random portal · mode ') + p.option;
+        const cls = ['applied', 'ready', 'same'].includes(d.status) ? 'muted' : 'ir-error';
+        const icon = d.iconArt ? window.bsSprites.frame(d.iconArt, {kind: 'mtx', size: 26}) : null;
+        details.append(node('div', 'outfit-row', node('span', 'muted', slot), icon, node('strong', '', label), node('span', cls, msg(d.status))));
+      }
+    }
+    body.replaceChildren(
+      node('div', 'outfit-row', node('strong', '', character + ' · ' + rows.length + '/' + settings.maxOutfitsPerAccount),
+        act('refresh', t('Обновить', 'Refresh'), () => send()), act('unlink', t('Отвязать', 'Unlink'), () => send('unlink', {}))),
+      node('div', 'ir-line', titleLabel,
+        act('save', t('Сохранить надетое', 'Save equipped'), () => send('save', {name: title.value.trim()}), true)),
+      transfer, details, list);
+    if (data.code) code.select();
+  }
+  async function send(action = '', payload) {
+    if (!active || busy) return;
+    busy = body.disabled = true;
+    notice.textContent = t('Загрузка…', 'Loading…');
+    notice.classList.remove('ir-error');
+    const res = await apiRequest('/api/cosmetics/outfits' + (action ? '/' + action : ''), {
+      silentError: true, cache: 'no-store',
+      ...(action ? {method: 'POST', headers: {'Content-Type':'application/json','X-BS-Outfit':'1'}, body: JSON.stringify(payload)} : {signal})
+    });
+    if (!active || signal?.aborted) return;
+    busy = body.disabled = false;
+    if (!res.ok) {
+      if (res.status === 403 || ['player','unavailable'].includes(res.code)) render({status:'unlinked'});
+      notice.textContent = res.code ? msg(res.code) : t('Не удалось связаться с сервером.', 'Could not reach the server.');
+      notice.classList.add('ir-error');
+      return;
+    }
+    const data = res.data.data;
+    notice.textContent = messages[data.status] ? msg(data.status) : '';
+    render(data, payload?.name || '');
+  }
+  function detach() {
+    active = false;
+    clearTimeout(expiry);
+    rows = [];
+    signal?.removeEventListener('abort', detach);
+    window.removeEventListener('pagehide', detach);
+    container.remove();
+  }
+  window.addEventListener('pagehide', detach, {once:true});
+  signal?.addEventListener('abort', detach, {once:true});
+  send();
+  return detach;
 }
 
 window.COSM_I18N = COSM_I18N;

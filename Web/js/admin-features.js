@@ -23,6 +23,7 @@ window.bsFeatures = (() => {
     }
   };
   const errors = {
+    local: ['Доступно только в локальной панели.', 'Available only in the local panel.'],
     load: ['Не удалось загрузить настройки.', 'Could not load settings.'],
     save: ['Не удалось сохранить настройки.', 'Could not save settings.'],
     stale: ['Настройки изменились. Проверьте черновик и перечитайте данные.', 'Settings changed. Review your draft and reload.'],
@@ -61,6 +62,13 @@ window.bsFeatures = (() => {
       : node('label', 'bsu-field', node('span', '', tr(ru, en)), input, node('small', 'muted', min + ' – ' + max));
   }
 
+  function tools(p) {
+    p.detach?.();
+    p.detach = null;
+    if (p.attach && p.host.open && p.host.getClientRects().length && p.saved?.enabled && !p.external && !p.error)
+      p.detach = p.attach(p.host, p.saved);
+  }
+
   function draw(p) {
     const host = p.host;
     p.badge = node('span', 'ir-state');
@@ -80,11 +88,11 @@ window.bsFeatures = (() => {
     const sprite = window.bsSprites.frame('Art/2DItems/' + p.art, {kind: 'item', size: 28});
     host.replaceChildren(node('summary', '', p.badge, sprite, tr(...p.title)),
       node('div', 'ir-body', p.fieldsHost, node('div', 'ir-actions', p.submit, p.reload, p.status)));
+    tools(p);
     refresh(p);
   }
 
   function accept(p, data) {
-    p.version = data.version;
     p.external = data.external;
     p.config = structuredClone(p.saved = data.config);
     p.error = '';
@@ -101,7 +109,8 @@ window.bsFeatures = (() => {
     p.loading = null;
     if (!signal.aborted && res.ok) accept(p, res.data);
     else {
-      if (!signal.aborted) p.error = 'load';
+      if (!signal.aborted) p.error = res.status === 403 ? 'local' : 'load';
+      tools(p);
       refresh(p);
     }
   }
@@ -119,9 +128,18 @@ window.bsFeatures = (() => {
     p.saving = true;
     p.error = '';
     refresh(p);
+    // The revision is shared by every tab. Keep the draft if this card itself has changed.
+    const latest = await apiRequest(api(p), { cache: 'no-store', silentError: true });
+    if (!latest.ok || latest.data.external !== p.external || JSON.stringify(latest.data.config) !== JSON.stringify(p.saved)) {
+      p.saving = false;
+      p.error = latest.ok ? 'stale' : latest.status === 403 ? 'local' : 'load';
+      refresh(p);
+      bsToast(tr(...errors[p.error]), 'err');
+      return;
+    }
     const res = await apiRequest(api(p), {
       method: 'POST', silentError: true, headers: {'Content-Type': 'application/json', 'X-BS-Feature': '1'},
-      body: JSON.stringify({config: p.config, version: p.version})
+      body: JSON.stringify({config: p.config, version: latest.data.version})
     });
     p.saving = false;
     if (res.ok) {
@@ -135,18 +153,25 @@ window.bsFeatures = (() => {
   }
 
   return {
+    register(id, definition) { panels[id] = definition; },
     mount() {
       for (const host of document.querySelectorAll('[data-bs-feature]')) {
         const id = host.dataset.bsFeature, p = panels[id];
         Object.assign(p, {host, id});
         host.oninput = host.onchange = e => e.stopPropagation();
-        host.ontoggle = () => { if (host.open && !p.config) load(p); };
+        host.ontoggle = () => { if (host.open && !dirty(p)) load(p); else tools(p); };
         draw(p);
       }
     },
     activate(view) {
-      for (const p of Object.values(panels))
-        if (p.host && (view === p.view || view === 'all') && !dirty(p) && p.host.getClientRects().length) load(p);
+      for (const p of Object.values(panels)) {
+        if (!p.host) continue;
+        if (!p.host.getClientRects().length) { p.detach?.(); p.detach = null; continue; }
+        if (view === p.view || view === 'all') {
+          if (!dirty(p)) load(p);
+          else if (!p.detach) tools(p);
+        }
+      }
     },
     focus(host) {
       host.open = true;

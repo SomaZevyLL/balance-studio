@@ -62,6 +62,8 @@ public sealed class RevisionHistoryService
         ("automation", BalanceStudioState.AutomationFilePath),
         ("itemRules", BalanceStudioState.ItemRulesFilePath),
         ("sentinel", BalanceStudioState.SentinelFilePath),
+        ("outfits", BalanceStudioState.OutfitsFilePath),
+        ("namesmith", BalanceStudioState.NamesmithFilePath),
         ("targetedDrops", BalanceStudioState.TargetedFilePath),
         ("faustus", BalanceStudioState.CurrencyExchangeFilePath),
         ("laborb", BalanceStudioState.LabEnchantOrbFilePath),
@@ -291,6 +293,8 @@ public sealed class RevisionHistoryService
         total += snap.EffectiveItemRules.ActiveCount;
         total += snap.EffectiveTargeted.ActiveCount;
         if (snap.EffectiveSentinel.Enabled) total++;
+        if (snap.EffectiveOutfits.Enabled) total++;
+        if (snap.EffectiveNamesmith.Enabled) total++;
         // Mercenary exile belongs to the existing v14 section, counted once by CountActiveSections.
         if (snap.EffectiveCurrencyExchange.Enabled) total++;
         if (snap.EffectiveLabEnchantOrb.Enabled) total++;
@@ -524,6 +528,12 @@ public sealed class RevisionHistoryService
             try { CommitFiles(changes, _log, _access); }
             finally { _state.ReloadAllFromDiskLocked(); }
         }
+        if (changes.TryGetValue(BalanceStudioState.OutfitsFilePath, out var outfits) && outfits != null)
+            changes[BalanceStudioState.OutfitsFilePath] = JsonSerializer.Serialize(
+                CosmeticOutfitsConfig.Normalize(JsonSerializer.Deserialize<CosmeticOutfitsConfig>(outfits, JsonOptions)), JsonOptions);
+        if (changes.TryGetValue(BalanceStudioState.NamesmithFilePath, out var namesmith) && namesmith != null)
+            changes[BalanceStudioState.NamesmithFilePath] = JsonSerializer.Serialize(
+                NamesmithConfig.Normalize(JsonSerializer.Deserialize<NamesmithConfig>(namesmith, JsonOptions)), JsonOptions);
         if (changes.TryGetValue(BalanceStudioState.SentinelFilePath, out var sentinel) && sentinel != null)
             changes[BalanceStudioState.SentinelFilePath] = JsonSerializer.Serialize(
                 SentinelConfig.Normalize(JsonSerializer.Deserialize<SentinelConfig>(sentinel, JsonOptions)), JsonOptions);

@@ -976,7 +976,12 @@ public sealed class DropFeedService : IDisposable
         string text = prefix + ChatWire.ItemMark + suffix;
 
         byte[]? wire = null;
-        try { wire = item.Wire(); }
+        try
+        {
+            var linked = item.Rarity == ItemRarity.Rare && item.CustomName != null
+                && (!item.Identified || !StudioPlainName.Valid(item.CustomName)) ? item with { CustomName = null } : item;
+            wire = linked.Wire();
+        }
         catch { }
 
         var link = wire is { Length: > 0 } ? new ChatLineItem(markAt, wire) : null;
@@ -1190,17 +1195,19 @@ public sealed class DropFeedService : IDisposable
 
         // Phase 2: Item matched! Now resolve names, primary category, multi-tags, IconCatalog, sockets & safe stats.
         string itemId = bt?.Id ?? $"hash:{item.TypeHash}";
-        string baseName = bt?.Name ?? item.CustomName ?? itemId;
+        bool rare = item.Rarity == ItemRarity.Rare;
+        string baseName = bt?.Name ?? (rare ? null : item.CustomName) ?? itemId;
         string displayItemName = isUnique
             ? (!string.IsNullOrWhiteSpace(uniqueName) ? uniqueName : baseName)
-            : (!string.IsNullOrWhiteSpace(item.CustomName) ? item.CustomName : baseName);
+            : rare && !item.Identified ? baseName : StudioPlainName.Display(item.CustomName, rare) ?? baseName;
+        string ruleName = rare ? baseName : displayItemName;
 
         string primaryCategory = ChoosePrimaryCategory(flags);
-        string tierLabel = ResolveTierLabel(primaryCategory, flags, uniqueTierIdx, isUberPool, isBossPool, isFoil, isAwakenedGem, isHighGem, gemLevel, gemQuality, maxLinks, displayItemName);
+        string tierLabel = ResolveTierLabel(primaryCategory, flags, uniqueTierIdx, isUberPool, isBossPool, isFoil, isAwakenedGem, isHighGem, gemLevel, gemQuality, maxLinks, ruleName);
         var tags = BuildMultiTags(
             primaryCategory, flags, isUnique, uniqueTierIdx, isUberPool, isBossPool, isChaseUnique,
             isFoil, isAwakenedGem, isHighGem, isVaalGem, isFoulborn, isVestigial, isFractured,
-            isSynthesised, isDoubleCorrupt, isExperimentalOrReplica, maxLinks, item.Corrupted, displayItemName, bt);
+            isSynthesised, isDoubleCorrupt, isExperimentalOrReplica, maxLinks, item.Corrupted, ruleName, bt);
 
         string? baseIconArt = ResolveBaseIconArt(bt?.Id, baseName);
         string? iconArt = ResolveItemIconArt(item, bt, isUnique, uniqueName, baseName, isAwakenedGem || gemLevel > 0, baseIconArt);
@@ -1250,7 +1257,7 @@ public sealed class DropFeedService : IDisposable
 
     internal static bool IsExcludedEntry(DropFeedEntry? e) =>
         e is not null
-        && (string.Equals(e.ItemName, "Forbidden Tome", StringComparison.OrdinalIgnoreCase)
+        && (!IsRare(e) && string.Equals(e.ItemName, "Forbidden Tome", StringComparison.OrdinalIgnoreCase)
             || string.Equals(e.BaseType, "Forbidden Tome", StringComparison.OrdinalIgnoreCase)
             || (e.ItemId is not null
                 && (e.ItemId.Contains("ItemisedSanctum", StringComparison.OrdinalIgnoreCase)
@@ -1577,6 +1584,7 @@ public sealed class DropFeedService : IDisposable
 
     UniqueCatalog.Definition? TryResolveUniqueDefinition(Item item, ItemCatalog.BaseType? bt)
     {
+        if (item.Rarity != ItemRarity.Unique) return null;
         try
         {
             var fromGame = Game.Uniques?.DefinitionOf(item);
@@ -1605,6 +1613,7 @@ public sealed class DropFeedService : IDisposable
 
     internal static bool IsUniqueEntry(DropFeedEntry entry)
     {
+        if (IsRare(entry)) return false;
         if (string.Equals(entry.Rarity, "Unique", StringComparison.OrdinalIgnoreCase))
             return true;
         if (entry.Category is "unique" or "boss_unique" or "uber_unique")
@@ -1646,14 +1655,17 @@ public sealed class DropFeedService : IDisposable
         return filtered;
     }
 
+    static bool IsRare(DropFeedEntry entry) => string.Equals(entry.Rarity, "Rare", StringComparison.OrdinalIgnoreCase);
+
     static IReadOnlyList<string> EnsureTags(DropFeedEntry e)
     {
         if (e.Tags is { Count: > 0 } existing) return existing;
         var tags = new List<string>(6);
         AddUniqueTag(tags, e.Category);
-        if (JackpotNames.Contains(e.ItemName)) AddUniqueTag(tags, "jackpot");
-        if (string.Equals(e.ItemName, "Mirror of Kalandra", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(e.ItemName, "Hinekora's Lock", StringComparison.OrdinalIgnoreCase))
+        string ruleName = IsRare(e) ? e.BaseType : e.ItemName;
+        if (JackpotNames.Contains(ruleName)) AddUniqueTag(tags, "jackpot");
+        if (string.Equals(ruleName, "Mirror of Kalandra", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(ruleName, "Hinekora's Lock", StringComparison.OrdinalIgnoreCase))
             AddUniqueTag(tags, "mirror");
         if (IsUniqueEntry(e)) AddUniqueTag(tags, "unique");
         if (!string.IsNullOrWhiteSpace(e.Tier))
@@ -1727,7 +1739,9 @@ public sealed class DropFeedService : IDisposable
         var art = entry.IconArt;
         if (string.IsNullOrEmpty(art) && entry.Category is "mtx" or "mystery_box")
             art = IconCatalog.ForCosmetic(entry.ItemName);
-        return (entry.ItemName, art, entry.Tier, tags, safeStats);
+        string display = IsRare(entry) && (!entry.Identified || !StudioPlainName.Valid(entry.ItemName))
+            ? entry.BaseType : entry.ItemName;
+        return (display, art, entry.Tier, tags, safeStats);
     }
 
     bool CheckShadowBanned(string? account)

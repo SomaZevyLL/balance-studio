@@ -84,6 +84,6 @@ public sealed partial class WebEditorServer
         if (cfg.ExileDuel)
             snapshot = snapshot with { V14 = snapshot.EffectiveV14.WithSection(MercenaryConfig.SectionSlug,
                 (cfg with { ExileDuel = false, ExileDuration = 10 }).ToCanonicalJsonElement()) };
-        return StudioSubsystemState.FromSnapshot(snapshot) with { Automation = null, Sentinel = false };
+        return StudioSubsystemState.FromSnapshot(snapshot) with { Automation = null, Sentinel = false, Outfits = false, Namesmith = false };
     }
 }

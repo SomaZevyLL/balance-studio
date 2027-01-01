@@ -20,7 +20,7 @@ internal sealed class InspectEngine : IDisposable
         internal Player? Online() => StashAdminService.GetOnlinePlayers().FirstOrDefault(Matches);
     }
 
-    internal sealed record Session(string Id, Func<bool> Valid);
+    internal sealed record Session(string Id, Func<bool> Valid, long ExpiresAt = long.MaxValue);
     internal sealed record Entry(string Token, Target Target, DateTimeOffset Until);
     internal sealed record ItemRow(int X, int Y, int W, int H, string Name, int Stack);
     readonly object gate = new();
@@ -67,7 +67,8 @@ internal sealed class InspectEngine : IDisposable
                 id = ip + "/" + issued;
                 locals[id] = until = time.AddMinutes(5);
             }
-            return new(id, () => now() < until && authorized() && IsLive(id));
+            return new(id, () => now() < until && authorized() && IsLive(id),
+                Environment.TickCount64 + (long)(until - time).TotalMilliseconds);
         }
     }
 

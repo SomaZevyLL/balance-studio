@@ -1783,6 +1783,7 @@ async function navigateToChange(item) {
   if (item.tab === 'difficulty' || item.tab === 'campaign') {
     if (item.tab === 'campaign' && targetView === 'qol') {
       const k = item.targetKey || '';
+      if (k === 'bsNamesmith') { window.bsFeatures.focus($('bsNamesmith')); return; }
       const qolCard = k === 'FullStackDrops' ? $('lootFullStackCard')
         : k === 'AntiClutter' ? $('lootAntiClutterCard')
         : k === 'SmartIdentify' ? $('lootSmartIdCard')

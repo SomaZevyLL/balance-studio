@@ -146,6 +146,22 @@ const QOL_CONV_I18N = {
 
 function qolT() { return QOL_CONV_I18N[lang] || QOL_CONV_I18N.ru; }
 
+window.bsFeatures.register('namesmith', {
+  view: 'qol', art: 'QuestItems/SkillBook', donor: 'namesmith',
+  title: ['Namesmith · имена предметов и монстров', 'Namesmith · item and monster names'],
+  help: [
+    '/rename <имя> | random | clear работает с обычным редким предметом на курсоре. До 40 символов. Генераторы работают независимо. Шанс 0% отключает выдачу имён.',
+    '/rename <name> | random | clear works on a regular rare item on the cursor. Up to 40 characters. The two generators work independently. A 0% chance disables generation.'
+  ],
+  fields: [
+    ['allowItemRename', 'Разрешить /rename', 'Allow /rename'],
+    ['nameRareItems', 'Имена редких предметов', 'Name rare items'],
+    ['itemChancePct', 'Шанс для предмета, %', 'Item chance, %', 0, 100],
+    ['nameRareMonsters', 'Имена редких монстров', 'Name rare monsters'],
+    ['monsterChancePct', 'Шанс для монстра, %', 'Monster chance, %', 0, 100]
+  ]
+});
+
 function collectQolConveniencePayload() {
   if (!$('qolSuppressShroudWalker')) {
     if (qolConvenienceSaved) return JSON.parse(JSON.stringify(qolConvenienceSaved));

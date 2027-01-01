@@ -17,6 +17,14 @@ public sealed partial class WebEditorServer
                 LastSuccessUtc = read.SuccessUtc, ReadFailed = read.Failed
             });
         }
+        else if (path == "/api/admin/outfits")
+        {
+            ctx.Response.Headers["Cache-Control"] = "no-store";
+            if (!IsLocalRequest(ctx)) await WriteJsonAsync(ctx, 403, new { Ok = false, Code = "forbidden" });
+            else await AdminFeature(ctx, method, CosmeticOutfitsConfig.External, s => s.EffectiveOutfits, _state.SetOutfits);
+        }
+        else if (path == "/api/admin/namesmith")
+            await AdminFeature(ctx, method, NamesmithConfig.External, s => s.EffectiveNamesmith, _state.SetNamesmith);
         else if (path == "/api/admin/sentinel")
             await AdminFeature(ctx, method, SentinelConfig.External, s => s.EffectiveSentinel, _state.SetSentinel);
         else return false;

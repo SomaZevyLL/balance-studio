@@ -373,13 +373,13 @@ const dropFeedView = (() => {
   }
 
   function isMirrorJackpot(e) {
-    if (!e || isUnidMasked(e)) return false;
+    if (!e || e.rarity === 'Rare' || isUnidMasked(e)) return false;
     const nm = String(e.itemName || '').toLowerCase();
     return MIRROR_JACKPOT_NAMES.has(nm) || hasTag(e, 'mirror');
   }
 
   function isTopJackpot(e) {
-    if (!e || isUnidMasked(e)) return false;
+    if (!e || e.rarity === 'Rare' || isUnidMasked(e)) return false;
     if (isMirrorJackpot(e)) return true;
     const nm = String(e.itemName || '').toLowerCase();
     return T0_JACKPOT_NAMES.has(nm)
@@ -638,7 +638,8 @@ const dropFeedView = (() => {
       .sort((a, b) => rarityRank(b) - rarityRank(a) || Date.parse(b.timestampUtc || 0) - Date.parse(a.timestampUtc || 0));
     const rarestByName = new Map();
     for (const item of rarestSorted) {
-      const key = String(item.itemName || item.baseType || item.id).toLowerCase();
+      const name = String(item.itemName || item.baseType || item.id).toLowerCase();
+      const key = item.rarity === 'Rare' ? 'rare\0' + item.baseType + '\0' + name : name;
       if (!rarestByName.has(key)) {
         rarestByName.set(key, { item, count: 1 });
       } else {

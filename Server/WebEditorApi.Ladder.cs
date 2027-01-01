@@ -270,7 +270,7 @@ public sealed partial class WebEditorServer
         static SnapshotGem G(SnapshotGem g) => g.IconArt.Length > 0 ? g : g with { IconArt = IconCatalog.ForGem(g.Name) };
         return b with
         {
-            Equipment = b.Equipment.Select(i => (i.IconArt.Length > 0 ? i : i with
+            Equipment = b.Equipment.Select(BuildSnapshotService.SafeItemName).Select(i => (i.IconArt.Length > 0 ? i : i with
             {
                 IconArt = string.Equals(i.Rarity, "Unique", StringComparison.OrdinalIgnoreCase)
                     ? IconCatalog.ForUnique(i.Name, null, i.BaseName)

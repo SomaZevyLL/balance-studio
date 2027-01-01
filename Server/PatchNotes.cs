@@ -1585,6 +1585,18 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         if (adminItems != null && MercenaryConfig.ReadFromV14(s.EffectiveV14) is { Enabled: true, ExileDuel: true } exile)
             AddAdmin("leagues", "leagues", "mercenary/trarthus", "v1439", L("Дуэль изгнания", "Exile duel"),
                 L($"Встреч · {exile.ExileDuration}", $"Encounters · {exile.ExileDuration}"), "new");
+        if (adminItems != null && s.EffectiveOutfits is { Enabled: true } wardrobe)
+            AddAdmin("cosmetics", "cosmetics", "collection", "bsOutfits", L("Личные образы", "Private outfits"),
+                L($"До {wardrobe.MaxOutfitsPerAccount} образов на аккаунт", $"Up to {wardrobe.MaxOutfitsPerAccount} outfits per account"), "new");
+        if (adminItems != null && s.EffectiveNamesmith is { Enabled: true } names)
+        {
+            if (names.AllowItemRename) AddAdmin("campaign", "qol", "qol", "bsNamesmith", "Namesmith · /rename",
+                L("Только редкие предметы, до 40 символов", "Rare items only, up to 40 characters"), "new");
+            if (names.NameRareItems) AddAdmin("campaign", "qol", "qol", "bsNamesmith", L("Имена редких предметов", "Rare item names"),
+                $"{names.ItemChancePct}%", "new");
+            if (names.NameRareMonsters) AddAdmin("campaign", "qol", "qol", "bsNamesmith", L("Имена редких монстров", "Rare monster names"),
+                $"{names.MonsterChancePct}%", "new");
+        }
         if (adminItems != null && s.EffectiveSentinel is { Enabled: true } sentinel)
             AddAdmin("leagues", "leagues", "", "bsSentinel", L("Усиление Sentinel", "Sentinel Empower"),
                 L($"Целей до {sentinel.Targets} · урон +{sentinel.DamagePct}% · скорость +{sentinel.SpeedPct}% · добыча ×{sentinel.Quantity:G} · опыт ×{sentinel.Experience:G}",

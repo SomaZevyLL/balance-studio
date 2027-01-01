@@ -4,6 +4,57 @@ namespace BalanceStudio;
 
 public sealed partial class WebEditorServer
 {
+    internal CosmeticOutfitsService? Outfits { get; set; }
+
+    async Task HandleOutfitAsync(StudioHttpContext ctx, string method, string path)
+    {
+        ctx.Response.Headers["Cache-Control"] = "no-store";
+        try
+        {
+            if (!IsLocalRequest(ctx) || !CheckAuthorization(ctx).Authorized) throw new StudioOperationError(403);
+            if (_v14Engine is not { IsDisposed: false, Inspect: { } inspector } || Outfits is not { Enabled: true } service)
+                throw new StudioOperationError(503);
+            if (ctx.Request.QueryString.Count != 0) throw new StudioOperationError(400);
+            string action = path == "/api/cosmetics/outfits" ? "list" : path["/api/cosmetics/outfits/".Length..];
+            if (action is not ("list" or "link" or "unlink" or "save" or "wear" or "preview" or "import" or "export" or "delete"))
+                throw new StudioOperationError(404);
+            if (method != (action == "list" ? "GET" : "POST")) throw new StudioOperationError(405);
+            var session = PrivateSession(ctx, inspector);
+            string name = "", code = "";
+            if (method == "POST")
+            {
+                if (ctx.Request.Headers["X-BS-Outfit"] != "1") throw new StudioOperationError(403);
+                if (ctx.Request.ContentLength64 is < 1 or > 4096) throw new StudioOperationError(413);
+                var (valid, large, bytes) = await ReadV14BodyBytesAsync(ctx);
+                if (!valid || large || !V14JsonStrict.TryParseStrictObject(bytes, out var body, out _))
+                    throw new StudioOperationError(400);
+                Exact(body, action switch { "unlink" => [], "link" => ["code"], "import" => ["name", "code"], _ => ["name"] });
+                if (body.TryGetProperty("name", out _)) name = TextField(body, "name");
+                if (body.TryGetProperty("code", out _)) code = TextField(body, "code");
+            }
+            var data = await service.Browser(session, action, name, code);
+            await WriteJsonAsync(ctx, 200, new { Ok = true, Data = data });
+        }
+        catch (Exception ex)
+        {
+            var (status, code) = ex switch
+            {
+                CosmeticOutfitsService.Rejected r => (r.Reason switch
+                {
+                    "forbidden" or "link" => 403, "missing" => 404, "player" or "changed" or "busy" or "exists" or "quota" => 409,
+                    "restored" or "sync" or "write" or "storage" or "catalog" => 503, _ => 422
+                }, r.Reason),
+                StudioOperationError err => (err.Status, err.Status switch
+                {
+                    403 => "forbidden", 405 => "method", 503 => "unavailable", 413 => "size", _ => "invalid"
+                }),
+                InvalidOperationException or InvalidDataException => (400, "invalid"),
+                _ => (500, "storage")
+            };
+            await WriteJsonAsync(ctx, status, new { Ok = false, Code = code });
+        }
+    }
+
     object BuildCosmeticsCatalogMeta(CosmeticsPetsConfig cfg)
     {
         var d = cfg.Drops ?? new CosmeticDropsConfig();
@@ -173,6 +224,11 @@ public sealed partial class WebEditorServer
 
     async Task<bool> TryHandleCosmeticsApiAsync(StudioHttpContext ctx, string method, string path)
     {
+        if (path == "/api/cosmetics/outfits" || path.StartsWith("/api/cosmetics/outfits/", StringComparison.Ordinal))
+        {
+            await HandleOutfitAsync(ctx, method, path);
+            return true;
+        }
         if (method == "GET" && path == "/api/cosmetics/config")
         {
             var snap = _state.Current;

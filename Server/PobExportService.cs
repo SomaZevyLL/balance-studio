@@ -292,6 +292,7 @@ public static class PobExportService
 
     static string FormatPobItemText(SnapshotItem item)
     {
+        item = BuildSnapshotService.SafeItemName(item);
         var sb = new StringBuilder();
         sb.AppendLine($"Rarity: {item.Rarity.ToUpperInvariant()}");
 

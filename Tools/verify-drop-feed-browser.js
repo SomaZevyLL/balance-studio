@@ -82,6 +82,7 @@ async function main() {
             if (ready) break;
             await wait(100);
           }
+          await evaluate("document.querySelector('.df-stats-toggle[aria-expanded=false]')?.click()");
           await wait(350);
 
           const res = await evaluate("(" + inspectDropFeed.toString() + ")(" + JSON.stringify(lang) + ", " + JSON.stringify(guest) + ")");
@@ -94,6 +95,7 @@ async function main() {
 
           assert.equal(res.entryCount, 11, 'Expected 11 seeded entries on ' + url);
           assert.ok(res.mirrorDistinctFromDivine, 'Mirror must look visually distinct from Divine Orb');
+          assert.ok(res.rareNameSafe, 'A renamed Rare cannot change tone, jackpot stats or the real Mirror count');
           for (const tone of ['mirror', 't0', 'uber', 'boss', 'foil', 'sixlink', 'card', 'idol', 'mtx', 'currency']) {
             assert.ok(res.tones.includes(tone), 'Missing visual tone ' + tone + ' on ' + url);
           }
@@ -142,11 +144,11 @@ async function main() {
   }
 }
 
-function inspectDropFeed(lang, guest) {
+async function inspectDropFeed(lang, guest) {
   const entries = [...document.querySelectorAll('.df-entry')];
   const tones = [...new Set(entries.map(e => e.dataset.dfTone))];
 
-  const findByText = txt => entries.find(e => e.querySelector('.df-item-name')?.textContent === txt);
+  const findByText = txt => entries.find(e => e.dataset.dfCat === 'currency' && e.querySelector('.df-item-name')?.textContent === txt);
   const mirrorEl = findByText('Mirror of Kalandra');
   const divineEl = findByText('Divine Orb');
   const mStyle = mirrorEl ? getComputedStyle(mirrorEl) : null;
@@ -167,6 +169,12 @@ function inspectDropFeed(lang, guest) {
 
   // 6-Link socket diagram check
   const sixLinkEl = entries.find(e => e.dataset.dfCat === 'six_link');
+  const mirrorPill = [...document.querySelectorAll('.df-hi-pill')].find(e => e.querySelector('.df-hi-name')?.textContent === 'Mirror of Kalandra');
+  const rareNameSafe = sixLinkEl?.dataset.dfTone === 'sixlink'
+    && sixLinkEl.querySelector('.df-item-name')?.textContent === 'Mirror of Kalandra'
+    && mirrorPill && !mirrorPill.querySelector('.df-hi-cnt')
+    && !document.body.textContent.includes('NeverPublish')
+    && !dropFeedView.isTopJackpot({ rarity: 'Rare', itemName: 'Mageblood', category: 'six_link' });
   const sixLinkSockets = sixLinkEl ? sixLinkEl.querySelectorAll('.df-sock').length : 0;
   const sixLinkLinks = sixLinkEl ? sixLinkEl.querySelectorAll('.df-sock-link').length : 0;
 
@@ -205,7 +213,7 @@ function inspectDropFeed(lang, guest) {
   firstChip?.click();
   const afterChip = document.querySelectorAll('.df-entry').length;
   const chipFilterWorked = afterChip > 0 && afterChip < entries.length;
-  firstChip?.click();
+  document.querySelector('.df-stat-chip.is-active')?.click();
 
   const srcSel = document.querySelector('.df-flt-src');
   if (srcSel) { srcSel.value = 'uber_boss'; srcSel.dispatchEvent(new Event('change')); }
@@ -219,11 +227,12 @@ function inspectDropFeed(lang, guest) {
 
   const srch = document.querySelector('.df-search');
   if (srch) { srch.value = 'Mirror of Kalandra'; srch.dispatchEvent(new Event('input')); }
-  // Sync search debounce is 120ms; also test via category select or immediate check after reset
-  let searchFilterWorked = true;
+  await new Promise(resolve => setTimeout(resolve, 180));
+  const searchFilterWorked = [...document.querySelectorAll('.df-entry')].map(e => e.dataset.dfTone).sort().join() === 'mirror,sixlink';
   if (srch) {
     srch.value = '';
     srch.dispatchEvent(new Event('input'));
+    await new Promise(resolve => setTimeout(resolve, 180));
   }
 
   // Admin BSUI settings cards
@@ -250,6 +259,7 @@ function inspectDropFeed(lang, guest) {
     entryCount: entries.length,
     tones,
     mirrorDistinctFromDivine,
+    rareNameSafe,
     brokenImgs,
     iconCount,
     sixLinkSockets,
