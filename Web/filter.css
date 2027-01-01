@@ -120,9 +120,9 @@ main:has(.lf) { padding-bottom: 12px; }
   opacity: .55;
   background: repeating-linear-gradient(to top, var(--beam, transparent) 0 6px, transparent 6px 10px);
 }
-.lf-empty-plate { opacity: .65; border-style: dashed; }
+.lf-empty-plate { border-style: dashed; }
 .lf-empty-plate::before { display: none; }
-.lf-hidden { opacity: .42; }
+.lf-hidden { border-style: dashed; text-decoration: line-through; }
 .lf-presets { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0; }
 .lf .lf-preset-btn { padding: 3px 8px; font-size: 11.5px; border-radius: var(--r-pill); background: var(--surface-2); border: 1px solid var(--border-hi); }
 .lf-sim-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin: 8px 0; }
@@ -156,4 +156,53 @@ main:has(.lf) { padding-bottom: 12px; }
   .lf-nav { max-height: 340px; }
   .lf .lf-levels { flex-wrap: wrap; }
   .lf .lf-inspector > small { margin: 1em; }
+}
+
+.lf .lf-pill { min-height: 27px; min-width: 27px; font-size: 11px; }
+.lf .lf-nav-lbl { white-space: normal; overflow-wrap: anywhere; overflow: visible; text-align: left; }
+.lf .lf-tree > button { height: auto; min-height: 32px; align-items: center; }
+.lf-profile-tools { position: relative; }
+.lf-profile-tools summary { cursor: pointer; padding: 6px 8px; color: var(--accent-hi); }
+.lf-profile-tools[open] > .lf-row {
+  position: absolute; top: 100%; left: 0; z-index: 30; margin: 0;
+  display: grid; padding: 10px; width: 226px; background: var(--surface-1);
+  border: 1px solid var(--border-hi); border-radius: var(--r-md); box-shadow: var(--shadow-pop);
+}
+.lf-profile-tools .lf-code { margin: 0; }
+.lf-profile-tools .lf-row button { min-height: 32px; text-align: left; }
+.lf-label-plate .lf-text {
+  background: var(--surface-0); color: var(--text); border-radius: 3px;
+  padding: 2px 5px; text-shadow: none;
+}
+.lf-original-ink { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+@media (max-width: 970px) {
+  .lf-grid { grid-template-columns: minmax(0,1fr); }
+  .lf-grid .lf-nav { max-height: 168px; }
+  .lf-grid .lf-body { max-height: 65dvh; }
+  .lf-grid .lf-inspector { height: auto; }
+  .lf-grid .lf-entry { grid-template-columns: minmax(0,1fr) auto; }
+  .lf-grid .lf-entry > .lf-drop { grid-column: 1 / -1; width: 100%; }
+  .lf .lf-top .lf-row { flex-wrap: wrap; }
+  .lf-profile-tools { position: static; }
+  .lf-top { position: relative; }
+  .lf-profile-tools[open] > .lf-row { top: 44px; left: 10px; max-width: calc(100% - 20px); }
+}
+
+.lf-steps { display: none; }
+.lf .lf-theme-card.lf-active .lf-theme-name { display: inline; overflow-wrap: anywhere; }
+@media (max-width: 970px) {
+  .lf-steps { display: flex; gap: 4px; margin-top: 8px; scroll-margin-block-start: 56px; }
+  .lf-steps button { flex: 1; padding: 6px 2px; min-height: 38px; font-size: 12px; }
+  .lf-steps button[aria-current] { background: var(--surface-raised); color: var(--accent-hi); border-color: currentColor; }
+  .lf-grid[data-step="0"] :is(.lf-body,.lf-inspector),
+  .lf-grid[data-step="1"] :is(.lf-nav,.lf-inspector),
+  .lf-grid[data-step="2"] :is(.lf-nav,.lf-body) { display: none; }
+  .lf-grid .lf-nav, .lf-grid .lf-body, .lf-grid .lf-inspector {
+    max-height: none; height: auto; overflow: visible; overscroll-behavior: auto;
+  }
+  .lf-grid .lf-tree { overflow: visible; }
+  .lf-grid .lf-tree > button { min-height: 40px; }
+  .lf-grid .lf-members { max-height: 48dvh; overflow: auto; }
+  .lf-grid .lf-inspector .lf-row { flex-wrap: wrap; }
+  .lf-grid .lf-inspector input { max-width: 100%; }
 }

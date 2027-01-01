@@ -389,12 +389,25 @@ const bossEditor = (() => {
     return dict.ctx[b._ctxKey] || dict.ctx.fallback;
   }
 
+  function badgeDetails(sources) {
+    const names = [...new Set(sources.map(s => s.bossName))];
+    const text = t().bossDrop + ' · ' + names[0] + (names.length > 1 ? ' +' + (names.length - 1) : '');
+    const title = sources.map(s => s.bossName + (s.isUber ? ' · Uber' : ' · Normal')).join('\n');
+    return { title, text };
+  }
+
+  function badgeNode(sources) {
+    if (!sources?.length) return null;
+    const { title, text } = badgeDetails(sources);
+    const element = window.bsUI.node('span', 'boss-source', text);
+    element.title = title;
+    return element;
+  }
+
   function badge(sources) {
     if (!sources?.length) return '';
-    const names = [...new Set(sources.map(s => s.bossName))];
-    const label = t().bossDrop;
-    const tip = sources.map(s => s.bossName + (s.isUber ? ' · Uber' : ' · Normal')).join('\n');
-    return ` <span class="boss-source" title="${esc(tip)}">${label} · ${esc(names[0])}${names.length > 1 ? ' +' + (names.length - 1) : ''}</span>`;
+    const { title, text } = badgeDetails(sources);
+    return ' <span class="boss-source" title="' + esc(title) + '">' + esc(text) + '</span>';
   }
 
   function localize() {
@@ -753,5 +766,5 @@ const bossEditor = (() => {
     drafts.clear();
     if (selected && active()) render();
   }
-  return { load, localize, badge, focus, prepareBatch, discard, get dirty() { return drafts.size; } };
+  return { load, localize, badge, badgeNode, focus, prepareBatch, discard, get dirty() { return drafts.size; } };
 })();

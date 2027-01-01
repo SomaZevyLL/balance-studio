@@ -930,7 +930,7 @@ function switchExcSub(sub, resetScroll = false, opts = {}) {
   $('excSubScaling').classList.toggle('hidden', valid !== 'scaling');
   if (resetScroll) {
     studioNav.positions.set('exciting', 0);
-    window.scrollTo({ top: 0, behavior: 'auto' });
+    (window.bsViewport || window).scrollTo({ top: 0, behavior: 'auto' });
   }
 }
 

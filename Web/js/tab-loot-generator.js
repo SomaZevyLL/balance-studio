@@ -178,7 +178,7 @@ const lootGenerator = (() => {
       const svg = typeof BS_ICO_SVG !== 'undefined' ? (BS_ICO_SVG[icoKind] || BS_ICO_SVG.item) : '';
       return `<span class="${cls}" aria-hidden="true"><span class="sim-ico-img bs-ico-fallback">${svg}</span></span>`;
     }
-    return `<span class="${cls}" aria-hidden="true"><img class="sim-ico-img" width="24" height="24" data-kind="${esc(icoKind)}" decoding="async" alt="" src="/api/portal/icon?art=${encodeURIComponent(art)}&v=3" onerror="bsIconFail(this)"></span>`;
+    return `<span class="${cls}" aria-hidden="true"><img class="sim-ico-img" loading="lazy" width="24" height="24" data-kind="${esc(icoKind)}" decoding="async" alt="" src="${window.bsSprites.url(art)}" onerror="bsIconFail(this)"></span>`;
   }
 
   function simNameTone(row) {

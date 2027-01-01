@@ -454,7 +454,7 @@ const patchNotes = (() => {
       if (typeof data === 'string' && /^data:image\/png;base64,[a-z0-9+/=]+$/i.test(data)) {
         icon = `<img src="${data}" width="32" height="32" alt="">`;
       } else if (liveIcons && rawArt && ART_PATH_RE.test(rawArt)) {
-        icon = `<img src="/api/portal/icon?art=${encodeURIComponent(rawArt)}" width="32" height="32" loading="lazy" decoding="async" alt="" data-pn-fb="${escape(svgKey)}">`;
+        icon = `<img src="${window.bsSprites.url(rawArt)}" width="32" height="32" loading="lazy" decoding="async" alt="" data-pn-fb="${escape(svgKey)}">`;
       } else {
         icon = fallbackSvg;
       }
@@ -695,13 +695,18 @@ const patchNotes = (() => {
       const clearBtn = page.querySelector('[data-pn-clear]');
       const tocWrap = page.querySelector('[data-pn-toc-wrap]');
       const navHost = page.querySelector('[data-pn-nav]');
+      if (tocWrap && navHost && window.bsUI) {
+        const contents = window.bsUI.disclosure(t.tocTitle, [navHost], 'pn-sections');
+        contents.open = window.matchMedia('(min-width: 1025px)').matches;
+        tocWrap.replaceChildren(contents);
+      }
       const contentEl = page.querySelector('[data-pn-content]');
 
       contentEl.addEventListener('error', e => {
         const img = e.target;
         if (img?.tagName === 'IMG' && img.dataset.pnFb) {
           const wrap = img.closest('.pn-icon');
-          if (wrap) wrap.innerHTML = PN_SVG[img.dataset.pnFb] || PN_SVG.sliders;
+          if (wrap) wrap.replaceChildren(window.bsSprites.glyph(img.dataset.pnFb));
         }
       }, true);
 

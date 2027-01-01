@@ -576,9 +576,10 @@ const builderCss = read('builder.css');
 check(!/#[0-9a-fA-F]{3,8}\b/.test(builderCss), 'builder.css must use only :root tokens (no hardcoded hex)');
 check(!/startViewTransition|withViewTransition/.test(source + portal), 'Tab clicks must run without document snapshots');
 const builderJs = scripts.get('js/tab-builder.js');
-check(builderJs.includes('ib-quickstart') && builderJs.includes('data-quick-base') && builderJs.includes('ib-tier-chip') && builderJs.includes('data-base-variant') && builderJs.includes('/api/portal/icon'), 'tab-builder.js must render quickstart, icons, and grouped map tiers');
+check(builderJs.includes('ib-quickstart') && builderJs.includes('data-quick-base') && builderJs.includes('ib-tier-chip') && builderJs.includes('data-base-variant') && builderJs.includes('window.bsSprites.url(art)') && scripts.get('js/studio-sprites.js').includes('/api/portal/icon?art='), 'tab-builder.js must render quickstart, icons, and grouped map tiers');
 const uniquesJs = scripts.get('js/tab-uniques.js');
-check(uniquesJs.includes('uEdIcon') && uniquesJs.includes('width="36" height="36"') && uniquesJs.includes('selectUnique(first.key)'), 'tab-uniques.js must auto-select first unique and render 36x36 icon');
+check(uniquesJs.includes("$('uEdIcon').replaceChildren(window.bsSprites.frame(art, { kind: 'unique', size: 36 }))")
+  && scripts.get('js/studio-sprites.js').includes('img.width = img.height = size;') && uniquesJs.includes('selectUnique(first.key)'), 'tab-uniques.js must auto-select first unique and render 36x36 icon');
 const cosmJs = scripts.get('js/tab-cosmetics.js');
 check(cosmJs.includes('cosm-chance-card') && cosmJs.includes('is-rar-'), 'tab-cosmetics.js must render rarity-colored chances cards');
 check(appJs.includes('lp-modal') && appJs.includes('lp-card') && appJs.includes('lp-empty') && appJs.includes('lpNewName') && appJs.includes('bs-chg-ico'), 'app.js must render League Profiles cards and 20x20 Change Navigator icons');
@@ -2361,8 +2362,8 @@ async function runV14FrameworkVmTests() {
     rulesMode = 'empty';
     ptApi.selectPortalTab('patchnotes', { subView: 'rules', force: true, renew: true });
     await new Promise(r => setTimeout(r, 0));
-    check(pDom.document.getElementById('v1402Title')?.textContent === 'Состояние и публичные правила'
-      && pDom.document.getElementById('v1402Main')?.textContent === 'Правила'
+    check(pDom.document.getElementById('v1402Title')?.textContent === 'Баланс лиги'
+      && pDom.document.getElementById('v1402Main')?.textContent === 'Настройки сервера'
       && pDom.document.getElementById('v1402Second')?.textContent === 'Действующие изменения'
       && pDom.document.getElementById('v1402More')?.textContent === 'Действуют стандартные правила'
       && !pDom.document.getElementById('v1402State')?.querySelector('details')
@@ -2379,7 +2380,7 @@ async function runV14FrameworkVmTests() {
     const enMain = pDom.document.getElementById('v1402Main')?.textContent || '';
     const enSecond = pDom.document.getElementById('v1402Second')?.textContent || '';
     const rowsTbody = pDom.document.getElementById('v1402Rows');
-    check(enTitle === 'State and public rules' && enMain === 'Rules' && enSecond === 'Active changes'
+    check(enTitle === 'League balance' && enMain === 'Server settings' && enSecond === 'Active changes'
       && !/[а-яё]/i.test(enTitle + enMain + enSecond + (pDom.document.getElementById('v1402Count')?.textContent || ''))
       && rowsTbody && rowsTbody.children.length === 1 && rowsTbody.children[0].children[0].textContent === 'Defences <safe>',
       'Guest #patchnotes/rules EN view has 0 Cyrillic and renders rows via safe textContent');
@@ -7212,6 +7213,38 @@ function runP15ContractChecks() {
   }
 
   // P5: Balance L2 PoE icons + Theme Engine + Base Theme FX + New Year 2027 Theme
+  // P6.2d. Both shells must load exactly the same local design primitives.
+  const studioThemes = ['default', 'newyear-2027', 'obsidian', 'atlas', 'faridun', 'vaal', 'slate', 'parchment'];
+  const studioSheet = read('design.css');
+  const sharedSprites = read('js/studio-sprites.js');
+  const themeSource = read('js/theme-manager.js');
+  const surfaceFiles = ['design.css', 'js/studio-ui.js', 'js/studio-sprites.js'];
+  const serverSource = fs.readFileSync(path.join(web, '..', 'Server', 'WebEditorServer.cs'), 'utf8');
+  for (const file of surfaceFiles) {
+    check(['index.html','portal.html'].every(page => read(page).includes('"/' + file + '"'))
+      && serverSource.includes('"/' + file + '"'), 'P6.2d local asset shared by both listeners ' + file);
+    check(!/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b|https?:/i.test(read(file).replaceAll('http://www.w3.org/2000/svg', '')),
+      'P6.2d offline DOM-only asset ' + file);
+  }
+  for (const name of studioThemes) {
+    check(themeSource.includes("id: '" + name + "'") && (name === 'default' || studioSheet.includes('html[data-theme="' + name + '"]'))
+      && ['index.html', 'portal.html'].every(page => read(page).includes("'" + name + "'")), 'P6.2d shared theme ' + name);
+  }
+  check((themeSource.match(/\bid: '[\w-]+', nameKey:|\bid: '[\w-]+',\s*\n\s*nameKey:/g) || []).length === 8,
+    'P6.2d exactly eight theme definitions');
+  check(!/data-density|bs_density|bs-compact/.test(studioSheet + read('js/studio-ui.js')) &&
+    sharedSprites.includes("img.loading = 'lazy'") && sharedSprites.includes("addEventListener('error'") && studioSheet.includes('object-fit: contain'),
+    'P6.2d fixed sizing, lazy art and local fallback');
+  for (const [name, source] of scripts) {
+    check(!/https?:\/\/(?!www\.w3\.org\/|localhost(?:[:/]|\b)|127\.0\.0\.1(?:[:/]|\b))[a-z0-9.-]+\.[a-z]{2,}/i.test(source),
+      'P6.2d no remote hosts in runtime scripts ' + name);
+  }
+  const iconServer = fs.readFileSync(path.join(web,'..','Server','IconCatalog.cs'),'utf8');
+  check(!/HttpClient|https?:\/\/|WriteAllBytes|File\.Move/.test(iconServer) && serverSource.includes('_sprites.ReadAsync(art)'),
+    'P6.2d local-only read-only game artwork');
+  for (const file of ['js/labyrinth.js', 'js/guide.js', 'js/drop-feed-view.js', 'js/filter.js']) {
+    check(!/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test(read(file)), 'P6.2d DOM-only renderer ' + file);
+  }
   const themesCss = read('themes.css');
   const themeJs = scripts.get('js/theme-manager.js') || '';
   const rawAdminHtml5 = read('index.html');

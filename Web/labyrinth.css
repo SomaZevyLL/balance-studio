@@ -2,11 +2,11 @@
 .lm-bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
 .lm-bar button[data-tier] { flex:auto; }
 .lm-bar [aria-pressed=true] { background:var(--accent-soft); border-color:var(--accent); color:var(--accent-hi); }
-.lm-bar input,.lm-bar select { width:auto; color-scheme:dark; }
+.lm-bar input,.lm-bar select { width:auto; color-scheme:inherit; }
 .lm-body { display:grid; grid-template-columns:minmax(0,1fr) 304px; gap:12px; }
 .lm-chart,.lm aside { background:var(--surface-1); border:1px solid var(--border); border-radius:var(--r-lg); box-shadow:var(--shadow-card); padding:14px; }
 .lm-chart { display:grid; grid-template-rows:1fr auto; align-items:center; text-align:center; color:var(--accent-hi); overflow:auto; min-height:350px; }
-.lm-chart svg { width:100%; min-width:720px; font:700 17px var(--font-sans); text-anchor:middle; }
+.lm-chart svg { width:100%; min-width:0; height:auto; font:700 17px var(--font-sans); text-anchor:middle; }
 .lm-chart g { cursor:pointer; }
 .lm-chart :is(g:hover,g.selected,g:focus) circle { stroke:var(--text); stroke-width:4; }
 .lm aside { line-height:1.48; min-height:400px; }
@@ -30,4 +30,22 @@
 .lm-sym[data-kind="SilverKey"],.lm-sym[data-kind="SilverDoorReward"] { color:var(--text); }
 .lm-sym[data-kind="SecretPassage"] { color:var(--poe-gem); }
 .lm-sym[data-kind="Gauntlet"],.lm-sym[data-kind="Puzzle"],.lm-sym[data-kind="Payload"] { color:var(--poe-magic); }
-@media (max-width:1000px) { .lm-body { grid-template-columns:100%; } .lm aside { min-height:0; } }
+@media (max-width:1160px) { .lm-body { grid-template-columns:100%; } .lm aside { min-height:0; } }
+
+.lm, .lm-chart, .lm-bar > * { min-width: 0; max-width: 100%; }
+.lm-path { overflow-wrap: anywhere; }
+.lm-exits { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.lm-room-list { text-align: start; padding-block: 8px; }
+.lm-room-list summary { cursor: pointer; }
+.lm-steps { padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(172px, 100%), 1fr)); gap: 6px; }
+.lm-chart > .lm-steps { display: none; }
+.lm-steps .btn { width: 100%; min-height: 38px; height: auto; white-space: normal; justify-content: start; text-align: start; }
+.lm-steps .selected { color: var(--accent-hi); background: var(--accent-bg); outline: 1px solid var(--accent); }
+@media (max-width: 760px) {
+  .lm-chart { min-height: 0; padding: 10px; }
+  .lm-chart > .lm-steps { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .lm-steps .btn { padding: 6px; font-size: 12px; overflow-wrap: anywhere; }
+  .lm-bar select { width: 100%; }
+  .lm-legend { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .lm-legend span { min-width: 0; overflow-wrap: anywhere; }
+}

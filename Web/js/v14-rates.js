@@ -1,6 +1,7 @@
 (() => {
   const { tr, node, label, tools, option, button, search, statePanel, pager, reader, post, table } = v14Private;
   const read = reader(), edits = new Map();
+  let editedOnly = false;
   let root, data, query = '', local = false, preview, restore = '', busy = false, error = false, active = false;
 
   function invalidate() {
@@ -147,7 +148,8 @@
     if (data.market) {
       const info = node('div', null, 'v1444Market');
       bsMarketStatus.render(info, data.market, lang, data.league);
-      topCard.append(info);
+      if (data.status === 'stale' || data.blocked || !window.bsUI) topCard.append(info);
+      else topCard.append(window.bsUI.disclosure(tr('Привязки таблиц', 'Table assignments'), [info], 'bsu-options'));
       if (data.market.bindings?.length) {
         const game = node('select', null, 'v1444GameLeague');
         option(game, tr('Перейти к таблице лиги…', 'Go to a league’s table…'), '');
@@ -218,6 +220,10 @@
         else
           edits.set(row.baseId, draft);
         f.setAttribute('aria-invalid', String(!f.value || !f.validity.valid));
+        editBadge.textContent = tr('Правок в черновике: ', 'Draft edits: ') + edits.size;
+        editBadge.classList.toggle('warn', !!edits.size);
+        const reset = f.closest('tr')?.querySelector('button');
+        if (reset) reset.disabled = !!restore || !edits.has(row.baseId);
         invalidate();
       };
       return f;
@@ -233,7 +239,9 @@
       resetRowBtn.title = tr('Сбросить правку этой строки', 'Reset this row edit');
       resetRowBtn.setAttribute('aria-label', r.name + ' · ' + tr('Сбросить строку', 'Reset row'));
       return [
-        String(r.name || ''),
+        r.iconArt && window.bsSprites
+          ? window.bsUI.node('span', 'bs-ico-row', window.bsSprites.frame(r.iconArt, { kind: 'currency', size: 24 }), r.name)
+          : String(r.name || ''),
         curChaos,
         field(r, 'chaos', main, 0.0001, 100000000),
         field(r, 'volume', second, 0, 1e12),
@@ -252,7 +260,20 @@
     if (headers[2]) headers[2].id = 'v1444Main';
     if (headers[3]) headers[3].id = 'v1444Second';
 
-    editorCard.append(search(query, q => { query = q; load(); }, tr('Поиск валюты…', 'Filter currency…')), grid);
+    const filter = node('input');
+    filter.type = 'checkbox';
+    filter.checked = editedOnly;
+    const updateRows = () => {
+      grid.querySelectorAll('tbody tr').forEach((row, i) => {
+        row.hidden = editedOnly && !edits.has(data.rows?.[i]?.baseId);
+      });
+    };
+    filter.onchange = () => { editedOnly = filter.checked; updateRows(); };
+    const controls = node('div', null, null, 'bsu-rates-options');
+    controls.append(search(query, q => { query = q; load(); }, tr('Поиск валюты…', 'Filter currency…')),
+      label(tr('Изменённые на странице', 'Edited on this page'), filter));
+    editorCard.append(controls, grid);
+    updateRows();
     const pgr = pager(data, p => load(p));
     if (pgr) editorCard.append(pgr);
     body.append(editorCard);

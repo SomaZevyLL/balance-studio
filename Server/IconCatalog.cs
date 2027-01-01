@@ -1,6 +1,5 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
-using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -11,34 +10,21 @@ namespace BalanceStudio;
 /// <summary>
 /// 2D item art for Balance Studio UIs. Resolves ItemVisualIdentity.DDSFile paths (Art/2DItems/...) from client.db
 /// and serves them as PNG through a strict-whitelist disk cache (data/mods/balance-studio-icon-cache/).
-/// The client has no local DDS/Bundles2 decoder reachable from the mod, so PNGs are pulled once from the official
-/// CDN (web.poecdn.com/image/&lt;path&gt;.png) and cached; offline/404 yields a miss and the UI shows an SVG placeholder.
+/// Missing icons stay local. The web layer can also read a workstation-built, immutable sprite pack.
 /// </summary>
 public static class IconCatalog
 {
     public static readonly string CacheDir = Path.Combine("data", "mods", "balance-studio-icon-cache");
-    const string CdnBase = "https://web.poecdn.com/image/";
     static readonly Regex ArtRegex = new(@"^Art/(2DItems|2DArt)/[A-Za-z0-9_\-]+(/[A-Za-z0-9_\-]+)*$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     static readonly object Gate = new();
-    static bool _loaded;
+    static volatile bool _loaded;
+    static readonly Dictionary<string, string> CosmeticArt = new(StringComparer.OrdinalIgnoreCase);
     static Dictionary<ushort, string> _byHash = new();
     static Dictionary<string, string> _baseById = new(StringComparer.OrdinalIgnoreCase);
     static Dictionary<string, string> _baseByName = new(StringComparer.OrdinalIgnoreCase);
     static Dictionary<string, string> _gemByName = new(StringComparer.OrdinalIgnoreCase);
     static Dictionary<string, string> _uniqueByName = new(StringComparer.OrdinalIgnoreCase);
-
-    static readonly HttpClient Http = CreateClient();
-    static readonly SemaphoreSlim Fetching = new(4, 4);
-    static readonly Dictionary<string, DateTime> Misses = new(StringComparer.Ordinal);
-    static readonly TimeSpan MissTtl = TimeSpan.FromMinutes(30);
-
-    static HttpClient CreateClient()
-    {
-        var c = new HttpClient { Timeout = TimeSpan.FromSeconds(12) };
-        c.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (LocalExile BalanceStudio icon cache)");
-        return c;
-    }
 
     /// <summary>Normalises and strictly validates an art path. Returns null unless it is Art/2DItems/... or Art/2DArt/...</summary>
     public static string? NormalizeArt(string? art)
@@ -65,7 +51,7 @@ public static class IconCatalog
                     for (int i = 0; i < vis.Count; i++)
                     {
                         string? dds = vis[i].TextOrNull("DDSFile");
-                        if (NormalizeArt(dds) is { } n)
+                        if (ClientKey(dds) is { } n)
                         {
                             artByRow[i] = n;
                             int h = vis[i].Int("HASH16");
@@ -84,6 +70,19 @@ public static class IconCatalog
                             string? name = bases[i].TextOrNull("Name");
                             if (!string.IsNullOrEmpty(id)) _baseById.TryAdd(id, art);
                             if (!string.IsNullOrEmpty(name)) _baseByName.TryAdd(name, art);
+                        }
+
+                        // Divination cards share an inventory back. Prefer the named face in UI views.
+                        if (ClientTables.Has("DivinationCardArt"))
+                        {
+                            var cards = ClientTables.Table("DivinationCardArt");
+                            for (int i = 0; i < cards.Count; i++)
+                            {
+                                int b = cards[i].Int("BaseItemTypesKey");
+                                if (b < 0 || b >= bases.Count || ClientKey(cards[i].TextOrNull("ArtFile")) is not { } front) continue;
+                                if (bases[b].TextOrNull("Id") is { Length: > 0 } id) _baseById[id] = front;
+                                if (bases[b].TextOrNull("Name") is { Length: > 0 } name) _baseByName[name] = front;
+                            }
                         }
 
                         if (ClientTables.Has("SkillGems"))
@@ -114,6 +113,31 @@ public static class IconCatalog
                         }
                     }
                 }
+
+                if (ClientTables.Has("MtxTypes") && ClientTables.Has("MtxTypeGameSpecific"))
+                {
+                    var types = ClientTables.Table("MtxTypes");
+                    var images = ClientTables.Table("MtxTypeGameSpecific");
+                    for (int i = 0; i < images.Count; i++)
+                    {
+                        int type = images[i].Int("Type");
+                        if (type < 0 || type >= types.Count || ClientKey(images[i].TextOrNull("DDSFile")) is not { } art) continue;
+                        if (types[type].TextOrNull("Name") is { Length: > 0 } name) CosmeticArt.TryAdd(name, art);
+                    }
+                }
+
+                // Most hideouts unlock an area rather than an inventory item.
+                if (ClientTables.Has("Hideouts") && ClientTables.Has("WorldAreas"))
+                {
+                    var areas = ClientTables.Table("WorldAreas");
+                    var hideouts = ClientTables.Table("Hideouts");
+                    for (int i = 0; i < hideouts.Count; i++)
+                    {
+                        int area = hideouts[i].Int("HideoutArea");
+                        if (area < 0 || area >= areas.Count || ClientKey(hideouts[i].TextOrNull("HideoutImage")) is not { } art) continue;
+                        if (areas[area].TextOrNull("Name") is { Length: > 0 } name) CosmeticArt.TryAdd(name, art);
+                    }
+                }
             }
             catch
             {
@@ -121,6 +145,17 @@ public static class IconCatalog
             }
             _loaded = true;
         }
+    }
+
+    // Only the workstation importer and the client table reader encode punctuation.
+    // Public URLs still have to pass the unmodified ArtRegex.
+    static string? ClientKey(string? dds) =>
+        NormalizeArt(dds?.Replace(".png.dds", "_png.dds", StringComparison.OrdinalIgnoreCase).Replace(" ", "_sp_").Replace("'", "_qt_"));
+
+    internal static string? ForCosmetic(string? name)
+    {
+        Ensure();
+        return !string.IsNullOrEmpty(name) && CosmeticArt.TryGetValue(name, out var path) ? path : null;
     }
 
     public static string ByHash(ushort hash) { Ensure(); return _byHash.TryGetValue(hash, out var a) ? a : ""; }
@@ -179,7 +214,7 @@ public static class IconCatalog
 
     static bool IsPng(byte[] b) => b.Length > 8 && b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4E && b[3] == 0x47;
 
-    /// <summary>Returns (200, png) from disk cache or the CDN; (400, null) for a rejected path; (404, null) when unavailable.</summary>
+    /// <summary>Returns (200, png) from the local disk cache; (400, null) for a rejected path; (404, null) when unavailable.</summary>
     public static async Task<(int Status, byte[]? Png)> GetPngAsync(string? rawArt)
     {
         string? art = NormalizeArt(rawArt);
@@ -201,99 +236,18 @@ public static class IconCatalog
         string file = CacheFile(art);
         try
         {
-            if (File.Exists(file))
+            if (new FileInfo(file) is { Exists: true, Length: > 24 and < 2_000_000 })
             {
-                byte[] cached = await File.ReadAllBytesAsync(file).ConfigureAwait(false);
-                // Auto-repair PNGs previously written with a UTF-8 encoded 0x89 signature (0xC2 0x89 ...)
-                if (cached.Length > 9 && cached[0] == 0xC2 && cached[1] == 0x89 && cached[2] == 0x50 && cached[3] == 0x4E && cached[4] == 0x47)
-                {
-                    cached = cached[1..];
-                    try
-                    {
-                        string tmp = file + "." + Environment.CurrentManagedThreadId + ".tmp";
-                        await File.WriteAllBytesAsync(tmp, cached).ConfigureAwait(false);
-                        File.Move(tmp, file, overwrite: true);
-                    }
-                    catch { }
-                }
-                if (IsPng(cached))
-                {
-                    if (IsThreeTileSprite(art, cached))
-                    {
-                        byte[] composited = TryCompositeThreeTileSprite(art, cached);
-                        if (!ReferenceEquals(composited, cached))
-                        {
-                            try
-                            {
-                                string tmp = file + "." + Environment.CurrentManagedThreadId + ".tmp";
-                                await File.WriteAllBytesAsync(tmp, composited).ConfigureAwait(false);
-                                File.Move(tmp, file, overwrite: true);
-                            }
-                            catch { }
-                            return (200, composited);
-                        }
-                    }
-                    return (200, cached);
-                }
+                byte[] bytes = await File.ReadAllBytesAsync(file).ConfigureAwait(false);
+                // Some legacy cache files stored a UTF-8 signature. Repair in memory only.
+                if (bytes.Length > 1 && bytes[0] == 0xC2 && bytes[1] == 0x89) bytes = bytes[1..];
+                if (IsPng(bytes) && TryReadPngSize(bytes, out int w, out int h) && w <= 4096 && h <= 4096)
+                    return (200, TryCompositeThreeTileSprite(art, bytes));
             }
         }
-        catch { }
-
-        lock (Misses)
-        {
-            if (Misses.TryGetValue(art, out var until) && until > DateTime.UtcNow) return (404, null);
-        }
-
-        await Fetching.WaitAsync().ConfigureAwait(false);
-        try
-        {
-            using var resp = await Http.GetAsync(CdnBase + art + ".png").ConfigureAwait(false);
-            if (resp.IsSuccessStatusCode)
-            {
-                byte[] data = await resp.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
-                if (IsPng(data) && data.Length < 2_000_000)
-                {
-                    data = TryCompositeThreeTileSprite(art, data);
-                    try
-                    {
-                        Directory.CreateDirectory(CacheDir);
-                        string tmp = file + "." + Environment.CurrentManagedThreadId + ".tmp";
-                        await File.WriteAllBytesAsync(tmp, data).ConfigureAwait(false);
-                        File.Move(tmp, file, overwrite: true);
-                    }
-                    catch { }
-                    return (200, data);
-                }
-            }
-        }
-        catch { }
-        finally { Fetching.Release(); }
-
-        lock (Misses) Misses[art] = DateTime.UtcNow + MissTtl;
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
         return (404, null);
-    }
-
-    static readonly uint[] CrcTable = BuildCrcTable();
-
-    static uint[] BuildCrcTable()
-    {
-        var t = new uint[256];
-        for (uint n = 0; n < 256; n++)
-        {
-            uint c = n;
-            for (int k = 0; k < 8; k++)
-                c = (c & 1) != 0 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
-            t[n] = c;
-        }
-        return t;
-    }
-
-    static uint Crc32(ReadOnlySpan<byte> a, ReadOnlySpan<byte> b)
-    {
-        uint c = 0xFFFFFFFFu;
-        for (int i = 0; i < a.Length; i++) c = CrcTable[(c ^ a[i]) & 0xFF] ^ (c >> 8);
-        for (int i = 0; i < b.Length; i++) c = CrcTable[(c ^ b[i]) & 0xFF] ^ (c >> 8);
-        return c ^ 0xFFFFFFFFu;
     }
 
     /// <summary>Fast IHDR dimension read without allocations.</summary>
@@ -322,7 +276,7 @@ public static class IconCatalog
     }
 
     /// <summary>
-    /// PoE CDN serves active skill gems (Art/2DItems/Gems/..., e.g. 234x78 = 3 x 78x78) and flasks
+    /// The client stores active skill gems (Art/2DItems/Gems/..., e.g. 234x78 = 3 x 78x78) and flasks
     /// (Art/2DItems/Flasks/..., e.g. 234x156 = 3 x 78x156) as 3-tile horizontal sprite sheets:
     /// tile 0 (left) = front glass/filigree overlay, tile 1 (middle) = interior layer,
     /// tile 2 (right) = gemstone base / liquid fill. Composites them into a single tile RGBA PNG.
@@ -367,7 +321,7 @@ public static class IconCatalog
                 }
             }
 
-            return EncodeRgbaPng(tw, h, outRaw);
+            return StudioPng.EncodeRgbaPng(tw, h, outRaw);
         }
         catch
         {
@@ -659,40 +613,4 @@ public static class IconCatalog
         da = (byte)Math.Clamp((int)MathF.Round(outA * 255f), 0, 255);
     }
 
-    static byte[] EncodeRgbaPng(int w, int h, byte[] filteredRaw)
-    {
-        using var ms = new MemoryStream(filteredRaw.Length / 2 + 128);
-        ReadOnlySpan<byte> pngSig = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
-        ms.Write(pngSig);
-
-        Span<byte> ihdr = stackalloc byte[13];
-        BinaryPrimitives.WriteUInt32BigEndian(ihdr[..4], (uint)w);
-        BinaryPrimitives.WriteUInt32BigEndian(ihdr.Slice(4, 4), (uint)h);
-        ihdr[8] = 8; // bit depth
-        ihdr[9] = 6; // RGBA
-        ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;
-        WriteChunk(ms, "IHDR"u8, ihdr);
-
-        byte[] compressed;
-        using (var cms = new MemoryStream())
-        {
-            using (var z = new ZLibStream(cms, CompressionLevel.Optimal, leaveOpen: true))
-                z.Write(filteredRaw, 0, filteredRaw.Length);
-            compressed = cms.ToArray();
-        }
-        WriteChunk(ms, "IDAT"u8, compressed);
-        WriteChunk(ms, "IEND"u8, ReadOnlySpan<byte>.Empty);
-        return ms.ToArray();
-    }
-
-    static void WriteChunk(Stream s, ReadOnlySpan<byte> type, ReadOnlySpan<byte> data)
-    {
-        Span<byte> buf = stackalloc byte[4];
-        BinaryPrimitives.WriteUInt32BigEndian(buf, (uint)data.Length);
-        s.Write(buf);
-        s.Write(type);
-        if (!data.IsEmpty) s.Write(data);
-        BinaryPrimitives.WriteUInt32BigEndian(buf, Crc32(type, data));
-        s.Write(buf);
-    }
 }

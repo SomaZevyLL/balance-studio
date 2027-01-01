@@ -704,7 +704,7 @@ const v14Progression = (() => {
     }
     if (!loaded) load();
     if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
-      window.scrollTo({ top: 0, behavior: 'auto' });
+      (window.bsViewport || window).scrollTo({ top: 0, behavior: 'auto' });
     }
     const title = byId('v1404Title');
     if (title && typeof title.focus === 'function') {

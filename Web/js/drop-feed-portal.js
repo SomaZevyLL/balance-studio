@@ -69,8 +69,8 @@
       emptyMessage: hasFilter => hasFilter ? d.emptyFiltered : d.empty,
       onCountChange: shown => {
         const visibleOnPortal = state.enabled && state.showOnPortal && state.loaded && !state.error;
-        countEl.textContent = visibleOnPortal ? d.totalLbl(shown) : '';
-        countEl.classList.toggle('hidden', !visibleOnPortal);
+        countEl.textContent = visibleOnPortal && shown ? d.totalLbl(shown) : '';
+        countEl.classList.toggle('hidden', !visibleOnPortal || !shown);
       },
     });
     feedHost.append(controller.el);

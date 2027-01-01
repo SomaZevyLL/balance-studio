@@ -209,7 +209,8 @@ internal sealed class RatesEngine : IDisposable
             return new { ok = true, stamp, market, exists = json != null, doc.SourceHour, league, source, status, blocker,
                 currentLeague = doc.Current, ageSeconds = json is null ? (long?)null : Math.Max(0, now - doc.SourceHour), maxAgeDays,
                 leagues = doc.Leagues.Keys, restoreIds = Versions().Keys.ToArray(), blocked = blocker != null,
-                page, total = all.Length, rows = all.Skip((page-1)*12).Take(12) };
+                page, total = all.Length, rows = all.Skip((page-1)*12).Take(12)
+                    .Select(r => new { r.baseId, r.name, r.chaos, r.volume, iconArt = IconCatalog.ByBaseId(r.baseId) }) };
         }
     }
 

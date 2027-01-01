@@ -405,3 +405,21 @@
     grid-template-rows: minmax(380px, 52dvh) minmax(260px, 360px);
   }
 }
+
+/* Дать странице свободно прокручиваться до инспектора. */
+@media (max-width: 900px) {
+  .portal-shell:has(.tree-view) { height: auto; min-height: 100dvh; overflow: visible }
+  .portal-shell #pContent:has(.tree-view) { display: block; flex: none }
+  .portal-shell:has(.tree-view) .tree-view { height: auto; min-height: 0; flex: none }
+  .portal-shell .tree-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: clamp(320px, 53dvh, 530px) auto;
+  }
+  .portal-shell .tree-side { min-width: 0; max-height: none; height: auto; overflow: visible }
+}
+
+.tree-tools .tree-gesture { display: none; }
+@media (max-width: 900px) {
+  .portal-shell .tree-tools .tree-gesture { display: inline-flex; }
+  .portal-shell .tree-map canvas:not(.tree-panning) { touch-action: pan-y pinch-zoom; cursor: pointer; }
+}

@@ -3817,7 +3817,8 @@ td .bs-ico.sm, .bs-ico-row .bs-ico.sm { --ico: 22px; }
   transition: opacity .15s ease;
 }
 #panelGamba .gamba-is-off {
-  opacity: .56;
+  border-inline-start: 2px dashed var(--control-edge);
+  background-color: var(--surface-0);
 }
 #panelGamba .gamba-is-off .chk-label {
   cursor: not-allowed;
@@ -4008,7 +4009,8 @@ td .bs-ico.sm, .bs-ico-row .bs-ico.sm { --ico: 22px; }
   transition: opacity .15s ease;
 }
 #panelCosmetics .cosm-ctrl-body.cosm-is-off {
-  opacity: .52;
+  border-inline-start: 2px dashed var(--control-edge);
+  background-color: var(--surface-0);
 }
 #panelCosmetics .cosm-ctrl-body.cosm-is-off .chk-label,
 #panelCosmetics input:disabled,
@@ -4351,10 +4353,8 @@ td .bs-ico.sm, .bs-ico-row .bs-ico.sm { --ico: 22px; }
 
 #panelCrafting .craft-ctrl-body,
 #panelCrafting .craft-is-off {
-  transition: opacity .15s ease;
-}
-#panelCrafting .craft-is-off {
-  opacity: .5;
+  border-inline-start: 2px dashed var(--control-edge);
+  background-color: var(--surface-0);
 }
 #panelCrafting .craft-is-off .chk-label,
 #panelCrafting input:disabled,
@@ -13114,7 +13114,8 @@ main > section[data-page] > .route-nav {
   border-left: 1px solid var(--border);
 }
 #panelDifficulty .dc-live-col.is-off {
-  opacity: 0.58;
+  border-inline-start: 2px dashed var(--control-edge);
+  background-color: var(--surface-0);
 }
 #panelDifficulty .dc-live-col-hdr {
   display: flex;

@@ -370,6 +370,8 @@ function renderMirageCatalogTables(payload) {
       const tr = document.createElement('tr');
       const tdName = document.createElement('td');
       tdName.textContent = lang === 'ru' ? (w.nameRu || w.nameEn) : (w.nameEn || w.nameRu);
+      if (window.bsSprites && w.iconArt)
+        tdName.prepend(window.bsSprites.frame(w.iconArt, { kind: 'mirage', size: 24 }));
       const tdSigil = document.createElement('td');
       tdSigil.textContent = lang === 'ru'
         ? (w.sigilNameRu || t.sigilNone)
@@ -394,6 +396,10 @@ function renderMirageCatalogTables(payload) {
       tdM.textContent = p.marakethName || '';
       const tdB = document.createElement('td');
       tdB.textContent = String(p.baseTypeId || '').split('/').pop() || '';
+      if (window.bsSprites) {
+        tdA.prepend(window.bsSprites.frame(p.afarudIconArt, { kind: 'unique', size: 26 }));
+        tdM.prepend(window.bsSprites.frame(p.marakethIconArt, { kind: 'unique', size: 26 }));
+      }
       tr.append(tdA, tdM, tdB);
       pairsBody.appendChild(tr);
     }

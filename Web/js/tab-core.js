@@ -253,7 +253,7 @@ const corePanel = (() => {
       img.loading = 'lazy';
       img.decoding = 'async';
       img.alt = '';
-      img.src = '/api/portal/icon?art=' + encodeURIComponent(info.art) + '&v=3';
+      img.src = window.bsSprites.url(info.art);
       img.onerror = () => { wrap.innerHTML = CORE_SVG[kind] || CORE_SVG.mechanic; };
       wrap.append(img);
     } else {
@@ -640,12 +640,9 @@ const corePanel = (() => {
         const st = add(row, 'span', d[n.status] || n.status, 'core-status-pill');
         st.dataset.state = n.status;
         add(row, 'span', cleanDocText(n.excerpt), 'core-quote-text');
-        const link = add(row, 'a', formatDocBadge(n, d), 'core-src-badge');
-        link.href = 'https://github.com/LocalExile/LocalExile/blob/main/Agents/' +
-          n.source.split('/').map(encodeURIComponent).join('/') + '#L' + n.line;
-        link.target = '_blank';
-        link.rel = 'noopener noreferrer';
-        link.title = `${n.source}#L${n.line}`;
+        const source = add(row, 'details', null, 'core-src');
+        add(source, 'summary', formatDocBadge(n, d), 'core-src-badge');
+        add(source, 'code', 'Agents/' + n.source + (n.line ? '#L' + n.line : ''), 'core-src-path');
       }
     }
     function buildEntry(parent, r, bsOverrides, openByDefault) {

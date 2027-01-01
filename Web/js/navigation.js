@@ -380,14 +380,14 @@ const studioNav = (() => {
   function label(button) {
     const changed = button.classList.contains('has-draft');
     button.title = changed ? draft() : '';
-    button.setAttribute('aria-label', tabText(button) + (changed ? ' · ' + draft() : ''));
+    button.setAttribute('aria-label', button.textContent.trim() + (changed ? ' · ' + draft() : ''));
     button.setAttribute('aria-selected', String(button.classList.contains('active')));
   }
 
   function activate(tab, previous, resetScroll = false) {
     [...tabs(), ...views()].forEach(label);
     const targetY = (resetScroll || previous === tab) ? 0 : (positions.get(tab) || 0);
-    window.scrollTo({ top: targetY, behavior: 'auto' });
+    (window.bsViewport || window).scrollTo({ top: targetY, behavior: 'auto' });
     syncUnsavedBar();
   }
 
@@ -411,7 +411,7 @@ const studioNav = (() => {
     $('studioFindLabel').textContent = tr('Поиск', 'Search');
     $('jumpTitle').textContent = tr('Поиск функций и настроек', 'Search features & settings');
     $('jumpQuery').placeholder = tr('Например, автокамни, пити или чат', 'Try auto gems, pity or chat');
-    $('jumpQuery').setAttribute('aria-label', $('jumpQuery').placeholder);
+    $('jumpQuery').setAttribute('aria-label', $('jumpTitle').textContent);
     $('jumpKeys').textContent = tr('↑ ↓ выбор · Enter открыть', '↑ ↓ select · Enter open');
     $('langBtn').title = tr('Переключить на английский', 'Switch to Russian');
     $('langBtn').textContent = lang.toUpperCase() + ' ⇄ ' + (lang === 'ru' ? 'EN' : 'RU');

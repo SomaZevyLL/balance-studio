@@ -1488,7 +1488,7 @@ function renderLadderSubtab(st, t) {
 
   const msRows = milestones.map((m, idx) => `
     <tr>
-      <td><input type="number" min="1" max="8760" data-ld-ms-h="${idx}" value="${esc(m.hours)}"></td>
+      <td><input type="number" min="1" max="8760" aria-label="${esc(t.ldMsHours)} · ${idx + 1}" data-ld-ms-h="${idx}" value="${esc(m.hours)}"></td>
       <td><input type="text" data-ld-ms-ru="${idx}" value="${esc(m.labelRu || '')}" placeholder="${esc(t.ldMsRu)}"></td>
       <td><input type="text" data-ld-ms-en="${idx}" value="${esc(m.labelEn || '')}" placeholder="${esc(t.ldMsEn)}"></td>
       <td style="text-align:right"><button type="button" class="btn-sm danger" data-ld-ms-del="${idx}">${esc(t.del)}</button></td>
@@ -1614,7 +1614,7 @@ function renderLadderSubtab(st, t) {
       <div style="font-size:12px;color:var(--muted);margin-bottom:10px">${esc(t.ldManualSub)}</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         <input type="text" id="ldManualLabelInput" style="flex:1;min-width:220px" placeholder="${esc(t.ldManualPh)}">
-        <select id="ldManualLeagueSelect">
+        <select id="ldManualLeagueSelect" aria-label="${esc(t.ldManualAllLeagues)}">
           <option value="" ${selectedLeague === '' ? 'selected' : ''}>${esc(t.ldManualAllLeagues)}</option>
           ${leagues.map(l => `<option value="${esc(l)}" ${selectedLeague === l ? 'selected' : ''}>${esc(l)}</option>`).join('')}
         </select>
@@ -1823,11 +1823,33 @@ function mountV1425BuildExportCard(host, st, t) {
   host.replaceChildren(card);
 }
 
+const ladderSections = new Set();
 function bindLadderSubtabEvents() {
   if (!ladderState) return;
   const cfg = ladderState.config;
   const t = chT();
 
+  if (window.bsUI) {
+    const extra = (selector, names) => {
+      const el = document.querySelector(selector);
+      if (!el) return;
+      const details = window.bsUI.disclosure(names[lang === 'ru' ? 0 : 1], [], 'bsu-options');
+      el.replaceWith(details);
+      details.append(el);
+      details.open = ladderSections.has(selector);
+      details.addEventListener('toggle', () => {
+        if (details.open) ladderSections.add(selector);
+        else ladderSections.delete(selector);
+      });
+    };
+    extra('#panelChallenges .ld-settings', ['Период и лимит снимков', 'Period and snapshot limit']);
+    extra('#ldInlinePobBar .bsu-pob-meta-grid', ['Параметры билда', 'Build parameters']);
+    const top = new Map((ladderState.topPreview || []).map(c => [c.name, c]));
+    document.querySelectorAll('.ld-admin-row[data-ld-admin-open]').forEach(row => {
+      const c = top.get(row.dataset.ldAdminOpen);
+      if (c) row.cells[2]?.prepend(window.bsSprites.frame(window.bsSprites.classArt(c), { kind: 'class', size: 24 }));
+    });
+  }
   const labelInput = $('ldManualLabelInput');
   const leagueInput = $('ldManualLeagueSelect');
   const accountInput = $('ldHideAccCustom');

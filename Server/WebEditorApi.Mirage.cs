@@ -41,6 +41,7 @@ public sealed partial class WebEditorServer
                 w.EffectEn,
                 w.BonusCacheKind,
                 w.GuaranteedItemId,
+                IconArt = IconCatalog.ByBaseId(w.GuaranteedItemId),
                 Sigil = sigilInfo?.Id ?? "none",
                 SigilNameRu = sigilInfo?.NameRu ?? "",
                 SigilNameEn = sigilInfo?.NameEn ?? "",
@@ -58,6 +59,8 @@ public sealed partial class WebEditorServer
             p.AfarudName,
             p.MarakethName,
             p.BaseTypeId,
+            AfarudIconArt = IconCatalog.ForUnique(p.AfarudName, p.BaseTypeId),
+            MarakethIconArt = IconCatalog.ForUnique(p.MarakethName, p.BaseTypeId),
         }).ToArray();
 
         return new

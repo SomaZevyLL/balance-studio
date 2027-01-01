@@ -210,7 +210,7 @@ function gambaRowIconHtml(sub, item) {
   if (!art) {
     return `<span class="gamba-ico-frame ${frameCls}" aria-hidden="true"><span class="gamba-ico-img bs-ico-fallback">${BS_ICO_SVG[kind] || BS_ICO_SVG.item}</span></span>`;
   }
-  return `<span class="gamba-ico-frame ${frameCls}"><img class="gamba-ico-img" width="32" height="32" data-kind="${kind}" loading="lazy" decoding="async" alt="" src="/api/portal/icon?art=${encodeURIComponent(art)}&v=3" onerror="gambaIconFail(this)"></span>`;
+  return `<span class="gamba-ico-frame ${frameCls}"><img class="gamba-ico-img" width="32" height="32" data-kind="${kind}" loading="lazy" decoding="async" alt="" src="${window.bsSprites.url(art)}" onerror="gambaIconFail(this)"></span>`;
 }
 
 function applyLangGamba() {
@@ -783,7 +783,7 @@ function renderGambaCatalogRows(sub, containerId, items) {
               </td>
               <td class="gamba-col-input">
                 <div class="gamba-input-row">
-                  <input type="number" step="0.0001" min="0" max="1000000" class="input-sm" data-ginput value="${it.factor}">
+                  <input type="number" step="0.0001" min="0" max="1000000" class="input-sm" data-ginput aria-label="${esc(t.gThWeight)} · ${esc(it.name)}" value="${it.factor}">
                   <button type="button" class="btn sm gamba-apply-btn" data-gsave title="${esc(t.apply)}" aria-label="${esc(t.apply)}">✓</button>
                 </div>
               </td>

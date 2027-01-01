@@ -143,14 +143,19 @@ window.filterStudio = async (host, lang, request, signal) => {
     n.oninput = () => fn(type === 'checkbox' ? n.checked : ['number', 'range'].includes(type) ? +n.value : n.value);
     return n;
   };
-  const select = (options, value, fn, names = options) => {
+  const filterUI = {
+    ru: { profile: 'Профиль фильтра', group: 'Тир группы', tier: 'Тир предмета', more: 'Управление профилем', colors: 'Цвет в игре' },
+    en: { profile: 'Filter profile', group: 'Group tier', tier: 'Item tier', more: 'Profile actions', colors: 'In-game colour' }
+  }[lang === 'en' ? 'en' : 'ru'];
+  const select = (options, value, fn, names = options, name = '') => {
     const n = el('select', '');
+    if (name) n.setAttribute('aria-label', name);
     options.forEach((v, i) => n.add(new Option(names[i], v)));
     n.value = value;
     n.onchange = () => fn(options[n.selectedIndex]);
     return n;
   };
-  const indexed = (names, v, fn) => select(names.map((_, i) => i), v, fn, names);
+  const indexed = (names, v, fn, label) => select(names.map((_, i) => i), v, fn, names, label);
   const status = el('output', '');
   const body = el('div', 'lf-body');
   const msg = t('Проверьте настройки, синтаксис фильтра и доступность сервера.', 'Check settings, filter syntax and server availability.');
@@ -195,6 +200,10 @@ window.filterStudio = async (host, lang, request, signal) => {
       quest: 'quest', campaign: 'leveling', vendor: 'vendor', hidden: 'hidden'
     }[g] || 'unknown');
 
+    const luminance = color => color.slice(0, 3).reduce((sum, value, i) => {
+      const c = value / 255;
+      return sum + [0.2126, 0.7152, 0.0722][i] * (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    }, 0);
     function plate(text, s, fn, hidden = false, extraCls = '', compact = false) {
       const icon = s.icon ? createMinimapSvg(s.shape, s.icon, s.size) : null;
       const b = button('', fn, 'lf-drop' + (hidden ? ' lf-hidden' : '') + (extraCls ? ' ' + extraCls : ''));
@@ -209,6 +218,16 @@ window.filterStudio = async (host, lang, request, signal) => {
         borderColor: rgba(s.border),
         fontSize: fontSize + 'px'
       });
+      // A preview may intentionally be red on white (or transparent). Preserve the game's
+      // colours in the sample chip and export, and make its interactive label readable.
+      const ink = luminance(s.text), ground = luminance(s.background);
+      if (Math.max(ink, ground) + .05 < 4.5 * (Math.min(ink, ground) + .05) || s.text[3] < 255 || s.background[3] < 230) {
+        const sample = el('span', 'lf-original-ink');
+        sample.title = filterUI.colors + ' · ' + rgba(s.text);
+        sample.style.background = rgba(s.text);
+        b.prepend(sample);
+        b.classList.add('lf-label-plate');
+      }
       if (s.beam && !extraCls.includes('lf-empty-plate')) {
         b.style.setProperty('--beam', POE_COLORS[s.beam] || s.beam);
         b.dataset.beam = s.beam;
@@ -365,7 +384,46 @@ window.filterStudio = async (host, lang, request, signal) => {
     const find = input('search', '', v => { query = v.trim().toLowerCase(); tool = focus = ''; center(); }, { placeholder: t('Поиск правил и предметов', 'Search rules and items') });
     const dock = el('div', 'lf-dock');
     const workspace = el('div', 'lf-grid', el('nav', 'lf-nav', find, tree, dock), body, inspector);
-    root.replaceChildren(top, status, workspace);
+    const mobile = matchMedia('(max-width: 970px)');
+    const panes = [workspace.firstElementChild, body, inspector];
+    const labels = [t('Категория', 'Category'), t('Предмет', 'Item'), t('Правило', 'Rule')];
+    const steps = el('nav', 'lf-steps');
+    steps.setAttribute('aria-label', t('Шаг редактора', 'Editor step'));
+    const positions = [0, 0, 0];
+    let step = 0;
+    panes.forEach((pane, i) => {
+      pane.tabIndex = -1;
+      pane.setAttribute('aria-label', labels[i]);
+      steps.append(button((i + 1) + ' · ' + labels[i], () => showPane(i)));
+    });
+    find.setAttribute('aria-label', find.placeholder);
+    function showPane(index, focusPanel = true) {
+      if (mobile.matches && step !== index) positions[step] = (step ? panes[step] : tree).scrollTop;
+      step = index;
+      workspace.dataset.step = String(step);
+      Array.from(steps.children).forEach((b, i) => {
+        if (step === i) b.setAttribute('aria-current', 'step');
+        else b.removeAttribute('aria-current');
+      });
+      if (!focusPanel || !mobile.matches) return;
+      (step ? panes[step] : tree).scrollTop = positions[step];
+      const target = !step ? tree.querySelector('.lf-active') : step === 1 ? body.querySelector('.lf-selected .lf-drop') : null;
+      (target || panes[step]).focus({ preventScroll: true });
+      steps.scrollIntoView({ block: 'nearest' });
+      target?.scrollIntoView({ block: 'nearest' });
+    }
+    workspace.addEventListener('keydown', ev => {
+      if (ev.key === 'Escape' && mobile.matches && step > 0 && !ev.defaultPrevented) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        showPane(step - 1);
+      }
+    });
+    find.addEventListener('keydown', ev => {
+      if (ev.key === 'Enter' && mobile.matches) { ev.preventDefault(); showPane(1); }
+    });
+    showPane(0, false);
+    root.replaceChildren(top, status, steps, workspace);
 
     function syncGridHeight() {
       if (!root.isConnected || !workspace.isConnected) return;
@@ -430,6 +488,8 @@ window.filterStudio = async (host, lang, request, signal) => {
         const cardBtn = button('', () => { cfg.theme = idx; render(); }, 'lf-theme-card' + (cfg.theme === idx ? ' lf-active' : ''));
         cardBtn.dataset.lfTheme = String(idx);
         cardBtn.title = name;
+        cardBtn.setAttribute('aria-label', name);
+        cardBtn.setAttribute('aria-pressed', String(cfg.theme === idx));
         cardBtn.append(swWrap, el('span', 'lf-theme-name', name));
         strip.append(cardBtn);
       });
@@ -438,7 +498,7 @@ window.filterStudio = async (host, lang, request, signal) => {
 
     function toolbar() {
       const list = state.profiles;
-      const choose = indexed(list.map(x => x.name), state.index, load);
+      const choose = indexed(list.map(x => x.name), state.index, load, filterUI.profile);
       const renameBtn = button('✎', () => {
         editingName = !editingName; toolbar();
         if (editingName) { const inp = top.querySelector('.lf-rename-input'); inp?.focus(); inp?.select(); }
@@ -463,13 +523,14 @@ window.filterStudio = async (host, lang, request, signal) => {
         exportLocalBtn.dataset.lfExportLocal = '1';
         exportLocalBtn.title = t('Сохранить файл в Документы\\My Games\\Path of Exile', 'Save file to Documents\\My Games\\Path of Exile');
       }
-      const actions = row(
-        choose, renameBtn, nameInput, newBtn, dupBtn, delBtn,
+      const profileTools = window.bsUI.disclosure(filterUI.more, [row(
+        newBtn, dupBtn, delBtn,
         button(t('Импорт фильтра', 'Import filter'), patch, 'lf-import'),
         button(t('Показать код', 'View code'), () => call('generate', {}, d => {
           modal(row(button(t('Копировать код', 'Copy code'), () => copyText(d.text), 'lf-copy-code')), el('pre', '', d.text));
         }), 'lf-code'),
-        exportLocalBtn,
+        exportLocalBtn)], 'lf-profile-tools');
+      const actions = row(choose, renameBtn, nameInput, profileTools,
         button(t('Скачать .filter', 'Download .filter'), () => call('generate', {}, d => download(d.text, exportFileName())), 'lf-primary'));
       const toggle = input('checkbox', cfg.balance, v => { cfg.balance = v; focus = ''; drops = []; render(); });
       toggle.className = 'bs-toggle lf-weights';
@@ -500,6 +561,8 @@ window.filterStudio = async (host, lang, request, signal) => {
         bsStorage.setSubtab(subKey, 'filterTool', view && Object.hasOwn(tools, view) ? view : '');
       }
       render();
+      positions[1] = positions[2] = 0;
+      showPane(1);
     }
 
     function render(refresh = false) {
@@ -573,16 +636,22 @@ window.filterStudio = async (host, lang, request, signal) => {
         const all = '@' + g;
         body.append(row(el('h3', '', groups[g] || g), g === 'default' ? null : indexed([t('Вся группа · авто', 'Group · auto'), ...names], (cfg.overrides[all] ?? -1) + 1, v => {
           if (v) cfg.overrides[all] = v - 1; else delete cfg.overrides[all]; render();
-        })));
+        }, filterUI.group + ' · ' + (groups[g] || g))));
         if (g === 'mtx') {
           body.append(note(t('Выдаётся на аккаунт без предмета на земле', 'Account unlocks without ground items')));
-          tiers.flat().forEach(r => body.append(row(r.name, indexed(names, rank(r), v => { cfg.overrides[r.id] = v; render(); }))));
+          tiers.flat().forEach(r => body.append(row(r.name, indexed(names, rank(r), v => { cfg.overrides[r.id] = v; render(); }, filterUI.tier + ' · ' + r.name))));
           continue;
         }
         if (g === 'unique') body.append(note(t('Для общей базы применяется лучший тир', 'Shared bases use the best tier')));
         tiers.forEach((list, i) => {
           if (!list.length && (g === 'default' ? i !== 4 : query || group === 'balance' || g !== 'currency' && i > 6)) return;
-          const id = key(g, i), pick = () => { focus = id; inspector.scrollTop = 0; center(); }, show = visible(g, i);
+          const id = key(g, i), pick = () => {
+            focus = id;
+            positions[2] = inspector.scrollTop = 0;
+            center();
+            if (mobile.matches) showPane(2);
+            else body.querySelector('.lf-selected .lf-drop')?.focus({ preventScroll: true });
+          }, show = visible(g, i);
           const shifted = list.find(r => r.tierShifted);
           const isEmpty = list.length === 0;
           const lockedHidden = list.length > 0 && list.every(r => r.auto === 11);
@@ -650,7 +719,7 @@ window.filterStudio = async (host, lang, request, signal) => {
         if (rule) rule.style = s; else cfg.looks[focus] = s;
         save(); show();
         const p = body.querySelector('.lf-selected .lf-drop');
-        if (p) { const isEmpty = p.classList.contains('lf-empty-plate'); p.replaceWith(plate(isEmpty ? t('Пустой тир', 'Empty tier') : sample, s, () => {}, false, isEmpty ? 'lf-empty-plate' : '', true)); }
+        if (p) { const isEmpty = p.classList.contains('lf-empty-plate'); p.replaceWith(plate(isEmpty ? t('Пустой тир', 'Empty tier') : sample, s, () => showPane(2), !visible(g, tier), isEmpty ? 'lf-empty-plate' : '', true)); }
       }
       function show() { preview.replaceChildren(plate(sample, s, () => {})); }
       show();
@@ -732,7 +801,7 @@ window.filterStudio = async (host, lang, request, signal) => {
           itemEl.ondragend = () => { draggedItemId = ''; body.querySelectorAll('.lf-drop-target').forEach(n => n.classList.remove('lf-drop-target')); };
           const topRow = el('div', 'lf-member-top',
             memberLabel(r),
-            r.auto === 11 ? null : select([...names.keys(), -1], tier, v => moveItem(r, v), [...names, t('Авто', 'Auto')]),
+            r.auto === 11 ? null : select([...names.keys(), -1], tier, v => moveItem(r, v), [...names, t('Авто', 'Auto')], filterUI.tier + ' · ' + r.name),
             r.id.startsWith('extra:') ? button('×', () => { cfg.extraBases[g] = cfg.extraBases[g].filter(x => x !== r.base); delete cfg.overrides[r.id]; render(); }) : null);
           itemEl.append(topRow);
           if (r.auto !== 11) {
@@ -778,7 +847,7 @@ window.filterStudio = async (host, lang, request, signal) => {
       else if (groups[parts[0]]) focus = parts[0] + ':' + (Number.isFinite(Number(parts[1])) ? Number(parts[1]) : x.tier);
       else focus = 'default:4';
       group = focus.split(':')[0]; tool = ''; render();
-      body.querySelector('.lf-selected')?.scrollIntoView({ block: 'nearest' });
+      showPane(1); body.querySelector('.lf-selected')?.scrollIntoView({ block: 'nearest' });
     }
 
     function drop(baseType, areaLevel = 83, rarity = 'Normal') {

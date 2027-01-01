@@ -679,6 +679,8 @@ function renderLeagueHubGrid() {
 
   host.querySelectorAll('[data-lg-tile]').forEach(tile => {
     const id = tile.dataset.lgTile;
+    const art = window.bsSprites?.leagueArt(id);
+    if (art) tile.querySelector('.lg-group-ico')?.replaceChildren(window.bsSprites.image(art, { kind: 'maps', size: 32 }));
     tile.onclick = e => {
       const chip = e.target.closest('[data-lg-hit]');
       if (chip) {

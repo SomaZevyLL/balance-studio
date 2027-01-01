@@ -315,6 +315,7 @@ function renderFaustusCategorySelect() {
   if (!sel) return;
   const prev = sel.value || '';
   const t = FT();
+  sel.setAttribute('aria-label', t.allCategories);
   const opts = [`<option value="">${esc(t.allCategories)} (${faustusItems.length})</option>`];
   for (const cat of faustusCategories) {
     opts.push(`<option value="${esc(cat.id)}">${esc(cat.name)} (${cat.count})</option>`);
@@ -458,7 +459,7 @@ function renderFaustusItems() {
     const checked = activeSet.has(item.id);
     const feeTxt = item.itemsPerGold ? t.feeItemsPerGold(item.goldFee) : t.feePerItem(item.goldFee);
     const iconHtml = item.iconArt
-      ? `<img class="faustus-item-ico" width="24" height="24" data-kind="currency" loading="lazy" decoding="async" alt="" src="/api/portal/icon?art=${encodeURIComponent(item.iconArt)}&v=3" onerror="gambaIconFail(this)">`
+      ? `<img class="faustus-item-ico" width="24" height="24" data-kind="currency" loading="lazy" decoding="async" alt="" src="${window.bsSprites.url(item.iconArt)}" onerror="gambaIconFail(this)">`
       : `<span class="faustus-item-ico bs-ico-fallback" aria-hidden="true">${BS_ICO_SVG.currency || BS_ICO_SVG.item}</span>`;
     return `<label class="faustus-item-row${checked ? ' is-selected' : ''}" data-fid="${esc(item.id)}">
       <input type="checkbox" data-fchk="${esc(item.id)}"${checked ? ' checked' : ''}>

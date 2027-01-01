@@ -140,7 +140,7 @@ const itemBuilder = (() => {
       const kind = isUnique ? 'unique' : 'item';
       const cls = `ib-ico-frame ib-ico-${size}${isUnique ? ' is-unique' : ''}${extraCls ? ' ' + extraCls : ''}`;
       if (!art) return `<span class="${cls}" aria-hidden="true"><span class="bs-ico-fallback">${BS_ICO_SVG[kind] || BS_ICO_SVG.item}</span></span>`;
-      return `<span class="${cls}" aria-hidden="true"><img width="${size}" height="${size}" data-kind="${kind}" loading="lazy" decoding="async" alt="" src="/api/portal/icon?art=${encodeURIComponent(art)}&v=3" onerror="bsIconFail(this)"></span>`;
+      return `<span class="${cls}" aria-hidden="true"><img width="${size}" height="${size}" data-kind="${kind}" loading="lazy" decoding="async" alt="" src="${window.bsSprites.url(art)}" onerror="bsIconFail(this)"></span>`;
     };
     let options = new Map(), busy = false, pending = false, previewVersion = 0, mapTierRange = 'all';
     const find = selector => root.querySelector(selector);

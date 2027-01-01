@@ -1659,7 +1659,7 @@ function renderMbTable() {
       studioNav.checkDirty?.('cosmetics');
     };
     return mkEl('tr', null,
-      mkEl('td', null, mkEl('strong', { text: b.name })),
+      mkEl('td', null, b.iconArt ? window.bsSprites.frame(b.iconArt, { kind: 'mtx', size: 28 }) : null, mkEl('strong', { text: b.name })),
       mkEl('td', null, mkTierBadge(resolvedTier, isExcl, false)),
       mkEl('td', null, sel)
     );
@@ -1796,6 +1796,7 @@ function renderCatalogBrowserRows(data) {
     const kindText = catalogRu?.itemKindMap?.[it.kind] || it.kind;
 
     const nameCell = mkEl('td', null, mkEl('strong', { text: it.name }));
+      nameCell.prepend(window.bsSprites.frame(it.iconArt, { kind: it.kind === 'Hideout' ? 'home' : 'mtx', tier: it.tierKey, size: 30 }));
     if (it.isPet) nameCell.append(' ', mkEl('span', { className: 'badge', text: ct.badgePet }));
     if (it.isMysteryBox) nameCell.append(' ', mkEl('span', { className: 'cosm-origin-pill is-box', text: ct.badgeBox }));
     if (it.sameBaseHint && !manualVal && !draftKindOverrides.Hideout) {
@@ -2494,6 +2495,7 @@ function renderAccountItems(items, totalMatched) {
     const srcText = catalog?.srcLabelMap?.[it.sourceLabel] || catalog?.sourceNames?.[it.source] || it.sourceLabel;
 
     const nameCell = mkEl('td', null, mkEl('strong', { text: it.name }));
+      nameCell.prepend(window.bsSprites.frame(it.iconArt, { kind: it.kind === 'Hideout' ? 'home' : 'mtx', tier: it.tierKey, size: 30 }));
     if (it.isPet) nameCell.append(' ', mkEl('span', { className: 'badge', text: ct.badgePet }));
     if (it.isMysteryBox) nameCell.append(' ', mkEl('span', { className: 'cosm-origin-pill is-box', text: ct.badgeBox }));
 

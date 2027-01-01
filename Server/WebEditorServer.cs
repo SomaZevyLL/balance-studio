@@ -17,6 +17,7 @@ public sealed partial class WebEditorServer : IDisposable
 
     readonly int _port;
     readonly string _webRoot;
+    readonly LocalSpritePack _sprites;
     readonly BalanceStudioState _state;
     readonly AccessControl _access;
     readonly StashAdminService _stashAdmin;
@@ -152,6 +153,7 @@ public sealed partial class WebEditorServer : IDisposable
         MirageRestoredEngine? mirageRestored = null)
     {
         _port = port;
+        _sprites = new LocalSpritePack(modFolder);
         _webRoot = Path.GetFullPath(Path.Combine(modFolder, "Web"));
         _state = state;
         _access = access;
@@ -687,7 +689,8 @@ public sealed partial class WebEditorServer : IDisposable
             {
                 if (await TryServeStaticAsync(ctx, "/portal.html").ConfigureAwait(false)) return;
             }
-            else if (path is "/js/labyrinth.js" or "/labyrinth.css" or "/filter.css" or "/js/filter.js" or "/patchnotes.css" or "/styles.css" or "/themes.css" or "/js/character-stats.js" or "/js/patchnotes.js" or "/trees.css" or "/js/trees-canvas.js" or "/js/portal.js" or "/js/market-status.js" or "/js/tab-core.js" or "/js/cosmetics-ru.js" or "/js/ui-polish.js" or "/js/theme-manager.js" or "/js/drop-feed-view.js" or "/js/drop-feed-portal.js" or "/js/death-recap-view.js" or "/js/death-recap-portal.js")
+            else if (path is "/design.css" or "/js/studio-sprites.js" or "/js/studio-ui.js"
+                or "/js/labyrinth.js" or "/labyrinth.css" or "/filter.css" or "/js/filter.js" or "/patchnotes.css" or "/styles.css" or "/themes.css" or "/js/character-stats.js" or "/js/patchnotes.js" or "/trees.css" or "/js/trees-canvas.js" or "/js/portal.js" or "/js/market-status.js" or "/js/tab-core.js" or "/js/cosmetics-ru.js" or "/js/ui-polish.js" or "/js/theme-manager.js" or "/js/drop-feed-view.js" or "/js/drop-feed-portal.js" or "/js/death-recap-view.js" or "/js/death-recap-portal.js")
             {
                 if (await TryServeStaticAsync(ctx, path).ConfigureAwait(false)) return;
             }
@@ -1169,9 +1172,19 @@ public sealed partial class WebEditorServer : IDisposable
         finally { System.Buffers.ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
     }
 
-    static async Task WriteIconAsync(StudioHttpContext ctx)
+    async Task WriteIconAsync(StudioHttpContext ctx)
     {
-        var (status, png) = await IconCatalog.GetPngAsync(ctx.Request.QueryString["art"]).ConfigureAwait(false);
+        string? art = IconCatalog.NormalizeArt(ctx.Request.QueryString["art"]);
+        var (status, png) = await IconCatalog.GetPngAsync(art).ConfigureAwait(false);
+        if (png is null && art is not null)
+            png = await _sprites.ReadAsync(art).ConfigureAwait(false);
+        // An explicit image request can opt into a neutral local glyph. Keep normal API errors intact.
+        if (png is null && status == 404 && ctx.Request.QueryString["fallback"] == "1")
+        {
+            await WriteResponseAsync(ctx, 200, "image/svg+xml",
+                """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" stroke="silver" stroke-width="2"><path d="m16 3 11 11-11 15L5 14Zm-11 11h22M16 3l-5 11 5 15 5-15Z"/></svg>""").ConfigureAwait(false);
+            return;
+        }
         if (png is null)
         {
             await WriteJsonAsync(ctx, status, new { Error = status == 400 ? "Invalid art path" : "Icon not available" }).ConfigureAwait(false);

@@ -535,22 +535,9 @@ const dropFeedView = (() => {
   function buildIconNode(art, tone, size, entry) {
     const wrap = el('div', 'df-row-ico df-ico-tone-' + tone);
     const iconKey = tone === 'mtx' ? resolveMtxSvgKey(entry) : tone;
-    if (art) {
-      const img = document.createElement('img');
-      img.className = 'df-ico-img';
-      img.width = size;
-      img.height = size;
-      img.loading = 'lazy';
-      img.decoding = 'async';
-      img.alt = '';
-      img.src = '/api/portal/icon?art=' + encodeURIComponent(art) + '&v=3';
-      img.onerror = () => {
-        img.replaceWith(buildSvgFallback(tone, iconKey));
-      };
-      wrap.append(img);
-    } else {
-      wrap.append(buildSvgFallback(tone, iconKey));
-    }
+    wrap.append(window.bsSprites.image(art, {
+      kind: tone, size, cls: 'df-ico-img', fallback: () => buildSvgFallback(tone, iconKey)
+    }));
     return wrap;
   }
 
@@ -802,7 +789,7 @@ const dropFeedView = (() => {
     let freshIds = new Set();
     let expandedIds = new Set();
     let pendingPayload = null;
-    let statsOpen = readPref(prefPrefix + 'stats', '1') !== '0';
+    let statsOpen = readPref(prefPrefix + 'stats', '0') !== '0';
     let mode = readPref(prefPrefix + 'mode', 'compact') === 'detailed' ? 'detailed' : 'compact';
 
     const filters = {
@@ -908,6 +895,7 @@ const dropFeedView = (() => {
       periodSel.value = filters.period;
 
       searchInp.placeholder = isAdmin ? d.searchPhAdmin : d.searchPhPortal;
+      searchInp.setAttribute('aria-label', searchInp.placeholder);
       searchInp.value = filters.query;
       btnCompact.textContent = d.modeCompact;
       btnDetailed.textContent = d.modeDetailed;
@@ -917,6 +905,7 @@ const dropFeedView = (() => {
       statsTitleEl.textContent = d.statsTitle;
       statsToggleBtn.textContent = statsOpen ? d.statsHide : d.statsShow;
       statsBody.hidden = !statsOpen;
+      statsToggleBtn.setAttribute('aria-expanded', String(statsOpen));
     }
 
     function hasActiveFilters() {
@@ -926,7 +915,8 @@ const dropFeedView = (() => {
     function renderStats(filtered) {
       const d = dict(lang);
       statsBody.replaceChildren();
-      if (!statsOpen) return;
+      statsBox.hidden = !filtered.length;
+      if (!statsOpen || !filtered.length) return;
 
       const st = computeStats(filtered);
       const allSt = computeStats(allEntries);
@@ -1051,7 +1041,7 @@ const dropFeedView = (() => {
         rowBtn.setAttribute('role', 'button');
         rowBtn.setAttribute('tabindex', '0');
         rowBtn.setAttribute('aria-expanded', String(isOpen));
-        rowBtn.setAttribute('aria-label', isOpen ? d.collapseAria : d.expandAria);
+        rowBtn.setAttribute('aria-description', isOpen ? d.collapseAria : d.expandAria);
 
         const icoNode = buildIconNode(e.iconArt, tone, iconSize, e);
 
@@ -1141,7 +1131,8 @@ const dropFeedView = (() => {
 
     function isScrolledDown() {
       const scroller = listWrap.querySelector('.df-list');
-      if (scroller && scroller.scrollTop > 48) return true;
+      if (scroller && (scroller.scrollTop > 48 || scroller.contains(document.activeElement))) return true;
+      if (scroller?.getBoundingClientRect && scroller.getBoundingClientRect().top < -48) return true;
       return false;
     }
 

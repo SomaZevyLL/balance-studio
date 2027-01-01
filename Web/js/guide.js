@@ -136,36 +136,31 @@ function renderGuideModalBody() {
     }
   ];
 
-  body.innerHTML = `
-    <div class="bs-guide-grid">
-      ${cards.map(c => `
-        <div class="bs-guide-card" data-tone="${c.tone}">
-          <div class="bs-guide-card-head">
-            <span class="bs-guide-num">${c.num}</span>
-            <h4>${esc(c.title)}</h4>
-          </div>
-          <p>${esc(c.text)}</p>
-        </div>
-      `).join('')}
-    </div>
-    <div class="bs-guide-card bs-guide-nav-card" data-tone="info">
-      <div class="bs-guide-card-head">
-        <span class="bs-guide-num">5</span>
-        <h4>${esc(g.step5Title)}</h4>
-      </div>
-      <p>${esc(g.step5Body)}</p>
-      <div class="bs-guide-map">
-        ${groups.map(gr => `
-          <div class="bs-guide-map-group">
-            <span class="bs-guide-map-lbl">${esc(gr.label)}</span>
-            <div class="bs-guide-map-chips">
-              ${gr.items.map(it => `<button type="button" class="btn btn-sm bs-guide-jump" data-guide-tab="${it.tab}" data-guide-view="${it.view}">${esc(it.label)}</button>`).join('')}
-            </div>
-          </div>
-        `).join('')}
-      </div>
-    </div>
-  `;
+  const {node, disclosure} = window.bsUI;
+  const card = c => {
+    const box = node('div', 'bs-guide-card',
+      node('div', 'bs-guide-card-head', node('span', 'bs-guide-num', c.num), node('h4', '', c.title)),
+      node('p', '', c.text));
+    box.dataset.tone = c.tone;
+    return box;
+  };
+  const map = node('div', 'bs-guide-map');
+  for (const group of groups) {
+    const chips = node('div', 'bs-guide-map-chips');
+    for (const item of group.items) {
+      const button = node('button', 'btn btn-sm bs-guide-jump', item.label);
+      button.type = 'button';
+      button.dataset.guideTab = item.tab;
+      button.dataset.guideView = item.view || '';
+      chips.append(button);
+    }
+    map.append(node('div', 'bs-guide-map-group', node('span', 'bs-guide-map-lbl', group.label), chips));
+  }
+  body.replaceChildren(
+    node('div', 'bs-guide-grid', ...cards.slice(0, 3).map(card)),
+    disclosure(cards[3].title, [node('p', '', cards[3].text)], 'bs-guide-card'),
+    disclosure(g.step5Title, [node('p', '', g.step5Body), map], 'bs-guide-card bs-guide-nav-card')
+  );
 
   body.querySelectorAll('[data-guide-tab]').forEach(btn => {
     btn.onclick = () => {

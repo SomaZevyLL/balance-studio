@@ -634,7 +634,7 @@ function lootRowIconHtml(category, item, size = 32) {
     const svg = cat === 'scarab' ? LOOT_SVG.scarab : (BS_ICO_SVG[kind] || BS_ICO_SVG.item);
     return `<span class="loot-ico-frame ${frameCls}" aria-hidden="true"><span class="loot-ico-img bs-ico-fallback">${svg}</span></span>`;
   }
-  return `<span class="loot-ico-frame ${frameCls}"><img class="loot-ico-img" width="${size}" height="${size}" data-kind="${kind}" loading="lazy" decoding="async" alt="" src="/api/portal/icon?art=${encodeURIComponent(art)}&v=3" onerror="bsIconFail(this)"></span>`;
+  return `<span class="loot-ico-frame ${frameCls}"><img class="loot-ico-img" width="${size}" height="${size}" data-kind="${kind}" loading="lazy" decoding="async" alt="" src="${window.bsSprites.url(art)}" onerror="bsIconFail(this)"></span>`;
 }
 
 function injectLootStaticIcons() {
@@ -2807,7 +2807,7 @@ function switchLootSub(sub, resetScroll = false, opts = {}) {
   if (!opts.skipLoad && valid === 'bosses' && studioNav.currentView() === 'loot') bossEditor.load();
   if (resetScroll) {
     studioNav.positions.set('loot', 0);
-    window.scrollTo({ top: 0, behavior: 'auto' });
+    (window.bsViewport || window).scrollTo({ top: 0, behavior: 'auto' });
   }
 }
 

@@ -100,6 +100,7 @@ public sealed partial class WebEditorServer
                     Id = key,
                     mb.Hash,
                     mb.Name,
+                    IconArt = IconCatalog.ForCosmetic(mb.Name),
                     mb.BoxId,
                     Tier = res.Tier,
                     TierLabel = res.TierLabel,
@@ -257,6 +258,7 @@ public sealed partial class WebEditorServer
                         c.Hash,
                         Row = 0,
                         c.Name,
+                        IconArt = IconCatalog.ForCosmetic(c.Name),
                         c.Kind,
                         c.Value,
                         c.ShopTagId,
@@ -307,6 +309,7 @@ public sealed partial class WebEditorServer
                         Hash = 0u,
                         h.Row,
                         h.Name,
+                        IconArt = IconCatalog.ForCosmetic(h.Name),
                         Kind = "Hideout",
                         h.Value,
                         ShopTagId = "",
@@ -480,6 +483,7 @@ public sealed partial class WebEditorServer
                                 c.Hash,
                                 Row = 0,
                                 c.Name,
+                                IconArt = IconCatalog.ForCosmetic(c.Name),
                                 c.Kind,
                                 c.Value,
                                 c.ShopTagId,
@@ -546,6 +550,7 @@ public sealed partial class WebEditorServer
                                 Hash = 0u,
                                 h.Row,
                                 h.Name,
+                                IconArt = IconCatalog.ForCosmetic(h.Name),
                                 Kind = "Hideout",
                                 h.Value,
                                 ShopTagId = "",
@@ -820,6 +825,7 @@ public sealed partial class WebEditorServer
                 return new
                 {
                     c.Name,
+                    IconArt = IconCatalog.ForCosmetic(c.Name),
                     Kind = isBox ? "Mystery Box" : c.Kind,
                     c.Value,
                     Free = free,
@@ -856,6 +862,7 @@ public sealed partial class WebEditorServer
                 return new
                 {
                     h.Name,
+                    IconArt = IconCatalog.ForCosmetic(h.Name),
                     Kind = "Hideout",
                     h.Value,
                     Free = free,
@@ -1010,6 +1017,7 @@ public sealed partial class WebEditorServer
                 {
                     Type = isBox ? "box" : "cosmetic",
                     c.Name,
+                    IconArt = IconCatalog.ForCosmetic(c.Name),
                     Kind = isBox ? "Mystery Box" : c.Kind,
                     c.Value,
                     Source = srcId ?? "",
@@ -1073,6 +1081,7 @@ public sealed partial class WebEditorServer
                 {
                     Type = "hideout",
                     h.Name,
+                    IconArt = IconCatalog.ForCosmetic(h.Name),
                     Kind = "Hideout",
                     h.Value,
                     Source = srcId ?? "",

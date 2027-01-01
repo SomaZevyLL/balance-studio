@@ -880,7 +880,7 @@ const BS_ICO_SVG = {
 function bsIconFail(img) {
   const span = document.createElement('span');
   span.className = img.className + ' bs-ico-fallback';
-  span.innerHTML = BS_ICO_SVG[img.dataset.kind] || BS_ICO_SVG.item;
+  span.append(window.bsSprites.glyph(img.dataset.kind));
   img.replaceWith(span);
 }
 function renderEditorEmpty(element, icon, title, message) {
@@ -891,6 +891,8 @@ function renderEditorEmpty(element, icon, title, message) {
   if (art) {
     const img = document.createElement('img');
     img.className = 'studio-empty-art';
+    img.loading = 'lazy';
+    img.addEventListener('error', () => bsIconFail(img), { once: true });
     img.src = '/icons/nav/' + art + '.png';
     img.width = 44;
     img.height = 44;
@@ -901,7 +903,7 @@ function renderEditorEmpty(element, icon, title, message) {
   } else if (BS_ICO_SVG[icon]) {
     const holder = document.createElement('span');
     holder.setAttribute('aria-hidden', 'true');
-    holder.innerHTML = BS_ICO_SVG[icon];
+    holder.append(window.bsSprites.glyph(icon, 36));
     nodes.push(holder);
   }
   const h3 = document.createElement('h3');
@@ -913,17 +915,9 @@ function renderEditorEmpty(element, icon, title, message) {
 }
 
 function bsIco(art, kind = 'item', cls = '') {
-  // This catalog entry has no PNG. Render a local glyph without requesting it on each redraw.
-  if (art === 'Art/2DItems/Effects/Hats/ChuhutlusSkull') {
-    return `<span class="bs-ico bs-ico-fallback ${esc(cls)}" aria-hidden="true">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
-        <path d="M4 10a8 8 0 1 1 16 0v5l-4 2v4H8v-4l-4-2Z"/>
-        <path d="M7 10l3 1-1 2H7Zm10 0-3 1 1 2h2Zm-7 8v3m4-3v3m-3-5 1-2 1 2"/>
-      </svg></span>`;
-  }
   if (!art) return `<span class="bs-ico bs-ico-fallback ${esc(cls)}" aria-hidden="true">${BS_ICO_SVG[kind] || BS_ICO_SVG.item}</span>`;
   const sz = cls.includes('xl') ? 64 : cls.includes('lg') ? 40 : cls.includes('sm') ? 22 : 28;
-  return `<img class="bs-ico ${esc(cls)}" width="${sz}" height="${sz}" data-kind="${esc(kind)}" loading="lazy" decoding="async" alt="" src="/api/portal/icon?art=${encodeURIComponent(art)}&v=3" onerror="bsIconFail(this)">`;
+  return `<img class="bs-ico ${esc(cls)}" width="${sz}" height="${sz}" data-kind="${esc(kind)}" loading="lazy" decoding="async" alt="" src="${window.bsSprites.url(art)}" onerror="bsIconFail(this)">`;
 }
 
 // Classic tab scripts share this JSON client. Keep window.fetch untouched.
@@ -1257,6 +1251,7 @@ function renderStudioChangeBadges() {
       badge.remove();
     }
     btn.classList.toggle('tab-has-changes', cnt > 0);
+    btn.setAttribute('aria-label', btn.textContent.trim() + (btn.classList.contains('has-draft') ? ' · ' + btn.title : ''));
   });
 }
 
@@ -1348,7 +1343,9 @@ function setTabButtonText(btn, text) {
           ico = document.createElement('img');
           ico.alt = '';
           ico.width = ico.height = iconSpec.size;
-          ico.src = '/icons/nav/' + art + '.png';
+          ico.loading = 'lazy';
+    ico.addEventListener('error', () => bsIconFail(ico), { once: true });
+    ico.src = '/icons/nav/' + art + '.png';
         } else {
           ico = document.createElement('span');
           const svg = createNavSvgElement(iconSpec.key, iconSpec.size);
@@ -1449,7 +1446,7 @@ function resolveChangeItemIcon(tab, it, gemLookup = null) {
   const toneCls = `is-${it.kind || 'neutral'}`;
   const rarCls = kind === 'gem' ? 'bs-ico-gem' : kind === 'unique' ? 'bs-ico-unique' : kind === 'currency' || kind === 'cards' ? 'bs-ico-currency' : '';
   if (art) {
-    return `<span class="bs-chg-ico ${toneCls} ${rarCls}" aria-hidden="true"><img width="20" height="20" data-kind="${kind}" loading="lazy" decoding="async" alt="" src="/api/portal/icon?art=${encodeURIComponent(art)}&v=3" onerror="bsIconFail(this)"></span>`;
+    return `<span class="bs-chg-ico ${toneCls} ${rarCls}" aria-hidden="true"><img width="20" height="20" data-kind="${kind}" loading="lazy" decoding="async" alt="" src="${window.bsSprites.url(art)}" onerror="bsIconFail(this)"></span>`;
   }
   return `<span class="bs-chg-ico ${toneCls} ${rarCls}" aria-hidden="true"><span class="bs-ico-fallback">${BS_ICO_SVG[kind] || BS_ICO_SVG.item}</span></span>`;
 }
@@ -3043,7 +3040,7 @@ function switchTab(tab, requestedView, opts = {}) {
     ? BS14.currentEntry()
     : null;
   const samePage = !!previous && !page.classList.contains('hidden') && !prevV14 && !v14Entry;
-  if (previous && !samePage) studioNav.positions.set(previous, window.scrollY);
+  if (previous && !samePage) studioNav.positions.set(previous, window.bsViewport?.scrollTop ?? window.scrollY);
   if (!v14Entry && prevV14 && typeof BS14 !== 'undefined' && typeof BS14.leave === 'function') {
     BS14.leave({ history: false, clearSaved: !opts.skipPersist && prevV14.tab === tab, notifyNav: false });
   }

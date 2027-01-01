@@ -32,7 +32,7 @@ function syncGemsStickyTop() {
   if (h <= 0) return;
   const routeNav = document.querySelector('#pageBalance > .route-nav');
   const subH = routeNav ? Math.ceil(routeNav.getBoundingClientRect().height) : 0;
-  const top = h + subH;
+  const top = window.bsViewport ? subH : h + subH;
   const panel = $('panelGems');
   if (panel) panel.style.setProperty('--gems-hdr-top', `${top}px`);
   const awkPanel = $('panelAwakened');
@@ -48,6 +48,7 @@ function applyLangGems() {
   $('gemSearch').placeholder = t.searchPh;
   $('lblOnlyModified').textContent = t.onlyMod;
   renderEditorEmpty($('gemEmpty'), 'gem', t.chooseGem, t.empty);
+  renderRecentGems();
   $('lblGemCoreSec').textContent = t.gemCoreSec;
   $('lblGemQualitySec').textContent = t.gemQualitySec;
   $('lblGemQualityHint').textContent = t.gemQualityHint;
@@ -183,32 +184,32 @@ function renderGemList() {
 
   const el = $('gemList');
   const prevScroll = el.scrollTop;
-  if (list.length === 0) {
-    el.innerHTML = `<div class="gems-empty-list">${esc(t.gemListEmpty)}</div>`;
-    return;
-  }
-
-  el.innerHTML = list.slice(0, 250).map(g => {
+  const { node, button } = window.bsUI;
+  const rows = list.slice(0, 250).map(g => {
     const showSubId = hasGemName(g) && g.name !== g.effectId && nameCounts[g.name] > 1;
-    const catLabel = (t.gemCatBadge && t.gemCatBadge[g.category]) || g.category;
-    return `
-    <div class="gem-item ${g.effectId===selectedId?'selected':''} ${gemEdits.has(g.effectId) ? 'has-draft' : ''}" data-id="${esc(g.effectId)}" title="${esc(hasGemName(g) ? g.name + ' (' + g.effectId + ')' : g.effectId)}">
-      <div class="gem-name">
-        ${bsIco(g.iconArt, 'gem', 'bs-ico-gem sm')}
-        <span class="dot ${esc(g.colour)}"></span>
-        <span class="gem-name-text">
-          <span class="gem-title">${esc(gemDisplayName(g))}</span>
-          ${showSubId ? `<span class="gem-subid">${esc(g.effectId)}</span>` : ''}
-        </span>
-      </div>
-      <div class="gem-badges">
-        ${g.modified ? `<span class="mod-tag" title="${esc(t.modified)}">${esc(t.modTag)}</span>` : ''}
-        <span class="cat-tag">${esc(catLabel)}</span>
-      </div>
-    </div>`;
-  }).join('');
+    const catLabel = t.gemCatBadge?.[g.category] || g.category;
+    const row = button('', 'gem-item', () => selectGem(g.effectId));
+    row.dataset.id = g.effectId;
+    row.title = hasGemName(g) ? g.name + ' (' + g.effectId + ')' : g.effectId;
+    row.classList.toggle('selected', g.effectId === selectedId);
+    row.setAttribute('aria-pressed', String(g.effectId === selectedId));
+    row.classList.toggle('has-draft', gemEdits.has(g.effectId));
+    const mod = node('span', 'mod-tag', t.modTag);
+    mod.title = t.modified;
+    row.append(node('span', 'gem-name',
+      window.bsSprites.frame(g.iconArt, { size: 24, kind: 'gem' }),
+      node('span', 'dot ' + g.colour),
+      node('span', 'gem-name-text', node('span', 'gem-title', gemDisplayName(g)),
+        showSubId && node('span', 'gem-subid', g.effectId))),
+      node('span', 'gem-badges', g.modified && mod, node('span', 'cat-tag', catLabel)));
+    return row;
+  });
+  el.replaceChildren(...(rows.length ? rows : [node('div', 'gems-empty-list', t.gemListEmpty)]));
   el.scrollTop = prevScroll;
-  el.querySelectorAll('.gem-item').forEach(row => row.onclick = () => selectGem(row.dataset.id));
+  const group = $('colourFilters').closest('details');
+  const selected = [filterColour, filterCat].filter(v => v !== 'all').length;
+  if (group) group.firstElementChild.textContent = (lang === 'ru' ? 'Цвет и тип камня' : 'Gem colour and type')
+    + (selected ? ' · ' + selected : '');
   studioNav.refresh('gems');
 }
 
@@ -235,6 +236,7 @@ async function selectGem(effectId, force = false) {
   $('customQualStatVal').value = $('customQualStatVal').defaultValue;
   $('gemList').querySelectorAll('.gem-item').forEach(row => {
     row.classList.toggle('selected', row.dataset.id === effectId);
+    row.setAttribute('aria-pressed', String(row.dataset.id === effectId));
     row.classList.toggle('has-draft', gemEdits.has(row.dataset.id));
   });
   if (!force && gemEdits.take(effectId, data => {
@@ -289,7 +291,7 @@ function renderGemHeading(d) {
   $('gemEmpty').classList.add('hidden');
   $('gemEditor').classList.remove('hidden');
   const iconEl = $('edGemIcon');
-  if (iconEl) iconEl.innerHTML = bsIco(d.gem.iconArt, 'gem', 'bs-ico-gem md');
+  if (iconEl) iconEl.replaceChildren(window.bsSprites.frame(d.gem.iconArt, { kind: 'gem', size: 36 }));
   $('edName').textContent = gemDisplayName(d.gem);
   $('edMeta').textContent = `${d.gem.effectId} · ${t.maxLvl} ${d.gem.maxLevel} · ${(d.gem.tags || []).map(gemTagLabel).join(', ')}`;
   const isMod = allGems.find(x => x.effectId === d.gem.effectId)?.modified;
@@ -631,7 +633,26 @@ function renderSupportQuickMods(d) {
   });
 }
 
+const recentGemIds = [];
+function renderRecentGems() {
+  const empty = $('gemEmpty');
+  empty.querySelector('.gem-recent')?.remove();
+  if (!recentGemIds.length || !window.bsUI) return;
+  const { node, button } = window.bsUI;
+  const recent = node('div', 'gem-recent', node('strong', '', lang === 'ru' ? 'Недавно открыты' : 'Recently viewed'));
+  for (const id of recentGemIds) {
+    const gem = allGems.find(g => g.effectId === id);
+    if (gem) recent.append(button(gemDisplayName(gem), 'btn btn-sm', () => selectGem(id)));
+  }
+  if (recent.childElementCount > 1) empty.append(recent);
+}
+
 function renderGemEditor(d) {
+  const previous = recentGemIds.indexOf(d.gem.effectId);
+  if (previous > -1) recentGemIds.splice(previous, 1);
+  recentGemIds.unshift(d.gem.effectId);
+  recentGemIds.splice(5);
+  renderRecentGems();
   renderGemHeading(d);
   const ov = d.override || {};
   $('fCostMult').value = ov.costMultiplierPct != null ? ov.costMultiplierPct : '';

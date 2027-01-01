@@ -288,7 +288,11 @@ const deathRecapView = (() => {
         d.detailSpan + ' ' + num(e.detailSeconds) + d.seconds, d.evicted + ' ' + num(e.evictedEvents)
       ].join(' · ');
       const spanNote = node('div', e.truncated ? 'studio-notice warning' : 'dr-muted', coverage);
-      const grid = div('dr-detail-grid', defences(e.defences));
+      const compact = guest && window.bsUI;
+      const fold = (label, child) => compact ? window.bsUI.disclosure(label, [child], 'dr-fold') : child;
+      const defence = defences(e.defences);
+      if (compact) defence.firstChild.remove();
+      const grid = div('dr-detail-grid', fold(t.defencesTitle, defence));
       const context = div('dr-context');
       const m = e.modifiers;
       const factors = [];
@@ -331,8 +335,8 @@ const deathRecapView = (() => {
       else if (e.effects || !guest) context.append(block(d.effects, span('dr-muted', d.empty)));
       if (kb.mods?.length) context.append(block(d.affixes, pills(kb.mods)));
       if (kb.effects?.length) context.append(groups(d.buffs, kb.effects));
-      if (context.childElementCount) grid.append(context);
-      out.append(e.timeline.length ? timeline(e.timeline, legacy, kb) : span('dr-muted', d.empty), spanNote, grid);
+      if (context.childElementCount) grid.append(fold(d.effects + ' · ' + d.map, context));
+      out.append(e.timeline.length ? timeline(e.timeline, legacy, kb) : span('dr-muted', d.empty), fold(d.detailSpan + ' · ' + d.observed, spanNote), grid);
       return out;
     }
 

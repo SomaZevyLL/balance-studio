@@ -3,6 +3,8 @@
   const PT = {
     ru: {
       readOnly: 'Гостевой портал · Только просмотр',
+    ldLeaders: 'Лидеры лиги', ldSelection: 'Первые в выборке', ldDetails: 'Статистика и экспорт', ldRefine: 'Сортировка',
+    chCommands: 'Команды в игре', sections: 'Разделы',
       copyPatch: 'Скопировать текстовый патчноут',
       copied: 'Скопировано в буфер обмена!',
       copyRule: 'Скопировать правило',
@@ -294,8 +296,8 @@
       cBoxesOn: 'Коробки: ВКЛ',
       cBoxesOff: 'Коробки: ВЫКЛ',
       v14RulesTab: 'Правила',
-      v14Title: 'Состояние и публичные правила',
-      v14Main: 'Правила',
+      v14Title: 'Баланс лиги',
+      v14Main: 'Настройки сервера',
       v14Second: 'Действующие изменения',
       v14More: 'Действуют стандартные правила',
       v14MoreHint: 'Активных расширенных правил сейчас нет — действуют стандартные настройки сервера.',
@@ -306,7 +308,7 @@
       v14Prev: 'Назад',
       v14Next: 'Далее',
       v14ThRule: 'Название',
-      v14ThValue: 'Значение',
+      v14ThValue: 'Текущее значение',
       v14ResultsLbl: 'Результаты',
       v14Count: n => `Активных правил: ${n}`,
       v14VariantsTab: 'Варианты уников',
@@ -374,6 +376,8 @@
     },
     en: {
       readOnly: 'Guest Portal · View only',
+    ldLeaders: 'League leaders', ldSelection: 'Top matches', ldDetails: 'Statistics and export', ldRefine: 'Sort results',
+    chCommands: 'In-game commands', sections: 'Sections',
       copyPatch: 'Copy text patchnotes',
       copied: 'Copied to clipboard!',
       copyRule: 'Copy filter rule',
@@ -665,8 +669,8 @@
       cBoxesOn: 'Boxes: ON',
       cBoxesOff: 'Boxes: OFF',
       v14RulesTab: 'Rules',
-      v14Title: 'State and public rules',
-      v14Main: 'Rules',
+      v14Title: 'League balance',
+      v14Main: 'Server settings',
       v14Second: 'Active changes',
       v14More: 'Default server rules apply',
       v14MoreHint: 'No extended rules are currently active — default server settings apply.',
@@ -677,7 +681,7 @@
       v14Prev: 'Previous',
       v14Next: 'Next',
       v14ThRule: 'Name',
-      v14ThValue: 'Value',
+      v14ThValue: 'Current value',
       v14ResultsLbl: 'Results',
       v14Count: n => `Active rules: ${n}`,
       v14VariantsTab: 'Unique variants',
@@ -811,14 +815,14 @@
     const kind = img.dataset.kind || 'item';
     const span = document.createElement('span');
     span.className = img.className + ' bs-ico-fallback';
-    span.innerHTML = ICO_SVG[kind] || ICO_SVG.item;
+    span.append(window.bsSprites.glyph(kind));
     img.replaceWith(span);
   };
   /** <img> for an iconArt path (lazy, cached) or an inline SVG placeholder when no art / load failure. */
   const ico = (art, kind = 'item', cls = '') => {
     const sz = cls.includes('xl') ? 64 : cls.includes('lg') ? 40 : cls.includes('sm') ? 22 : 28;
     return art
-      ? `<img class="bs-ico ${esc(cls)}" width="${sz}" height="${sz}" data-kind="${esc(kind)}" loading="lazy" decoding="async" alt="" src="/api/portal/icon?art=${encodeURIComponent(art)}&v=3" onerror="bsIconFail(this)">`
+      ? `<img class="bs-ico ${esc(cls)}" width="${sz}" height="${sz}" data-kind="${esc(kind)}" loading="lazy" decoding="async" alt="" src="${window.bsSprites.url(art)}" onerror="bsIconFail(this)">`
       : icoFallback(kind, cls);
   };
 
@@ -856,6 +860,18 @@
 
   function renderTabs() {
     const tabs = $('pTabs');
+    const control = $('pSections');
+    if (control) {
+      const show = open => {
+        control.setAttribute('aria-expanded', String(open));
+        if (!open && tabs.contains(document.activeElement)) control.focus({ preventScroll: true });
+      };
+      control.onclick = () => show(control.getAttribute('aria-expanded') !== 'true');
+      tabs.onkeydown = e => {
+        if (e.key === 'Escape' && control.offsetWidth) { e.preventDefault(); show(false); }
+      };
+      if (control.offsetWidth) show(false);
+    }
     for (const [id, label] of portalTabs(lang)) {
       let button = tabs.querySelector('[data-ptab="' + id + '"]');
       if (!button) {
@@ -875,6 +891,7 @@
       const selected = activeTab === id || (id === 'challenges' && activeTab === 'ladder');
       if (button.textContent !== label) button.textContent = label;
       button.classList.toggle('active', selected);
+      if (selected && control) control.textContent = t().sections + ' · ' + label;
       button.setAttribute('aria-pressed', String(selected));
     }
   }
@@ -1901,7 +1918,9 @@
           if (srcTxt) body.append(dm('div', { className: 'mtx-card-league', title: srcTxt, text: srcTxt }));
 
           return dm('article', { className: `mtx-card ${isUnlocked ? 'is-open' : 'is-locked'}`, title: statusLabel },
-            mtxIconEl(item.kind, item.isMysteryBox),
+            item.iconArt ? window.bsSprites.frame(item.iconArt, {
+            size: 36, kind: 'mtx', tier: item.tierKey, fallback: () => mtxIconEl(item.kind, item.isMysteryBox)
+          }) : mtxIconEl(item.kind, item.isMysteryBox),
             body
           );
         });
@@ -2086,7 +2105,7 @@
     const list = allChallenges.filter(c => {
       if (challengesPortalDiff && c.difficulty !== challengesPortalDiff) return false;
       return true;
-    });
+    }).sort((a, b) => Number(!!a.completed) - Number(!!b.completed));
 
     const emptyChallengesMsg = allChallenges.length === 0
       ? tr('На этом сервере пока не созданы достижения.', 'No challenges are configured on this server yet.')
@@ -2123,7 +2142,7 @@
       <div class="portal-card" style="margin-bottom:12px">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-            <label style="font-size:12.5px;color:var(--muted)">${esc(d.chAccLabel)}</label>
+            <label for="pChAccSelect" style="font-size:12.5px;color:var(--muted)">${esc(d.chAccLabel)}</label>
             <select id="pChAccSelect" style="min-width:170px">${accOpts}</select>
             <select id="pChRotSelect">
               <option value="">${esc(d.chAllRot)}</option>
@@ -2135,12 +2154,8 @@
             </select>
             <button type="button" class="btn-sm" id="pChRefreshBtn">${esc(d.chRefresh)}</button>
           </div>
-          <div class="portal-cmd-grid" style="margin-top:0">
-            <span class="portal-cmd-chip">/challenges</span>
-            <span class="portal-cmd-chip">/claim</span>
           </div>
-        </div>
-        <div style="font-size:12px;color:var(--muted);margin-top:6px">${esc(d.chCmdHint)}</div>
+        <div class="ch-command-hint">${esc(d.chCmdHint)}</div>
         ${kpiHtml}
       </div>
       ${msHtml}
@@ -2149,6 +2164,15 @@
   }
 
   function bindChallengesPortalEvents() {
+    const d = t();
+    const hint = $('pContent').querySelector('.ch-command-hint');
+    if (hint && window.bsUI) {
+      const commands = window.bsUI.disclosure(d.chCommands, [], 'ch-commands');
+      hint.replaceWith(commands);
+      commands.append(hint);
+    }
+    for (const [id, label] of [['pChAccSelect', d.chAccLabel], ['pChRotSelect', d.chAllRot], ['pChDiffSelect', d.chAllDiff]])
+      $(id)?.setAttribute('aria-label', label);
     const accSel = $('pChAccSelect');
     if (accSel) accSel.onchange = () => {
       challengesPortalAcc = accSel.value;
@@ -2424,6 +2448,53 @@
   }
 
   function bindLadderPortalEvents() {
+    for (const sel of $('pContent').querySelectorAll('select')) {
+      if (sel.options.length) sel.setAttribute('aria-label', sel.options[0].textContent);
+    }
+    const table = $('pContent').querySelector('.ld-table');
+    if (table) {
+      const labels = Array.from(table.querySelectorAll('thead th'), th => th.textContent);
+      const byName = new Map((ladderPortalData?.characters || []).map(c => [c.name, c]));
+      table.querySelectorAll('.ld-row').forEach(row => {
+        const c = byName.get(row.dataset.ldOpen);
+        if (c) row.querySelector('.ld-col-class')?.prepend(window.bsSprites.frame(window.bsSprites.classArt(c), { size: 28, kind: 'class' }));
+        Array.from(row.cells).forEach((cell, i) => {
+          if (i >= 3 && labels[i]) cell.dataset.label = labels[i];
+        });
+      });
+    }
+    if (window.bsUI) {
+      const { node, disclosure } = window.bsUI;
+      const d = t();
+      const kpis = $('pContent').querySelector('.ld-kpi-grid');
+      const note = $('pLdPobExportNote')?.parentElement;
+      const sort = $('pContent').querySelector('.ld-sort-bar');
+      if (kpis && note && sort) {
+        const subset = ladderLeague || ladderClass || ladderQuery || ladderSort !== 'xp' || ladderDir !== 'desc';
+        const leaders = node('div', 'ld-podium');
+        for (const c of (ladderPortalData?.characters || []).slice(0, 3)) {
+          const btn = node('button', 'ld-podium-card',
+            node('span', 'ld-podium-rank', '#' + c.rank),
+            window.bsSprites.frame(window.bsSprites.classArt(c), { kind: 'class', size: 36 }),
+            node('span', 'ld-podium-body', node('strong', '', c.name),
+              node('span', '', (c.ascendancyName || c.className) + ' · ' + d.ldThLvl + ' ' + (c.effectiveLevel || c.level))));
+          btn.type = 'button';
+          btn.dataset.ldInspect = c.name;
+          btn.title = d.ldInspectBtn + ' · ' + c.name;
+          leaders.append(btn);
+        }
+        if (leaders.childElementCount) kpis.before(node('h2', 'ld-podium-title', subset ? d.ldSelection : d.ldLeaders), leaders);
+        const info = disclosure(d.ldDetails, [], 'ld-fold');
+        kpis.replaceWith(info);
+        info.append(kpis, note);
+        const order = disclosure(d.ldRefine, [], 'ld-fold');
+        order.open = window.matchMedia('(min-width: 901px)').matches;
+        sort.replaceWith(order);
+        order.append(sort);
+        sort.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.classList.contains('active'))));
+        $('pLdSearchInput')?.setAttribute('aria-label', d.ldSearchPh);
+      }
+    }
     const lgSel = $('pLdLeagueSel');
     if (lgSel) lgSel.onchange = () => {
       ladderLeague = lgSel.value;
@@ -2538,6 +2609,8 @@
     document.documentElement.lang = lang;
     $('jumpTitle').textContent = tr('Быстрый переход', 'Quick navigation');
     $('pFind').textContent = $('jumpTitle').textContent + ' · Ctrl+K';
+    if (window.bsSprites) $('pFind').prepend(window.bsSprites.glyph('search', 16));
+    $('pFind').setAttribute('aria-label', $('jumpTitle').textContent + ' · Ctrl+K');
     $('pReadOnlyBadge').textContent = d.readOnly;
     $('pLangBtn').title = tr('Переключить на английский', 'Switch to Russian');
     $('pLangBtn').textContent = lang === 'ru' ? 'RU ⇄ EN' : 'EN ⇄ RU';
@@ -2664,6 +2737,8 @@
       };
       list.append(button);
     }
+    const count = $('jumpCount');
+    if (count) count.textContent = tr('Найдено', 'Matches') + ' · ' + list.childElementCount;
     if (!list.childElementCount) list.textContent = tr('Нет совпадений', 'No matches');
     list.scrollTop = 0;
   }
@@ -2860,6 +2935,8 @@
       const totalPages = Math.max(1, Math.ceil(total / 12));
       currentPage = Math.min(page, totalPages);
       countOut.textContent = d.v14Count(total);
+      secondTag.hidden = total === 0;
+      countOut.hidden = total === 0;
 
       if (rows.length === 0) {
         const panel = document.createElement('div');
@@ -2903,6 +2980,8 @@
         tdTitle.textContent = String(row?.title ?? '');
         const tdVal = document.createElement('td');
         tdVal.textContent = String(row?.value ?? '');
+        if (row?.slug === 'mirage' && window.bsSprites)
+          tdTitle.prepend(window.bsSprites.token('mirage', 26));
         trEl.append(tdTitle, tdVal);
         tbody.append(trEl);
       }

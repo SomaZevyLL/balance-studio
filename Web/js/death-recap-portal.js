@@ -116,8 +116,8 @@
     };
 
     const lgSel = node('select', 'input-sm', null, { ariaLabel: d.allLeagues });
-    const charInp = node('input', 'input-sm', null, { type: 'search', placeholder: d.charPh });
-    const srchInp = node('input', 'input-sm df-search', null, { type: 'search', placeholder: d.searchPh });
+    const charInp = node('input', 'input-sm', null, { type: 'search', placeholder: d.charPh, ariaLabel: d.charPh });
+    const srchInp = node('input', 'input-sm df-search', null, { type: 'search', placeholder: d.searchPh, ariaLabel: d.searchPh });
     const btnRef = node('button', 'btn sm', d.refresh, { type: 'button' });
     const countEl = span('badge', '');
     const liveEl = span('badge ok df-live-badge', d.liveBadge);

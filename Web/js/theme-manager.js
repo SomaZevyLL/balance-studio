@@ -5,8 +5,20 @@ const THEME_I18N = {
     btnLabel: 'Тема',
     btnTitle: 'Оформление и визуальные эффекты',
     popTitle: 'Оформление',
-    defaultName: 'Базовая (PoE Obsidian)',
+    defaultName: 'Стандарт',
     defaultDesc: 'Тёмный обсидиан, золотые акценты и мягкий свет',
+    obsidianName: 'Обсидиан · старое золото',
+    obsidianDesc: 'Графит, янтарь и тёмная бирюза',
+    atlasName: 'Звёздный Атлас',
+    atlasDesc: 'Индиго, сирень и холодный свет',
+    faridunName: 'Фаридун',
+    faridunDesc: 'Нефрит, песок и бирюза',
+    vaalName: 'Кровь ваал',
+    vaalDesc: 'Сливовый фон и светлый коралл',
+    slateName: 'Северный сланец',
+    slateDesc: 'Стальной фон и мятные акценты',
+    parchmentName: 'Пергамент',
+    parchmentDesc: 'Светлая бумага и тёмная бронза',
     nyName: 'Новый год 2027',
     nyDesc: 'Хвойно-сапфировая зима, гирлянда и снегопад',
     fxLabel: 'Эффекты и анимации',
@@ -17,8 +29,20 @@ const THEME_I18N = {
     btnLabel: 'Theme',
     btnTitle: 'Appearance and visual effects',
     popTitle: 'Appearance',
-    defaultName: 'Default (PoE Obsidian)',
+    defaultName: 'Default',
     defaultDesc: 'Dark obsidian surfaces, warm gold and subtle light',
+    obsidianName: 'Obsidian · Antique Gold',
+    obsidianDesc: 'Graphite, amber and teal',
+    atlasName: 'Celestial Atlas',
+    atlasDesc: 'Indigo, lilac and starlight',
+    faridunName: 'Faridun Mirage',
+    faridunDesc: 'Jade, sand and turquoise',
+    vaalName: 'Vaal Blood',
+    vaalDesc: 'Plum, coral and amber',
+    slateName: 'Nordic Slate',
+    slateDesc: 'Steel, blue and mint',
+    parchmentName: 'Parchment',
+    parchmentDesc: 'Ivory, ink and dark bronze',
     nyName: 'New Year 2027',
     nyDesc: 'Sapphire-evergreen winter, garland and snowfall',
     fxLabel: 'Effects & animations',
@@ -49,6 +73,12 @@ const bsTheme = (() => {
       festive: true,
       badgeText: '2027',
     },
+    { id: 'obsidian', nameKey: 'obsidianName', descKey: 'obsidianDesc', swatch: 'obsidian', festive: false },
+    { id: 'atlas', nameKey: 'atlasName', descKey: 'atlasDesc', swatch: 'atlas', festive: false },
+    { id: 'faridun', nameKey: 'faridunName', descKey: 'faridunDesc', swatch: 'faridun', festive: false },
+    { id: 'vaal', nameKey: 'vaalName', descKey: 'vaalDesc', swatch: 'vaal', festive: false },
+    { id: 'slate', nameKey: 'slateName', descKey: 'slateDesc', swatch: 'slate', festive: false },
+    { id: 'parchment', nameKey: 'parchmentName', descKey: 'parchmentDesc', swatch: 'parchment', festive: false },
   ];
 
   let currentTheme = 'default';
@@ -117,7 +147,8 @@ const bsTheme = (() => {
 
   function readStoredTheme() {
     const raw = storageGet(THEME_KEY);
-    return registry.some(t => t.id === raw) ? raw : 'default';
+    if (registry.some(t => t.id === raw)) return raw;
+    return document.documentElement.dataset.surface === 'portal' ? 'obsidian' : 'slate';
   }
 
   function readStoredFx() {
@@ -394,7 +425,7 @@ const bsTheme = (() => {
     if (!snowCanvas || !snowCtx) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     snowWidth = Math.max(1, window.innerWidth || 1280);
-    snowHeight = Math.max(1, window.innerHeight || 720);
+    snowHeight = Math.max(1, snowCanvas.clientHeight || 84);
     snowCanvas.width = Math.round(snowWidth * dpr);
     snowCanvas.height = Math.round(snowHeight * dpr);
     snowCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -525,7 +556,7 @@ const bsTheme = (() => {
   }
 
   function syncSnowCanvas() {
-    const shouldRun = findTheme(currentTheme).festive && currentFx;
+    const shouldRun = findTheme(currentTheme).festive && currentFx && !prefersReducedMotion();
     if (!shouldRun) {
       stopAndRemoveSnow();
       return;
@@ -599,6 +630,7 @@ const bsTheme = (() => {
       opt.className = 'bs-theme-opt' + (isActive ? ' is-active' : '');
       opt.dataset.themeOption = spec.id;
       opt.setAttribute('role', 'radio');
+      opt.tabIndex = isActive ? 0 : -1;
       opt.setAttribute('aria-checked', String(isActive));
 
       const sw = document.createElement('span');
@@ -629,10 +661,20 @@ const bsTheme = (() => {
       opt.append(sw, meta, chk);
       opt.addEventListener('click', () => {
         setTheme(spec.id);
+        closePopover(true);
       });
       list.appendChild(opt);
     }
 
+    list.addEventListener('keydown', e => {
+      const i = registry.findIndex(s => s.id === currentTheme);
+      const steps = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1, Home: -i, End: registry.length - 1 - i };
+      if (!(e.key in steps)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setTheme(registry[(i + steps[e.key] + registry.length) % registry.length].id);
+      pop.querySelector('[aria-checked="true"]')?.focus();
+    });
     const fxRow = document.createElement('label');
     fxRow.className = 'bs-theme-fx-row';
     fxRow.setAttribute('for', 'bsThemeFxToggle');
@@ -686,6 +728,19 @@ const bsTheme = (() => {
     renderPopover();
     pop.classList.remove('hidden');
     btn.setAttribute('aria-expanded', 'true');
+    alignPopover();
+    pop.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
+    pop.querySelector('[aria-checked="true"]')?.scrollIntoView({ block: 'nearest' });
+  }
+
+  function alignPopover() {
+    if (!popoverOpen) return;
+    const pop = document.getElementById('bsThemePopover');
+    const btn = document.getElementById('bsThemeBtn');
+    if (!pop || !btn) return;
+    const rect = btn.getBoundingClientRect();
+    pop.style.setProperty('--theme-left', Math.max(10, Math.min(innerWidth - pop.offsetWidth - 10, rect.right - pop.offsetWidth)) + 'px');
+    pop.style.setProperty('--theme-top', Math.max(8, Math.min(rect.bottom + 8, innerHeight - 176)) + 'px');
   }
 
   function togglePopover() {
@@ -696,7 +751,14 @@ const bsTheme = (() => {
   function applyDomState() {
     const root = document.documentElement;
     if (root) {
+      const changed = root.dataset.theme !== currentTheme;
+      if (changed) root.classList.add('bs-theme-switching');
       root.dataset.theme = currentTheme;
+      if (changed) {
+        // Commit foreground, background and border together, including across light/dark.
+        void root.offsetWidth;
+        root.classList.remove('bs-theme-switching');
+      }
       root.dataset.fx = currentFx ? 'on' : 'off';
     }
     syncLanternListeners();
@@ -741,6 +803,14 @@ const bsTheme = (() => {
   }
 
   function wireEvents() {
+    window.addEventListener('resize', alignPopover, { passive: true });
+    document.getElementById('bsThemeWrap')?.addEventListener('focusout', () => {
+      queueMicrotask(() => {
+        const wrap = document.getElementById('bsThemeWrap');
+        if (popoverOpen && !wrap?.contains(document.activeElement) && document.activeElement !== document.body)
+          closePopover(false);
+      });
+    });
     const btn = document.getElementById('bsThemeBtn');
     if (btn) {
       btn.addEventListener('click', e => {
@@ -792,9 +862,8 @@ const bsTheme = (() => {
       if (mq && typeof mq.addEventListener === 'function') {
         mq.addEventListener('change', () => {
           const explicit = storageGet(FX_KEY);
-          if (explicit !== 'on' && explicit !== 'off') {
-            setFx(!mq.matches, false);
-          }
+          if (explicit !== 'on' && explicit !== 'off') setFx(!mq.matches, false);
+          else syncSnowCanvas();
         });
       }
     } catch {}

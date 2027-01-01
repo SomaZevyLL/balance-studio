@@ -322,6 +322,28 @@ try {
 
     $rawHtml = [System.IO.File]::ReadAllText($indexPath, [System.Text.Encoding]::UTF8)
 
+    # P6.2d: both independent origins must load all themes before the first frame.
+    $guestHtml = [IO.File]::ReadAllText((Join-Path $ModDir 'Web\portal.html'), [Text.Encoding]::UTF8)
+    $studioCss = [IO.File]::ReadAllText((Join-Path $ModDir 'Web\design.css'), [Text.Encoding]::UTF8)
+    $studioThemes = @('default', 'newyear-2027', 'obsidian', 'atlas', 'faridun', 'vaal', 'slate', 'parchment')
+    foreach ($surface in @($rawHtml, $guestHtml)) {
+        foreach ($asset in @('/design.css', '/js/studio-sprites.js', '/js/studio-ui.js', '/js/theme-manager.js')) {
+            if (($surface.Split([string[]]@('"' + $asset + '"'), [StringSplitOptions]::None)).Count -ne 2) {
+                throw "Each shell must load $asset exactly once."
+            }
+        }
+        foreach ($theme in $studioThemes) {
+            if (-not $surface.Contains("'$theme'") -or
+                ($theme -ne 'default' -and -not $studioCss.Contains('html[data-theme="' + $theme + '"]'))) {
+                throw "Missing Balance Studio theme $theme."
+            }
+        }
+    }
+    if (-not $guestHtml.Contains("includes(th)?th:'obsidian'") -or -not $rawHtml.Contains("includes(th)?th:'slate'")) {
+        throw 'The initial theme must match the surface.'
+    }
+    Write-Pass 'Shared local assets and eight initial themes checked on both listeners.'
+
     # Mask HTML comments and <script>...</script> bodies while preserving line numbers
     $maskPreservingLines = {
         param([System.Text.RegularExpressions.Match]$m)

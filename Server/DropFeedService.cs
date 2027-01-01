@@ -1458,6 +1458,7 @@ public sealed class DropFeedService : IDisposable
                 ?? IconCatalog.NormalizeArt(IconCatalog.ByHash(item.VisualIdentity))
                 ?? baseIconArt;
         }
+        if (bt?.Class == "DivinationCard" && baseIconArt is not null) return baseIconArt;
         if (isGem && bt is not null)
         {
             return IconCatalog.NormalizeArt(IconCatalog.ForGem(bt.Name, bt.Id))
@@ -1690,6 +1691,8 @@ public sealed class DropFeedService : IDisposable
     {
         var tags = EnsureTags(raw);
         string rarity = InferLegacyRarity(raw);
+        if (raw.Identified && raw.Category == "card" && ResolveBaseIconArt(raw.ItemId, raw.BaseType) is { } face)
+            raw = raw with { IconArt = face };
         string source = NormalizeSource(raw.Source);
         string? baseArt = raw.BaseIconArt;
         if (string.IsNullOrWhiteSpace(baseArt) && string.Equals(rarity, "Unique", StringComparison.OrdinalIgnoreCase))
@@ -1720,7 +1723,11 @@ public sealed class DropFeedService : IDisposable
             return (maskedName, maskedIcon, "", FilterIdentifyingTags(tags), null);
         }
 
-        return (entry.ItemName, entry.IconArt, entry.Tier, tags, safeStats);
+        // Resolve older MTX rows after privacy masking, without changing stored feed history.
+        var art = entry.IconArt;
+        if (string.IsNullOrEmpty(art) && entry.Category is "mtx" or "mystery_box")
+            art = IconCatalog.ForCosmetic(entry.ItemName);
+        return (entry.ItemName, art, entry.Tier, tags, safeStats);
     }
 
     bool CheckShadowBanned(string? account)

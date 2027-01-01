@@ -327,7 +327,7 @@ const BSUI = (() => {
       if (discardBtn) {
         discardBtn.textContent = copy.discard || t.discard;
         discardBtn.title = copy.discardTitle || t.discardTitle;
-        discardBtn.setAttribute('aria-label', copy.discardTitle || t.discardTitle);
+        discardBtn.setAttribute('aria-label', discardBtn.textContent + ' · ' + discardBtn.title);
       }
       dirtyBadge.textContent = copy.unsavedTag || t.unsavedTag;
     }

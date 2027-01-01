@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="ru" data-surface="portal">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<script>(function(){var d=document.documentElement;d.classList.add('bs-booting');try{var l=window.localStorage.getItem('bs_lang')||window.localStorage.getItem('bs_portal_lang');if(l==='ru'||l==='en')d.lang=l;var th=window.localStorage.getItem('bs_theme');d.dataset.theme=(th==='newyear-2027')?th:'default';var fx=window.localStorage.getItem('bs_theme_fx');var rm=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;d.dataset.fx=(fx==='off'||(fx!=='on'&&rm))?'off':'on';}catch(e){d.dataset.theme='default';d.dataset.fx='on';}window.__bsBootTimer=setTimeout(function(){d.classList.remove('bs-booting');},1800);})();</script>
+<script>(function(){var d=document.documentElement;d.classList.add('bs-booting');try{var l=window.localStorage.getItem('bs_lang')||window.localStorage.getItem('bs_portal_lang');if(l==='ru'||l==='en')d.lang=l;var th=window.localStorage.getItem('bs_theme');d.dataset.theme=['default','newyear-2027','obsidian','atlas','faridun','vaal','slate','parchment'].includes(th)?th:'obsidian';var fx=window.localStorage.getItem('bs_theme_fx');var rm=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;d.dataset.fx=(fx==='off'||(fx!=='on'&&rm))?'off':'on';}catch(e){d.dataset.theme='obsidian';d.dataset.fx='on';}window.__bsBootTimer=setTimeout(function(){d.classList.remove('bs-booting');},1800);})();</script>
 <link rel="icon" href="data:,">
 <title>Balance Studio — Server Changes Portal</title>
 <link rel="stylesheet" href="/styles.css">
@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="/labyrinth.css">
 <link rel="stylesheet" href="/trees.css">
 <link rel="stylesheet" href="/themes.css">
+<link rel="stylesheet" href="/design.css">
 </head>
 <body>
 <div class="portal-shell">
@@ -33,18 +34,21 @@
     </div>
   </div>
 
+  <button type="button" class="btn" id="pSections" aria-controls="pTabs" aria-expanded="false"></button>
   <div class="portal-tabs" id="pTabs"></div>
 
   <div id="pContent"></div>
 </div>
 <dialog id="studioJump" aria-labelledby="jumpTitle">
-  <div class="jump-head"><strong id="jumpTitle"></strong><button id="jumpClose" class="btn">Esc</button></div>
+  <div class="jump-head"><strong id="jumpTitle"></strong><span id="jumpCount" role="status"></span><button id="jumpClose" class="btn">Esc</button></div>
   <input type="search" id="jumpQuery" aria-labelledby="jumpTitle" autocomplete="off">
   <div id="jumpList"></div>
 </dialog>
 <div id="pToast" class="toast hidden"></div>
 <script src="/js/ui-polish.js"></script>
 <script src="/js/theme-manager.js"></script>
+<script src="/js/studio-sprites.js"></script>
+<script src="/js/studio-ui.js"></script>
 <script src="/js/trees-canvas.js"></script>
 <script src="/js/cosmetics-ru.js"></script>
 <script src="/js/filter.js"></script>

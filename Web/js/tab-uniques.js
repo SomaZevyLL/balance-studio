@@ -356,26 +356,26 @@ function renderUniqueList() {
   $('uniqueCountInfo').textContent = t.uCount(Math.min(list.length, 250), list.length);
   const el = $('uniqueList');
   const prevScroll = el.scrollTop;
-  if (list.length === 0) {
-    el.innerHTML = `<div class="uniques-empty-list">${esc(t.uListEmpty)}</div>`;
-    return;
-  }
-  el.innerHTML = list.slice(0, 250).map(u => `
-    <div class="gem-item ${u.key===selectedUniqueKey?'selected':''} ${uniqueEdits.has(u.key) ? 'has-draft' : ''}" data-ukey="${esc(u.key)}" title="${esc(u.name + ' — ' + u.baseName)}">
-      <div class="u-item-main">
-        ${bsIco(u.iconArt, 'unique', 'bs-ico-unique')}
-        <div class="u-item-text">
-          <div class="u-name" style="font-size:13px">${esc(u.name)}</div>
-          <div class="u-base">${esc(u.baseName)}${bossEditor.badge(u.bossSources)}</div>
-        </div>
-      </div>
-      <div class="u-item-badges">
-        ${u.modified ? `<span class="mod-tag" title="${esc(t.modified)}">${esc(t.modTag)}</span>` : ''}
-        <span class="cat-tag">${esc(uCatLabel(t, u.category))}</span>
-      </div>
-    </div>`).join('');
+  const { button, node } = window.bsUI;
+  const rows = list.slice(0, 250).map(u => {
+    const row = button('', 'gem-item', () => selectUnique(u.key));
+    row.dataset.ukey = u.key;
+    row.title = u.name + ' — ' + u.baseName;
+    row.classList.toggle('selected', u.key === selectedUniqueKey);
+    row.classList.toggle('has-draft', uniqueEdits.has(u.key));
+    row.setAttribute('aria-pressed', String(u.key === selectedUniqueKey));
+    const changed = node('span', 'mod-tag', t.modTag);
+    changed.title = t.modified;
+    row.append(node('span', 'u-item-main',
+      window.bsSprites.frame(u.iconArt, { kind: 'unique', size: 36, tier: u.tier }),
+      node('span', 'u-item-text', node('span', 'u-name', u.name),
+        node('span', 'u-base', u.baseName, bossEditor.badgeNode(u.bossSources)))),
+      node('span', 'u-item-badges', u.modified && changed,
+        node('span', 'cat-tag', uCatLabel(t, u.category))));
+    return row;
+  });
+  el.replaceChildren(...(rows.length ? rows : [node('div', 'uniques-empty-list', t.uListEmpty)]));
   el.scrollTop = prevScroll;
-  el.querySelectorAll('.gem-item').forEach(row => row.onclick = () => selectUnique(row.dataset.ukey));
   studioNav.refresh('uniques');
 }
 
@@ -390,6 +390,7 @@ async function selectUnique(key, force = false) {
   closeModModal();
   $('uniqueList').querySelectorAll('.gem-item').forEach(row => {
     row.classList.toggle('selected', row.dataset.ukey === key);
+    row.setAttribute('aria-pressed', String(row.dataset.ukey === key));
     row.classList.toggle('has-draft', uniqueEdits.has(row.dataset.ukey));
   });
   if (!force && uniqueEdits.take(key, data => {
@@ -435,7 +436,9 @@ function renderUniqueDrop(drop) {
   const off = drop.globalFactor === 0 || drop.tierMult === 0;
   const active = off ? 'off' : drop.globalFactor === 1 ? 'orig' : drop.tier;
   const fmt = n => Number(n.toPrecision(6)).toLocaleString(lang, {maximumSignificantDigits: 6});
-  $('uDropTitle').innerHTML = esc(t.uDropTitle) + bossEditor.badge(currentUniqueState?.unique?.bossSources);
+  $('uDropTitle').textContent = t.uDropTitle;
+  const sourceBadge = bossEditor.badgeNode(currentUniqueState?.unique?.bossSources);
+  if (sourceBadge) $('uDropTitle').append(' ', sourceBadge);
   $('uDropSummary').textContent = (drop.baseTier || '—') + ' (' + fmt(drop.baseWeight) + ') → '
     + (off ? t.uDropRare : (drop.tier || '—') + ' (' + fmt(drop.effectiveWeight) + ')')
     + (drop.tierMult !== 1 ? ' · ' + t.lTierShortUniq + ' ×' + fmt(drop.tierMult) : '');
@@ -493,9 +496,7 @@ function renderUniqueEditor() {
   $('uniqueEmpty').classList.add('hidden');
   $('uniqueEditor').classList.remove('hidden');
   const art = d.unique.iconArt || allUniques.find(u => u.key === d.unique.key)?.iconArt || '';
-  $('uEdIcon').innerHTML = art
-    ? `<img class="u-ed-ico" width="36" height="36" data-kind="unique" loading="lazy" decoding="async" alt="" src="/api/portal/icon?art=${encodeURIComponent(art)}&v=3" onerror="bsIconFail(this)">`
-    : `<span class="u-ed-ico bs-ico-fallback" aria-hidden="true">${BS_ICO_SVG.unique}</span>`;
+  $('uEdIcon').replaceChildren(window.bsSprites.frame(art, { kind: 'unique', size: 36 }));
   $('uEdName').textContent = d.unique.name;
   renderUniqueDrop(d.drop);
   $('uEdMeta').textContent = `${d.unique.baseName} · ${d.unique.itemClass} · ${d.unique.baseTypeId}`;
@@ -577,9 +578,9 @@ function renderModSection(containerId, nativeLines, addedLines, isImplicit) {
       return `
       <div class="stat-pair ${changed ? 'is-modified' : ''}" data-stat-pair="${si}" title="${esc(st.statId)} (${esc(t.uStatDefault(oMin, oMax))})">
         <span class="st-lbl">${esc(st.statId)}</span>
-        <input type="number" min="-2147483648" max="2147483647" step="1" data-nsec="${isImplicit?'imp':'exp'}" data-nidx="${idx}" data-sidx="${si}" data-bound="min" value="${st.min}">
+        <input type="number" min="-2147483648" max="2147483647" step="1" data-nsec="${isImplicit?'imp':'exp'}" data-nidx="${idx}" data-sidx="${si}" data-bound="min" aria-label="${esc(st.statId)} · ${lang === 'ru' ? 'Минимум' : 'Minimum'}" value="${st.min}">
         <span>–</span>
-        <input type="number" min="-2147483648" max="2147483647" step="1" data-nsec="${isImplicit?'imp':'exp'}" data-nidx="${idx}" data-sidx="${si}" data-bound="max" value="${st.max}">
+        <input type="number" min="-2147483648" max="2147483647" step="1" data-nsec="${isImplicit?'imp':'exp'}" data-nidx="${idx}" data-sidx="${si}" data-bound="max" aria-label="${esc(st.statId)} · ${lang === 'ru' ? 'Максимум' : 'Maximum'}" value="${st.max}">
         <span class="u-stat-orig ${changed ? '' : 'hidden'}" data-stat-orig>${changed ? uStatOrigInlineHtml(st, t) : ''}</span>
       </div>`;
     }).join('');
@@ -608,9 +609,9 @@ function renderModSection(containerId, nativeLines, addedLines, isImplicit) {
     const statsHtml = (line.stats || []).map((st, si) => `
       <div class="stat-pair" title="${esc(st.statId)} (${esc(t.uStatDefault(st.defaultMin, st.defaultMax))})">
         <span class="st-lbl">${esc(st.statId)}</span>
-        <input type="number" min="-2147483648" max="2147483647" step="1" data-asec="${isImplicit?'imp':'exp'}" data-aidx="${idx}" data-sidx="${si}" data-bound="min" value="${st.min}">
+        <input type="number" min="-2147483648" max="2147483647" step="1" data-asec="${isImplicit?'imp':'exp'}" data-aidx="${idx}" data-sidx="${si}" data-bound="min" aria-label="${esc(st.statId)} · ${lang === 'ru' ? 'Минимум' : 'Minimum'}" value="${st.min}">
         <span>–</span>
-        <input type="number" min="-2147483648" max="2147483647" step="1" data-asec="${isImplicit?'imp':'exp'}" data-aidx="${idx}" data-sidx="${si}" data-bound="max" value="${st.max}">
+        <input type="number" min="-2147483648" max="2147483647" step="1" data-asec="${isImplicit?'imp':'exp'}" data-aidx="${idx}" data-sidx="${si}" data-bound="max" aria-label="${esc(st.statId)} · ${lang === 'ru' ? 'Максимум' : 'Maximum'}" value="${st.max}">
       </div>`).join('');
     html += `
       <div class="mod-row added">

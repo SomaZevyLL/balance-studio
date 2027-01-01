@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="ru" data-surface="admin">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<script>(function(){var d=document.documentElement;d.classList.add('bs-booting');try{var l=window.localStorage.getItem('bs_lang')||window.localStorage.getItem('bs_portal_lang');if(l==='ru'||l==='en')d.lang=l;var th=window.localStorage.getItem('bs_theme');d.dataset.theme=(th==='newyear-2027')?th:'default';var fx=window.localStorage.getItem('bs_theme_fx');var rm=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;d.dataset.fx=(fx==='off'||(fx!=='on'&&rm))?'off':'on';}catch(e){d.dataset.theme='default';d.dataset.fx='on';}window.__bsBootTimer=setTimeout(function(){d.classList.remove('bs-booting');},1800);})();</script>
+<script>(function(){var d=document.documentElement;d.classList.add('bs-booting');try{var l=window.localStorage.getItem('bs_lang')||window.localStorage.getItem('bs_portal_lang');if(l==='ru'||l==='en')d.lang=l;var th=window.localStorage.getItem('bs_theme');d.dataset.theme=['default','newyear-2027','obsidian','atlas','faridun','vaal','slate','parchment'].includes(th)?th:'slate';var fx=window.localStorage.getItem('bs_theme_fx');var rm=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;d.dataset.fx=(fx==='off'||(fx!=='on'&&rm))?'off':'on';}catch(e){d.dataset.theme='slate';d.dataset.fx='on';}window.__bsBootTimer=setTimeout(function(){d.classList.remove('bs-booting');},1800);})();</script>
 <title>Balance Studio — LocalExile</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/styles.css">
@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="/builder.css">
 <link rel="stylesheet" href="/trees.css">
 <link rel="stylesheet" href="/themes.css">
+<link rel="stylesheet" href="/design.css">
 </head>
 <body>
 <header id="studioHeader">
@@ -61,9 +62,9 @@
 </header>
 
 <dialog id="studioJump" aria-labelledby="jumpTitle">
-  <div class="jump-head"><strong id="jumpTitle"></strong><button class="btn" id="jumpClose">Esc</button></div>
-  <input id="jumpQuery" type="text" maxlength="160" autocomplete="off" autofocus role="combobox" aria-controls="jumpList" aria-expanded="true" aria-autocomplete="list">
-  <div id="jumpList" role="listbox"></div>
+  <div class="jump-head"><strong id="jumpTitle"></strong><span id="jumpCount" role="status"></span><button class="btn" id="jumpClose">Esc</button></div>
+  <input id="jumpQuery" aria-labelledby="jumpTitle" type="text" maxlength="160" autocomplete="off" autofocus role="combobox" aria-controls="jumpList" aria-expanded="true" aria-autocomplete="list">
+  <div id="jumpList" aria-labelledby="jumpTitle" role="listbox"></div>
   <div class="jump-foot"><span id="jumpKeys"></span><output id="jumpHealth"></output></div>
 </dialog>
 
@@ -85,18 +86,20 @@
 </dialog>
 
 <main>
-  <div id="bsFirstVisitBanner" class="bs-first-visit hidden" role="region" aria-label="Quick Start">
-    <span class="bs-first-visit-q" aria-hidden="true">?</span>
-    <span id="bsFirstVisitText" class="bs-first-visit-text"></span>
-    <div class="bs-first-visit-actions">
-      <button type="button" id="btnFirstVisitOpenGuide" class="btn btn-sm primary"></button>
-      <button type="button" id="btnFirstVisitDismiss" class="btn btn-sm"></button>
+  <div id="bsNotices">
+    <div id="bsFirstVisitBanner" class="bs-first-visit hidden" role="region" aria-label="Quick Start">
+      <span class="bs-first-visit-q" aria-hidden="true">?</span>
+      <span id="bsFirstVisitText" class="bs-first-visit-text"></span>
+      <div class="bs-first-visit-actions">
+        <button type="button" id="btnFirstVisitOpenGuide" class="btn btn-sm primary"></button>
+        <button type="button" id="btnFirstVisitDismiss" class="btn btn-sm"></button>
+      </div>
     </div>
-  </div>
-  <div id="bsClientTooltipNotice" class="bs-client-notice hidden" role="note">
-    <span class="bs-client-notice-ico" aria-hidden="true">i</span>
-    <span id="bsClientTooltipNoticeText" class="bs-client-notice-text"></span>
-    <button type="button" id="btnToggleClientTooltipNotice" class="bs-client-notice-btn" aria-expanded="true"></button>
+    <div id="bsClientTooltipNotice" class="bs-client-notice hidden" role="note">
+      <span class="bs-client-notice-ico" aria-hidden="true">i</span>
+      <span id="bsClientTooltipNoticeText" class="bs-client-notice-text"></span>
+      <button type="button" id="btnToggleClientTooltipNotice" class="bs-client-notice-btn" aria-expanded="true"></button>
+    </div>
   </div>
   <section id="pageBalance" data-page="balance" class="bs-page hidden" role="tabpanel" aria-labelledby="tabBtnBalance">
     <div class="route-nav">
@@ -108,7 +111,7 @@
       <nav role="tablist" class="bs-subtabs bs-l3-bar" data-branch="gems" data-level="3" hidden>
         <button type="button" class="view-btn subtab" data-route="gems" data-open="gems" data-label="gemEditorTab" aria-controls="panelGems" id="routeBalance1Gems"></button>
         <button type="button" class="view-btn subtab" data-route="gems/awakened" data-open="awakened" data-label="tabAwk" aria-controls="panelAwakened" id="routeBalance1Awakened"></button>
-        <a class="btn sm ghost" id="skillsLink" href="#combat/skills"></a>
+        <a class="btn sm ghost" role="tab" aria-selected="false" id="skillsLink" href="#combat/skills"></a>
       </nav>
       <nav role="tablist" class="bs-subtabs bs-l3-bar" data-branch="uniques" data-level="3" hidden>
         <button type="button" class="view-btn subtab" data-route="uniques" aria-controls="panelUniques" id="routeBalance2Uniques"></button>
@@ -148,7 +151,7 @@
             </label>
           </div>
           <div id="gemListMeta" class="gems-list-meta"></div>
-          <div class="gem-list" id="gemList"></div>
+          <div class="gem-list" id="gemList" tabindex="0" aria-labelledby="gemListMeta"></div>
         </div>
 
         <div class="card" id="gemEditorCard">
@@ -324,22 +327,22 @@
         </label>
         <div class="grid-3">
           <div class="field">
-            <label id="lblAtlas10"></label>
+            <label id="lblAtlas10" for="aAtlas10"></label>
             <input type="number" min="0" max="100" step="0.01" id="aAtlas10">
             <small id="hlpAtlas10"></small>
           </div>
           <div class="field">
-            <label id="lblEndgameInv"></label>
+            <label id="lblEndgameInv" for="aEndgameInv"></label>
             <input type="number" min="0" max="100" step="0.01" id="aEndgameInv">
             <small id="hlpEndgameInv"></small>
           </div>
           <div class="field">
-            <label id="lblNormalMaven"></label>
+            <label id="lblNormalMaven" for="aNormalMaven"></label>
             <input type="number" min="0" max="100" step="0.01" id="aNormalMaven">
             <small id="hlpNormalMaven"></small>
           </div>
           <div class="field">
-            <label id="lblUberMaven"></label>
+            <label id="lblUberMaven" for="aUberMaven"></label>
             <input type="number" min="0" max="100" step="0.01" id="aUberMaven">
             <small id="hlpUberMaven"></small>
           </div>
@@ -400,7 +403,7 @@
             <span id="lblUniqueOnlyModified"></span>
           </label>
         </div>
-        <div class="gem-list" id="uniqueList"></div>
+        <div class="gem-list" id="uniqueList" tabindex="0" aria-labelledby="uniqueCountInfo"></div>
       </div>
 
       <div class="card" id="uniqueEditorCard">
@@ -1700,10 +1703,10 @@
             <span id="cVaalEqNorm" class="badge"></span>
           </div>
           <div class="grid-2">
-            <div class="field"><label id="lblCVEqNone"></label><input type="number" step="0.01" min="0" max="10000" id="cVEqNone" value="25"></div>
-            <div class="field"><label id="lblCVEqWhite"></label><input type="number" step="0.01" min="0" max="10000" id="cVEqWhite" value="25"></div>
-            <div class="field"><label id="lblCVEqImp"></label><input type="number" step="0.01" min="0" max="10000" id="cVEqImp" value="25"></div>
-            <div class="field"><label id="lblCVEqBrick"></label><input type="number" step="0.01" min="0" max="10000" id="cVEqBrick" value="25"></div>
+            <div class="field"><label id="lblCVEqNone" for="cVEqNone"></label><input type="number" step="0.01" min="0" max="10000" id="cVEqNone" value="25"></div>
+            <div class="field"><label id="lblCVEqWhite" for="cVEqWhite"></label><input type="number" step="0.01" min="0" max="10000" id="cVEqWhite" value="25"></div>
+            <div class="field"><label id="lblCVEqImp" for="cVEqImp"></label><input type="number" step="0.01" min="0" max="10000" id="cVEqImp" value="25"></div>
+            <div class="field"><label id="lblCVEqBrick" for="cVEqBrick"></label><input type="number" step="0.01" min="0" max="10000" id="cVEqBrick" value="25"></div>
           </div>
         </div>
 
@@ -1713,10 +1716,10 @@
             <span id="cVaalJwNorm" class="badge"></span>
           </div>
           <div class="grid-2">
-            <div class="field"><label id="lblCVJwNone"></label><input type="number" step="0.01" min="0" max="10000" id="cVJwNone" value="25"></div>
-            <div class="field"><label id="lblCVJwImp"></label><input type="number" step="0.01" min="0" max="10000" id="cVJwImp" value="25"></div>
-            <div class="field"><label id="lblCVJwBrick"></label><input type="number" step="0.01" min="0" max="10000" id="cVJwBrick" value="25"></div>
-            <div class="field"><label id="lblCVJwUniq"></label><input type="number" step="0.01" min="0" max="10000" id="cVJwUniq" value="25"></div>
+            <div class="field"><label id="lblCVJwNone" for="cVJwNone"></label><input type="number" step="0.01" min="0" max="10000" id="cVJwNone" value="25"></div>
+            <div class="field"><label id="lblCVJwImp" for="cVJwImp"></label><input type="number" step="0.01" min="0" max="10000" id="cVJwImp" value="25"></div>
+            <div class="field"><label id="lblCVJwBrick" for="cVJwBrick"></label><input type="number" step="0.01" min="0" max="10000" id="cVJwBrick" value="25"></div>
+            <div class="field"><label id="lblCVJwUniq" for="cVJwUniq"></label><input type="number" step="0.01" min="0" max="10000" id="cVJwUniq" value="25"></div>
           </div>
         </div>
 
@@ -1741,12 +1744,12 @@
             <div class="craft-gem-guar-hint" id="hlpCVGmGuar"></div>
           </div>
           <div class="grid-2" id="cVGmWeightsFields">
-            <div class="field"><label id="lblCVGmNone"></label><input type="number" step="0.01" min="0" max="10000" id="cVGmNone" value="25"></div>
-            <div class="field"><label id="lblCVGmLvl"></label><input type="number" step="0.01" min="0" max="10000" id="cVGmLvl" value="25"></div>
-            <div class="field"><label id="lblCVGmQual"></label><input type="number" step="0.01" min="0" max="10000" id="cVGmQual" value="25"></div>
-            <div class="field"><label id="lblCVGmVaal"></label><input type="number" step="0.01" min="0" max="10000" id="cVGmVaal" value="25"></div>
-            <div class="field"><label id="lblCVGmLvlUp"></label><input type="number" step="0.01" min="0" max="100" id="cVGmLvlUp" value="50"></div>
-            <div class="field"><label id="lblCVGmQualUp"></label><input type="number" step="0.01" min="0" max="100" id="cVGmQualUp" value="50"></div>
+            <div class="field"><label id="lblCVGmNone" for="cVGmNone"></label><input type="number" step="0.01" min="0" max="10000" id="cVGmNone" value="25"></div>
+            <div class="field"><label id="lblCVGmLvl" for="cVGmLvl"></label><input type="number" step="0.01" min="0" max="10000" id="cVGmLvl" value="25"></div>
+            <div class="field"><label id="lblCVGmQual" for="cVGmQual"></label><input type="number" step="0.01" min="0" max="10000" id="cVGmQual" value="25"></div>
+            <div class="field"><label id="lblCVGmVaal" for="cVGmVaal"></label><input type="number" step="0.01" min="0" max="10000" id="cVGmVaal" value="25"></div>
+            <div class="field"><label id="lblCVGmLvlUp" for="cVGmLvlUp"></label><input type="number" step="0.01" min="0" max="100" id="cVGmLvlUp" value="50"></div>
+            <div class="field"><label id="lblCVGmQualUp" for="cVGmQualUp"></label><input type="number" step="0.01" min="0" max="100" id="cVGmQualUp" value="50"></div>
           </div>
         </div>
 
@@ -1756,10 +1759,10 @@
             <span id="cVaalDcNorm" class="badge"></span>
           </div>
           <div class="grid-2">
-            <div class="field"><label id="lblCVDcTwo"></label><input type="number" step="0.01" min="0" max="10000" id="cVDcTwo" value="25"></div>
-            <div class="field"><label id="lblCVDcWhite"></label><input type="number" step="0.01" min="0" max="10000" id="cVDcWhite" value="25"></div>
-            <div class="field"><label id="lblCVDcRare"></label><input type="number" step="0.01" min="0" max="10000" id="cVDcRare" value="25"></div>
-            <div class="field"><label id="lblCVDcDestroy"></label><input type="number" step="0.01" min="0" max="10000" id="cVDcDestroy" value="25"></div>
+            <div class="field"><label id="lblCVDcTwo" for="cVDcTwo"></label><input type="number" step="0.01" min="0" max="10000" id="cVDcTwo" value="25"></div>
+            <div class="field"><label id="lblCVDcWhite" for="cVDcWhite"></label><input type="number" step="0.01" min="0" max="10000" id="cVDcWhite" value="25"></div>
+            <div class="field"><label id="lblCVDcRare" for="cVDcRare"></label><input type="number" step="0.01" min="0" max="10000" id="cVDcRare" value="25"></div>
+            <div class="field"><label id="lblCVDcDestroy" for="cVDcDestroy"></label><input type="number" step="0.01" min="0" max="10000" id="cVDcDestroy" value="25"></div>
           </div>
         </div>
       </div>
@@ -1800,7 +1803,7 @@
         <div id="cSynthSettingsBody">
           <div class="grid-3">
             <div class="field">
-              <label id="lblCSynthMinLvl"></label>
+              <label id="lblCSynthMinLvl" for="cSynthMinAreaLvl"></label>
               <input type="number" min="1" max="100" step="1" id="cSynthMinAreaLvl" value="68">
             </div>
             <div class="field" id="cSynthUniqField">
@@ -1828,7 +1831,7 @@
               </label>
             </div>
             <div class="field" id="cSynthRerollCurField">
-              <label id="lblCSynthRerollCur"></label>
+              <label id="lblCSynthRerollCur" for="cSynthRerollCur"></label>
               <select id="cSynthRerollCur">
                 <option value="Metadata/Items/Currency/CurrencyRerollRare">Chaos Orb</option>
                 <option value="Metadata/Items/Currency/CurrencyUpgradeMagicToRare">Regal Orb</option>
@@ -1838,7 +1841,7 @@
               </select>
             </div>
             <div class="field" id="cSynthRerollCostField">
-              <label id="lblCSynthRerollCost"></label>
+              <label id="lblCSynthRerollCost" for="cSynthRerollCost"></label>
               <input type="number" min="1" max="1000" step="1" id="cSynthRerollCost" value="5">
             </div>
           </div>
@@ -1849,14 +1852,14 @@
         <div class="card">
           <h3 id="lblCSynthSrcTitle" style="margin:0 0 10px;font-size:14px;color:var(--accent)"></h3>
           <div class="grid-2">
-            <div class="field"><label id="lblCSrcNormal"></label><input type="number" step="0.001" min="0" max="100" id="cSSrcNormal" value="0.05"></div>
-            <div class="field"><label id="lblCSrcMagic"></label><input type="number" step="0.001" min="0" max="100" id="cSSrcMagic" value="0.15"></div>
-            <div class="field"><label id="lblCSrcRare"></label><input type="number" step="0.001" min="0" max="100" id="cSSrcRare" value="0.6"></div>
-            <div class="field"><label id="lblCSrcUnique"></label><input type="number" step="0.001" min="0" max="100" id="cSSrcUnique" value="2"></div>
-            <div class="field"><label id="lblCSrcMapBoss"></label><input type="number" step="0.001" min="0" max="100" id="cSSrcMapBoss" value="5"></div>
-            <div class="field"><label id="lblCSrcSynthBoss"></label><input type="number" step="0.001" min="0" max="100" id="cSSrcSynthBoss" value="100"></div>
-            <div class="field"><label id="lblCSrcChest"></label><input type="number" step="0.001" min="0" max="100" id="cSSrcChest" value="0.25"></div>
-            <div class="field"><label id="lblCSrcStrongbox"></label><input type="number" step="0.001" min="0" max="100" id="cSSrcStrongbox" value="1.5"></div>
+            <div class="field"><label id="lblCSrcNormal" for="cSSrcNormal"></label><input type="number" step="0.001" min="0" max="100" id="cSSrcNormal" value="0.05"></div>
+            <div class="field"><label id="lblCSrcMagic" for="cSSrcMagic"></label><input type="number" step="0.001" min="0" max="100" id="cSSrcMagic" value="0.15"></div>
+            <div class="field"><label id="lblCSrcRare" for="cSSrcRare"></label><input type="number" step="0.001" min="0" max="100" id="cSSrcRare" value="0.6"></div>
+            <div class="field"><label id="lblCSrcUnique" for="cSSrcUnique"></label><input type="number" step="0.001" min="0" max="100" id="cSSrcUnique" value="2"></div>
+            <div class="field"><label id="lblCSrcMapBoss" for="cSSrcMapBoss"></label><input type="number" step="0.001" min="0" max="100" id="cSSrcMapBoss" value="5"></div>
+            <div class="field"><label id="lblCSrcSynthBoss" for="cSSrcSynthBoss"></label><input type="number" step="0.001" min="0" max="100" id="cSSrcSynthBoss" value="100"></div>
+            <div class="field"><label id="lblCSrcChest" for="cSSrcChest"></label><input type="number" step="0.001" min="0" max="100" id="cSSrcChest" value="0.25"></div>
+            <div class="field"><label id="lblCSrcStrongbox" for="cSSrcStrongbox"></label><input type="number" step="0.001" min="0" max="100" id="cSSrcStrongbox" value="1.5"></div>
           </div>
         </div>
 
@@ -1866,9 +1869,9 @@
             <span id="cSynthCntNorm" class="badge"></span>
           </div>
           <div class="grid-3">
-            <div class="field"><label id="lblCSCnt1"></label><input type="number" step="0.01" min="0" max="10000" id="cSCnt1" value="70"></div>
-            <div class="field"><label id="lblCSCnt2"></label><input type="number" step="0.01" min="0" max="10000" id="cSCnt2" value="25"></div>
-            <div class="field"><label id="lblCSCnt3"></label><input type="number" step="0.01" min="0" max="10000" id="cSCnt3" value="5"></div>
+            <div class="field"><label id="lblCSCnt1" for="cSCnt1"></label><input type="number" step="0.01" min="0" max="10000" id="cSCnt1" value="70"></div>
+            <div class="field"><label id="lblCSCnt2" for="cSCnt2"></label><input type="number" step="0.01" min="0" max="10000" id="cSCnt2" value="25"></div>
+            <div class="field"><label id="lblCSCnt3" for="cSCnt3"></label><input type="number" step="0.01" min="0" max="10000" id="cSCnt3" value="5"></div>
           </div>
           <div id="hlpCSynthCnt" style="font-size:12px;color:var(--muted);margin-top:10px"></div>
         </div>
@@ -1924,19 +1927,19 @@
 
         <div class="grid-4" id="cPoolsControlsGrid">
           <div class="field">
-            <label id="lblCPoolsInfMult"></label>
+            <label id="lblCPoolsInfMult" for="cPoolsInfMult"></label>
             <input type="number" step="0.001" min="0" max="100" id="cPoolsInfMult" value="1">
           </div>
           <div class="field">
-            <label id="lblCPoolsDelveMult"></label>
+            <label id="lblCPoolsDelveMult" for="cPoolsDelveMult"></label>
             <input type="number" step="0.001" min="0" max="100" id="cPoolsDelveMult" value="1">
           </div>
           <div class="field">
-            <label id="lblCPoolsHighMult"></label>
+            <label id="lblCPoolsHighMult" for="cPoolsHighMult"></label>
             <input type="number" step="0.001" min="0" max="100" id="cPoolsHighMult" value="1">
           </div>
           <div class="field">
-            <label id="lblCPoolsHighLvl"></label>
+            <label id="lblCPoolsHighLvl" for="cPoolsHighLvl"></label>
             <input type="number" step="1" min="1" max="100" id="cPoolsHighLvl" value="72">
           </div>
         </div>
@@ -1995,7 +1998,7 @@
             </label>
           </div>
           <div class="field">
-            <label id="lblCBenchMult"></label>
+            <label id="lblCBenchMult" for="cBenchRollMult"></label>
             <input type="number" step="0.001" min="0.1" max="10" id="cBenchRollMult" value="1">
             <small id="hlpCBenchMult"></small>
           </div>
@@ -2104,7 +2107,7 @@
           <h3 id="lblCSimTitle" style="margin:0 0 10px;font-size:15px;color:var(--accent)"></h3>
           <div class="craft-sim-grid" id="cSimFormGrid">
             <div class="field">
-              <label id="lblCSimMode"></label>
+              <label id="lblCSimMode" for="cSimMode"></label>
               <select id="cSimMode">
                 <option value="vaal" id="optCSimVaal"></option>
                 <option value="double_corrupt" id="optCSimDouble"></option>
@@ -2113,11 +2116,11 @@
               </select>
             </div>
             <div class="field">
-              <label id="lblCSimCat"></label>
+              <label id="lblCSimCat" for="cSimCategory"></label>
               <select id="cSimCategory"></select>
             </div>
             <div class="field hidden" id="cSimInfluenceWrap">
-              <label id="lblCSimInf"></label>
+              <label id="lblCSimInf" for="cSimInfluence"></label>
               <select id="cSimInfluence">
                 <option value="none">None</option>
                 <option value="shaper">Shaper</option>
@@ -2129,7 +2132,7 @@
               </select>
             </div>
             <div class="field">
-              <label id="lblCSimIlvl"></label>
+              <label id="lblCSimIlvl" for="cSimIlvl"></label>
               <input type="number" min="1" max="100" step="1" id="cSimIlvl" value="84">
             </div>
             <div class="field">
@@ -2286,7 +2289,7 @@
 
           <div class="gamba-settings-grid">
             <div class="field">
-              <label id="lblGChanceBasePct"></label>
+              <label id="lblGChanceBasePct" for="gChanceBasePct"></label>
               <input type="number" step="0.001" min="0" max="100" id="gChanceBasePct" value="0.4">
               <small id="hlpGChanceBasePct"></small>
             </div>
@@ -2319,15 +2322,15 @@
           </div>
           <div class="gamba-sim-grid">
             <div class="field">
-              <label id="lblGChanceSimBaseFilter"></label>
+              <label id="lblGChanceSimBaseFilter" for="gChanceSimBaseSearch"></label>
               <input type="text" id="gChanceSimBaseSearch" placeholder="">
             </div>
             <div class="field">
-              <label id="lblGChanceSimBase"></label>
+              <label id="lblGChanceSimBase" for="gChanceSimBase"></label>
               <select id="gChanceSimBase"></select>
             </div>
             <div class="field">
-              <label id="lblGChanceSimTarget"></label>
+              <label id="lblGChanceSimTarget" for="gChanceSimTarget"></label>
               <select id="gChanceSimTarget"></select>
             </div>
           </div>
@@ -2402,11 +2405,11 @@
           </div>
           <div class="gamba-sim-grid gamba-ancient-fields">
             <div class="field">
-              <label id="lblGAncientSimGroup"></label>
+              <label id="lblGAncientSimGroup" for="gAncientSimGroup"></label>
               <select id="gAncientSimGroup"></select>
             </div>
             <div class="field">
-              <label id="lblGAncientSimIlvl"></label>
+              <label id="lblGAncientSimIlvl" for="gAncientSimIlvl"></label>
               <input type="number" min="1" max="100" step="1" id="gAncientSimIlvl" value="84">
             </div>
             <div class="field">
@@ -2414,7 +2417,7 @@
               <input type="text" id="gAncientSimSource" list="gAncientTargetDatalist" autocomplete="off">
             </div>
             <div class="field">
-              <label id="lblGAncientSimTarget"></label>
+              <label id="lblGAncientSimTarget" for="gAncientSimTarget"></label>
               <input type="text" id="gAncientSimTarget" list="gAncientTargetDatalist" placeholder="">
               <datalist id="gAncientTargetDatalist"></datalist>
             </div>
@@ -2487,7 +2490,7 @@
             <button type="button" class="btn gamba-sim-run" id="btnGVoidbornSimRun"></button>
           </div>
           <div class="field gamba-sim-target">
-            <label id="lblGVoidbornSimTarget"></label>
+            <label id="lblGVoidbornSimTarget" for="gVoidbornSimTarget"></label>
             <input type="text" id="gVoidbornSimTarget" list="gVoidbornTargetDatalist" placeholder="">
             <datalist id="gVoidbornTargetDatalist"></datalist>
           </div>
@@ -2567,7 +2570,7 @@
             <button type="button" class="btn gamba-sim-run" id="btnGStackedSimRun"></button>
           </div>
           <div class="field gamba-sim-target">
-            <label id="lblGStackedSimTarget"></label>
+            <label id="lblGStackedSimTarget" for="gStackedSimTarget"></label>
             <input type="text" id="gStackedSimTarget" list="gStackedTargetDatalist" placeholder="">
             <datalist id="gStackedTargetDatalist"></datalist>
           </div>
@@ -2676,7 +2679,7 @@
             <button type="button" class="btn gamba-sim-run" id="btnGValdoSimRun"></button>
           </div>
           <div class="field gamba-sim-target">
-            <label id="lblGValdoSimTarget"></label>
+            <label id="lblGValdoSimTarget" for="gValdoSimTarget"></label>
             <input type="text" id="gValdoSimTarget" list="gValdoTargetDatalist" placeholder="">
             <datalist id="gValdoTargetDatalist"></datalist>
           </div>
@@ -3812,8 +3815,8 @@
       <p class="mr-card-hint" id="mrBudgetPreview"></p>
       <div class="grid-2 mr-tables-grid">
         <div class="card mr-card">
-          <h3 class="mr-card-title" data-mr-i18n="wishesTitle"></h3>
-          <div class="mr-table-wrap">
+          <h3 id="mr-wishesTitle" class="mr-card-title" data-mr-i18n="wishesTitle"></h3>
+          <div class="mr-table-wrap" role="region" tabindex="0" aria-labelledby="mr-wishesTitle">
             <table class="tbl mr-table" id="mrWishesTable">
               <thead>
                 <tr>
@@ -3829,8 +3832,8 @@
         </div>
 
         <div class="card mr-card">
-          <h3 class="mr-card-title" data-mr-i18n="pairsTitle"></h3>
-          <div class="mr-table-wrap">
+          <h3 id="mr-pairsTitle" class="mr-card-title" data-mr-i18n="pairsTitle"></h3>
+          <div class="mr-table-wrap" role="region" tabindex="0" aria-labelledby="mr-pairsTitle">
             <table class="tbl mr-table" id="mrPairsTable">
               <thead>
                 <tr>
@@ -5037,7 +5040,7 @@
               <span id="lblCMbListTitle" class="cosm-sub-label"></span>
               <input type="text" id="cMbListSearch" class="search-box" placeholder="">
             </div>
-            <div class="cosm-mb-list-wrap">
+            <div class="cosm-mb-list-wrap" tabindex="0">
               <table class="cosm-mb-table">
                 <thead>
                   <tr>
@@ -5673,7 +5676,7 @@
             <button type="button" class="btn-sm danger" id="btnAClearLog"></button>
           </div>
         </div>
-        <div class="audit-log-wrap">
+        <div class="audit-log-wrap" tabindex="0">
           <table>
             <thead>
               <tr>
@@ -5819,7 +5822,7 @@
           </div>
           <button type="button" class="btn-sm" id="btnARevRetry"></button>
         </div>
-        <div class="audit-log-wrap" id="aRevisionsTableWrap">
+        <div class="audit-log-wrap" tabindex="0" id="aRevisionsTableWrap">
           <table>
             <thead>
               <tr>
@@ -6501,18 +6504,18 @@
             <label class="chk-label" style="margin-top:6px"><input type="checkbox" class="bs-toggle" id="cModPoolRemove"><span id="hlpCModPoolRem"></span></label>
           </div>
           <div class="field">
-            <label id="lblCModPoolMult"></label>
+            <label id="lblCModPoolMult" for="cModPoolMult"></label>
             <input type="number" step="0.001" min="0" max="100" id="cModPoolMult" value="1">
           </div>
           <div class="field">
-            <label id="lblCModPoolExtraTags"></label>
+            <label id="lblCModPoolExtraTags" for="cModPoolExtraTags"></label>
             <input type="text" id="cModPoolExtraTags" placeholder="ring:500, ring_shaper:400">
           </div>
         </div>
       </div>
       <div class="grid-3" style="margin-bottom:8px">
-        <div class="field" id="cModPickWeightWrap"><label id="lblCModPickWeight"></label><input type="number" min="0" max="1000000" step="1" id="cModPickWeight" value="500"></div>
-        <div class="field" id="cModPickIlvlWrap"><label id="lblCModPickIlvl"></label><input type="number" min="1" max="100" step="1" id="cModPickIlvl" value="1"></div>
+        <div class="field" id="cModPickWeightWrap"><label id="lblCModPickWeight" for="cModPickWeight"></label><input type="number" min="0" max="1000000" step="1" id="cModPickWeight" value="500"></div>
+        <div class="field" id="cModPickIlvlWrap"><label id="lblCModPickIlvl" for="cModPickIlvl"></label><input type="number" min="1" max="100" step="1" id="cModPickIlvl" value="1"></div>
         <div class="field craft-pick-stats-field"><label id="lblCModPickStatsTitle"></label><div id="cModPickStats" style="display:flex;flex-direction:column;gap:6px"></div></div>
       </div>
       <div style="display:flex;justify-content:flex-end;gap:8px">
@@ -6553,6 +6556,8 @@
 
 <script src="/js/ui-polish.js"></script>
 <script src="/js/theme-manager.js"></script>
+<script src="/js/studio-sprites.js"></script>
+<script src="/js/studio-ui.js"></script>
 <script src="/js/trees-canvas.js"></script>
 <script src="/js/filter.js"></script>
 <script src="/js/routes.js"></script>

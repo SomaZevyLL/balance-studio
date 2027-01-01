@@ -704,7 +704,8 @@ function switchDifficultySubtab(sub, persist = true) {
     root.querySelectorAll('.bs-subtab').forEach(button => {
       const selected = button.dataset.sub === valid;
       button.classList.toggle('active', selected);
-      button.setAttribute('aria-pressed', String(selected));
+      if (campaign) button.setAttribute('aria-selected', String(selected));
+      else button.setAttribute('aria-pressed', String(selected));
       if (!campaign) {
         const pane = $(button.getAttribute('aria-controls'));
         if (pane) pane.classList.toggle('hidden', !selected);

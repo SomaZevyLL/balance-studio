@@ -498,6 +498,8 @@ const quickSearch = (() => {
       group(['Популярные функции','Popular Features'], popular.map(byKey).filter(item => item && !last.includes(item)));
       group(['Все разделы','All Sections'], items.filter(item => item.kind === 'tab'));
     }
+    const count = $('jumpCount');
+    if (count) count.textContent = tr(['Найдено', 'Matches']) + ' · ' + matches.length;
     list.scrollTop = 0;
     if (matches.length) highlight(0);
   }

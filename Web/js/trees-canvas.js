@@ -34,6 +34,7 @@ const TREE_I18N = {
     changes: 'Изменения', empty: 'В этом дереве пока нет изменений.', modified: 'Изменено', zero: 'Обнулено',
     inspect: 'Сведения об узле', select: 'Выберите узел на дереве или найдите его через поиск.',
     controls: 'Колесо мыши меняет масштаб. Перетащите полотно, чтобы переместиться.',
+    panMap: 'Перемещать карту', scrollPage: 'Прокручивать страницу',
     wheelHint: 'Клик по графу или Ctrl+колесо — масштаб',
     before: 'Было', after: 'Стало', none: 'Нет характеристик', loading: 'Загрузка дерева…',
     failed: 'Не удалось загрузить дерево.', retry: 'Повторить', effect: 'Эффект',
@@ -73,6 +74,7 @@ const TREE_I18N = {
     changes: 'Changes', empty: 'No changes in this tree yet.', modified: 'Modified', zero: 'Zeroed',
     inspect: 'Node inspector', select: 'Select a node on the tree or find it using search.',
     controls: 'Scroll to zoom. Drag the canvas to pan.',
+    panMap: 'Pan map', scrollPage: 'Scroll page',
     wheelHint: 'Click graph or Ctrl+scroll to zoom',
     before: 'Before', after: 'After', none: 'No stats', loading: 'Loading tree…',
     failed: 'Could not load the tree.', retry: 'Retry', effect: 'Effect',
@@ -466,11 +468,23 @@ const mountTrees = (() => {
     const ctx = canvas.getContext('2d');
     const css = getComputedStyle(document.documentElement);
     const color = key => css.getPropertyValue('--' + key).trim();
-    const gold = color('accent-hi'), blue = color('info'), red = color('danger-hi');
-    const ink = color('surface-0'), line = color('border-hi'), pale = color('muted'), white = color('text');
-    const modified = color('tree-modified'), bright = color('poe-rare'), surface = color('surface-2');
-    const breachPurple = color('tree-breach');
+    let gold, blue, red, ink, line, pale, white, modified, bright, surface, breachPurple;
     const palette = new Map();
+    function readColors() {
+      gold = color('accent-hi');
+      blue = color('info');
+      red = color('danger-hi');
+      ink = color('surface-0');
+      line = color('border-hi');
+      pale = color('muted');
+      white = color('text');
+      modified = color('tree-modified');
+      bright = color('poe-rare');
+      surface = color('surface-2');
+      breachPurple = color('tree-breach');
+      palette.clear();
+    }
+    readColors();
     function tint(key) {
       if (!palette.has(key)) palette.set(key, color('tree-' + key));
       return palette.get(key);
@@ -970,12 +984,15 @@ const mountTrees = (() => {
       if (graph && (!camera || graph.breach && fitted && !selected && !flight)) camera = fit(graph.box);
       invalidate();
     }
+    const themeChanges = new MutationObserver(() => { readColors(); invalidate(); });
+    themeChanges.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     const observer = new ResizeObserver(resize);
     observer.observe(canvas);
     window.addEventListener('resize', resize, { signal });
     resize();
     signal.addEventListener('abort', () => {
       observer.disconnect();
+      themeChanges.disconnect();
       cancelAnimationFrame(frame);
     }, { once: true });
 
@@ -1033,7 +1050,23 @@ const mountTrees = (() => {
       camera.z = z;
       invalidate();
     }
+    const narrowGuest = !embedded && canvas.closest('.portal-shell') && matchMedia('(max-width: 900px)');
+    if (narrowGuest) {
+      const labels = TREE_I18N[lang];
+      const mode = document.createElement('button');
+      mode.type = 'button';
+      mode.className = 'btn tree-gesture';
+      function pan(active) {
+        canvas.classList.toggle('tree-panning', active);
+        mode.textContent = active ? labels.scrollPage : labels.panMap;
+      }
+      mode.addEventListener('click', () => pan(!canvas.classList.contains('tree-panning')), { signal });
+      narrowGuest.addEventListener('change', () => pan(false), { signal });
+      pan(false);
+      canvas.closest('.tree-view').querySelector('.tree-tools').append(mode);
+    }
     canvas.onwheel = e => {
+      if (narrowGuest?.matches && !canvas.classList.contains('tree-panning') && !e.ctrlKey && !e.metaKey) return;
       if (embedded && !wheelActive && !e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
       const pt = canvasPoint(e);

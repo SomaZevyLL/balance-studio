@@ -4,7 +4,6 @@ const labyrinthMap = (() => {
     const request = ++version;
     clearInterval(timer);
     const tr = (ru,en) => lang === 'ru' ? ru : en;
-    const safe = s => String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
     const tiers = {normal:tr('Обычный','Normal'), cruel:tr('Жестокий','Cruel'),
       merciless:tr('Безжалостный','Merciless'), uber:tr('Вечный / Убер','Eternal / Uber')};
     const routes = {shortest:tr('Кратчайший путь к Изаро','Shortest path to Izaro'),
@@ -24,79 +23,145 @@ const labyrinthMap = (() => {
       ChargeDisruptors:['Прерыватели зарядов','Charge disruptors'],Pedestals:['Пьедесталы','Pedestals'],BossFriend:['Союзник Изаро','Izaro’s ally']};
     const key = id => id === 'GoldDoorModal' ? 'GoldDoor' : id;
     const label = id => icons[key(id)] ? tr(...icons[key(id)].slice(2)) :
-      tr(...(mechanics[id.replace(/(Normal|Cruel|Merciless|Endgame)?\d+$/,'')] || [safe(id),safe(id)]));
+      tr(...(mechanics[id.replace(/(Normal|Cruel|Merciless|Endgame)?\d+$/,'')] || [id,id]));
     const marks = r => [...(!r.index ? ['start'] : []), ...(r.izaro ? ['boss'] : []),
       ...r.secrets.map(s=>key(s.id)).filter(k=>icons[k])];
     const summary = r => r.secrets.map(s=>label(s.id)).join(' · ');
-    const reload = () => labyrinthMap(root,lang,read,signal);
-    root.innerHTML = `<div class="lm">
-      <div class="lm-bar">${Object.entries(tiers).map(([k,v])=>`<button class="btn" data-tier="${k}" aria-pressed="${tier===k}">${v}</button>`).join('')}
-      <input type="date" min="1970-01-01" aria-label="UTC" value="${date}"><button class="btn" data-today>${tr('Сегодня','Today')}</button>
-      <select aria-label="${tr('Маршрут','Route')}">${Object.entries(routes).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></div>
-      <div class="lm-body"><div class="lm-chart">${tr('Загрузка…','Loading…')}</div><aside></aside></div>
-      <div class="lm-legend"><span>━ ${tr('Маршрут','Route')}</span>${Object.entries(icons).map(([k,[symbol]])=>
-        `<span><b class="lm-sym" data-kind="${k}">${symbol}</b> ${label(k)}</span>`).join('')}</div></div>`;
-    const box = root.firstElementChild, find = s => box.querySelector(s);
-    box.querySelectorAll('[data-tier]').forEach(b=>b.onclick=()=>{tier=b.dataset.tier;reload();});
-    find('[data-today]').onclick=()=>{date='';reload();};
-    find('input').onchange=e=>{date=e.target.value;reload();};
-    find('select').value=mode;
-    find('select').onchange=e=>{mode=e.target.value;reload();};
+    const labels = {
+      ru: { date: 'Дата по UTC', today: 'Сегодня', route: 'Маршрут', loading: 'Загрузка…', rooms: 'Комнаты', unavailable: 'Путь недоступен',
+        reset: 'Сброс через', details: 'Подробности', seed: 'Сид', reward: 'Финал даёт 1 ключ от сокровищницы плюс бонусы святынь.',
+        on: 'На маршруте', off: 'Вне маршрута', none: 'Без особых событий', chest: 'Возможная награда — Любопытный ларец',
+        exits: 'Выходы', failed: 'Не удалось загрузить карту. Проверьте дату.' },
+      en: { date: 'UTC date', today: 'Today', route: 'Route', loading: 'Loading…', rooms: 'Rooms', unavailable: 'Route unavailable',
+        reset: 'Reset in', details: 'Details', seed: 'Seed', reward: 'Final reward is 1 Treasure Key plus shrine bonuses.',
+        on: 'On route', off: 'Off route', none: 'No special events', chest: 'Possible reward — Curious Lockbox',
+        exits: 'Exits', failed: 'Map unavailable. Check the date.' }
+    };
+    const d = labels[lang] || labels.ru;
+    const { node, button, disclosure } = window.bsUI;
+    const svg = (tag, attrs, ...children) => {
+      const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+      for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+      el.append(...children);
+      return el;
+    };
+    const reload = () => labyrinthMap(root, lang, read, signal);
+    const bar = node('div', 'lm-bar');
+    Object.entries(tiers).forEach(([k, title]) => {
+      const btn = button(title, 'btn', () => { tier = k; reload(); });
+      btn.dataset.tier = k;
+      btn.setAttribute('aria-pressed', String(tier === k));
+      bar.append(btn);
+    });
+    const calendar = node('input');
+    Object.assign(calendar, { type: 'date', min: '1970-01-01', value: date });
+    calendar.setAttribute('aria-label', d.date);
+    calendar.onchange = () => { date = calendar.value; reload(); };
+    const today = button(d.today, 'btn', () => { date = ''; reload(); });
+    today.dataset.today = '';
+    const selectRoute = node('select');
+    selectRoute.setAttribute('aria-label', d.route);
+    for (const [value, title] of Object.entries(routes)) selectRoute.append(new Option(title, value));
+    selectRoute.value = mode;
+    selectRoute.onchange = () => { mode = selectRoute.value; reload(); };
+    bar.append(calendar, today, selectRoute);
+    const legend = node('div', 'lm-legend', node('span', '', '━ ' + d.route));
+    for (const [k, [symbol]] of Object.entries(icons)) {
+      const mark = node('b', 'lm-sym', symbol);
+      mark.dataset.kind = k;
+      legend.append(node('span', '', mark, label(k)));
+    }
+    const chart = node('div', 'lm-chart', d.loading);
+    const aside = node('aside');
+    const box = node('div', 'lm', bar, node('div', 'lm-body', chart, aside), legend);
+    root.replaceChildren(box);
     try {
-      const res = await read('/api/labyrinth?difficulty='+tier+(date?'&date='+date:''));
+      const res = await read('/api/labyrinth?difficulty=' + tier + (date ? '&date=' + date : ''));
       if (!res.ok) throw Error();
+      if (signal.aborted || !box.isConnected || version !== request) return;
       const info = res.data;
-      if (signal.aborted || !box.isConnected || version!==request) return;
-      find('input').value=info.date;
-      const {rooms,edges}=info.graph, path=info.graph[mode];
-      const xy = r => [39+90*(r.slot*4+r.x),72+r.y*122];
-      const line = e => {
-        const [x,y]=xy(rooms[e.from]), [u,v]=xy(rooms[e.to]);
-        const active = path.some((n,i)=> (n===e.from && path[i+1]===e.to)||(n===e.to && path[i+1]===e.from));
-        const color = e.kind==='gold'?'var(--accent-hi)':e.kind==='secret'?'var(--poe-gem)':active?'var(--info)':'var(--border-hi)';
-        return `<path class="${active?'lm-route':''}" stroke="${color}" stroke-width="${active?5:2.5}" fill="none"
-          d="M ${x} ${y} ${e.kind==='secret'?`Q ${(x+u)/2} ${(y+v)/2-45}`:'L'} ${u} ${v}" ${e.kind==='secret'?'stroke-dasharray="7 6"':''}/>`;
-      };
-      find('.lm-chart').innerHTML=`<svg viewBox="0 0 1070 380" role="group" aria-label="${tiers[tier]}">
-        <path stroke="var(--border-hi)" stroke-dasharray="4 7" d="M354 18V362M714 18V362"/>
-        ${edges.map(line).join('')}${rooms.map(r=>{
-          const list=marks(r), color=r.izaro?'var(--danger-hi)':path.includes(r.index)?'var(--info)':'var(--muted)';
-          return `<g transform="translate(${xy(r)})" tabindex="0" role="button" data-room="${r.index}">
-            <title>${r.index+1} · ${safe(r.name)} · ${summary(r)}</title>
-            <circle r="20" stroke="${color}" stroke-width="2.5" fill="${path.includes(r.index)?'var(--surface-2)':'var(--surface-1)'}"/>
-            <text y="6" fill="var(--white)">${r.index+1}</text>${list.map((k,i)=>`<text x="${(i-(list.length-1)/2)*23}" y="-27" fill="${icons[k][1]}" font-size="23">${icons[k][0]}</text>`).join('')}</g>`;
-        }).join('')}</svg><div>${path.length?path.map(i=>i+1).join(' → '):tr('Путь недоступен','Route unavailable')}</div>`;
-      find('aside').innerHTML=`<small>${tr('Сброс через','Reset in')} <time></time> UTC</small>
-        <details><summary>${tr('Подробности','Details')}</summary><small>${tr('Сид','Seed')} ${info.seed}</small></details>
-        <div class="lm-detail"></div><h3>${label('boss')}</h3>
-        ${rooms.filter(r=>r.izaro).map(r=>`<p>${r.izaro} (#${r.index+1}) · ${summary(r)}</p>`).join('')}
-        <small>${tr('Финал даёт 1 ключ от сокровищницы плюс бонусы святынь.','Final reward is 1 Treasure Key plus shrine bonuses.')}</small>`;
-      function select(i) {
-        const r=rooms[i];
-        box.querySelectorAll('[data-room]').forEach(n=>n.classList.toggle('selected',+n.dataset.room===i));
-        find('.lm-detail').innerHTML=`<h3>${i+1} · ${safe(r.name)}</h3><small>${path.includes(i)?tr('На маршруте','On route'):tr('Вне маршрута','Off route')}</small>
-          <p>${summary(r)||tr('Без особых событий','No special events')}</p>
-          ${r.secrets.some(s=>['Gauntlet','Puzzle','Payload'].includes(s.id))?`<p>${tr('Возможная награда — Любопытный ларец','Possible reward — Curious Lockbox')}</p>`:''}
-          ${tr('Выходы','Exits')} ${[...new Set(r.links)].map(j=>`<button class="btn sm" data-exit="${j}">${j+1}</button>`).join(' ')}`;
-        box.querySelectorAll('[data-exit]').forEach(n=>n.onclick=()=>select(+n.dataset.exit));
+      calendar.value = info.date;
+      const { rooms, edges } = info.graph, path = info.graph[mode];
+      const xy = r => [39 + 90 * (r.slot * 4 + r.x), 72 + r.y * 122];
+      const map = svg('svg', { viewBox: '0 0 1070 380', role: 'group', 'aria-label': tiers[tier] },
+        svg('path', { stroke: 'var(--border-hi)', 'stroke-dasharray': '4 7', d: 'M354 18V362M714 18V362' }));
+      for (const e of edges) {
+        const [x,y] = xy(rooms[e.from]), [u,v] = xy(rooms[e.to]);
+        const active = path.some((n,i) => (n === e.from && path[i + 1] === e.to) || (n === e.to && path[i + 1] === e.from));
+        const color = e.kind === 'gold' ? 'var(--accent-hi)' : e.kind === 'secret' ? 'var(--poe-gem)' : active ? 'var(--info)' : 'var(--border-hi)';
+        const via = e.kind === 'secret' ? `Q ${(x + u) / 2} ${(y + v) / 2 - 45}` : 'L';
+        map.append(svg('path', { class: active ? 'lm-route' : '', stroke: color, 'stroke-width': active ? 5 : 2.5,
+          fill: 'none', 'stroke-dasharray': e.kind === 'secret' ? '7 6' : 'none', d: `M ${x} ${y} ${via} ${u} ${v}` }));
       }
-      box.querySelectorAll('[data-room]').forEach(n=>{
-        n.onclick=()=>select(+n.dataset.room);
-        n.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();n.onclick();}};
-      });
+
+      const ordered = node('ol', 'lm-steps');
+      ordered.setAttribute('aria-label', d.route);
+      const detail = node('div', 'lm-detail');
+      detail.setAttribute('aria-live', 'polite');
+      const time = node('time');
+      function select(i) {
+        const r = rooms[i];
+        box.querySelectorAll('[data-room]').forEach(el => {
+          el.classList.toggle('selected', +el.dataset.room === i);
+          el.setAttribute('aria-pressed', String(+el.dataset.room === i));
+        });
+        const exits = node('div', 'lm-exits', d.exits);
+        for (const next of new Set(r.links)) {
+          const link = button(next + 1, 'btn sm', () => {
+            select(next);
+            detail.focus({ preventScroll: true });
+          });
+          link.dataset.exit = next;
+          exits.append(link);
+        }
+        detail.tabIndex = -1;
+        detail.replaceChildren(node('h3', '', (i + 1) + ' · ' + r.name), node('small', '', path.includes(i) ? d.on : d.off),
+          node('p', '', summary(r) || d.none));
+        if (r.secrets.some(s => ['Gauntlet', 'Puzzle', 'Payload'].includes(s.id))) detail.append(node('p', '', d.chest));
+        detail.append(exits);
+      }
+      for (const room of rooms) {
+        const index = room.index, list = marks(room);
+        const color = room.izaro ? 'var(--danger-hi)' : path.includes(index) ? 'var(--info)' : 'var(--muted)';
+        const title = [index + 1, room.name, summary(room)].filter(Boolean).join(' · ');
+        const group = svg('g', { transform: 'translate(' + xy(room) + ')', tabindex: 0, role: 'button', 'data-room': index, 'aria-label': title },
+          svg('title', {}, title),
+          svg('circle', { r: 20, stroke: color, 'stroke-width': 2.5, fill: path.includes(index) ? 'var(--surface-2)' : 'var(--surface-1)' }),
+          svg('text', { y: 6, fill: 'var(--text)' }, String(index + 1)));
+        list.forEach((k,i) => group.append(svg('text', { x: (i - (list.length - 1) / 2) * 23,
+          y: -27, fill: icons[k][1], 'font-size': 23 }, icons[k][0])));
+        group.onclick = () => select(index);
+        group.onkeydown = e => { if (['Enter',' '].includes(e.key)) { e.preventDefault(); select(index); } };
+        map.append(group);
+      }
+      const addStep = (list, i) => {
+        const btn = button((i + 1) + ' · ' + rooms[i].name, 'btn', () => select(i));
+        btn.dataset.room = i;
+        list.append(node('li', '', btn));
+      };
+      for (const i of path) addStep(ordered, i);
+      const allRooms = node('ul', 'lm-steps');
+      for (const r of rooms) addStep(allRooms, r.index);
+      chart.replaceChildren(map, node('div', 'lm-path', path.length ? path.map(i => i + 1).join(' → ') : d.unavailable),
+        ordered, disclosure(d.rooms, [allRooms], 'lm-room-list'));
+      aside.append(node('small', '', d.reset + ' ', time, ' UTC'),
+        disclosure(d.details, [node('small', '', d.seed + ' ' + info.seed)]), detail, node('h3', '', label('boss')),
+        ...rooms.filter(r => r.izaro).map(r => node('p', '', r.izaro + ' (#' + (r.index + 1) + ') · ' + summary(r))),
+        node('small', '', d.reward));
       select(0);
       function tick() {
-        if (!box.isConnected) return clearInterval(timer);
-        const ms=Date.parse(info.reset)-Date.now();
-        if (ms<=0) return read.refresh();
-        find('time').textContent=new Date(ms).toISOString().slice(11,19);
+        if (!box.isConnected || signal.aborted) return clearInterval(timer);
+        const ms = Date.parse(info.reset) - Date.now();
+        if (ms <= 0) return read.refresh();
+        time.textContent = new Date(ms).toISOString().slice(11, 19);
       }
-      timer=setInterval(tick,1000);
-      signal.onabort = () => clearInterval(timer);
+      timer = setInterval(tick, 1000);
+      const activeTimer = timer;
+      signal.addEventListener('abort', () => clearInterval(activeTimer), { once: true });
       tick();
     } catch {
-      if (signal.aborted || !box.isConnected || version!==request) return;
-      find('.lm-chart').textContent=tr('Не удалось загрузить карту. Проверьте дату.','Map unavailable. Check the date.');
+      if (signal.aborted || !box.isConnected || version !== request) return;
+      chart.textContent = d.failed;
     }
   };
 })();
