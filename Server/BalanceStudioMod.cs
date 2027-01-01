@@ -331,6 +331,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _encountersEngine = new EncountersEngine(_formulaLab, mod.Log);
         mod.Lifetime.Own(_encountersEngine);
         _encountersEngine.Register(_v14Engine);
+        mod.Lifetime.Own(new ShippingDrops(state, _lootHooks, id));
 
         _tempestEngine = new TempestEngine(state, mod.Log);
         mod.Lifetime.Own(_tempestEngine);

@@ -171,10 +171,13 @@ const studioNav = (() => {
     return count;
   }
 
+  function extraDrafts(view) {
+    return [...(globalThis.bsTargeted?.drafts(view) || []),
+      globalThis.bsItemRules?.draft(view), globalThis.bsAutomation?.draft(view)].filter(Boolean);
+  }
+
   function dirtyCount(tab) {
-    let count = ownDirtyCount(tab);
-    if (globalThis.bsAutomation?.draft(tab)) count++;
-    if (globalThis.bsItemRules?.draft(tab)) count++;
+    let count = ownDirtyCount(tab) + extraDrafts(tab).length;
     for (const domain of extraLinkedDomains(tab)) {
       count += bsSync.dirtyCount(domain);
     }
@@ -200,7 +203,7 @@ const studioNav = (() => {
     const bar = $('bsUnsavedBar');
     if (!bar) return;
     const view = currentView();
-    const automation = globalThis.bsItemRules?.draft(view) || globalThis.bsAutomation?.draft(view);
+    const [automation] = extraDrafts(view);
     if (!view || (!automation && typeof BS14 !== 'undefined' && typeof BS14.byId === 'function' && BS14.byId(view)?.readOnly) ||
         (view === 'challenges' && typeof chSubTab === 'string' && !['ladder', 'builder', 'milestones', 'dropfeed', 'deathrecap'].includes(chSubTab))) {
       setUnsavedBarHidden(bar, true);
@@ -245,8 +248,7 @@ const studioNav = (() => {
     if (!view || busy) return;
     setBarBusy(true);
     try {
-      const automation = globalThis.bsItemRules?.draft(view) || globalThis.bsAutomation?.draft(view);
-      if (automation) {
+      for (const automation of extraDrafts(view)) {
         automation.discard();
         if (!dirtyCount(view)) return;
       }
@@ -309,8 +311,7 @@ const studioNav = (() => {
     if (!view || busy) return;
     setBarBusy(true);
     try {
-      const automation = globalThis.bsItemRules?.draft(view) || globalThis.bsAutomation?.draft(view);
-      if (automation) {
+      for (const automation of extraDrafts(view)) {
         await automation.save();
         if (automation.dirty || !dirtyCount(view)) return;
       }
@@ -363,7 +364,7 @@ const studioNav = (() => {
   }
 
   function dirty(tab) {
-    if (globalThis.bsAutomation?.draft(tab) || globalThis.bsItemRules?.draft(tab)) return true;
+    if (extraDrafts(tab).length) return true;
     if (ownDirty(tab)) return true;
     return extraLinkedDomains(tab).some(d => bsSync.isDirty(d));
   }
@@ -544,5 +545,5 @@ const studioNav = (() => {
       'Applying this preset will replace unsaved changes. Continue?'));
   }
 
-  return { register, editor, dirty, dirtyCount, snapshots, syncUnsavedBar, discard, save, currentView, confirmPreset, init, positions, activate, localize, canBaseline, baseline, patchBaseline, refresh, refreshLinked };
+  return { register, editor, dirty, dirtyCount, snapshots, extraDrafts, syncUnsavedBar, discard, save, currentView, confirmPreset, init, positions, activate, localize, canBaseline, baseline, patchBaseline, refresh, refreshLinked };
 })();

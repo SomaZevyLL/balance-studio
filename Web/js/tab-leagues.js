@@ -525,7 +525,11 @@ function openLeagueCard(cardId, innerTab = '', focusSelector = '', opts = {}) {
   syncLeaguesModeVisibility();
   persistLeaguesNavState(opts);
   if (leaguesLoaded) {
-    renderLeagueDetailView();
+    // URL restoration runs before switchTab replaces the previous view's abort signal.
+    // Mount both shipping and quota editors from onLeaguesTabShown on this transition.
+    if (cardId === 'settlers' && leaguesActiveInner === 'calculations' && !isLeaguesPanelVisible())
+      leaguesDetailStale = true;
+    else renderLeagueDetailView();
   }
 }
 
@@ -1432,7 +1436,8 @@ function renderLeagueDetailView() {
   } else if (activeTab.kind === 'v14_sanctum' && typeof v14Sanctum !== 'undefined') {
     v14Sanctum.renderTab(body, tokenCheck);
   } else if (activeTab.kind === 'v14_encounters' && typeof v14Encounters !== 'undefined') {
-    v14Encounters.renderTab(body, activeTab.encounterLeague || grp.id, tokenCheck);
+    const host = grp.id === 'settlers' ? window.bsTargeted.shipping(body) : body;
+    v14Encounters.renderTab(host, activeTab.encounterLeague || grp.id, tokenCheck);
   } else if (activeTab.kind === 'v14_tempest' && typeof v14Tempest !== 'undefined') {
     v14Tempest.renderTab(body, tokenCheck);
   } else if (activeTab.kind === 'v14_kirac' && typeof v14Kirac !== 'undefined') {

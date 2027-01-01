@@ -79,10 +79,20 @@ internal sealed class BossLootEngine(BalanceStudioState state, Action<string> lo
 
     internal void OnDrops(DropRoll roll)
     {
-        var rules = state.Current.Loot.BossTables;
-        if (rules.Count == 0 || _disposed != 0 || roll.Monster.Rarity != MonsterRarity.Unique) return;
+        if (_disposed != 0 || roll.Monster.Rarity != MonsterRarity.Unique) return;
+        var snapshot = state.Current;
+        var rules = snapshot.Loot.BossTables;
+        // A donor variety can be absent from drop_bosses (notably Ridan). Keep the stock
+        // catalog, its overrides and pity completely independent of this second index.
+        var legacy = snapshot.EffectiveTargeted.BossesActive && !TargetedDropsConfig.External
+            ? LegacyBossDrops.Match(roll) : null;
+        if (rules.Count == 0 && legacy == null) return;
         string id = NormalizeBossId(roll.Monster.VarietyId);
-        if (!BossLootCatalogBridge.Current.Bosses.TryGetValue(id, out var boss)) return;
+        if (!BossLootCatalogBridge.Current.Bosses.TryGetValue(id, out var boss))
+        {
+            if (legacy != null) AttachLegacy(roll, legacy);
+            return;
+        }
         var player = roll.Player;
         var run = Game.MapRunOf(player);
         string area = player.Layout.Id;
@@ -92,12 +102,59 @@ internal sealed class BossLootEngine(BalanceStudioState state, Action<string> lo
                 ? run.Area.Level
                 : roll.Monster.Level;
         bool isUber = IsUberBossKill(boss, run, area, areaLevel);
-        if (!TryResolveRule(rules, boss, isUber, out var rule, out bool effectiveUber, out bool ruleUber)) return;
+        if (!TryResolveRule(rules, boss, isUber, out var rule, out bool effectiveUber, out bool ruleUber))
+        {
+            if (legacy != null) AttachLegacy(roll, legacy);
+            return;
+        }
         SpawnedMonster? monster = null;
         player.Area?.Monsters.TryGetValue(roll.Monster.ObjectId, out monster);
         bool feared = area == "MavenHub" && MapBossFights.Current.InvitationOf(run?.ItemRow ?? 0)?.Id == "Void5"
             && (id == MapBossFights.WalkingSirus || boss.ShortId.StartsWith("BenevolenceBoss", StringComparison.Ordinal));
         Attach(roll, boss, effectiveUber, rule, monster, feared, ruleUber);
+    }
+
+    void AttachLegacy(DropRoll roll, LegacyBossRule[] rows)
+    {
+        bool attempted = false;
+        roll.AddTransform((drops, rng) =>
+        {
+            if (attempted || _disposed != 0 || roll.Cancel || !(roll.Quantity > 0) || roll.Weights.Equipment <= 0) return;
+            attempted = true;
+            var current = state.Current;
+            var config = current.EffectiveTargeted;
+            if (!config.BossesActive || TargetedDropsConfig.External) return;
+            var player = roll.Player;
+            var context = roll.Context ?? DropContext.MonsterKill(MonsterRarity.Unique, true, roll.Monster.VarietyId,
+                areaId: player.Layout.Id, leagueId: player.Character.League, hardMode: player.LeagueModule?.HardMode == true);
+            var uniques = Game.UniquesFor(player);
+            var items = Game.ItemsFor(player);
+            foreach (var row in rows)
+            {
+                if (!config.BossChances.TryGetValue(row.Key, out double chance) || chance is not (> 0 and <= 100)
+                    || !roll.AllowsBossReward(row.BaseTypeId) || roll.Weights.Item(row.BaseTypeId) <= 0
+                    || uniques.Find(row.Unique) is not { } def || def.BaseTypeId != row.BaseTypeId
+                    || UniqueCatalog.NameKey(def.Name) != UniqueCatalog.NameKey(row.Unique)
+                    || !TargetedReward.Allowed(loot, current.Loot, player, def, context)) continue;
+                // MirageRestored owns the later AddPlacing roll from Ridan's Restored Maraketh pool.
+                if (row.VarietyId == MirageRestoredEngine.WildBossId && current.EffectiveMirageRestored.Enabled
+                    && MirageRestoredEngine.AllRestoredMarakethUniqueNames.Contains(row.Unique)) continue;
+                var existing = drops.FirstOrDefault(d => d.Item.Rarity == ItemRarity.Unique
+                    && uniques.NameOf(d.Item) is string name && UniqueCatalog.NameKey(name) == UniqueCatalog.NameKey(row.Unique));
+                if (existing != null)
+                {
+                    ItemDropPipeline.ProtectTargeted(existing.Item);
+                    continue;
+                }
+                if (rng.NextDouble() * 100 >= chance) continue;
+                byte level = (byte)Math.Clamp(roll.Monster.Level + ItemDrops.ItemLevelBonus(MonsterRarity.Unique), 1, 100);
+                if (uniques.Create(def with { ItemLevel = level }, rng) is not { Rarity: ItemRarity.Unique } result
+                    || items.ByHash(result.TypeHash) is not { Supported: true } type || type.Id != def.BaseTypeId) continue;
+                var reward = result with { ItemLevel = level, Identified = false };
+                ItemDropPipeline.ProtectTargeted(reward);
+                drops.Add(new(reward, type));
+            }
+        });
     }
 
     // These methods belong to the loaded server version. Storage row types aren't script references.

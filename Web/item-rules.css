@@ -4,6 +4,51 @@
   color: var(--accent);
   font-size: 12px;
 }
+
+[data-targeted] h3 {
+  margin: 0;
+  padding: 12px 14px;
+  font-size: 15px;
+  color: var(--text);
+}
+[data-targeted] .chk-label { line-height: 1.4; }
+[data-targeted] .ir-actions { align-items: center; }
+.td-search, .td-row, .td-value { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.td-search { justify-content: space-between; margin-block-end: 8px; }
+.td-search input { min-width: 0; width: min(380px, 86%); }
+.td-catalog { margin-block: 12px; }
+.td-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 410px), 1fr));
+  gap: 6px;
+  max-height: clamp(185px, 33vh, 410px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding-inline-end: 4px;
+}
+[data-targeted="blight"] .td-list {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+}
+.td-row {
+  padding: 8px 10px;
+  background: var(--level);
+  border: 1px solid var(--edge);
+  border-radius: var(--r-md);
+}
+.td-row[hidden] { display: none; }
+.td-row + .td-row:not(.td-list > *) { margin-top: 6px; }
+.td-row .bs-sprite { flex: none; }
+.td-name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
+.td-name small { display: block; margin-top: 3px; font-size: 12px; color: var(--muted); line-height: 1.4; }
+.td-value { gap: 5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+[data-targeted] .td-value input[type="number"] { width: 100px; min-width: 0; height: 32px; text-align: right; }
+.td-value input:invalid { border-color: var(--bad); }
+@media (max-width: 520px) {
+  .td-row { flex-wrap: wrap; }
+  .td-name { flex-basis: 65%; }
+  .td-value { margin-inline-start: auto; }
+}
 #cHarvestRecipes {
   border-top: 1px solid var(--edge);
   padding-block-start: 8px;

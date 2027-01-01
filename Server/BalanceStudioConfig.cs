@@ -224,8 +224,10 @@ public sealed record BalanceSnapshot(
     V14Config? V14 = null,
     MirageRestoredConfig? MirageRestored = null,
     [property: JsonIgnore] AutomationConfig? Automation = null,
-    [property: JsonIgnore] ItemRulesConfig? ItemRules = null)
+    [property: JsonIgnore] ItemRulesConfig? ItemRules = null,
+    [property: JsonIgnore] TargetedDropsConfig? Targeted = null)
 {
+    [JsonIgnore] public TargetedDropsConfig EffectiveTargeted => Targeted ?? TargetedDropsConfig.Default;
     [JsonIgnore] public ItemRulesConfig EffectiveItemRules => ItemRules ?? ItemRulesConfig.Default;
     [JsonIgnore] public AutomationConfig EffectiveAutomation => Automation ?? AutomationConfig.Default;
     [JsonIgnore] public BreachTreeConfig EffectiveBreachTree => Trees?.Breach ?? new();
@@ -351,7 +353,7 @@ public sealed partial class BalanceStudioState
         var challenges = LoadChallenges();
         var ladder = LoadLadder();
         var skipCampaign = LoadSkipCampaign();
-        _snapshot = new BalanceSnapshot(gems, awakened, uniques, idols, loot, exciting, gamba, cosmetics, crafting, leagues, difficulty, challenges, ladder, skipCampaign, LoadFastCampaign(), LoadAffliction(), LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed(), LoadDeathRecap(), LoadCurrencyExchange(), LoadLabEnchantOrb(), LoadCadiroFated(), SnapshotV14(LoadV14()), LoadMirageRestored(), LoadAutomation(), LoadItemRules());
+        _snapshot = new BalanceSnapshot(gems, awakened, uniques, idols, loot, exciting, gamba, cosmetics, crafting, leagues, difficulty, challenges, ladder, skipCampaign, LoadFastCampaign(), LoadAffliction(), LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed(), LoadDeathRecap(), LoadCurrencyExchange(), LoadLabEnchantOrb(), LoadCadiroFated(), SnapshotV14(LoadV14()), LoadMirageRestored(), LoadAutomation(), LoadItemRules(), LoadTargeted());
     }
 
     public BalanceSnapshot Current => Volatile.Read(ref _snapshot);
@@ -3752,7 +3754,7 @@ public sealed partial class BalanceStudioState
                 ? V14Registry.Shared.RetainPrivateSections(Current.EffectiveV14)
                 : V14Config.Normalize(next.V14, V14Registry.Shared, strict: false);
             next = next with { Trees = PassiveTreesConfig.Normalize(next.Trees, strict: true), V14 = SnapshotV14(targetV14),
-                ItemRules = ItemRulesConfig.Normalize(next.ItemRules) };
+                ItemRules = ItemRulesConfig.Normalize(next.ItemRules), Targeted = TargetedDropsConfig.Normalize(next.Targeted) };
             safety = history.RecordSnapshot("presets", "before_profile", isSafety: true);
             var files = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
             {
@@ -3779,6 +3781,7 @@ public sealed partial class BalanceStudioState
                 [DeathRecapConfigFilePath] = JsonSerializer.Serialize(next.EffectiveDeathRecap, JsonOptions),
                 [AutomationFilePath] = JsonSerializer.Serialize(next.EffectiveAutomation, JsonOptions),
                 [ItemRulesFilePath] = JsonSerializer.Serialize(next.EffectiveItemRules, JsonOptions),
+                [TargetedFilePath] = JsonSerializer.Serialize(next.EffectiveTargeted, JsonOptions),
                 [CurrencyExchangeFilePath] = JsonSerializer.Serialize(next.EffectiveCurrencyExchange, JsonOptions),
                 [LabEnchantOrbFilePath] = JsonSerializer.Serialize(next.EffectiveLabEnchantOrb, JsonOptions),
                 [CadiroFatedFilePath] = JsonSerializer.Serialize(next.EffectiveCadiroFated, JsonOptions),
@@ -3821,7 +3824,7 @@ public sealed partial class BalanceStudioState
             LoadSkipCampaign(),
             LoadFastCampaign(),
             LoadAffliction(),
-            LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed(), LoadDeathRecap(), LoadCurrencyExchange(), LoadLabEnchantOrb(), LoadCadiroFated(), SnapshotV14(LoadV14()), LoadMirageRestored(), LoadAutomation(), LoadItemRules());
+            LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed(), LoadDeathRecap(), LoadCurrencyExchange(), LoadLabEnchantOrb(), LoadCadiroFated(), SnapshotV14(LoadV14()), LoadMirageRestored(), LoadAutomation(), LoadItemRules(), LoadTargeted());
         Volatile.Write(ref _snapshot, next);
         Interlocked.Increment(ref _version);
     }

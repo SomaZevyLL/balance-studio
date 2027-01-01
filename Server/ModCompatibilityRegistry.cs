@@ -49,7 +49,8 @@ public sealed record StudioSubsystemState(
     AutomationConfig? Automation = null,
     ItemRulesConfig? ItemRules = null,
     bool SkillCoinReroll = false,
-    bool ExcitingExtras = false)
+    bool ExcitingExtras = false,
+    bool LegacyRewards = false)
 {
     public static StudioSubsystemState FromSnapshot(BalanceSnapshot snap)
     {
@@ -69,6 +70,7 @@ public sealed record StudioSubsystemState(
         LootWeights: !(snap.Loot with { BossTables = new(), FullStackDrops = new(), AntiClutter = new(), SmartIdentify = new() }).IsEmpty,
         Exciting: snap.Exciting.AnyActive,
         ExcitingExtras: snap.Exciting.ExtraEdits > 0,
+        LegacyRewards: snap.EffectiveTargeted.RottingActive || snap.EffectiveTargeted.BossesActive || snap.EffectiveTargeted.ShippingActive,
         WellRolled: snap.Exciting.WellRolled.IsActive,
         Cosmetics: snap.Cosmetics.Drops?.Enabled ?? false,
         Pets: snap.Cosmetics.Pets?.Enabled ?? false,
@@ -121,6 +123,7 @@ public sealed record StudioSubsystemState(
         "lootWeights" => LootWeights,
         "bossLootTables" => BossLootTables,
         "exciting" => Exciting,
+        "legacyRewards" => LegacyRewards,
         "wellRolled" => WellRolled,
         "cosmetics" => Cosmetics,
         "pets" => Pets,
@@ -482,6 +485,10 @@ internal static class ModCompatibilityRegistry
             InactiveEn: "Tracks the unique item collection.",
             Subsystems: ["uniqueTracker"],
             PeerMods: []),
+        new("legacydrops", "loot", Conflict, Info,
+            "При загруженном legacydrops дополнительные награды боссов, Скверны и морских поставок приостановлены. Множители сундуков продолжают действовать.",
+            "With legacydrops loaded, bonus boss, Blight and shipping rewards are paused. Chest multipliers remain active.",
+            "Дополнительные адресные награды выключены.", "Additional targeted rewards are off.", ["legacyRewards"], []),
         new("loottools", "qol", Conflict, Info,
             "Команды перемещения Balance Studio приостановлены.", "Balance Studio ground commands are paused.",
             "Перемещает предметы на земле.", "Moves ground items.", ["groundTools"], []),

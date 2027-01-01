@@ -15239,6 +15239,7 @@ internal static class StudioChecks
             await P64AutomationHttp(http, qPort, qolState, qolServer);
             await P65RulesHttp(http, qPort, qolState, qolServer);
             await P66ExcitingHttp(http, qPort, qolState, qolServer);
+            await P66TargetedHttp(http, qPort, qolState, qolServer);
             await P62cLootBatch(http, qPort, qolState, qolLootCatalog, qolServer);
             foreach (string section in new[] { "fullstack", "anticlutter", "smartid" })
                 foreach (string action in new[] { "save", "reset" })
@@ -21791,6 +21792,124 @@ internal static class StudioChecks
         Console.WriteLine($"[OK] P6.6a {ids.Length} checked ascendancy nodes, 5 grants, L21 Q{boosted.Quality} save/reload + XP + Skill Coins, jackpot");
     }
 
+    static void CheckLegacyBosses(BalanceStudioState state)
+    {
+        const string owner = "p66b-legacy-bosses";
+        var saved = state.Current;
+        var rows = LegacyBossDrops.Rows;
+        Console.WriteLine("[P6.6b] Legacy catalog " + string.Join(", ", rows.GroupBy(r => r.Status)
+            .Select(g => g.Key + "=" + g.Count())) + " · excluded " +
+            string.Join(", ", rows.Where(r => !r.Supported).Select(r => r.Key)));
+        Check(rows.Length == 53 && rows.Select(r => r.Key).Distinct().Count() == 53
+            && rows.Select(r => r.VarietyId).Distinct().Count() == 35 && rows.Select(r => r.Unique).Distinct().Count() == 41
+            && rows.All(r => r.Supported == LegacyBossDrops.Allowed(r.Key) && r.ReferencePct > 0),
+            "P6.6b 53 independent keys, 35 exact monster IDs and 41 unique names");
+        var monsterIds = ClientTables.Table("MonsterVarieties").Select(r => r.Text("Id")).ToHashSet();
+        Check(rows.All(r => monsterIds.Contains(r.VarietyId) && Game.Uniques.Find(r.Unique)?.BaseTypeId == r.BaseTypeId)
+            && !LegacyBossDrops.Allowed("BetrayalCatarina1/Worldcarver")
+            && !LegacyBossDrops.Allowed("TrialMasterBossStandalone/BloodSacrifice"), "P6.6b canonical and scripted sources");
+        var ridan = rows.Single(r => r.Key == "FaridunWildBoss/Fleshrender");
+        var queen = rows.Single(r => r.Key == "Atziri2/AtzirisMirror");
+        var lich = rows.Single(r => r.Unique == "Hungry Abyss");
+        Console.WriteLine($"[P6.6b] Kurgal supported={Game.Monsters?.Find(lich.VarietyId)?.Supported}, Hungry Abyss creatable={Game.Uniques.Create(lich.Unique, new Random(28)) != null}");
+        Check(rows.Count(r => r.Supported) == 49 && !lich.Supported && !LegacyBossDrops.Allowed("AxisGeneral/Broadstroke")
+            && rows.Where(r => r.VarietyId == queen.VarietyId).All(r => r.Area == "MapAtziri2"),
+            "P6.6b verified sources only and every Atziri2 row restricted to the Alluring Abyss");
+        Check(ridan.Supported && queen.Supported && !BossLootCatalogBridge.Current.Bosses.ContainsKey(ridan.VarietyId),
+            "P6.6b FaridunWildBoss outside ordinary boss catalog and Uber Atziri available");
+        var bridge = new UniqueCatalogBridge(StatDescriptionFormatter.Load());
+        using var loot = new LootBalanceHooks(state, new LootCatalogBridge(bridge), bridge, Console.WriteLine);
+        var engine = loot.BossLoot;
+        engine.Register(owner);
+        using var lab = new FormulaLabEngine(owner, Console.WriteLine);
+        using var itemRules = new ItemRulesEngine(state, owner, lab, bridge.Catalog, Console.WriteLine);
+        var previous = itemRules.Active;
+        var league = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+            new HashSet<string> { owner });
+        Player Hero(string area)
+        {
+            var player = new Player(new AreaLayout(1, area, 50, 50, 1, 1, (_, _) => true, []), 3, 3)
+                { Instance = new(), LeagueModule = league };
+            player.Character.League = "Standard";
+            return player;
+        }
+        var map = Hero("MapWorldsBeach");
+        var uber = Hero("MapAtziri2");
+        var normal = Hero("MapAtziri1");
+        DropRoll Kill(Player p, LegacyBossRule r, MonsterRarity rarity = MonsterRarity.Unique) =>
+            GameEvents.RunDrops(p, new MonsterInfo(r.VarietyId, r.Key, 82, rarity, 0, 0))!;
+        List<ItemDrops.Drop> Apply(DropRoll roll, params ItemDrops.Drop[] original)
+        {
+            List<ItemDrops.Drop> drops = [.. original];
+            roll.ApplyTransforms(drops, new Random(28));
+            return drops;
+        }
+        var config = new TargetedDropsConfig { BossesEnabled = true,
+            BossChances = new() { [ridan.Key] = 100, [queen.Key] = 100 } };
+        try
+        {
+            state.SetTargeted(new());
+            state.SetLootConfig(new());
+            var dormant = new DropRoll(map, new(ridan.VarietyId, "Ridan", 82, MonsterRarity.Unique, 0, 0));
+            for (int i = 0; i < 64; i++) engine.OnDrops(dormant);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 10000; i++) engine.OnDrops(dormant);
+            Check(before == GC.GetAllocatedBytesForCurrentThread() && !dormant.HasTransforms
+                && !state.Current.EffectiveTargeted.BossesActive, "P6.6b dormant boss rules: no transforms or allocations");
+            state.SetTargeted(config);
+            var pity = engine.Pity.Snapshot();
+            var roll = Kill(map, ridan);
+            var drops = Apply(roll);
+            roll.ApplyTransforms(drops, new Random(99));
+            Check(drops.Count == 1 && Game.UniquesFor(map).NameOf(drops[0].Item) == ridan.Unique
+                && !drops[0].Item.Identified && ItemDropPipeline.Reserved(drops[0].Item)
+                && roll.Weights.Item("Metadata/Items/Currency/CurrencyArmourQuality") == 1
+                && roll.Weights.Item("Metadata/Items/Currency/CurrencyWeaponQuality") == 1,
+                "P6.6b Ridan reward before stock early exit exactly once, no quality currency change");
+            var existing = drops[0] with { Item = drops[0].Item with { } };
+            var kept = Apply(Kill(map, ridan), existing);
+            Check(kept.Count == 1 && ReferenceEquals(kept[0].Item, existing.Item) && ItemDropPipeline.Reserved(existing.Item),
+                "P6.6b existing reward has priority and is protected from 19");
+            Check(Apply(Kill(map, ridan, MonsterRarity.Rare)).Count == 0 && Apply(Kill(normal, queen)).Count == 0
+                && Apply(Kill(uber, queen)).Count == 1 && Apply(Kill(Hero("1_1_1"), ridan)).Count == 0,
+                "P6.6b unique-only, map context and Atziri2 only in MapAtziri2");
+            var cancelled = Kill(map, ridan);
+            cancelled.Cancel = true;
+            var excluded = Kill(map, ridan);
+            excluded.ExcludeBossReward(ridan.BaseTypeId);
+            var zero = Kill(map, ridan);
+            zero.Weights.Items[ridan.BaseTypeId] = 0;
+            Check(Apply(cancelled).Count == 0 && Apply(excluded).Count == 0 && Apply(zero).Count == 0,
+                "P6.6b late Cancel, excluded base and zero weight");
+            state.SetLootConfig(new() { UniqueWeights = new()
+            {
+                [UniqueCatalogBridge.MakeKey(ridan.Unique, ridan.BaseTypeId)] = new() { GlobalFactor = 0 }
+            } });
+            Check(Apply(Kill(map, ridan)).Count == 0, "P6.6b explicit unique ban");
+            state.SetLootConfig(new() { BossTables = new()
+            {
+                [BossTableRule.Key(queen.VarietyId, true)] = new() { PityEnabled = true, PityTargetItem = "Atziri's Acuity" }
+            } });
+            Check(Apply(Kill(uber, queen)).Count == 0 && engine.Pity.Snapshot().SequenceEqual(pity),
+                "P6.6b explicit Uber rule wins, pity counters untouched");
+            state.SetLootConfig(new());
+            itemRules.Change(new() { AnywhereEnabled = true, Chance = 100, Exceptions = [ridan.Unique] }, () => { });
+            using var anywhere = new AnywhereUniques(state, itemRules, loot, owner);
+            var source = drops.Single();
+            var output = anywhere.Process(ExcitingCatalogs.For(map), source, OriginalDrop.Monster, null, 82, new Random(8));
+            Check(ReferenceEquals(output.Item, source.Item) && ReferenceEquals(GameEvents.PrepareGroundItem(map, source.Item), source.Item)
+                && Game.UniquesFor(map).NameOf(Apply(Kill(map, ridan)).Single().Item) == ridan.Unique,
+                "P6.6b 19 at 100% cannot replace protected 28 rewards through transforms or ground fallback");
+        }
+        finally
+        {
+            itemRules.Change(previous, () => { });
+            state.SetTargeted(saved.EffectiveTargeted);
+            state.SetLootConfig(saved.Loot);
+        }
+        Console.WriteLine("[OK] P6.6b Legacy Boss Drops, Uber priority, bans, pity and 19 protection");
+    }
+
     static async Task P65Payments()
     {
         const string owner = "p65b-recipe-payments";
@@ -22125,6 +22244,9 @@ internal static class StudioChecks
             await P65Standing(p, owner);
             P65DropEvents(state);
             CheckSymbioticPairs();
+            CheckBlightDrops();
+            CheckLegacyBosses(state);
+            CheckShippingDrops(state);
             await P65Payments();
             Check(!PlayerVisualRules.SafeHub(p) && visuals.VisualClass(p, 4) == 0
                 && PlayerVisualRules.ParseModel("Templar") == 6 && PlayerVisualRules.ParseModel("Ведьма") == 1
@@ -39426,7 +39548,7 @@ internal static class StudioChecks
         Check(new BalanceStudioState(_ => { }).Current.EffectiveItemRules.ActiveCount == 3, "P6.5a reload");
         var recorded = history.ListSummaries()[0];
         Check(recorded.Section == "itemrules" && history.TryLoadRevision(recorded.Id, out var revision, out _)
-            && revision?.SchemaVersion == 4, $"P6.5a revision ({recorded.Section})");
+            && revision?.SchemaVersion == 5, $"P6.5a revision ({recorded.Section})");
         var report = ModCompatibilityRegistry.Evaluate(["itemforge", "excitingitems"], StudioSubsystemState.FromSnapshot(current));
         Check(report.Detected.Count(x => x.SubsystemActive) == 2, "P6.5a compatibility");
         foreach (bool ru in new[] { false, true })
@@ -39633,6 +39755,298 @@ internal static class StudioChecks
                 "P6.3 unknown zero denominator, source aggregation survives timeline eviction");
         }
         finally { svc.ApplyConfig(original); }
+    }
+
+    static async Task P66TargetedHttp(HttpClient http, int port, BalanceStudioState state, WebEditorServer server)
+    {
+        const string path = "/api/admin/targeted-drops";
+        string url = $"http://127.0.0.2:{port}" + path, guest = $"http://127.0.0.2:{port + 1}";
+        var history = server.Revisions;
+        var backup = history.CaptureFilesInMemory();
+        var original = state.Current;
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        async Task Save(string section, object config, int status = 200, long? stamp = null)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, url);
+            request.Headers.Add("X-BS-Targeted-Drops", "1");
+            request.Content = new StringContent(JsonSerializer.Serialize(new { section, config, version = stamp ?? state.Version }, options),
+                System.Text.Encoding.UTF8, "application/json");
+            using var response = await http.SendAsync(request);
+            Check((int)response.StatusCode == status, $"P6.6b {section} HTTP expected {status}, got {(int)response.StatusCode}");
+        }
+        foreach (var text in new[] { "{}", "null", """{"blightMultipliers":null,"bossChances":null}""" })
+            Check(TargetedDropsConfig.Normalize(JsonSerializer.Deserialize<TargetedDropsConfig>(text, options)).ActiveCount == 0,
+                "P6.6b default, null and legacy files");
+        using var get = JsonDocument.Parse(await http.GetStringAsync(url));
+        var data = get.RootElement;
+        Check(data.GetProperty("ok").GetBoolean() && data.GetProperty("suffixes").GetArrayLength() == 52
+            && data.GetProperty("bosses").GetArrayLength() == 53 && original.EffectiveTargeted.ActiveCount == 0,
+            "P6.6b private catalog, defaults and status");
+        var blight = new { blightEnabled = true, blightMultipliers = new Dictionary<string,double> { ["BlightCurrencyHigh"] = 0 },
+            rottingEnabled = true, rottingChancePct = 0.42 };
+        var bosses = new { bossesEnabled = true, bossChances = new Dictionary<string,double> { ["FaridunWildBoss/Fleshrender"] = 0.0605 } };
+        var shipping = new { shippingEnabled = true, allianceChancePct = 0.315, taleChancePct = 0.0109, masterworkChancePct = 0.315 };
+        long before = state.Version;
+        await Save("blight", blight with { blightMultipliers = new() { ["BlightUnknown"] = 2 } }, 422);
+        await Save("blight", blight with { rottingChancePct = -0.1 }, 422);
+        await Save("bosses", bosses with { bossChances = new() { [LegacyBossDrops.Rows.First(r => !r.Supported).Key] = 1 } }, 422);
+        await Save("shipping", shipping with { taleChancePct = 101.0 }, 422);
+        await Save("shipping", new { shippingEnabled = true }, 422);
+        Check(state.Version == before, "P6.6b invalid input leaves snapshot unchanged");
+        await Save("blight", blight);
+        await Save("bosses", bosses, 409, before);
+        await Save("bosses", bosses);
+        await Save("shipping", shipping);
+        var current = state.Current;
+        var loaded = new BalanceStudioState(Console.WriteLine).Current.EffectiveTargeted;
+        Check(loaded.ActiveCount == 6 && loaded.BlightMultipliers["BlightCurrencyHigh"] == 0
+            && loaded.TaleChancePct == 0.0109 && loaded.BossChances.Single().Value == 0.0605
+            && RevisionHistoryService.CountActiveEdits(current) == RevisionHistoryService.CountActiveEdits(original) + 6,
+            "P6.6b independent slices, exact percentages, reload and active count");
+        var report = ModCompatibilityRegistry.Evaluate(["legacydrops"], StudioSubsystemState.FromSnapshot(current));
+        Check(report.ConflictCount == 1 && ModCompatibilityRegistry.Evaluate(["legacydrops"],
+            StudioSubsystemState.FromSnapshot(original)).ConflictCount == 0, "P6.6b donor conflict and neutral release");
+        foreach (bool ru in new[] { false, true })
+        {
+            var notes = new PatchNotes(ru, "Private", 1, "");
+            string detail = JsonSerializer.Serialize(notes.BuildAdminChanges(current, new AccessConfig()));
+            Check(new[] { "bsDropBlight", "bsDropBosses", "bsDropShipping" }.All(k => detail.Contains(k))
+                && (ru || !System.Text.RegularExpressions.Regex.IsMatch(detail, @"\\u04[\da-fA-F]{2}")), "P6.6b private localized notes");
+        }
+        using var denied = await http.GetAsync(guest + path);
+        using var deniedWrite = await http.PostAsync(guest + path, new StringContent("{}"));
+        Check((int)denied.StatusCode == 403 && (int)deniedWrite.StatusCode == 403, "P6.6b no targeted guest routes");
+        foreach (string endpoint in new[] { "/summary?fixture=actual", "/patchnotes?fixture=actual&lang=en", "/v14/rules?lang=en" })
+        {
+            string body = await http.GetStringAsync(guest + "/api/portal" + endpoint);
+            Check(!new[] { "bossChances", "blightMultipliers", "FaridunWildBoss/Fleshrender", "rottingChancePct",
+                "allianceChancePct", "bsDropShipping" }.Any(k => body.Contains(k, StringComparison.OrdinalIgnoreCase)),
+                "P6.6b private data excluded from " + endpoint);
+        }
+        var activeFiles = history.CaptureFilesInMemory();
+        var legacy = new Dictionary<string,string?>(backup);
+        legacy.Remove("targetedDrops");
+        history.RestoreFilesToDisk(new() { SchemaVersion = 4, Files = legacy }, balanceOnly: true);
+        Check(state.Current.EffectiveTargeted.ActiveCount == 6, "P6.6b older revisions preserve unknown settings");
+        history.RestoreFilesToDisk(new() { SchemaVersion = 5, Files = backup }, balanceOnly: true);
+        Check(state.Current.EffectiveTargeted.ActiveCount == 0, "P6.6b disabled on restore");
+        history.RestoreFilesToDisk(new() { SchemaVersion = 5, Files = activeFiles }, balanceOnly: true);
+        Check(state.Current.EffectiveTargeted.ActiveCount == 6, "P6.6b active on restore");
+        history.RestoreFilesToDisk(new() { SchemaVersion = 5, Files = backup }, balanceOnly: true);
+        Console.WriteLine("[OK] P6.6b private HTTP, catalogs, 409/422, revisions 4/5, localized notes and portal isolation");
+    }
+
+    static void CheckShippingDrops(BalanceStudioState state)
+    {
+        const string owner = "p66-shipping";
+        var initial = state.Current;
+        var league = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+            new HashSet<string> { owner });
+        var p = new Player(new AreaLayout(1, "2_10_1", 50, 50, 1, 1, (_, _) => true, []), 2, 2)
+            { Instance = new(), LeagueModule = league };
+        p.Character.League = "Standard";
+        var unique = new UniqueCatalogBridge(StatDescriptionFormatter.Load());
+        using var loot = new LootBalanceHooks(state, new LootCatalogBridge(unique), unique, Console.WriteLine);
+        using var engine = new ShippingDrops(state, loot, owner);
+        using var formulas = new FormulaLabEngine(owner, Console.WriteLine);
+        using var rules = new ItemRulesEngine(state, owner, formulas, unique.Catalog, Console.WriteLine);
+        using var anywhere = new AnywhereUniques(state, rules, loot, owner);
+        var previous = rules.Active;
+        var catalog = Game.UniquesFor(p);
+        var active = new TargetedDropsConfig
+        {
+            ShippingEnabled = true, AllianceChancePct = 100, TaleChancePct = 100, MasterworkChancePct = 100
+        };
+        RewardPoolRoll Plan(string port, int level, bool quota = true, List<Item>? rewards = null)
+        {
+            p.Pools = p.Pools with { Level = (byte)level };
+            return new(p, EncountersConfig.SettlersShippingPoolId, rewards ?? [], new Dictionary<string, string>
+                { ["port"] = port, ["quota"] = quota ? "1" : "0" });
+        }
+        List<Item> Run(RewardPoolRoll roll)
+        {
+            GameEvents.RunRewardPool(roll);
+            return roll.Rewards;
+        }
+        try
+        {
+            state.SetLootConfig(new());
+            state.SetTargeted(new());
+            var idle = Plan("MotiAro", 20);
+            for (int i = 0; i < 64; ++i) engine.OnPool(idle);
+            long bytes = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 10000; ++i) engine.OnPool(idle);
+            Check(bytes == GC.GetAllocatedBytesForCurrentThread() && idle.Rewards.Count == 0,
+                "P6.6b disabled shipping performs no work");
+            state.SetTargeted(active);
+            rules.Change(new() { AnywhereEnabled = true, Chance = 100 }, () => { });
+            var stack = ItemCatalog.Create(Game.ItemsFor(p).ById("Metadata/Items/Currency/CurrencyRerollRare")!);
+            foreach (string port in new[] { "NgakanuIsland", "TeOnui", "MotiAro" })
+            {
+                Check(Run(Plan(port, 19)).Count == 0 && Run(Plan(port, 20, false)).Count == 0, "P6.6b Karui level and quota");
+                var plan = Plan(port, 20, rewards: [stack]);
+                var rewards = Run(plan);
+                Check(rewards.Count == 3 && ReferenceEquals(stack, rewards[0])
+                    && rewards.Skip(1).Select(catalog.NameOf).SequenceEqual([ShippingDrops.Alliance, ShippingDrops.Tale]),
+                    $"P6.6b independent shipping rolls preserve the quota stack at {port}");
+                Run(plan);
+                Run(Plan(port, 20, rewards: rewards));
+                Check(rewards.Count == 3, "P6.6b repeat plan and new wrapper do not re-issue");
+                foreach (var reward in rewards.Skip(1))
+                {
+                    Check(ItemDropPipeline.Reserved(reward) && ReferenceEquals(GameEvents.PrepareGroundItem(p, reward), reward),
+                        "P6.6b targeted shipping reward bypasses 19");
+                    var copy = state.DropPipeline.Transfer(reward, reward with { Identified = false });
+                    Check(ItemDropPipeline.Reserved(copy) && ReferenceEquals(GameEvents.PrepareGroundItem(p, copy), copy),
+                        "P6.6b marker follows an unidentified replacement");
+                    var saved = CharacterSaves.FromSaved(CharacterSaves.ToSaved(reward, Game.ItemsFor(p).Mods), Game.ItemsFor(p));
+                    Check(saved.Identified && ReferenceEquals(GameEvents.PrepareGroundItem(p, saved), saved),
+                        "P6.6b serialized shipping reward cannot be replaced");
+                }
+            }
+            Check(Run(Plan("Pondium", 100)).Count == 0 && Run(Plan("Kalguuran", 52)).Count == 0
+                && Run(new(p, "other", [], idle.Details)).Count == 0, "P6.6b wrong port, pool and level");
+            var masterwork = Run(Plan("Kalguuran", 53, false)).Single();
+            using (GameEvents.LootAllowed.Add(owner, _ => false))
+                Check(Run(Plan("Kalguuran", 53)).Count == 0, "P6.6b player reward veto");
+            Check(catalog.NameOf(masterwork) == ShippingDrops.Masterwork && ItemDropPipeline.Reserved(masterwork)
+                && Run(Plan("Kalguuran", 53, rewards: [masterwork])).Count == 1,
+                "P6.6b Kalguuran without quota and pre-existing unique priority");
+            var def = catalog.Find(ShippingDrops.Alliance)!;
+            state.SetLootConfig(new() { UniqueWeights = new()
+                { [UniqueCatalogBridge.MakeKey(def.Name, def.BaseTypeId)] = new() { GlobalFactor = 0 } } });
+            Check(catalog.NameOf(Run(Plan("MotiAro", 20)).Single()) == ShippingDrops.Tale, "P6.6b explicit zero wins");
+            engine.Dispose();
+            engine.Dispose();
+            Check(Run(Plan("Kalguuran", 53)).Count == 0, "P6.6b no remaining shipping hook");
+        }
+        finally
+        {
+            rules.Change(previous, () => { });
+            state.SetTargeted(initial.EffectiveTargeted);
+            state.SetLootConfig(initial.Loot);
+        }
+        Console.WriteLine("[OK] P6.6b shipping ports, quota, level, replay, zeroes and 19 protection across persistence");
+    }
+
+    static void CheckBlightDrops()
+    {
+        const string owner = "p66b-blight";
+        const string key = "BlightCurrencyHigh", chest = BlightDrops.Folder + key;
+        const string hard = BlightDrops.Folder + "BlightChestHardModeGems";
+        const string ravaged = BlightDrops.Folder + "BlightMushrunesBlightRavaged";
+        var state = new BalanceStudioState(Console.WriteLine);
+        var saved = state.Current;
+        var unique = new UniqueCatalogBridge(StatDescriptionFormatter.Load());
+        using var hooks = new LootBalanceHooks(state, new LootCatalogBridge(unique), unique, Console.WriteLine);
+        using var chestHook = GameEvents.ChestDrops.Add(owner, hooks.OnChestDrops);
+        using var formulas = new FormulaLabEngine(owner, Console.WriteLine);
+        using var rules = new ItemRulesEngine(state, owner, formulas, unique.Catalog, Console.WriteLine);
+        using var anywhere = new AnywhereUniques(state, rules, hooks, owner);
+        var prior = rules.Active;
+        var layout = new AreaLayout(1, "MapWorldsCage", 50, 50, 1, 1, (_, _) => true, []);
+        var league = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false), new HashSet<string> { owner });
+        Player Map(uint flag, int overrideLevel = 0, bool kept = false)
+        {
+            var stats = new Dictionary<uint, int>();
+            if (flag != 0) stats[flag] = 1;
+            if (overrideLevel > 0) stats[Stat.MapItemLevelOverride] = overrideLevel;
+            var instance = new InstanceState();
+            instance.OpenedWith(new MapDevice.Run(owner, new MapDevice.MapArea(1, layout.Id, "Cage", 16)
+                { Level = 83, IsMapArea = true }, kept ? MapMods.None : new MapMods(stats, 0)));
+            if (kept) instance.AreaStats(() => stats);
+            var player = new Player(layout, 42, 42) { Instance = instance, LeagueModule = league };
+            player.Character.League = "Standard";
+            return player;
+        }
+        var map = Map(Stat.IsBlightedMap);
+        var uber = Map(Stat.IsUberBlightedMap, 86, true);
+        var normal = Map(0);
+        var unknown = new Player(layout, 43, 43) { Instance = new(), LeagueModule = league };
+        Player Stale(ushort hash, string id) => new(new AreaLayout(hash, id, 50, 50, 1, 1, (_, _) => true, []), 43, 43)
+            { Instance = map.Instance, LeagueModule = league };
+        var missingLevel = new Player(new AreaLayout(1, "UnknownBlightArea", 50, 50, 1, 1, (_, _) => true, []), 44, 44)
+            { Instance = new(), LeagueModule = league };
+        missingLevel.Instance.OpenedWith(new MapDevice.Run(owner, new MapDevice.MapArea(1, missingLevel.Layout.Id, "?", 16),
+            new MapMods(new Dictionary<uint, int> { [Stat.IsBlightedMap] = 1 }, 0)));
+        var pool = ExcitingCatalogs.For(map);
+        var currency = pool.Items.ById("Metadata/Items/Currency/CurrencyRerollRare")!;
+        ItemDrops.Drop Orb() => new(ItemCatalog.Create(currency), currency);
+        List<ItemDrops.Drop> Open(Player player, string id, int count = 1)
+        {
+            var drops = Enumerable.Range(0, count).Select(_ => Orb()).ToList();
+            GameEvents.RunChestDrops(player, "chest", id, drops);
+            return drops;
+        }
+        var config = new TargetedDropsConfig { BlightEnabled = true, BlightMultipliers = new() { [key] = 2 } };
+        try
+        {
+            var rows = ClientTables.TableOrEmpty("Chests").Count(r =>
+                r.Text("Id")?.StartsWith(BlightDrops.Folder + "Blight", StringComparison.Ordinal) == true);
+            Check(BlightDrops.ActivePool(new { RewardPoolsOrEmpty = new Dictionary<string, object>() }).Count == 0
+                && BlightDrops.ActivePool(new { RewardPoolsOrEmpty = new Dictionary<string, object>
+                {
+                    ["blight_chest_types"] = new[] { new { EntryId = key, Enabled = false, Weight = 10d },
+                        new { EntryId = key, Enabled = true, Weight = 0d } }
+                } }).Count == 0, "P6.6b empty or disabled pool cannot authorize Blight suffixes");
+            Check(rows == 147 && BlightDrops.Suffixes.Count == 52 && BlightDrops.Known(key)
+                && BlightDrops.Catalog.All(x => !x.En.Any(c => c >= 'А' && c <= 'я') && x.Ru.Length > 0)
+                && !BlightDrops.Known("BlightMissing"), "P6.6b active Blight pool matches chest IDs");
+            var neutral = new TargetedDropsConfig();
+            double multiplier = 3;
+            for (int i = 0; i < 100; ++i) BlightDrops.Resolve(neutral, "chest", chest, ref multiplier);
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 10000; ++i) BlightDrops.Resolve(neutral, "chest", chest, ref multiplier);
+            Check(start == GC.GetAllocatedBytesForCurrentThread() && multiplier == 3
+                && !neutral.RottingActive && neutral.RottingChancePct == 0, "P6.6b neutral Blight without allocations");
+            state.SetLootConfig(new() { Chests = new() { LeagueChestMultiplier = 3 } });
+            state.SetTargeted(config);
+            Check(Open(map, chest).Count == 2 && Open(map, BlightDrops.Folder + "BlightGemsHighLevel").Count == 3
+                && Open(map, hard).Count == 3 && Open(uber, ravaged).Count == 3
+                && Open(map, chest + "Unknown").Count == 3, "P6.6b replacement, inheritance and dedicated chest IDs");
+            Check(BlightDrops.MapLevel(map) == 83 && BlightDrops.MapLevel(uber) == 86
+                && BlightDrops.MapLevel(normal) == 0 && BlightDrops.MapLevel(unknown) == 0,
+                "P6.6b map opening, kept area stats, level override and unknown context");
+            Check(BlightDrops.MapLevel(Stale(2, layout.Id)) == 0 && BlightDrops.MapLevel(Stale(1, "MapWorldsBeach")) == 0
+                && BlightDrops.MapLevel(missingLevel) == 0, "P6.6b stale run, colliding hash and unknown area level are refused");
+            config = config with { RottingEnabled = true, RottingChancePct = 100 };
+            state.SetTargeted(config);
+            Check(Open(map, chest, 0).Count == 0 && Open(normal, chest).Count == 2 && Open(unknown, chest).Count == 2
+                && Open(map, chest + "Unknown").Count == 3, "P6.6b no empty, ordinary map or unknown chest reward");
+            var result = Open(map, chest, 4);
+            var reward = result.Single(d => d.Item.Rarity == ItemRarity.Unique);
+            Check(result.Count == 9 && pool.Uniques.DefinitionOf(reward.Item)?.Name == BlightDrops.Reward
+                && reward.Item.ItemLevel == 83 && ItemDropPipeline.Reserved(reward.Item),
+                "P6.6b one Rotting Legion after scaling the entire reward batch");
+            GameEvents.RunChestDrops(map, "chest", chest, result);
+            Check(result.Count == 9 && Open(uber, ravaged).Single(d => d.Item.Rarity == ItemRarity.Unique).Item.ItemLevel == 86
+                && Open(map, hard).Count == 4, "P6.6b once per batch including HardMode and Ravaged");
+            var existing = new List<ItemDrops.Drop> { Orb(), reward with { Item = reward.Item with { } } };
+            GameEvents.RunChestDrops(map, "chest", chest, existing);
+            Check(existing.Count == 3 && ItemDropPipeline.Reserved(existing.Single(d => d.Item.Rarity == ItemRarity.Unique).Item),
+                "P6.6b prior reward protected from multiplier copies and additional roll");
+            rules.Change(new() { AnywhereEnabled = true, Chance = 100 }, () => { });
+            var next = Open(map, chest).Single(d => d.Item.Rarity == ItemRarity.Unique);
+            Check(pool.Uniques.DefinitionOf(next.Item)?.Name == BlightDrops.Reward && ItemDropPipeline.Reserved(next.Item)
+                && ReferenceEquals(next, anywhere.Process(pool, next, OriginalDrop.Chest, DropContext.Container(), 83, new Random(11)))
+                && ReferenceEquals(next.Item, GameEvents.PrepareGroundItem(map, next.Item)), "P6.6b 19 cannot replace 27");
+            state.SetTargeted(config with { BlightMultipliers = new() { [key] = 0 } });
+            var protectedDrop = Orb();
+            ItemDropPipeline.Protect(protectedDrop.Item);
+            var zero = new List<ItemDrops.Drop> { protectedDrop, Orb() };
+            GameEvents.RunChestDrops(map, "chest", chest, zero);
+            Check(zero.Count == 1 && zero[0] == protectedDrop, "P6.6b zero multiplier skips bonus even with protected loot");
+            state.SetTargeted(config);
+            state.SetLootUniqueWeight(UniqueCatalogBridge.MakeKey(BlightDrops.Reward, reward.Type.Id), new() { ContainerFactor = 0 });
+            Check(Open(map, chest).Count == 2, "P6.6b explicit container ban vetoes Rotting Legion");
+            Console.WriteLine($"[OK] P6.6b {BlightDrops.Suffixes.Count}/{rows} Blight IDs, map stats, scaling, Rotting Legion and Anywhere protection");
+        }
+        finally
+        {
+            rules.Change(prior, () => { });
+            state.SetTargeted(saved.EffectiveTargeted);
+            state.SetLootConfig(saved.Loot);
+        }
     }
 
     static void CheckSymbioticPairs()

@@ -406,8 +406,7 @@ window.bsAdmin = (() => {
     }
     const currentView = studioNav.currentView();
     const sources = currentView === 'challenges' ? playerChanges() : studioNav.snapshots();
-    const automation = globalThis.bsItemRules?.draft(currentView) || globalThis.bsAutomation?.draft(currentView);
-    if (automation) sources.push(automation.snapshot());
+    for (const extra of studioNav.extraDrafts(currentView)) sources.push(extra.snapshot());
     for (const { domain, before, after } of sources) {
       walk(sources.length === 1 ? '' : domain, [], before, after);
     }

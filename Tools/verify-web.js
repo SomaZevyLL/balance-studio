@@ -649,6 +649,13 @@ check(lootJs.includes('loot-slider') && !lootJs.includes('QUICK_MULTS') && !loot
 check(lootJs.includes('loot-live-col') && lootJs.includes('loot-group-ico') && lootJs.includes('loot-catalog-table') && lootJs.includes('width="${size}" height="${size}"') && lootJs.includes('loot-ico-frame'), 'tab-loot.js must render compact live summary, group icons, and dense catalog table');
 check(!/btn\s+sm\s+primary|btn\s+primary/.test(lootJs.slice(lootJs.indexOf('function renderLootCatalogList'), lootJs.indexOf('async function saveLootItemWeight'))), 'tab-loot.js catalog rows must not use .btn.primary');
 const excJs = scripts.get('js/tab-exciting.js');
+const targeted = scripts.get('js/targeted-drops.js');
+check(targeted && !/\b(?:innerHTML|outerHTML|insertAdjacentHTML|fetch)\b|#[a-f0-9]{3,8}\b/i.test(targeted)
+  && targeted.includes('bsSprites.frame(') && targeted.includes('X-BS-Targeted-Drops')
+  && !read('portal.html').includes('targeted-drops.js') && !portal.includes('/api/admin/targeted-drops'),
+  'P6.6b targeted rewards are private and use shared art, DOM and HTTP helpers');
+for (const id of ['bsDropBosses', 'bsDropBlight', 'bsDropShipping'])
+  check((ids.has(id) || dynamic.has(id)) && !read('portal.html').includes(id), 'P6.6b admin-only editor ' + id);
 const excDrops = scripts.get('js/exciting-drops.js');
 check(excDrops && !/\b(?:innerHTML|outerHTML|insertAdjacentHTML|fetch)\b|#[a-f0-9]{3,8}\b/i.test(excDrops)
   && excDrops.includes('bsSprites.frame(') && excJs.includes('...excDropRules.collect()') && excJs.includes('excDropRules.fill(cfg)')

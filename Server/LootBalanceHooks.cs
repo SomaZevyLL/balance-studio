@@ -946,7 +946,9 @@ public sealed partial class LootBalanceHooks : IDisposable
         }
     }
 
-    void OnChestDrops(Player player, string kind, string id, List<ItemDrops.Drop> drops)
+    readonly System.Runtime.CompilerServices.ConditionalWeakTable<List<ItemDrops.Drop>, object> _blightBatches = new();
+
+    internal void OnChestDrops(Player player, string kind, string id, List<ItemDrops.Drop> drops)
     {
         if (drops.Count == 0) return;
         var snapshot = _state.Current;
@@ -955,6 +957,12 @@ public sealed partial class LootBalanceHooks : IDisposable
         double acts = campaign.Enabled && campaign.ActsLootQuantityMultiplier != 1 && CampaignProgressionEngine.IsCampaignArea(player)
             ? campaign.ActsLootQuantityMultiplier : 1;
         double chest = ChestMultiplier(cfg.Chests, kind, id);
+        var targeted = snapshot.EffectiveTargeted;
+        bool blight = BlightDrops.Resolve(targeted, kind, id, ref chest);
+        // The core dispatches one finished list after lucky, Giga and repeat rolls.
+        if (blight && !_blightBatches.TryAdd(drops, targeted)) return;
+        bool rotting = blight && targeted.RottingActive && chest > 0 && acts > 0
+            && !TargetedDropsConfig.External && !BlightDrops.ProtectExisting(player, drops);
         var rng = Game.AreaRng(player);
         ExcitingCatalogs? catalogs = null;
         if (chest != 1 || acts != 1)
@@ -990,6 +998,8 @@ public sealed partial class LootBalanceHooks : IDisposable
                 weights: BuildItemWeightsOnly(cfg), rng: rng,
                 applyCurrency: true, applyCardsAndScarabs: true);
         }
+        if (rotting)
+            BlightDrops.Roll(this, cfg, player, drops, ctx, targeted.RottingChancePct, rng);
         // Apply flask category zero (covers Chemist's Strongboxes) and flask sub-pool keep rates to chests/containers too.
         if (cfg.Categories.Flasks <= 0 || cfg.Categories.HasFlaskSubFilter)
             FilterFlaskSubPools(drops, cfg.Categories, rng);

@@ -1582,6 +1582,32 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             if (a.Merge) AddAdmin("campaign", "qol", "", "bsAutoGround",
                 L("Слияние на земле", "Ground merging"), $"/bs_loot merge · {a.Radius} / {a.Batch}", "new");
         }
+        if (adminItems != null && s.EffectiveTargeted is { ActiveCount: > 0 } drops)
+        {
+            if (drops.BlightActive)
+                foreach (var chest in BlightDrops.Catalog)
+                    if (drops.BlightMultipliers.TryGetValue(chest.Suffix, out double multiplier))
+                        AddAdmin("loot", "loot", "monsters", "bsDropBlight",
+                            L("Скверна · ", "Blight · ") + L(chest.Ru, chest.En), $"×{multiplier:G}", "new");
+            if (drops.RottingActive)
+                AddAdmin("loot", "loot", "monsters", "bsDropBlight", "Rotting Legion", $"{drops.RottingChancePct:G}%", "new");
+            if (drops.BossesActive)
+                foreach (var boss in LegacyBossDrops.Rows)
+                    if (drops.BossChances.TryGetValue(boss.Key, out double pct))
+                        AddAdmin("loot", "loot", "bosses", "bsDropBosses", boss.Unique,
+                            $"{boss.VarietyId.Split('/')[^1]} · {pct:G}%", "new");
+            if (drops.ShippingActive)
+            {
+                void Shipping(string name, double rate)
+                {
+                    if (rate > 0) AddAdmin("leagues", "leagues", "settlers/calculations", "bsDropShipping",
+                        L("Поставки · ", "Shipping · ") + name, $"{rate:G}%", "new");
+                }
+                Shipping(ShippingDrops.Alliance, drops.AllianceChancePct);
+                Shipping(ShippingDrops.Tale, drops.TaleChancePct);
+                Shipping(ShippingDrops.Masterwork, drops.MasterworkChancePct);
+            }
+        }
         if (adminItems != null && s.EffectiveItemRules is { ActiveCount: > 0 } rules)
         {
             if (rules.Affixes) AddAdmin("crafting", "crafting", "pools", "bsClassAffixes", L("Лимиты аффиксов", "Affix limits"),

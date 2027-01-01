@@ -32,7 +32,7 @@ public sealed record ConfigRevisionRecord
 /// </summary>
 public sealed class RevisionHistoryService
 {
-    const int CurrentSchema = 4;
+    const int CurrentSchema = 5;
     public const int MaxRevisions = 20;
     public static readonly string DefaultHistoryDir = Path.Combine("data", "mods", "balance-studio-history");
 
@@ -61,6 +61,7 @@ public sealed class RevisionHistoryService
         ("deathrecap", BalanceStudioState.DeathRecapConfigFilePath),
         ("automation", BalanceStudioState.AutomationFilePath),
         ("itemRules", BalanceStudioState.ItemRulesFilePath),
+        ("targetedDrops", BalanceStudioState.TargetedFilePath),
         ("faustus", BalanceStudioState.CurrencyExchangeFilePath),
         ("laborb", BalanceStudioState.LabEnchantOrbFilePath),
         ("cadiro", BalanceStudioState.CadiroFatedFilePath),
@@ -287,6 +288,7 @@ public sealed class RevisionHistoryService
         if (snap.EffectiveDeathRecap.Enabled) total++;
         total += snap.EffectiveAutomation.ActiveCount;
         total += snap.EffectiveItemRules.ActiveCount;
+        total += snap.EffectiveTargeted.ActiveCount;
         if (snap.EffectiveCurrencyExchange.Enabled) total++;
         if (snap.EffectiveLabEnchantOrb.Enabled) total++;
         if (snap.EffectiveCadiroFated.CadiroEnabled)
@@ -462,6 +464,7 @@ public sealed class RevisionHistoryService
             || !ManagedFiles.Any(f => record.Files.ContainsKey(f.Key))
             || (record.SchemaVersion >= 2 && ManagedFiles.Any(f =>
                 (f.Key != "automation" || record.SchemaVersion >= 3) && (f.Key != "itemRules" || record.SchemaVersion >= 4)
+                && (f.Key != "targetedDrops" || record.SchemaVersion >= 5)
                 && !record.Files.ContainsKey(f.Key))))
             throw new InvalidDataException("Invalid or incomplete revision.");
     }
@@ -518,6 +521,9 @@ public sealed class RevisionHistoryService
             try { CommitFiles(changes, _log, _access); }
             finally { _state.ReloadAllFromDiskLocked(); }
         }
+        if (changes.TryGetValue(BalanceStudioState.TargetedFilePath, out var drops) && drops != null)
+            changes[BalanceStudioState.TargetedFilePath] = JsonSerializer.Serialize(
+                TargetedDropsConfig.Normalize(JsonSerializer.Deserialize<TargetedDropsConfig>(drops, JsonOptions)), JsonOptions);
         if (changes.TryGetValue(BalanceStudioState.ItemRulesFilePath, out var rules))
         {
             var next = ItemRulesConfig.Normalize(rules == null ? null : JsonSerializer.Deserialize<ItemRulesConfig>(rules, JsonOptions));

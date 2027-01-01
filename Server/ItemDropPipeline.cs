@@ -22,7 +22,7 @@ internal sealed class ItemDropPipeline
 
     readonly ConditionalWeakTable<Item, Receipt> _receipts = new();
     static readonly ConditionalWeakTable<Item, object> FixedRewards = new();
-    static readonly object Fixed = new(), Progress = new();
+    static readonly object Fixed = new(), Progress = new(), Targeted = new();
     sealed record GoldLimit(int Units);
     static readonly ConditionalWeakTable<Item, GoldLimit> GoldLimits = new();
     public static void LimitGold(Item item, int units) => GoldLimits.AddOrUpdate(item, new(units));
@@ -71,6 +71,8 @@ internal sealed class ItemDropPipeline
     }
 
     public static void Protect(Item item) => FixedRewards.AddOrUpdate(item, Fixed);
+    // Keep the original reward through Anywhere and record replacements. This is not a pity guarantee.
+    public static void ProtectTargeted(Item item) => FixedRewards.TryAdd(item, Targeted);
     public static void ProtectProgress(Item item) => FixedRewards.TryAdd(item, Progress);
     internal static bool Reserved(Item item) => FixedRewards.TryGetValue(item, out _);
     public static bool Guaranteed(Item item) => FixedRewards.TryGetValue(item, out var tag) && ReferenceEquals(tag, Fixed);

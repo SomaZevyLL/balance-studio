@@ -641,6 +641,7 @@ function checkPrivateRecapCard() {
 async function checkDropPanel({ js, until, shot, label, lang, width }, selector, name) {
   const q = JSON.stringify;
   const host = 'document.querySelector(' + q(selector) + ')';
+  await js("document.querySelectorAll('.bs-toast-close').forEach(close => close.click())");
   for (const rail of ['full', 'compact']) {
     await js("if(document.documentElement.dataset.rail !== " + q(rail) + ") $('adNavToggle').click()");
     for (const theme of ['obsidian', 'slate', 'parchment', 'default', 'atlas', 'faridun', 'vaal', 'newyear-2027']) {
@@ -664,9 +665,26 @@ async function checkDropPanel({ js, until, shot, label, lang, width }, selector,
     }
   }
   await js("$('adNavToggle').click();bsTheme.setTheme('default',false)");
+  // A long nested list has lazy images outside Chrome's preload distance.
+  // Exercise its scroll range, then verify every requested sprite, including offscreen rows.
+  const spriteCount = await js(`(async () => {
+    const panel = ${host}, list = panel.querySelector('.td-list');
+    const images = [...panel.querySelectorAll('.bs-sprite img')];
+    for (const image of images) image.loading = 'eager';
+    if (list) {
+      const last = list.querySelector('.td-row:last-of-type');
+      list.scrollTop = list.scrollHeight;
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const bottom = last.getBoundingClientRect().bottom;
+      if (bottom > list.getBoundingClientRect().bottom + 1) throw Error('Last row clipped');
+      list.scrollTop = 0;
+    }
+    return images.length;
+  })()`);
   assert(await until(`(() => {const images = [...${host}.querySelectorAll('.bs-sprite img')];
-    return images.length > 0 && images.every(i => i.complete && i.naturalWidth > 0);})()`, 12000),
-    label + ' ' + name + ' loaded sprites');
+    return images.length > 0 && images.length===${spriteCount} && images.every(i => i.complete && i.naturalWidth > 0);})()`, 12000),
+    label + ' ' + name + ' loaded sprites ' + await js(`[...${host}.querySelectorAll('.bs-sprite img')]
+      .filter(i=>!i.complete || !i.naturalWidth).slice(0,4).map(i=>i.src).join(', ')`));
 }
 
 async function checkExcitingDrops(ctx) {
@@ -713,6 +731,95 @@ async function checkExcitingDrops(ctx) {
   await js('loadExciting()');
   assert.deepEqual(await js('excDropRules.collect()'), initial, label + ' P6.6a restored');
   console.log('[P6.6a] ' + label + ' Exciting drops, 8 themes × full/compact, save/reload/reset');
+}
+
+async function checkTargetedDrops(ctx) {
+  const {js, until, label} = ctx;
+  const visit = async (route, id) => {
+    await js('location.hash=' + JSON.stringify('#' + route));
+    const host = "$('" + id + "')";
+    assert(await until(host + "?.getClientRects().length && " + host + ".querySelector('[data-td-key]:enabled')", 15000),
+      label + ' ' + route + ' load ' + await js(host + '?.innerText.slice(0,120)'));
+  };
+  const edit = (selector, value) => js(`(() => {
+    const el = document.querySelector(${JSON.stringify(selector)});
+    el.value = ${JSON.stringify(value)};
+    el.dispatchEvent(new Event('input', {bubbles:true}));
+  })()`);
+  const save = async key => {
+    const target = 'document.querySelector("[data-td-save=' + key + ']")';
+    assert(await js('!' + target + '.disabled'), label + ' ' + key + ' dirty');
+    await js(target + '.click()');
+    assert(await until(target + '.disabled && !document.querySelector("[data-td-reload=' + key + ']").disabled', 15000),
+      label + ' ' + key + ' save ' + await js(target + '.parentElement.innerText'));
+  };
+  const config = () => js("apiRequest('/api/admin/targeted-drops').then(r => r.data.config)");
+  const toggle = name => js("document.querySelector('[data-td-key=" + name + "Enabled]').click()");
+  const chests = '#bsDropBlight .td-list input', boss = '#bsDropBosses .td-list input';
+  await visit('loot/monsters', 'bsDropBlight');
+  const base = await config();
+  assert(!base.blightEnabled && !base.rottingEnabled && !base.bossesEnabled && !base.shippingEnabled &&
+    !Object.keys(base.blightMultipliers).length && !Object.keys(base.bossChances).length &&
+    [base.rottingChancePct, base.allianceChancePct, base.taleChancePct, base.masterworkChancePct].every(v => v === 0),
+    label + ' P6.6b neutral');
+  assert(await js("document.querySelectorAll('#bsDropBlight .td-list input:placeholder-shown').length===52"),
+    label + ' 52 inherited chest types');
+  await edit('#bsDropBlight input[type=search]', 'no-such-chest-106');
+  assert(await js("!$('bsDropBlight').querySelector('.td-list .ir-hint').hidden"), label + ' empty chest search');
+  await edit('#bsDropBlight input[type=search]', '');
+  await toggle('blight');
+  await toggle('rotting');
+  await edit(chests, '20.001');
+  assert(await js("document.querySelector('#bsDropBlight .td-list input').matches(':invalid')"), label + ' chest cap');
+  await edit(chests, '0');
+  await edit('[data-td-key=rottingChancePct]', '0.42');
+  await checkDropPanel(ctx, '#bsDropBlight', 'blight');
+  await visit('loot/bosses', 'bsDropBosses');
+  assert(await js("document.querySelectorAll('#bsDropBosses .td-row').length===53 && !!$('bsDropBosses').querySelector('.td-row:not(:has(input))')"),
+    label + ' boss catalogue and unsupported pairs');
+  await toggle('bosses');
+  await edit(boss, '0.0605');
+  await edit('#bsDropBosses input[type=search]', 'FaridunWildBoss');
+  assert(await js("document.querySelectorAll('#bsDropBosses .td-row:not([hidden]) input').length===2"),
+    label + ' Faridun pairs');
+  await edit('#bsDropBosses input[type=search]', '');
+  await checkDropPanel(ctx, '#bsDropBosses', 'bosses');
+  await save('bosses');
+  const first = await config();
+  assert(first.bossesEnabled && Object.values(first.bossChances)[0] === 0.0605 && !first.blightEnabled,
+    label + ' isolated boss edit');
+  await edit(boss, '0');
+  await toggle('bosses');
+  await save('bosses');
+  await visit('loot/monsters', 'bsDropBlight');
+  assert(await js("document.querySelector('#bsDropBlight .td-list input').value==='0' && studioNav.dirty('loot')"),
+    label + ' preserve zero and draft across siblings');
+  await save('blight');
+  const second = await config();
+  assert(second.rottingChancePct === 0.42 && Object.values(second.blightMultipliers)[0] === 0,
+    label + ' explicit zero replaces shared multiplier');
+  await edit(chests, '');
+  await edit('[data-td-key=rottingChancePct]', '0');
+  await toggle('blight');
+  await toggle('rotting');
+  await save('blight');
+  await visit('leagues/settlers/calculations', 'bsDropShipping');
+  assert(await until("$('v1418QuotaDetails')?.getClientRects().length && !$('v1418Retry')", 15000),
+    label + ' existing Settlers quota loaded alongside shipping after leaving Loot');
+  await toggle('shipping');
+  await edit('[data-td-key=allianceChancePct]', '0.315');
+  await edit('[data-td-key=taleChancePct]', '0.0109');
+  await edit('[data-td-key=masterworkChancePct]', '0.315');
+  await checkDropPanel(ctx, '#bsDropShipping', 'shipping');
+  await save('shipping');
+  const third = await config();
+  assert(third.shippingEnabled && third.taleChancePct === 0.0109 && third.allianceChancePct === 0.315 &&
+    third.masterworkChancePct === 0.315, label + ' shipping percentages');
+  await toggle('shipping');
+  for (const key of ['alliance', 'tale', 'masterwork']) await edit('[data-td-key=' + key + 'ChancePct]', '0');
+  await save('shipping');
+  assert.deepEqual(await config(), base, label + ' targeted rollback');
+  console.log('[P6.6b] ' + label + ' Blight, Legacy, Shipping, 8 themes × full/compact, drafts, section writes and restore');
 }
 
 async function checkItemRules({ js, until, shot, label, lang, width }) {
@@ -1103,6 +1210,8 @@ async function main() {
         await checkAnalysisViews({ js, until, shot, label, lang, width });
         current = label + ' P6.6a';
         await checkExcitingDrops({ js, until, shot, label, lang, width });
+        current = label + ' P6.6b';
+        await checkTargetedDrops({ js, until, shot, label, lang, width });
         current = label + ' P6.5';
         await checkItemRules({ js, until, shot, label, lang, width });
       }

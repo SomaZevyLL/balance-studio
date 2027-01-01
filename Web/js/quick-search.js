@@ -48,6 +48,9 @@ const quickSearch = (() => {
     ["loot/loot/lSubMonsters", "#lootAffixCard", "Награды за опасные моды", "Dangerous modifier rewards", "Количество, редкость и золото за сложные свойства", "Adjust quantity, rarity and gold for dangerous mods", "iiq iir"],
     ["access//v1445Btn", "#v1445Title", "Инспектор тайника", "Stash inspector", "Проверить тайник и права гильдии", "Inspect saved stash and guild permissions", "тайник сундук инспектор ячейки stash inspect slots гильдия права guild permissions"],
     ["loot/loot/lSubMonsters", "#lootChestsCard", "Дроп сундуков", "Chest loot", "Обычные сундуки, Strongboxes, Smuggler's Cache (Heist) и сундуки лиг", "Regular chests, Strongboxes, Smuggler's Cache (Heist) and league chests", "ларцы strongbox smuggler cache heist blight expedition delve legion labyrinth тайник контрабандиста"],
+    ["loot/loot/lSubMonsters", "#bsDropBlight", "Сундуки Скверны", "Blight chests", "Множители по типам и шанс Rotting Legion", "Per-type multipliers and Rotting Legion chance", "blight скверна"],
+    ["loot/loot/lSubBosses", "#bsDropBosses", "Раритетные награды боссов", "Legacy Boss Drops", "Дополнительные шансы на уникальные предметы", "Extra chances for boss uniques", "legacydrops faridun atziri"],
+    ["leagues//lgSubBtnLeagues", "#bsDropShipping", "Награды за поставки", "Settlers Shipping", "Уникальные предметы за поставки в порты", "Unique rewards for port shipments", "поселенцы honoured alliance warrior's tale serle"],
     ["loot/exciting/eSubWellRolled", "#eTwEnabled", "Окно тиров аффиксов", "Affix tier window", "Ограничить тиры модов для дропа, крафта и гамбы", "Limit mod tiers for drops, crafting and gambling", "t1 t2 t3 т1 т2 т3"],
     ["loot/exciting/eSubWellRolled", "#eWrEnabled", "Удачные броски", "Well-rolled items", "Перебрасывать слабые свойства", "Reroll weak modifiers", "реролл"],
     ["loot/exciting/eSubSpecial", "#excSpecialGrid", "Особые предметы", "Special items", "Настроить особые варианты дропа", "Configure special drops", "special"],
@@ -563,6 +566,8 @@ const quickSearch = (() => {
       } else if (item.selector === '#v1417Title') {
         openLeagueCard('sanctum', 'formulas', '#v1417Title');
         handledLeagueCard = true;
+      } else if (item.selector === '#bsDropShipping') {
+        openLeagueCard('settlers', 'calculations', '#bsDropShipping');
       } else if (item.selector === '#v1418Title') {
         const rawQ = normalize($('jumpQuery')?.value || '');
         const lgMatch = [
