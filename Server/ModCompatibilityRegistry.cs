@@ -48,7 +48,8 @@ public sealed record StudioSubsystemState(
     bool DropSockets = false,
     AutomationConfig? Automation = null,
     ItemRulesConfig? ItemRules = null,
-    bool SkillCoinReroll = false)
+    bool SkillCoinReroll = false,
+    bool ExcitingExtras = false)
 {
     public static StudioSubsystemState FromSnapshot(BalanceSnapshot snap)
     {
@@ -67,6 +68,7 @@ public sealed record StudioSubsystemState(
         BossLootTables: snap.Loot.BossTables.Count > 0,
         LootWeights: !(snap.Loot with { BossTables = new(), FullStackDrops = new(), AntiClutter = new(), SmartIdentify = new() }).IsEmpty,
         Exciting: snap.Exciting.AnyActive,
+        ExcitingExtras: snap.Exciting.ExtraEdits > 0,
         WellRolled: snap.Exciting.WellRolled.IsActive,
         Cosmetics: snap.Cosmetics.Drops?.Enabled ?? false,
         Pets: snap.Cosmetics.Pets?.Enabled ?? false,
@@ -806,7 +808,8 @@ internal static class ModCompatibilityRegistry
             bool peerConflict = loaded && entry.PeerMods.Any(loadedSet.Contains);
             bool active = subsystemActive || peerConflict;
             bool coins = entry.ModId == "qolcheats" && subsystems.SkillCoinReroll;
-            string severity = coins ? Conflict : active ? entry.ActiveSeverity : entry.InactiveSeverity;
+            bool extras = entry.ModId == "excitingitems" && subsystems.ExcitingExtras;
+            string severity = coins || extras ? Conflict : active ? entry.ActiveSeverity : entry.InactiveSeverity;
             string[] activeSubs = entry.Subsystems.Where(subsystems.IsActive).ToArray();
             string[] activePeers = loaded ? entry.PeerMods.Where(loadedSet.Contains).ToArray() : [];
 
@@ -817,8 +820,10 @@ internal static class ModCompatibilityRegistry
                 Loaded: loaded,
                 SubsystemActive: subsystemActive,
                 PeerConflict: peerConflict,
-                MessageRu: coins ? "При загруженном qolcheats встроенный повторный ролл Skill Coins приостановлен. Выберите один обработчик монет." : active ? entry.ActiveRu : entry.InactiveRu,
-                MessageEn: coins ? "While qolcheats is loaded, Balance Studio suspends Skill Coin rerolls. Choose one coin handler." : active ? entry.ActiveEn : entry.InactiveEn,
+                MessageRu: extras ? "Пока загружен excitingitems, Balance Studio приостанавливает самоцветы Восхождения, усиленные камни, джекпот и парные предметы."
+                    : coins ? "При загруженном qolcheats встроенный повторный ролл Skill Coins приостановлен. Выберите один обработчик монет." : active ? entry.ActiveRu : entry.InactiveRu,
+                MessageEn: extras ? "While excitingitems is loaded, Balance Studio suspends Ascendant Jewels, Empowered Gems, Jackpot and Symbiotic Pairs."
+                    : coins ? "While qolcheats is loaded, Balance Studio suspends Skill Coin rerolls. Choose one coin handler." : active ? entry.ActiveEn : entry.InactiveEn,
                 Subsystems: activeSubs.Length > 0 ? activeSubs : entry.Subsystems,
                 PeerMods: activePeers.Length > 0 ? activePeers : entry.PeerMods));
         }

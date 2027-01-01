@@ -613,7 +613,7 @@ public sealed partial class WebEditorServer
             + lootUniqueWeightsOut.Count;
 
         // 6. Exciting & Well-Rolled
-        var exc = snap.Exciting;
+        var exc = snap.Exciting.WithoutExtras();
         var excScenarios = exc.AnyActive ? BuildExcitingScenarios(exc) : [];
         int excChangeCount =
             (exc.WellRolled.IsActive ? 1 : 0)

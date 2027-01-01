@@ -730,7 +730,24 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             AddAdmin("campaign", "qol", "", "SmartIdentify", $"{siEntity} · {lbl}", after, "new");
         }
         Group("exciting", L("Необычный и умный лут", "Exciting and Smart Loot"), "✧");
-        Compare(new ExcitingBalanceConfig(), s.Exciting.PerfectRolls.IsActive ? s.Exciting : s.Exciting with { PerfectRolls = new() });
+        var visibleExciting = s.Exciting.WithoutExtras();
+        Compare(new ExcitingBalanceConfig(), visibleExciting.PerfectRolls.IsActive ? visibleExciting : visibleExciting with { PerfectRolls = new() });
+        if (adminItems != null && s.Exciting.ExtraEdits > 0)
+        {
+            void Extra(string key, string title, string detail) =>
+                AddAdmin("loot", "exciting", "exciting", key + ".Enabled", title, detail, "new");
+            if (s.Exciting.AscendantJewels is { IsActive: true } aj)
+                Extra("AscendantJewels", L("Самоцветы Восхождения", "Ascendant Jewels"),
+                    $"{aj.ChancePct:G}% · " + L("Максимум узлов", "Node cap") + $" {aj.MaxNodes}");
+            if (s.Exciting.EmpoweredGems is { IsActive: true } eg)
+                Extra("EmpoweredGems", L("Усиленные камни умений", "Empowered Gems"),
+                    $"{eg.ChancePct:G}% · " + L("Уровень", "Level") + $" +{eg.MaxOverLevel} · " + L("Качество", "Quality") + $" ≤ {eg.MaxQuality}%");
+            if (s.Exciting.Jackpot is { IsActive: true } jp)
+                Extra("Jackpot", L("Джекпот", "Jackpot"), $"4 → {jp.FourPct:G}% · 3 → {jp.ThreePct:G}% · 2 → {jp.TwoPct:G}%");
+            if (s.Exciting.Symbiotic is { IsActive: true } pair)
+                Extra("Symbiotic", L("Парные редкие предметы", "Symbiotic Rare Pairs"),
+                    L("Босс", "Boss") + $" {pair.BossChancePct:G}% · " + L("Ларец", "Strongbox") + $" {pair.StrongboxChancePct:G}%");
+        }
         Group("gamba", L("Азартные игры", "Gambling"), "⚄");
         var gambaForDiff = s.Gamba.Valdo.Enabled ? s.Gamba : s.Gamba with { Valdo = new ValdoGambaConfig() };
         Compare(new GambaBalanceConfig(), gambaForDiff);

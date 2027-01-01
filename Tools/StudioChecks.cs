@@ -15238,6 +15238,7 @@ internal static class StudioChecks
             await P63LootAnalysisHttp(http, qPort, qolState, qolServer);
             await P64AutomationHttp(http, qPort, qolState, qolServer);
             await P65RulesHttp(http, qPort, qolState, qolServer);
+            await P66ExcitingHttp(http, qPort, qolState, qolServer);
             await P62cLootBatch(http, qPort, qolState, qolLootCatalog, qolServer);
             foreach (string section in new[] { "fullstack", "anticlutter", "smartid" })
                 foreach (string action in new[] { "save", "reset" })
@@ -21639,6 +21640,157 @@ internal static class StudioChecks
         }
     }
 
+    static void CheckExcitingProperties(Player player)
+    {
+        var catalogs = ExcitingCatalogs.For(player);
+        var items = catalogs.Items;
+        var engine = new ExcitingEngine();
+        (Item Item, List<string> Effects, bool IsExciting) Run(Item input, ExcitingBalanceConfig config, int seed = 23) =>
+            engine.ProcessItem(catalogs, input, config, 1, new Random(seed), null);
+        var jewelType = items.ById("Metadata/Items/Jewels/JewelInt")!;
+        var jewel = ItemCatalog.Create(jewelType) with { ItemLevel = 86, Rarity = ItemRarity.Rare, Identified = true };
+        var jewels = new ExcitingBalanceConfig { AscendantJewels = new() { Enabled = true, ChancePct = 100, MaxNodes = 3 } };
+        var ids = ExcitingEngine.AscendantNodes(Game.PassivesFor(player));
+        var grants = ExcitingEngine.GrantedPassives(items.Mods).ToArray();
+        Check(ids.Length >= 5 && grants.Select(m => m.Id).SequenceEqual(ItemAnoints.GrantedPassiveModIds)
+            && grants.All(m => StatBounds.IsProtectedStat(m, 0)), "P6.6a five stock GrantedPassive identities");
+        var eligible = ClientTables.Table("PassiveSkills").Where(r => r.IntOrNull("AscendancyKey") is int key
+            && key >= 0 && key < ClientTables.Table("Ascendancy").Count && r.Bool("IsNotable")
+            && !r.Bool("IsMultipleChoice") && !r.Bool("IsMultipleChoiceOption") && !r.Bool("IsAscendancyStartingNode"))
+            .Select(r => r.Int("PassiveSkillGraphId")).ToHashSet();
+        Check(ids.All(id => eligible.Contains(id)) && ids.Distinct().Count() == ids.Length,
+            "P6.6a only unambiguous non-choice ascendancy notables");
+        var allSlots = jewel with { Mods = grants.Select((m, i) => new ItemMod(ModSection.Implicit, m.Hash, [ids[i]])).ToList() };
+        Check(ItemAnoints.Read(allSlots, items.Mods).SequenceEqual(ids.Take(5)) && ReferenceEquals(allSlots, Run(allSlots, jewels).Item),
+            "P6.6a existing grants kept without a duplicate");
+        var ascendant = Enumerable.Range(1, 32).Select(i => Run(jewel, jewels, i).Item)
+            .First(candidate => ItemAnoints.Read(candidate, items.Mods).Count == 3);
+        var selected = ItemAnoints.Read(ascendant, items.Mods);
+        Check(selected.Distinct().Count() == 3 && selected.All(ids.Contains)
+            && ItemCapacity.Used(items, ascendant) == ItemCapacity.Used(items, jewel)
+            && ReferenceEquals(ascendant, Run(ascendant, jewels).Item), "P6.6a three distinct compatible implicits");
+        var unique = jewel with { Rarity = ItemRarity.Unique };
+        Check(ReferenceEquals(unique, Run(unique, jewels).Item), "P6.6a never extend a capped unique/radius jewel");
+        var prefixes = catalogs.Rolls.Pool(jewelType, 86).Where(x => x.Mod.GenerationType == ItemRolls.Prefix)
+            .DistinctBy(x => x.Mod.Families.FirstOrDefault()).Take(2).Select(x => x.Mod.Roll(ModSection.Explicit, new Random(7))).ToList();
+        var full = jewel with { Mods = prefixes };
+        Check(prefixes.Count == 2 && ItemCapacity.Fits(items, catalogs.Rolls, full), "P6.6a stock rare jewel capacity");
+        int stockCap = ItemCapacity.Of(catalogs.Rolls, full).Prefix;
+        using (var overlay = new ClassAffixOverlay("bs65-events", [new(jewelType.Class, 1 - stockCap, 0)]))
+        {
+            using var scope = new GameEvents.ItemLeagueScope(player);
+            var issued = full with { };
+            int cap = ItemCapacity.Of(catalogs.Rolls, issued).Prefix;
+            Check(cap == 1 && !ItemCapacity.Fits(items, catalogs.Rolls, issued),
+                $"P6.6a overlay 20 reduced class cap {stockCap} → {cap}, used {ItemCapacity.Used(items, issued).Prefix}, active {overlay.Owned}, extra {GameEvents.ResolveItemExtraMods(issued)?.Count}");
+            Check(ReferenceEquals(issued, Run(issued, jewels).Item), "P6.6a over-cap jewels excluded");
+        }
+
+        var gemType = items.ById("Metadata/Items/Gems/SkillGemFireball")!;
+        var gem = ItemCatalog.Create(gemType);
+        var levels = new ExcitingBalanceConfig { EmpoweredGems = new() { Enabled = true, ChancePct = 100, MaxQuality = 20 } };
+        var quality = new ExcitingBalanceConfig { EmpoweredGems = new() { Enabled = true, ChancePct = 100, MaxOverLevel = 0 } };
+        var levelled = Run(gem, levels).Item;
+        var boosted = Run(levelled, quality).Item;
+        Check(levelled.GemExperience == -1 && items.GemLevel(levelled) == 21 && boosted.Quality is > 20 and <= 23
+            && items.GemLevel(gem with { GemExperience = -2 }) == 0 && ReferenceEquals(levelled, Run(levelled, levels).Item),
+            "P6.6a only -1 maps to cap + 1, Q21–23 separately, no level reroll");
+        var unsafeGem = gem with { GemExperience = -2 };
+        Check(ReferenceEquals(unsafeGem, Run(unsafeGem, levels).Item), "P6.6a unsupported negative XP is left alone");
+        var coin = ItemCatalog.Create(items.ById(MirageRestoredEngine.CoinKnowledgeBlueId)!);
+        var supports = Game.Supports ?? new GemSupports();
+        Item Reroll(Item input)
+        {
+            var result = MirageRestoredEngine.TryApplyWishCoin(items, catalogs.Uniques, catalogs.Rolls,
+                supports, coin, input, new(), new Random(7), repeatable: true, player: player);
+            return result.Result ?? throw new InvalidOperationException("Skill Coin 24: " + result.RefusalReason);
+        }
+        var first = Reroll(boosted with { Corrupted = true });
+        var second = Reroll(first);
+        Check(first.SupportGemIndex > 0 && second.SupportGemIndex > 0 && second.SupportGemIndex != first.SupportGemIndex
+            && second.GemExperience == -1 && second.Quality == boosted.Quality && second.Corrupted,
+            "P6.6a Skill Coins 24 preserve level, quality and previous corruption on reroll");
+
+        // Real save API in the isolated StudioChecks data directory. Include a socketed gem as well.
+        var bodyType = items.ById("Metadata/Items/Armours/BodyArmours/BodyStr1")!;
+        var body = ItemCatalog.Create(bodyType) with { Sockets = [new(SocketColour.Blue, boosted), new(SocketColour.Blue, gem)], Links = [1, 1] };
+        string hero = "GemQA" + Guid.NewGuid().ToString("N")[..8];
+        CharacterSaves.Write(hero, new CharacterSaves.Save(new()
+        {
+            [PlayerInventories.MainInventory] = [new(1, 0, 0, CharacterSaves.ToSaved(second, items.Mods)),
+                new(2, 1, 0, CharacterSaves.ToSaved(ascendant, items.Mods))],
+            [PlayerInventories.BodyArmour] = [new(3, 0, 0, CharacterSaves.ToSaved(body, items.Mods))]
+        }));
+        var persisted = CharacterSaves.Load(hero)!.Inventories;
+        Item Reload(byte row, int i = 0) => CharacterSaves.FromSaved(persisted[row][i].Item, items);
+        var reloaded = Reload(PlayerInventories.MainInventory);
+        Check(reloaded.Quality == boosted.Quality && reloaded.GemExperience == -1 && items.GemLevel(reloaded) == 21
+            && reloaded.SupportGemIndex == second.SupportGemIndex && reloaded.Corrupted
+            && ItemAnoints.Read(Reload(PlayerInventories.MainInventory, 1), items.Mods).SequenceEqual(selected),
+            "P6.6a CharacterSaves reload preserves level 21, quality >20, support, corruption and jewel graph IDs");
+        var wearer = new Player(new AreaLayout(1, "1_1_2", 50, 50, 1, 1, (_, _) => true, []), 3, 3)
+            { Instance = new(), LeagueModule = player.LeagueModule };
+        wearer.Character.Name = hero;
+        wearer.Character.WornCosmetics = [];
+        Program.DriveByServer(wearer, "empowered-xp", new ServerDriven(EarnsProgress: true));
+        wearer.Character.League = "Standard";
+        wearer.Character.Account = "QA" + hero;
+        wearer.Character.Id = Guid.NewGuid();
+        wearer.PlayerLife = 100;
+        wearer.Pools = wearer.Pools with { Level = 100, Strength = 300, Dexterity = 300, Intelligence = 300 };
+        try
+        {
+            using var attributes = GameEvents.RequirementAttribute.Add("bs65-events", (p, _, _) =>
+                ReferenceEquals(p, wearer) ? 300 : null);
+            PlayerInventories.Forget(hero);
+            Game.CommitGemExperience(wearer, 1000);
+            var sockets = Game.ItemsOf(wearer).Items(PlayerInventories.BodyArmour).Single().Item.Sockets;
+            var after = sockets[0].Gem!;
+            Check(sockets[1].Gem!.GemExperience > 0 && after.GemExperience == -1 && after.Quality == boosted.Quality && items.GemLevel(after) == 21,
+                "P6.6a actual gem XP award cannot reset an over-cap gem after reload");
+        }
+        finally { PlayerInventories.Forget(hero); }
+
+        var four = new JackpotConfig { Enabled = true, FourPct = 100, ThreePct = 100, TwoPct = 100 };
+        var three = four with { FourPct = 0 };
+        var two = three with { ThreePct = 0 };
+        var random = new BonusRandom(0.999999);
+        Check(ExcitingEngine.JackpotSize(four, 1, random) == 4 && random.Calls == 1
+            && ExcitingEngine.JackpotSize(three, 1, random) == 3 && ExcitingEngine.JackpotSize(two, 1, random) == 2
+            && ExcitingEngine.JackpotSize(four, 0, random) == 0
+            && ExcitingEngine.JackpotSize(two with { TwoPct = double.NaN }, 1, random) == 0 && random.Calls == 3,
+            "P6.6a jackpot 4 → 3 → 2 and exact zero, 100%, non-finite boundaries");
+        var life = items.Mods.ById("IncreasedLife5")!.Roll(ModSection.Explicit, new Random(77));
+        var rare = ItemCatalog.Create(bodyType, random: new Random(5)) with { ItemLevel = 86, Rarity = ItemRarity.Rare, Mods = [life] };
+        var jackpot = new ExcitingBalanceConfig
+        {
+            Jackpot = two,
+            Empowered = new() { Enabled = true, MinPct = 40, MaxPct = 40 },
+            SpecialMods = new() { Fractured = new() { Enabled = true, MinItemLevel = 1 } }
+        };
+        var a = Run(rare, jackpot);
+        var b = Run(rare, jackpot);
+        Check(a.IsExciting && a.Item.FracturedCount == 1 && a.Effects.Count == 3 && a.Effects[0] == "Jackpot ×2"
+            && a.Effects.SequenceEqual(b.Effects) && JsonSerializer.Serialize(a.Item.Mods) == JsonSerializer.Serialize(b.Item.Mods),
+            "P6.6a jackpot combines distinct enabled effects deterministically");
+        foreach (int size in new[] { 3, 4 })
+        {
+            var trial = Run(rare, jackpot with
+            {
+                Jackpot = size == 4 ? four : three,
+                SpecialMods = jackpot.SpecialMods with { Delve = new() { Enabled = true }, Veiled = new() { Enabled = size == 4 } }
+            });
+            Check(trial.Effects.Count == size + 1 && trial.Effects[0] == $"Jackpot ×{size}"
+                && trial.Effects.Distinct().Count() == trial.Effects.Count && trial.Item.FracturedCount == 1
+                && ItemCapacity.Fits(items, catalogs.Rolls, trial.Item), $"P6.6a real {size}-property jackpot within the class cap");
+        }
+        var sparse = Run(rare, jackpot with { Jackpot = four });
+        var incompatible = Run(rare with { Synthesised = true }, jackpot);
+        Check(!sparse.Effects.Concat(incompatible.Effects).Any(e => e.StartsWith("Jackpot", StringComparison.Ordinal))
+            && incompatible.Item.FracturedCount == 0, "P6.6a no promised jackpot on insufficient or incompatible candidates");
+        Console.WriteLine($"[OK] P6.6a {ids.Length} checked ascendancy nodes, 5 grants, L21 Q{boosted.Quality} save/reload + XP + Skill Coins, jackpot");
+    }
+
     static async Task P65Payments()
     {
         const string owner = "p65b-recipe-payments";
@@ -21972,6 +22124,7 @@ internal static class StudioChecks
             await P64FlasksAndGear(state, p, owner);
             await P65Standing(p, owner);
             P65DropEvents(state);
+            CheckSymbioticPairs();
             await P65Payments();
             Check(!PlayerVisualRules.SafeHub(p) && visuals.VisualClass(p, 4) == 0
                 && PlayerVisualRules.ParseModel("Templar") == 6 && PlayerVisualRules.ParseModel("Ведьма") == 1
@@ -39090,9 +39243,154 @@ internal static class StudioChecks
             var gamba = Fresh();
             state.DropPipeline.Get(gamba, OriginalDrop.Ground).Enter(DropStage.Exciting);
             Check(ReferenceEquals(GameEvents.PrepareGroundItem(p, gamba), gamba), "P6.5a Gamba/Voidborn takes priority");
+            CheckExcitingProperties(p);
+            P66ExcitingDrops(state, p, owner, Fresh(), monster);
         }
         finally { engine.Change(before, () => { }); }
         Console.WriteLine("[OK] P6.5a real drop/chest/ground dispatch and no allocations when off");
+    }
+
+    sealed class ExcitingRandom(int seed) : Random(seed)
+    {
+        internal int Calls;
+        public override double NextDouble() { Calls++; return base.NextDouble(); }
+    }
+
+    static void P66ExcitingDrops(BalanceStudioState state, Player p, string owner, Item unique, MonsterInfo monster)
+    {
+        var original = state.Current.Exciting;
+        using var hooks = new ExcitingHooks(state, _ => { });
+        hooks.Register(owner);
+        hooks.Register(owner);
+        var type = Game.ItemsFor(p).ById("Metadata/Items/Gems/SkillGemFireball")!;
+        Item Gem() => ItemCatalog.Create(type) with { ItemLevel = 86 };
+        var gem = Gem();
+        var active = new ExcitingBalanceConfig
+        {
+            Presentation = new() { AnnounceChat = false },
+            EmpoweredGems = new() { Enabled = true, ChancePct = 100, MaxOverLevel = 1, MaxQuality = 20 }
+        };
+        try
+        {
+            state.ResetAllExciting();
+            for (int i = 0; i < 64; ++i) hooks.OnGroundItemPreparing(p, gem);
+            long bytes = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 10000; ++i) hooks.OnGroundItemPreparing(p, gem);
+            Check(bytes == GC.GetAllocatedBytesForCurrentThread() && !state.DropPipeline.Done(gem, DropStage.Exciting),
+                "P6.6a disabled ground path is allocation-free");
+            state.SetExcitingConfig(active);
+            var list = new List<ItemDrops.Drop> { new(gem, type), new(unique, Game.ItemsFor(p).ByHash(unique.TypeHash)!) };
+            GameEvents.RunDrops(p, monster)!.ApplyTransforms(list, new Random(77));
+            var changed = list[0].Item;
+            Check(changed.GemExperience == -1 && !ReferenceEquals(unique, list[1].Item)
+                && state.DropPipeline.Done(list[1].Item, DropStage.Anywhere | DropStage.Exciting),
+                "P6.6a real drop order: Anywhere before Exciting on the replacement");
+            state.SetExcitingConfig(active with { EmpoweredGems = active.EmpoweredGems with { MaxOverLevel = 0, MaxQuality = 23 } });
+            list.Add(new(Gem(), type));
+            GameEvents.RunChestDrops(p, "strongbox", "qa", list);
+            Check(ReferenceEquals(list[0].Item, changed) && list[2].Item.Quality > 20
+                && ReferenceEquals(GameEvents.PrepareGroundItem(p, changed), changed)
+                && ReferenceEquals(GameEvents.PrepareGroundItem(p, gem), gem)
+                && ReferenceEquals(GameEvents.PrepareGroundItem(p, list[2].Item), list[2].Item),
+                "P6.6a one receipt on original, replacement, chest and ground");
+            var ground = GameEvents.PrepareGroundItem(p, Gem());
+            Check(ground.Quality > 20 && ReferenceEquals(ground, GameEvents.PrepareGroundItem(p, ground)),
+                "P6.6a ground-only fallback");
+            var armour = Game.ItemsFor(p).ById("Metadata/Items/Armours/BodyArmours/BodyStr1")!;
+            var stock = ItemCatalog.Create(armour, random: new Random(5)) with
+            {
+                Rarity = ItemRarity.Rare, ItemLevel = 86,
+                Mods = [Game.ItemsFor(p).Mods.ById("IncreasedLife5")!.Roll(ModSection.Explicit, new Random(77))]
+            };
+            state.SetExcitingConfig(new()
+            {
+                Presentation = new() { AnnounceChat = false },
+                Jackpot = new() { Enabled = true, TwoPct = 100 },
+                Empowered = new() { Enabled = true, MinPct = 25, MaxPct = 55 },
+                SpecialMods = new() { Fractured = new() { Enabled = true, MinItemLevel = 1 } }
+            });
+            string Seeded()
+            {
+                var batch = new List<ItemDrops.Drop> { new(stock with { }, armour) };
+                var seed = new ExcitingRandom(77);
+                GameEvents.RunDrops(p, monster)!.ApplyTransforms(batch, seed);
+                var item = batch.Single().Item;
+                Check(seed.Calls > 0 && item.FracturedCount == 1 && ReferenceEquals(item, GameEvents.PrepareGroundItem(p, item)),
+                    "P6.6a jackpot uses transform random and cannot repeat on landing");
+                return JsonSerializer.Serialize(item.Mods);
+            }
+            Check(Seeded() == Seeded(), "P6.6a jackpot is reproducible on monster dispatch");
+            state.SetExcitingConfig(active);
+            hooks.Dispose();
+            hooks.Dispose();
+            var next = Gem();
+            Check(ReferenceEquals(next, GameEvents.PrepareGroundItem(p, next)), "P6.6a no residual subscriptions");
+        }
+        finally { state.SetExcitingConfig(original); }
+        Console.WriteLine("[OK] P6.6a drop, chest, ground and single application after 19");
+    }
+
+    static async Task P66ExcitingHttp(HttpClient http, int port, BalanceStudioState state, WebEditorServer server)
+    {
+        string admin = $"http://127.0.0.2:{port}/api/exciting", guest = $"http://127.0.0.2:{port + 1}/api";
+        var history = server.Revisions;
+        var backup = history.CaptureFilesInMemory();
+        var web = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        foreach (string json in new[] { "null", "{}", """{"ascendantJewels":null,"jackpot":null,"empoweredGems":null,"symbiotic":null}""" })
+            Check(!BalanceStudioState.NormalizeExciting(JsonSerializer.Deserialize<ExcitingBalanceConfig>(json, web)).AnyActive,
+                "P6.6a old and nullable configs are neutral");
+        var disabled = BalanceStudioState.NormalizeExciting(new()
+        {
+            AscendantJewels = new() { ChancePct = 125, MaxNodes = 99 },
+            EmpoweredGems = new() { ChancePct = 12, MaxQuality = 55, MaxOverLevel = 5 },
+            Jackpot = new() { FourPct = double.NaN, ThreePct = double.PositiveInfinity, TwoPct = 0.02 },
+            Symbiotic = new() { BossChancePct = 1, StrongboxChancePct = -1 }
+        });
+        Check(!disabled.AnyActive && disabled.Jackpot.FourPct == 0 && disabled.Jackpot.ThreePct == 0
+            && disabled.AscendantJewels is { ChancePct: 100, MaxNodes: 3 }
+            && disabled.EmpoweredGems is { MaxQuality: 30, MaxOverLevel: 1 } && disabled.Symbiotic.StrongboxChancePct == 0,
+            "P6.6a bounds and neutral switches");
+        var active = disabled with
+        {
+            AscendantJewels = disabled.AscendantJewels with { Enabled = true },
+            EmpoweredGems = disabled.EmpoweredGems with { Enabled = true },
+            Jackpot = disabled.Jackpot with { Enabled = true },
+            Symbiotic = disabled.Symbiotic with { Enabled = true }
+        };
+        using var config = JsonDocument.Parse(await http.GetStringAsync(admin + "/config"));
+        Check(config.RootElement.GetProperty("ok").GetBoolean(), "P6.6a GET");
+        using var save = await http.PostAsync(admin + "/save", new StringContent(JsonSerializer.Serialize(active, web),
+            System.Text.Encoding.UTF8, "application/json"));
+        Check(save.IsSuccessStatusCode && state.Current.Exciting.ExtraEdits == 4
+            && new BalanceStudioState(_ => { }).Current.Exciting.ExtraEdits == 4, "P6.6a HTTP and disk round-trip");
+        var snapshot = state.Current;
+        Check(RevisionHistoryService.CountActiveEdits(snapshot) == RevisionHistoryService.CountActiveEdits(snapshot with { Exciting = disabled }) + 4,
+            "P6.6a count only active rules");
+        var conflict = ModCompatibilityRegistry.Evaluate(["excitingitems"], StudioSubsystemState.FromSnapshot(snapshot));
+        Check(conflict.ConflictCount == 1, "P6.6a donor conflict");
+        foreach (bool ru in new[] { false, true })
+        {
+            var notes = new PatchNotes(ru, "Test", 1, "");
+            string details = JsonSerializer.Serialize(notes.BuildAdminChanges(snapshot, new AccessConfig()));
+            Check(new[] { "Symbiotic", "AscendantJewels", "EmpoweredGems", "Jackpot" }.All(k => details.Contains(k + ".Enabled"))
+                && (ru || !System.Text.RegularExpressions.Regex.IsMatch(details, @"\\u04[\da-fA-F]{2}")), "P6.6a admin notes in both languages");
+        }
+        foreach (var url in new[] { "/portal/summary?fixture=actual", "/portal/patchnotes?fixture=actual&lang=en" })
+        {
+            string body = await http.GetStringAsync(guest + url);
+            Check(!new[] { "symbiotic", "ascendantJewels", "empoweredGems", "jackpot.enabled", "issuedFingerprint" }
+                .Any(k => body.Contains(k, StringComparison.OrdinalIgnoreCase)), "P6.6a guest projection " + url);
+        }
+        using var blocked = await http.GetAsync(guest + "/exciting/config");
+        using var denied = await http.PostAsync(guest + "/exciting/reset", new StringContent("{}"));
+        Check((int)blocked.StatusCode == 403 && (int)denied.StatusCode == 403, "P6.6a private read and write denied");
+        var files = history.CaptureFilesInMemory();
+        Check(!files.Keys.Any(k => k.Contains("symbiotic", StringComparison.OrdinalIgnoreCase)), "P6.6a registry outside revisions");
+        state.ResetAllExciting();
+        history.RestoreFilesToDisk(new() { SchemaVersion = 4, Files = files }, balanceOnly: true);
+        Check(state.Current.Exciting.ExtraEdits == 4, "P6.6a restore");
+        history.RestoreFilesToDisk(new() { SchemaVersion = 4, Files = backup }, balanceOnly: true);
+        Console.WriteLine("[OK] P6.6a private HTTP, notes, revision restore and guest isolation");
     }
 
     static async Task P65RulesHttp(HttpClient http, int port, BalanceStudioState state, WebEditorServer server)
@@ -39335,6 +39633,169 @@ internal static class StudioChecks
                 "P6.3 unknown zero denominator, source aggregation survives timeline eviction");
         }
         finally { svc.ApplyConfig(original); }
+    }
+
+    static void CheckSymbioticPairs()
+    {
+        const string owner = "bs66-pairs", league = "Standard";
+        const byte ring = PlayerInventories.Ring3;
+        var name = "Pairs" + Guid.NewGuid().ToString("N")[..8];
+        var account = "QA" + name;
+        var p = new Player(new AreaLayout(1, "2_10_1", 50, 50, 1, 1, (_, _) => true, []), 1, 1)
+        {
+            Instance = new(),
+            LeagueModule = new LeagueRuntime(new GameServer.Core.Accounts.League(league, league, false, false),
+                new HashSet<string> { owner })
+        };
+        Program.DriveByServer(p, "pair-test", new ServerDriven(EarnsProgress: true));
+        p.Character.Id = Guid.NewGuid();
+        p.Character.Name = name;
+        p.Character.Account = account;
+        p.Character.League = league;
+        CharacterSaves.Write(name, new CharacterSaves.Save([]));
+        var state = new BalanceStudioState(Console.WriteLine);
+        var saved = state.Current;
+        state.SetExcitingConfig(new());
+        state.SetLootConfig(new());
+        var unique = new UniqueCatalogBridge(StatDescriptionFormatter.Load());
+        using var loot = new LootBalanceHooks(state, new LootCatalogBridge(unique), unique, Console.WriteLine);
+        using var pairs = new SymbioticPairs(state, owner, Console.WriteLine, loot);
+        var active = new ExcitingBalanceConfig { Symbiotic = new() { Enabled = true, BossChancePct = 100, StrongboxChancePct = 100 } };
+        var sources = new Dictionary<uint, int> { [Stat.BaseMaximumLife] = 100 };
+        var path = SymbioticPairs.RegistryPath;
+        DropRoll Kill() => GameEvents.RunDrops(p, new MonsterInfo("qa-pair", "Boss", 84, MonsterRarity.Unique, 0, 0),
+            null, DropContext.MonsterKill(MonsterRarity.Unique, true))!;
+        int Life() => GameEvents.WithPlayerStatSources(p, new(sources))[Stat.BaseMaximumLife];
+        void Changed() => GameEvents.RunInventoryChanged(p, ring).GetAwaiter().GetResult();
+        try
+        {
+            for (int i = 0; i < 128; ++i) pairs.Stats(p, sources);
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 10000; ++i) pairs.Stats(p, sources);
+            Check(start == GC.GetAllocatedBytesForCurrentThread() && !Kill().HasTransforms && !File.Exists(path)
+                && !SymbioticConfig.Normalize(null).IsActive && !SymbioticConfig.Normalize(new()
+                { Enabled = true, BossChancePct = double.NaN, StrongboxChancePct = double.PositiveInfinity }).IsActive,
+                "P6.6a disabled pairs, no stat allocation or registry writes");
+            state.SetExcitingConfig(active);
+            var list = new List<ItemDrops.Drop>();
+            var failed = Kill();
+            failed.ApplyTransforms(list, new Random(12));
+            Check(list.Count == 2 && !File.Exists(path), "P6.6a preview stages both rares without issuing");
+            list.RemoveAt(0);
+            failed.ApplyPlacing(list);
+            Check(list.Count == 0 && !File.Exists(path), "P6.6a native conversion of one half removes the other");
+            var cancel = Kill();
+            cancel.Cancel = true;
+            cancel.ApplyTransforms(list);
+            Check(list.Count == 0, "P6.6a cancelled boss drops");
+            Directory.CreateDirectory(path);
+            try
+            {
+                var blocked = Kill();
+                blocked.ApplyTransforms(list, new Random(12));
+                blocked.ApplyPlacing(list);
+                Check(list.Count == 0, "P6.6a registry write failure cannot release a half");
+            }
+            finally { Directory.Delete(path); }
+            int seed = Enumerable.Range(0, 200).First(n =>
+            {
+                var random = new Random(n);
+                random.NextDouble();
+                return random.Next(4) == 3;
+            });
+            var kill = Kill();
+            kill.ApplyTransforms(list, new Random(seed));
+            kill.ApplyTransforms(list, new Random(seed));
+            kill.ApplyPlacing(list);
+            Check(list.Count == 2 && list.All(d => d.Item.Rarity == ItemRarity.Rare && ItemDropPipeline.Guaranteed(d.Item))
+                && list[0].Type.Class == "Ring" && list[1].Type.Class == "Wand", "P6.6a real boss pair exactly once");
+            var a = list[0].Item;
+            var b = list[1].Item;
+            var full = Enumerable.Repeat(new ItemDrops.Drop(ItemCatalog.Create(list[0].Type), list[0].Type),
+                state.Current.Loot.Global.MaxRandomDropsPerKill - 1).ToList();
+            Kill().ApplyTransforms(full);
+            Check(!full.Any(d => SymbioticPairs.Tagged(d.Item)), "P6.6a cannot spend a single remaining slot");
+            list.Clear();
+            GameEvents.RunChestDrops(p, "chest", "other", list);
+            Check(list.Count == 0, "P6.6a regular chests cannot issue a pair");
+            GameEvents.RunChestDrops(p, "strongbox", "qa", list);
+            Check(list.Count == 2 && list.All(d => SymbioticPairs.Tagged(d.Item)), "P6.6a strongbox A+B");
+            var registry = new SymbioticRegistry(path, Console.WriteLine);
+            Check(registry.Lookup(account, league, a) is { IsA: true } first
+                && registry.Lookup(account, league, b) is { IsA: false } second && first.Pair == second.Pair
+                && registry.Lookup("another", league, a) == null && registry.Lookup(account, "other", b) == null
+                && registry.Lookup(account, league, a with { ContentData = null }) == null
+                && registry.Lookup(account, league, a with { Mirrored = true }) == null
+                && registry.Lookup(account, league, b with { Mods = [] }) == null,
+                "P6.6a JSON index, issuer, league, original fingerprint and mirrored copy");
+            var inv = Game.ItemsOf(p);
+            var left = inv.Add(ring, 0, 0, a);
+            var right = inv.Add(PlayerInventories.Weapon1, 0, 0, b);
+            Changed();
+            Check(Life() == 100, "P6.6a locked third ring cannot qualify");
+            using var third = GameEvents.Stats.Add(owner, ThirdRingSlotEngine.Grant);
+            Changed();
+            Check(Life() == 130, "P6.6a Ring3 and active weapon grant once");
+            var hot = new Dictionary<uint, int>(sources);
+            for (int i = 0; i < 128; ++i) pairs.Stats(p, hot);
+            start = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 10000; ++i) pairs.Stats(p, hot);
+            Check(start == GC.GetAllocatedBytesForCurrentThread() && hot[Stat.BaseMaximumLife] == 100 + 30 * 10128,
+                "P6.6a cached active stat source has no per-read allocation");
+            inv.SwapWeaponSets();
+            Check(Life() == 100, "P6.6a inactive weapon set without InventoryChanged");
+            inv.SwapWeaponSets();
+            Check(Life() == 130, "P6.6a restored weapon set");
+            var duplicateWeapon = inv.Add(PlayerInventories.Weapon2, 0, 0, b with { });
+            Changed();
+            Check(Life() == 100, "P6.6a identical issued GUID in both weapon sets rejected");
+            inv.Remove(PlayerInventories.Weapon2, duplicateWeapon.Id);
+            Changed();
+            inv.SetItemNote(ring, left.Id, b.Note);
+            Check(Life() == 130, "P6.6a stat reads use only the prepared cache");
+            Changed();
+            Check(Life() == 100, "P6.6a altered note rejected on invalidation");
+            var clone = a with { ContentData = new Dictionary<string, string> { [SymbioticRegistry.ItemKey] = Guid.NewGuid().ToString("N") } };
+            inv.Change(ring, left.Id, _ => clone);
+            Changed();
+            Check(Life() == 100, "P6.6a cloned rare with copied note and new ItemId has no registration");
+            inv.Change(ring, left.Id, _ => list[0].Item);
+            Changed();
+            Check(Life() == 100, "P6.6a two individually issued but mismatched halves");
+            inv.Change(ring, left.Id, _ => a);
+            Changed();
+            Check(Life() == 130, "P6.6a authentic pair restored");
+            pairs.Dispose();
+            pairs.Dispose();
+            Check(Life() == 100 && !GameEvents.PlayerStatSources.For(p).Contains(pairs.Stats), "P6.6a subscription cleanup");
+            PlayerInventories.Forget(name);
+            using var restored = new SymbioticPairs(state, owner, Console.WriteLine, loot);
+            GameEvents.RunPlayerEntered(p).GetAwaiter().GetResult();
+            inv = Game.ItemsOf(p);
+            Check(Life() == 130 && state.DropPipeline.Done(inv.Items(ring).Single().Item, DropStage.Exciting),
+                "P6.6a relog through CharacterSaves and registry reload preserves identity, bonus and reroll exclusion");
+            state.SetExcitingConfig(new());
+            Check(Life() == 100, "P6.6a disabling the feature immediately revokes the bonus");
+            state.SetExcitingConfig(active);
+            Changed();
+            inv.Remove(PlayerInventories.Weapon1, right.Id);
+            Changed();
+            Check(Life() == 100, "P6.6a vendor sale or unequip of one half removes resonance");
+            var duplicate = registry.Lookup(account, league, a)!.Value.Pair;
+            bool collision = false;
+            try { registry.Issue(duplicate with { PairId = Guid.NewGuid() }); }
+            catch (InvalidDataException) { collision = true; }
+            Check(collision, "P6.6a duplicate ItemId cannot be rebound to a second pair");
+            Console.WriteLine("[OK] P6.6a Symbiotic pairs: committed A+B, JSON reload, spoof rejection, cached stats and equipment");
+        }
+        finally
+        {
+            pairs.Dispose();
+            PlayerInventories.Forget(name);
+            state.SetExcitingConfig(saved.Exciting);
+            state.SetLootConfig(saved.Loot);
+            GameEventOwners.Release(owner, GameEventOwners.ModuleRank);
+        }
     }
 }
 

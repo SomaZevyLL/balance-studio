@@ -10,6 +10,8 @@ public sealed partial class WebEditorServer
         {
             await WriteJsonAsync(ctx, 200, new
             {
+                Ok = true,
+                External = ExcitingBalanceConfig.External,
                 Version = _state.Version,
                 ProfileKeys = LootBalanceConfig.ProfileKeys,
                 Config = _state.Current.Exciting,
@@ -28,6 +30,7 @@ public sealed partial class WebEditorServer
             _state.SetExcitingConfig(req);
             await WriteJsonAsync(ctx, 200, new
             {
+                External = ExcitingBalanceConfig.External,
                 Ok = true,
                 Version = _state.Version,
                 Config = _state.Current.Exciting,
@@ -40,6 +43,7 @@ public sealed partial class WebEditorServer
             _state.ResetAllExciting();
             await WriteJsonAsync(ctx, 200, new
             {
+                External = ExcitingBalanceConfig.External,
                 Ok = true,
                 Version = _state.Version,
                 Config = _state.Current.Exciting,

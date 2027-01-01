@@ -649,6 +649,12 @@ check(lootJs.includes('loot-slider') && !lootJs.includes('QUICK_MULTS') && !loot
 check(lootJs.includes('loot-live-col') && lootJs.includes('loot-group-ico') && lootJs.includes('loot-catalog-table') && lootJs.includes('width="${size}" height="${size}"') && lootJs.includes('loot-ico-frame'), 'tab-loot.js must render compact live summary, group icons, and dense catalog table');
 check(!/btn\s+sm\s+primary|btn\s+primary/.test(lootJs.slice(lootJs.indexOf('function renderLootCatalogList'), lootJs.indexOf('async function saveLootItemWeight'))), 'tab-loot.js catalog rows must not use .btn.primary');
 const excJs = scripts.get('js/tab-exciting.js');
+const excDrops = scripts.get('js/exciting-drops.js');
+check(excDrops && !/\b(?:innerHTML|outerHTML|insertAdjacentHTML|fetch)\b|#[a-f0-9]{3,8}\b/i.test(excDrops)
+  && excDrops.includes('bsSprites.frame(') && excJs.includes('...excDropRules.collect()') && excJs.includes('excDropRules.fill(cfg)')
+  && !read('portal.html').includes('exciting-drops.js'), 'P6.6a private Exciting rules use shared DOM, art and draft');
+for (const group of ['AscendantJewels', 'EmpoweredGems', 'Jackpot', 'Symbiotic'])
+  check(ids.has('exc' + group) && excDrops.includes("group: '" + group + "'"), 'P6.6a rule card ' + group);
 check(excJs.includes('loot-group-ico') && excJs.includes('exc-param-row') && excJs.includes('loot-live-col'), 'tab-exciting.js must render 28x28 icons, inline param rows, and compact live preview');
 check(generator.includes('width="24" height="24"') && generator.includes('sim-ico-frame') && generator.includes('sim-item-cell'), 'tab-loot-generator.js must render 24x24 item icons and rarity-colored cells');
 check(stylesCss.includes('/* === PACKAGE 4: LOOT TAB REDESIGN (TOKEN-ONLY) === */'), 'styles.css must include Package 4 Loot tab redesign styles');

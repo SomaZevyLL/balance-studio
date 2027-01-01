@@ -206,6 +206,33 @@ public sealed record PerfectRollsConfig
         cfg is null ? new() : cfg with { MinItemLevel = Math.Clamp(cfg.MinItemLevel, 1, 100) };
 }
 
+public sealed record AscendantJewelsConfig
+{
+    public bool Enabled { get; init; }
+    public double ChancePct { get; init; }
+    public int MaxNodes { get; init; } = 1;
+    [JsonIgnore] public bool IsActive => Enabled && ChancePct > 0;
+}
+
+public sealed record EmpoweredGemsConfig
+{
+    public bool Enabled { get; init; }
+    public double ChancePct { get; init; }
+    // ItemCatalog.Gem.Level recognizes only -1 as an overlevel on ff78341afe.
+    public int MaxOverLevel { get; init; } = 1;
+    public int MaxQuality { get; init; } = 23;
+    [JsonIgnore] public bool IsActive => Enabled && ChancePct > 0 && (MaxOverLevel > 0 || MaxQuality > 20);
+}
+
+public sealed record JackpotConfig
+{
+    public bool Enabled { get; init; }
+    public double FourPct { get; init; }
+    public double ThreePct { get; init; }
+    public double TwoPct { get; init; }
+    [JsonIgnore] public bool IsActive => Enabled && (FourPct > 0 || ThreePct > 0 || TwoPct > 0);
+}
+
 public sealed record ExcitingBalanceConfig
 {
     public WellRolledConfig WellRolled { get; init; } = new();
@@ -215,11 +242,25 @@ public sealed record ExcitingBalanceConfig
     public UniqueImplicitsConfig Implicits { get; init; } = new();
     public EmpoweredModConfig Empowered { get; init; } = new();
     public ExtraFracturedExperimentalConfig ExtraFractured { get; init; } = new();
+    public AscendantJewelsConfig AscendantJewels { get; init; } = new();
+    public EmpoweredGemsConfig EmpoweredGems { get; init; } = new();
+    public JackpotConfig Jackpot { get; init; } = new();
+    public SymbioticConfig Symbiotic { get; init; } = new();
     public ExcitingPresentationConfig Presentation { get; init; } = new();
     public ExcitingScalingConfig Scaling { get; init; } = new();
 
     [JsonIgnore]
-    public bool AnyActive => HasItemEffects || AffixTierWindow.IsActive || PerfectRolls.IsActive;
+    public bool AnyActive => HasItemEffects || Symbiotic.IsActive || AffixTierWindow.IsActive || PerfectRolls.IsActive;
+
+    internal static bool External => Program.ServerMods.IsLoaded("excitingitems");
+    internal int ExtraEdits => (AscendantJewels.IsActive ? 1 : 0) + (EmpoweredGems.IsActive ? 1 : 0)
+        + (Jackpot.IsActive ? 1 : 0) + (Symbiotic.IsActive ? 1 : 0);
+
+    // The existing public projection must never start exporting private rules.
+    internal ExcitingBalanceConfig WithoutExtras() => this with
+    {
+        AscendantJewels = new(), EmpoweredGems = new(), Jackpot = new(), Symbiotic = new()
+    };
 
     [JsonIgnore]
     internal bool HasItemEffects =>
@@ -227,7 +268,8 @@ public sealed record ExcitingBalanceConfig
         || SpecialMods.AnyEnabled
         || Implicits.Enabled
         || Empowered.Enabled
-        || ExtraFractured.Enabled;
+        || ExtraFractured.Enabled
+        || AscendantJewels.IsActive || EmpoweredGems.IsActive || Jackpot.IsActive;
 
     [JsonIgnore]
     public bool IsEmpty => !AnyActive && Scaling.IsDefault;

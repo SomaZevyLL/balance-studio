@@ -1218,8 +1218,26 @@ public sealed partial class BalanceStudioState
             ScaleWellRolledWithDifficulty = sc.ScaleWellRolledWithDifficulty,
         };
 
+        static double Pct(double n) => double.IsFinite(n) ? Math.Clamp(n, 0, 100) : 0;
+        var jewels = cfg.AscendantJewels ?? new();
+        var gems = cfg.EmpoweredGems ?? new();
+        var jackpot = cfg.Jackpot ?? new();
         return new ExcitingBalanceConfig
         {
+            AscendantJewels = jewels with
+            {
+                ChancePct = Pct(jewels.ChancePct), MaxNodes = Math.Clamp(jewels.MaxNodes, 1, 3)
+            },
+            EmpoweredGems = gems with
+            {
+                ChancePct = Pct(gems.ChancePct), MaxOverLevel = Math.Clamp(gems.MaxOverLevel, 0, 1),
+                MaxQuality = Math.Clamp(gems.MaxQuality, 20, 30)
+            },
+            Jackpot = jackpot with
+            {
+                FourPct = Pct(jackpot.FourPct), ThreePct = Pct(jackpot.ThreePct), TwoPct = Pct(jackpot.TwoPct)
+            },
+            Symbiotic = SymbioticConfig.Normalize(cfg.Symbiotic),
             WellRolled = cleanWr,
             AffixTierWindow = AffixTierWindowConfig.Normalize(cfg.AffixTierWindow),
             PerfectRolls = PerfectRollsConfig.Normalize(cfg.PerfectRolls),

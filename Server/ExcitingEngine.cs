@@ -17,8 +17,9 @@ public sealed record ForcedExciting(
 
 public readonly record struct ExcitingCatalogs(ItemCatalog Items, ItemRolls Rolls, UniqueCatalog Uniques, ItemDrops Drops)
 {
+    public PassiveTree? Passives { get; init; }
     public static ExcitingCatalogs For(Player player) => new(Game.ItemsFor(player), Game.RollsFor(player),
-        Game.UniquesFor(player), Game.DropsFor(player));
+        Game.UniquesFor(player), Game.DropsFor(player)) { Passives = Game.PassivesFor(player) };
 }
 
 public sealed partial class ExcitingEngine
@@ -99,6 +100,7 @@ public sealed partial class ExcitingEngine
         _specialPools.Clear();
         _slots.Clear();
         _placeable.Clear();
+        _ascendantNodes.Clear();
     }
 
     public (Item Item, List<string> Effects, bool IsExciting) ProcessItem(
@@ -113,6 +115,12 @@ public sealed partial class ExcitingEngine
         if (item.Mirrored || item.Corrupted) return (item, effects, false);
         var catalog = catalogs.Items;
         if (catalog.ByHash(item.TypeHash) is not { } type) return (item, effects, false);
+        double mult = double.IsFinite(chanceMultiplier) ? Math.Max(0, chanceMultiplier) : 0;
+        if (forced is null && cfg.EmpoweredGems.IsActive && type.Components.Contains("SkillGem"))
+        {
+            var gem = EmpowerGem(catalog, type, item, cfg.EmpoweredGems, mult, rng, effects);
+            return (gem, effects, !ReferenceEquals(gem, item));
+        }
         if (!type.Components.Contains("Mods") || type.Components.Contains("Map") || type.Components.Contains("MapKey"))
             return (item, effects, false);
 
@@ -122,7 +130,6 @@ public sealed partial class ExcitingEngine
 
         var now = item;
         bool excitingHit = false, boundsChecked = false;
-        double mult = double.IsFinite(chanceMultiplier) ? Math.Max(0, chanceMultiplier) : 0;
 
         // 1) Well-Rolled (strictly within 3+3 / 2+2 / 1+1)
         if ((forced?.WellRolled == true || cfg.WellRolled.IsActive)
@@ -136,8 +143,14 @@ public sealed partial class ExcitingEngine
             }
         }
 
+        // A successful jackpot replaces the individual rolls so the same effect cannot fire twice.
+        bool jackpot = forced is null && cfg.Jackpot.IsActive && IsGearOrJewel(type)
+            && now.Rarity is ItemRarity.Magic or ItemRarity.Rare or ItemRarity.Unique
+            && TryJackpot(catalogs, type, ref now, cfg, mult, rng, effects);
+        if (jackpot) excitingHit = true;
+
         // 2) Special Mods (strictly within 3+3 / 2+2 / 1+1)
-        if (IsGearOrJewel(type) && now.Rarity is ItemRarity.Magic or ItemRarity.Rare)
+        if (!jackpot && IsGearOrJewel(type) && now.Rarity is ItemRarity.Magic or ItemRarity.Rare)
         {
             var sm = cfg.SpecialMods;
             if ((forced?.Alva == true || RollChance(sm.Alva, now, mult, rng))
@@ -170,7 +183,7 @@ public sealed partial class ExcitingEngine
         }
 
         // 3) Exciting Items (Unique Implicits, Empowered, Experimental Extra Fractured)
-        if (IsGearOrJewel(type) && now.Rarity is ItemRarity.Magic or ItemRarity.Rare or ItemRarity.Unique)
+        if (!jackpot && IsGearOrJewel(type) && now.Rarity is ItemRarity.Magic or ItemRarity.Rare or ItemRarity.Unique)
         {
             bool doExtra = forced?.Extra == true
                 || (cfg.ExtraFractured.Enabled && AllowsRarity(now.Rarity, cfg.ExtraFractured.AllowMagic, cfg.ExtraFractured.AllowRare, cfg.ExtraFractured.AllowUnique)
@@ -208,6 +221,10 @@ public sealed partial class ExcitingEngine
                 excitingHit = true;
             }
         }
+
+        if (forced is null && cfg.AscendantJewels.IsActive && type.Class == "Jewel"
+            && TryAscendant(catalogs, type, ref now, cfg.AscendantJewels, mult, rng, effects))
+            excitingHit = true;
 
         if (!boundsChecked && !ReferenceEquals(now, item))
             now = StatBounds.SanitizeItemBounds(catalog, now);
@@ -469,7 +486,7 @@ public sealed partial class ExcitingEngine
         return false;
     }
 
-    bool TryApplySpecialPoolMod(ExcitingCatalogs catalogs, Item item, ItemCatalog.BaseType type, string kind, Random rng, out Item result, out string modLabel)
+    bool TryApplySpecialPoolMod(ExcitingCatalogs catalogs, Item item, ItemCatalog.BaseType type, string kind, Random rng, out Item result, out string modLabel, bool jackpot = false)
     {
         result = item;
         modLabel = "";
@@ -486,13 +503,18 @@ public sealed partial class ExcitingEngine
 
         int ilvl = item.ItemLevel > 0 ? item.ItemLevel : 1;
         var baseTags = new HashSet<string>(type.Tags, StringComparer.OrdinalIgnoreCase);
-        bool strictWeight = kind == "veiled";
+        bool strictWeight = jackpot || kind == "veiled";
 
         (int Prefix, int Suffix) max = item.Rarity == ItemRarity.Rare ? rolls.RareMaxAffixes(item) : (1, 1);
         int prefixCount = 0, suffixCount = 0;
         var replaceablePrefix = new List<int>();
         var replaceableSuffix = new List<int>();
         var usedFamilies = new HashSet<int>();
+        List<ModCatalog.Mod>? retained = jackpot ? [] : null;
+        if (jackpot)
+            foreach (var mod in item.Mods)
+                if (mod.Section != ModSection.Explicit && catalog.Mods.ByHash(mod.Hash) is { } fixedMod)
+                    usedFamilies.UnionWith(fixedMod.Families);
 
         var ordinary = rolls.Pool(type, item);
         var fractured = item.FracturedIndexes();
@@ -502,6 +524,7 @@ public sealed partial class ExcitingEngine
             if (m.Section != ModSection.Explicit) continue;
             var def = catalog.Mods.ByHash(m.Hash);
             if (def is null) return false;
+            retained?.Add(def);
             foreach (int f in def.Families) usedFamilies.Add(f);
             bool replace = !fractured.Contains(i) && CanReplace(def, type, ordinary);
             if (def.GenerationType == ItemRolls.Prefix) { prefixCount++; if (replace) replaceablePrefix.Add(i); }
@@ -520,6 +543,7 @@ public sealed partial class ExcitingEngine
             if (m.GenerationType == ItemRolls.Suffix && !canSuffix) continue;
             if (m.Families.Any(usedFamilies.Contains)) continue;
             if (!MatchesBaseTags(m, baseTags, strictWeight)) continue;
+            if (retained is not null && !m.CanGenerateWith(baseTags, retained)) continue;
             eligible.Add(m);
         }
 
@@ -650,7 +674,7 @@ public sealed partial class ExcitingEngine
         return !Placeable(catalog, source, "wild") && JewelClasses.Contains(type.Class) == source.Jewel;
     }
 
-    bool TryApplyUniqueImplicits(ExcitingCatalogs catalogs, Item item, ItemCatalog.BaseType type, int count, UniqueImplicitsConfig cfg, Random rng, out Item result, out string label)
+    bool TryApplyUniqueImplicits(ExcitingCatalogs catalogs, Item item, ItemCatalog.BaseType type, int count, UniqueImplicitsConfig cfg, Random rng, out Item result, out string label, bool jackpot = false)
     {
         result = item;
         label = "";
@@ -661,6 +685,8 @@ public sealed partial class ExcitingEngine
 
         var pool = GetUniqueModPool(catalog, catalogs.Uniques, catalogs.Drops)
             .Where(s => !have.Contains(s.Mod.Hash)
+                && (!jackpot || (catalogs.Drops.UniqueWeight(s.Unique) is > 0 and < double.PositiveInfinity
+                    && s.Weight is > 0 and < double.PositiveInfinity && !s.Mod.Stats.Any(t => ItemAnoints.IsGrantedPassiveStat(t.Id))))
                 && !IsBlacklisted(s.Mod, blacklist)
                 && !IsBlacklistedClasses(s.Classes, blacklist)
                 && Fits(catalog, s, type, mode))

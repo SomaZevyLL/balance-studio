@@ -22,7 +22,7 @@ public sealed class ExcitingHooks : IDisposable
 
     public void Register(string ownerId)
     {
-        if (Volatile.Read(ref _disposed) != 0) return;
+        if (_subs.Count != 0 || Volatile.Read(ref _disposed) != 0) return;
         _subs.Add(GameEvents.Drops.Add(ownerId, OnDrops));
         _subs.Add(GameEvents.ChestDrops.Add(ownerId, OnChestDrops));
         _subs.Add(GameEvents.GroundItemPreparing.Add(ownerId, OnGroundItemPreparing));
@@ -36,10 +36,17 @@ public sealed class ExcitingHooks : IDisposable
     /// <summary>Marks an item as already processed so ExcitingEngine skips it (e.g. replaced Voidborn foil uniques).</summary>
     public void MarkProcessed(Item item) => _state.DropPipeline.Get(item, OriginalDrop.Ground).Enter(DropStage.Exciting);
 
+    ExcitingBalanceConfig ForDrops()
+    {
+        var cfg = _state.Current.Exciting;
+        return (cfg.AscendantJewels.IsActive || cfg.EmpoweredGems.IsActive || cfg.Jackpot.IsActive)
+            && ExcitingBalanceConfig.External ? cfg.WithoutExtras() : cfg;
+    }
+
     // 1) Monster kills — full SpawnedMonster context via DropRoll.AddTransform
     internal void OnDrops(DropRoll roll)
     {
-        var cfg = _state.Current.Exciting;
+        var cfg = ForDrops();
         if (!cfg.HasItemEffects && !_forced.TryGetValue(roll.Player, out _)) return;
 
         AttachTransform(roll, cfg);
@@ -50,9 +57,9 @@ public sealed class ExcitingHooks : IDisposable
         double mult = LootBalanceHooks.Classify(roll, out _).Exciting(cfg.Scaling);
         var player = roll.Player;
 
-        roll.AddTransform(drops =>
+        roll.AddTransform((drops, rng) =>
         {
-            var rng = Game.AreaRng(player);
+            if (roll.Cancel || Volatile.Read(ref _disposed) != 0) return;
             for (int i = 0; i < drops.Count; i++)
             {
                 var d = drops[i];
@@ -66,7 +73,7 @@ public sealed class ExcitingHooks : IDisposable
     // 2) Chests, Strongboxes, Vaal Vessels
     void OnChestDrops(Player player, string kind, string id, List<ItemDrops.Drop> drops)
     {
-        var cfg = _state.Current.Exciting;
+        var cfg = ForDrops();
         if (!cfg.HasItemEffects && !_forced.TryGetValue(player, out _)) return;
 
         var source = ItemDropPipeline.Chest(kind, id);
@@ -82,9 +89,9 @@ public sealed class ExcitingHooks : IDisposable
     }
 
     // 3) All other ground drops (league chests, Blight, Legion, Expedition chests, Delirium, Breach Genesis Tree)
-    Item OnGroundItemPreparing(Player player, Item item)
+    internal Item OnGroundItemPreparing(Player player, Item item)
     {
-        var cfg = _state.Current.Exciting;
+        var cfg = ForDrops();
         if (!cfg.HasItemEffects && !_forced.TryGetValue(player, out _)) return item;
 
         if (_state.DropPipeline.Done(item, DropStage.Exciting)) return item;
@@ -144,6 +151,10 @@ public sealed class ExcitingHooks : IDisposable
         if (cfg.Implicits.Enabled) parts.Add($"UniqueImplicits(1/{cfg.Implicits.ChanceOne}, {cfg.Implicits.Mode})");
         if (cfg.Empowered.Enabled) parts.Add($"Empowered(1/{cfg.Empowered.ChanceOneIn}, +{cfg.Empowered.MinPct}-{cfg.Empowered.MaxPct}%)");
         if (cfg.ExtraFractured.Enabled) parts.Add($"[EXP]ExtraFractured(1/{cfg.ExtraFractured.ChanceOneIn})");
+        if (cfg.AscendantJewels.IsActive) parts.Add($"Ascendant Jewels ({cfg.AscendantJewels.ChancePct:G}%)");
+        if (cfg.EmpoweredGems.IsActive) parts.Add($"Empowered Gems ({cfg.EmpoweredGems.ChancePct:G}%)");
+        if (cfg.Jackpot.IsActive) parts.Add($"Jackpot (4/3/2: {cfg.Jackpot.FourPct:G}/{cfg.Jackpot.ThreePct:G}/{cfg.Jackpot.TwoPct:G}%)");
+        if (cfg.Symbiotic.IsActive) parts.Add($"Symbiotic ({cfg.Symbiotic.BossChancePct:G}/{cfg.Symbiotic.StrongboxChancePct:G}%)");
         return "[balance-studio] Exciting: " + string.Join("; ", parts);
     }
 

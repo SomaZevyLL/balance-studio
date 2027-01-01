@@ -206,7 +206,8 @@ public sealed class RevisionHistoryService
                 + (snap.Exciting.SpecialMods.Delve.Enabled ? 1 : 0)
                 + (snap.Exciting.Implicits.Enabled ? 1 : 0)
                 + (snap.Exciting.Empowered.Enabled ? 1 : 0)
-                + (snap.Exciting.ExtraFractured.Enabled ? 1 : 0);
+                + (snap.Exciting.ExtraFractured.Enabled ? 1 : 0)
+                + snap.Exciting.ExtraEdits;
             total += excEdits > 0 ? excEdits : 1;
         }
 

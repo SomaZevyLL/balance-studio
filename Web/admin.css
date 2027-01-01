@@ -781,6 +781,30 @@ main .ad-numeric > :is(.field-hint,small:not(.ad-range)) { grid-column: 1 / -1; 
 #panelDifficulty .dc-live-summary .dc-muted-line { margin: 0; }
 #panelLoot .loot-cat-top-grid { gap: 10px; }
 #panelLoot .loot-cat-top-grid > .card { padding: 10px 12px; }
+#excDropConflict {
+  border-inline-start: 3px solid var(--bad);
+  background: var(--level);
+  color: var(--text);
+  padding: 10px 14px;
+}
+#groupLoot #excDropRules .loot-rule-hint {
+  padding-block: 9px 5px;
+  line-height: 1.45;
+  font-size: 12.5px;
+}
+#groupLoot #excDropRules .exc-card-body {
+  border-top: 1px solid var(--edge);
+  margin-top: 4px;
+  opacity: 1;
+}
+#excDropRules .exc-is-off .loot-param-lbl,
+#groupLoot #excDropRules .loot-param-base { color: var(--muted); }
+#groupLoot #excDropRules .exc-param-ctrl { grid-template-columns: 94px 16px 73px 28px; }
+#excDropRules .bs-sprite { flex-shrink: 0; }
+@media (max-width: 540px) {
+  #groupLoot #excDropRules .exc-param-row { grid-template-columns: minmax(0,1fr); }
+  #groupLoot #excDropRules .loot-card-heading { flex-wrap: wrap; }
+}
 #panelLoot #lootLiveSummaryCard { padding: 7px 10px; }
 #panelLeagues #lgMasterCard { padding-block: 6px; }
 #panelLeagues #lgFilterBar { padding: 0; border: 0; background: transparent; box-shadow: none; }

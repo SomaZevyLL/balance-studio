@@ -8,6 +8,7 @@ internal static class StatBounds
     internal static bool IsProtectedStat(ModCatalog.Mod mod, int index)
     {
         if ((uint)index >= (uint)mod.Stats.Count) return true;
+        if (ItemAnoints.IsGrantedPassiveStat(mod.Stats[index].Id)) return true;
         string name = mod.Stats[index].Name;
         return name.Contains("_index", StringComparison.Ordinal)
             || name.StartsWith("local_unique_jewel_alternate_tree_", StringComparison.Ordinal)

@@ -31,11 +31,21 @@ internal sealed class ItemDropPipeline
     public static OriginalDrop Chest(string kind, string id) =>
         LootBalanceHooks.ClassifyChest(kind, id) == "strongbox" ? OriginalDrop.Strongbox : OriginalDrop.Chest;
 
+    // A reloaded half has lost its weak receipt. Do not reroll its issued fingerprint.
+    // This marker never grants stats or exempts the item from loot restrictions.
+    const DropStage Issued = DropStage.Synthesis | DropStage.Exciting | DropStage.TierWindow
+        | DropStage.Perfect | DropStage.Sockets | DropStage.Anywhere;
     public Receipt Get(Item item, OriginalDrop source) =>
-        _receipts.GetOrAdd(item, static (_, origin) => new Receipt(origin), source);
+        _receipts.GetOrAdd(item, static (key, origin) =>
+        {
+            var receipt = new Receipt(origin);
+            if (SymbioticPairs.Tagged(key)) receipt.Enter(Issued);
+            return receipt;
+        }, source);
 
     public bool Done(Item item, DropStage stage) =>
-        _receipts.TryGetValue(item, out var receipt) && (receipt.Completed & stage) == stage;
+        _receipts.TryGetValue(item, out var receipt) ? (receipt.Completed & stage) == stage
+            : (stage & Issued) == stage && SymbioticPairs.Tagged(item);
 
     internal Item Split(Item prior, Item next)
     {

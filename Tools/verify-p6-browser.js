@@ -638,6 +638,83 @@ function checkPrivateRecapCard() {
   }
 }
 
+async function checkDropPanel({ js, until, shot, label, lang, width }, selector, name) {
+  const q = JSON.stringify;
+  const host = 'document.querySelector(' + q(selector) + ')';
+  for (const rail of ['full', 'compact']) {
+    await js("if(document.documentElement.dataset.rail !== " + q(rail) + ") $('adNavToggle').click()");
+    for (const theme of ['obsidian', 'slate', 'parchment', 'default', 'atlas', 'faridun', 'vaal', 'newyear-2027']) {
+      await js('bsTheme.setTheme(' + q(theme) + ',false)');
+      const result = await js(`(async () => {
+        const e = ${host}, root = document.documentElement;
+        e.scrollIntoView({block: 'center', behavior: 'instant'});
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const b = e.getBoundingClientRect();
+        const overflow = [...e.querySelectorAll('label,h3,.exc-param-row,.loot-rule-hint')].find(
+          n => n.clientWidth && n.scrollWidth > n.clientWidth + 2);
+        return { rail: root.dataset.rail, theme: root.dataset.theme, lang: root.lang,
+          left: b.left, right: b.right, width: root.scrollWidth, overflow: overflow?.textContent.slice(0,60),
+          extra: e.scrollWidth - e.clientWidth, ru: /[\\u0400-\\u04ff]/.test(e.textContent) };
+      })()`);
+      assert(result.lang === lang && result.theme === theme && result.rail === rail && result.left >= -1 &&
+        result.right <= width + 1 && result.width <= width + 1 && !result.overflow && result.extra < 3 &&
+        !(lang === 'en' && result.ru), label + ' ' + name + ' ' + JSON.stringify(result));
+      if (width === 1366 && rail === 'full' && theme === (lang === 'ru' ? 'slate' : 'parchment'))
+        await shot('p66-' + lang + '-' + name);
+    }
+  }
+  await js("$('adNavToggle').click();bsTheme.setTheme('default',false)");
+  assert(await until(`(() => {const images = [...${host}.querySelectorAll('.bs-sprite img')];
+    return images.length > 0 && images.every(i => i.complete && i.naturalWidth > 0);})()`, 12000),
+    label + ' ' + name + ' loaded sprites');
+}
+
+async function checkExcitingDrops(ctx) {
+  const { js, until, label, lang } = ctx;
+  await js('location.hash="#loot/exciting/exciting"');
+  assert(await until("excitingLoaded && $('excDropRules').getClientRects().length && studioNav.canBaseline('exciting')", 14000),
+    label + ' P6.6a route');
+  const initial = await js("excDropRules.collect()");
+  assert.deepEqual(initial, {
+    ascendantJewels: { enabled: false, chancePct: 0, maxNodes: 1 },
+    empoweredGems: { enabled: false, chancePct: 0, maxOverLevel: 1, maxQuality: 23 },
+    jackpot: { enabled: false, fourPct: 0, threePct: 0, twoPct: 0 },
+    symbiotic: { enabled: false, bossChancePct: 0, strongboxChancePct: 0 }
+  }, label + ' P6.6a neutral settings');
+  assert(await js("$('excDropConflict').hidden && $('excDropRules').querySelectorAll('input[type=number]:disabled').length===10"),
+    label + ' P6.6a disabled controls');
+  const conflict = await js("excDropRules.conflict(true); $('excDropConflict').innerText");
+  assert(conflict.includes('excitingitems') && (lang !== 'en' || !/[\u0400-\u04ff]/.test(conflict)), label + ' conflict hint');
+  await js("excDropRules.conflict(false);$('excDropRules').querySelectorAll('input[type=checkbox]').forEach(e=>e.click())");
+  const setValue = (id, value) => js(`(() => {
+    const field = $('exc${id}');
+    field.value = ${value};
+    field.dispatchEvent(new Event('input', {bubbles:true}));
+  })()`);
+  await setValue('EmpoweredGemsMaxOverLevel', 2);
+  assert(await js("$('excEmpoweredGemsMaxOverLevel').matches(':invalid') && !validNumbers($('excDropRules').querySelectorAll('input[type=number]'),false)"),
+    label + ' overlevel safety cap');
+  await js("document.querySelector('[data-ereset=excEmpoweredGemsMaxOverLevel]').click()");
+  const edits = { AscendantJewelsChancePct: 0.5, AscendantJewelsMaxNodes: 3, EmpoweredGemsChancePct: 100,
+    EmpoweredGemsMaxQuality: 30, JackpotFourPct: 0.0109, JackpotThreePct: 1, JackpotTwoPct: 2,
+    SymbioticBossChancePct: 3, SymbioticStrongboxChancePct: 4 };
+  for (const [id, v] of Object.entries(edits)) await setValue(id, v);
+  const draft = await js('excDropRules.collect()');
+  assert(Object.values(draft).every(r => r.enabled) && draft.empoweredGems.maxOverLevel === 1 &&
+    draft.jackpot.fourPct === 0.0109 && draft.symbiotic.strongboxChancePct === 4 && await js("studioNav.dirty('exciting')"),
+    label + ' P6.6a draft and reset');
+  await checkDropPanel(ctx, '#excDropRules', 'exciting');
+  assert(await js("$('excDropRules').querySelectorAll('.bs-sprite img').length===4"), label + ' four item sprites');
+  await js('saveExciting()');
+  await js('loadExciting()');
+  assert.deepEqual(await js('excDropRules.collect()'), draft, label + ' P6.6a saved and reloaded');
+  assert(await js("!studioNav.dirty('exciting')"), label + ' no stale draft');
+  await js('fillExcitingInputs({...excitingConfig,...' + JSON.stringify(initial) + '});saveExciting()');
+  await js('loadExciting()');
+  assert.deepEqual(await js('excDropRules.collect()'), initial, label + ' P6.6a restored');
+  console.log('[P6.6a] ' + label + ' Exciting drops, 8 themes × full/compact, save/reload/reset');
+}
+
 async function checkItemRules({ js, until, shot, label, lang, width }) {
   const q = JSON.stringify;
   const views = [
@@ -882,6 +959,7 @@ async function main() {
         const origin = new URL(params.request.url).origin;
         if (!origins.has(origin)) issues.push(current + ' request outside the test servers: ' + origin);
       } else if (method === 'Network.responseReceived' && (params.response.status >= 500 ||
+          (current.includes(' P6.6') && params.response.status >= 400) ||
           (current.endsWith(' P6.5') && params.response.status >= 400 && /\/api\/(admin\/item-rules|builder|crafting|v14\/currency)\b/.test(params.response.url)))) {
         issues.push(current + ' HTTP ' + params.response.status + ' ' + new URL(params.response.url).pathname);
       }
@@ -1023,6 +1101,8 @@ async function main() {
       if (theme === 'default') {
         current = label + ' analysis';
         await checkAnalysisViews({ js, until, shot, label, lang, width });
+        current = label + ' P6.6a';
+        await checkExcitingDrops({ js, until, shot, label, lang, width });
         current = label + ' P6.5';
         await checkItemRules({ js, until, shot, label, lang, width });
       }
@@ -1040,7 +1120,7 @@ async function main() {
       if (!visible) await shot(label + '-portal-not-ready');
       assert(visible, current + ' guest header and visible navigation');
       const guest = await js("({lang:document.documentElement.lang,theme:document.documentElement.dataset.theme," +
-        "visible:document.body.innerText.length,admin:!!document.querySelector('#aBugAccess,#scRequireLeagueCompletion,#faustusPatientRange,#qolRing3,#cModelEnabled,#v1421Backpack,#dcQuestGems,#v1439Noble,#ePrEnabled,#v1420DropEnabled,#cAddPetRule,#btnSimSmartId,#btnAStashOrganise,#btnAStashUndo'),offline:!!document.querySelector('#pTabs[data-portal-offline]'),w:document.documentElement.scrollWidth})");
+        "visible:document.body.innerText.length,admin:!!document.querySelector('#aBugAccess,#scRequireLeagueCompletion,#faustusPatientRange,#qolRing3,#cModelEnabled,#v1421Backpack,#dcQuestGems,#v1439Noble,#ePrEnabled,#excDropRules,#v1420DropEnabled,#cAddPetRule,#btnSimSmartId,#btnAStashOrganise,#btnAStashUndo'),offline:!!document.querySelector('#pTabs[data-portal-offline]'),w:document.documentElement.scrollWidth})");
       if (guest.lang !== lang || guest.theme !== theme || guest.visible < 30 || guest.admin || guest.offline || guest.w > width + 1)
         problems.push(current + ' ' + JSON.stringify(guest));
       await p62cPortal({ js, until, send, lang, label });

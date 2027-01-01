@@ -369,6 +369,8 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _smartIdentify = new SmartIdentifyEngine(state, _lootHooks, _antiClutter, mod.Log);
         mod.Lifetime.Own(_smartIdentify);
         _smartIdentify.Register(id);
+        // Issue the two identified rares after all ordinary rerolls.
+        mod.Lifetime.Own(new SymbioticPairs(state, id, mod.Log, _lootHooks));
 
         _telemetryService = new PlayerTelemetryService(_campaignEngine, mod.Log, lootCatalog);
         _petAutoLoot.PickedUp = _telemetryService.PetPickup;

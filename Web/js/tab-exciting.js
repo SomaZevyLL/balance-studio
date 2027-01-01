@@ -184,6 +184,7 @@ function applyLangExciting() {
   const t = T();
   const et = EXCT();
   injectExcStaticIcons();
+  excDropRules.translate();
 
   $('lblExcPageTitle').textContent = t.ePageTitle;
   $('lblExcPageSub').textContent = t.ePageSub;
@@ -321,6 +322,7 @@ function setExcCardEnabled(cardEl, toggleEl) {
 }
 
 function syncExcitingDisabledStates() {
+  excDropRules.sync();
   const wrToggle = $('eWrEnabled');
   setExcCardEnabled($('excCardWr'), wrToggle);
   setExcCardEnabled($('excCardWrScope'), wrToggle);
@@ -343,6 +345,7 @@ async function loadExciting() {
   if (!acceptLoad()) return false;
   if (!res.ok) return;
   const data = res.data;
+  excDropRules.conflict(data.external);
   excitingConfig = data.config || {};
   excitingLoaded = true;
   fillExcitingInputs(excitingConfig);
@@ -350,6 +353,7 @@ async function loadExciting() {
 }
 
 function fillExcitingInputs(cfg) {
+  excDropRules.fill(cfg);
   const wr = cfg.wellRolled || {};
   $('eWrEnabled').checked = !!wr.enabled;
   $('eWrRerolls').value = wr.rerollCount ?? 1;
@@ -799,6 +803,7 @@ function collectExcitingConfig() {
   });
 
   return {
+    ...excDropRules.collect(),
     wellRolled: {
       enabled: $('eWrEnabled').checked,
       minItemLevel: intOr('eWrMinIlvl', 68),
@@ -887,6 +892,7 @@ function collectExcitingConfig() {
 
 function focusExcitingChange(target) {
   const [group, key, field] = String(target || '').split('.');
+  if (excDropRules.focus(group, key)) return;
   const suffix = {
     RerollCount: 'Rerolls', CutBottomTiersPct: 'CutPct', MinItemLevel: 'MinIlvl',
     ApplyEquipment: 'Equip', ApplyJewels: 'Jewels', ApplyFlasks: 'Flasks', ApplyMagic: 'Magic', ApplyRare: 'Rare',
@@ -935,6 +941,7 @@ function switchExcSub(sub, resetScroll = false, opts = {}) {
 }
 
 function wireExcitingEvents() {
+  excDropRules.mount();
   injectExcStaticIcons();
   document.querySelectorAll('[data-esub]').forEach(btn => {
     btn.onclick = () => switchExcSub(btn.dataset.esub, true);
@@ -1043,6 +1050,7 @@ function wireExcitingEvents() {
     const res = await apiRequest('/api/exciting/reset', { method: 'POST' });
     if (res.ok) {
       const data = res.data;
+      excDropRules.conflict(data.external);
       excitingConfig = data.config || {};
       fillExcitingInputs(excitingConfig);
       studioNav.baseline('exciting');
@@ -1065,6 +1073,7 @@ function saveExciting() {
 }
 
 async function submitExciting() {
+  if ($('excDropRules').querySelector('input:invalid')) switchExcSub('exciting');
   if (!validNumbers($('panelExciting').querySelectorAll('input[type="number"]'))) return;
   const payload = collectExcitingConfig();
   const res = await apiRequest('/api/exciting/save', {
@@ -1073,6 +1082,7 @@ async function submitExciting() {
   });
   if (res.ok) {
     const data = res.data;
+    excDropRules.conflict(data.external);
     excitingConfig = data.config || payload;
     fillExcitingInputs(excitingConfig);
     studioNav.baseline('exciting');
