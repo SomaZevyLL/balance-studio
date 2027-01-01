@@ -1382,7 +1382,6 @@ function renderAdminLadderModal() {
     if (/flask|gem|jewel|ring|amulet|belt/.test(c)) return c.includes('flask') ? 'item' : c.includes('gem') ? 'gem' : 'unique';
     return 'item';
   };
-  const statsHtml = characterStatsHtml(adminLdData?.stats, lang, esc, { hideZeros: chStatsHideZeros });
   return bsCharacterModalHtml({
     charName: adminLdChar,
     loading: adminLdLoading,
@@ -1394,7 +1393,7 @@ function renderAdminLadderModal() {
     escape: esc,
     icoFn: bsIco,
     icoKindFn,
-    statsHtml,
+    hideZeros: chStatsHideZeros,
     labels: {
       close: lang === 'ru' ? 'Закрыть' : 'Close',
       loading: lang === 'ru' ? 'Загрузка сборки…' : 'Loading build…',

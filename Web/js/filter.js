@@ -158,6 +158,7 @@ window.filterStudio = async (host, lang, request, signal) => {
   const indexed = (names, v, fn, label) => select(names.map((_, i) => i), v, fn, names, label);
   const status = el('output', '');
   const body = el('div', 'lf-body');
+  body.setAttribute('role', 'region');
   const msg = t('Проверьте настройки, синтаксис фильтра и доступность сервера.', 'Check settings, filter syntax and server availability.');
   const call = async (op, args = {}, done) => {
     status.textContent = t('Загрузка…', 'Loading…');
@@ -499,7 +500,7 @@ window.filterStudio = async (host, lang, request, signal) => {
     function toolbar() {
       const list = state.profiles;
       const choose = indexed(list.map(x => x.name), state.index, load, filterUI.profile);
-      const renameBtn = button('✎', () => {
+      const renameBtn = button(window.bsSprites.glyph('edit', 16), () => {
         editingName = !editingName; toolbar();
         if (editingName) { const inp = top.querySelector('.lf-rename-input'); inp?.focus(); inp?.select(); }
       }, 'lf-rename-btn' + (editingName ? ' lf-active' : ''));
@@ -509,7 +510,8 @@ window.filterStudio = async (host, lang, request, signal) => {
       if (editingName) {
         nameInput = input('text', profile().name, v => { profile().name = v; profile().customName = true; choose.selectedOptions[0].text = v; save(); }, { maxLength: 64, placeholder: t('Имя фильтра', 'Filter name') });
         nameInput.className = 'lf-rename-input';
-        nameInput.onkeydown = e => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); editingName = false; toolbar(); } };
+        nameInput.setAttribute('aria-label', nameInput.placeholder);
+        nameInput.onkeydown = e => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); editingName = false; toolbar(); top.querySelector('.lf-rename-btn')?.focus(); } };
       }
       const add = p => { list.push(p); load(list.length - 1); };
       const newBtn = button(t('Новый', 'New'), () => add(fresh())); newBtn.dataset.lfNew = '1';

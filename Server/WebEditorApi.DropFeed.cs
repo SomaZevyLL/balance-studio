@@ -219,7 +219,7 @@ public sealed partial class WebEditorServer
             Changed = true,
             TotalCount = res.TotalCount,
             Leagues = res.Leagues,
-            Entries = res.Entries,
+            Entries = qs["view"] == "overview" ? res.Entries.Take(6).ToArray() : res.Entries,
         };
     }
 }

@@ -29,7 +29,7 @@ main:has(.lf) { padding-bottom: 12px; }
 .lf-rename-btn { min-width: 28px; padding: 4px 7px; line-height: 1; }
 .lf-rename-input { width: 145px; min-width: 100px; padding: 4px 7px; }
 .lf-theme-strip { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin: 3px 0 1px; }
-.lf .lf-theme-card { display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px; border-radius: var(--r-sm); background: var(--surface-0); border: 1px solid var(--border-hi); font-size: 11px; white-space: nowrap; }
+.lf .lf-theme-card { display: inline-flex; min-height: 28px; align-items: center; gap: 5px; padding: 2px 7px; border-radius: var(--r-sm); background: var(--surface-0); border: 1px solid var(--border-hi); font-size: 11px; white-space: nowrap; }
 .lf .lf-theme-card.lf-active { background: var(--accent-bg); border-color: var(--accent); color: var(--accent-hi); }
 .lf-theme-swatches { display: inline-flex; gap: 2px; align-items: center; }
 .lf-swatch { width: 10px; height: 10px; border-radius: 2px; border: 1px solid var(--border-hi); display: inline-block; }
@@ -150,6 +150,7 @@ main:has(.lf) { padding-bottom: 12px; }
   .lf-grid { grid-template-columns: 210px minmax(0,1fr) 365px; }
   .lf-entry { grid-template-columns: minmax(0,1fr) 80px 32px 83px; gap: 5px; }
   .lf-theme-card .lf-theme-name { display: none; }
+  .lf .lf-theme-card { min-height: 34px; }
 }
 @media (max-width: 970px) {
   .lf-grid { grid-template-columns: 1fr; height: auto; }

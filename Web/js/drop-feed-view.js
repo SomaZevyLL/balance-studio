@@ -15,7 +15,7 @@ const DF_VIEW_I18N = {
     period24h: 'За 24 ч',
     period7d: 'За 7 дн.',
     searchPhAdmin: 'Поиск по предмету, базе, персонажу, аккаунту, зоне...',
-    searchPhPortal: 'Поиск по предмету, базе, персонажу или зоне...',
+    searchPhPortal: 'Предмет, база, персонаж или зона',
     modeCompact: 'Компактный',
     modeDetailed: 'Подробный',
     resetFilters: 'Сбросить фильтры',
@@ -160,7 +160,7 @@ const DF_VIEW_I18N = {
     period24h: 'Last 24h',
     period7d: 'Last 7d',
     searchPhAdmin: 'Search item, base, character, account, area...',
-    searchPhPortal: 'Search item, base, character, or area...',
+    searchPhPortal: 'Item, base, character or area',
     modeCompact: 'Compact',
     modeDetailed: 'Detailed',
     resetFilters: 'Reset filters',
@@ -1105,6 +1105,7 @@ const dropFeedView = (() => {
           if (expandedIds.has(e.id)) expandedIds.delete(e.id);
           else expandedIds.add(e.id);
           renderList();
+          listWrap.querySelector('[data-df-id="' + CSS.escape(e.id) + '"] .df-row')?.focus({ preventScroll: true });
         };
         rowBtn.onclick = toggleRow;
         rowBtn.onkeydown = ev => {
@@ -1249,6 +1250,19 @@ const dropFeedView = (() => {
       },
       setData(entries, leagues, total, isLivePoll) {
         applyData(entries, leagues, total, !!isLivePoll);
+      },
+      reveal(id) {
+        if (!id || !allEntries.some(e => e.id === id)) return false;
+        expandedIds.add(id);
+        const find = () => listWrap.querySelector('[data-df-id="' + CSS.escape(id) + '"] .df-row');
+        if (!find()) {
+          Object.assign(filters, { category: '', tier: '', source: '', league: '', period: '', query: '' });
+        }
+        renderAll();
+        const row = find();
+        row?.focus({ preventScroll: true });
+        row?.scrollIntoView({ block: 'center' });
+        return !!row;
       },
       setEmpty(message) {
         pendingPayload = null;

@@ -71,7 +71,7 @@ exact(values(html, /data-consub="([^"]+)"/g), ['console','moderation','builder']
 check(html.includes('id="craftSubLabOrb" data-view="laborb"') && !html.includes('data-csub="laborb"'), 'Restored orb');
 exact(values(html, /<button\b[^>]*\bdata-tab="([^"]+)"/g), pages, 'header');
 exact(values(html, /<section\b[^>]*\bdata-page="([^"]+)"/g), pages, 'pages');
-const jsFiles = fs.readdirSync(path.join(web, 'js')).filter(name => name.endsWith('.js') && !['portal.js','labyrinth.js','drop-feed-portal.js','death-recap-portal.js'].includes(name));
+const jsFiles = fs.readdirSync(path.join(web, 'js')).filter(name => name.endsWith('.js') && !['portal.js','portal-views.js','portal-shell.js','labyrinth.js','drop-feed-portal.js','death-recap-portal.js'].includes(name));
 exact(files, jsFiles.map(name => 'js/' + name), 'script imports');
 const scripts = new Map(files.map(file => [file, read(file)]));
 const source = [...scripts.values()].join('\n');
@@ -308,6 +308,40 @@ check(!('afflictionDraft' in simulation.payload()), 'Use persisted Affliction se
 const guestHtml = read('portal.html');
 const guestIds = values(guestHtml, /\bid="([^"]+)"/g);
 check(new Set(guestIds).size === guestIds.length, 'Duplicate portal id');
+const guestShell = read('js/portal-shell.js');
+const guestViews = read('js/portal-views.js');
+for (const name of ['portal-shell','portal-views']) {
+  check(guestHtml.includes('src="/js/' + name + '.js"'), 'Guest import ' + name);
+  const code = read('js/' + name + '.js');
+  check(!/\b(?:innerHTML|outerHTML|insertAdjacentHTML|POST|PUT|PATCH|DELETE)\b|\/api\/(?!portal\/)/.test(code),
+    name + ' uses read-only public DTOs and DOM nodes');
+}
+check(guestHtml.includes('data-layout="eclipse"') && guestHtml.includes('href="/portal.css"')
+  && guestShell.includes("'bs_portal_layout'") && guestShell.includes('bsStorage.set(key, picker.value)')
+  && guestViews.includes('bs_portal_unique_favourites'), 'Independent guest preferences');
+for (const [file, code, name] of [['shell', guestShell, 'labels'], ['views', guestViews, 'words']]) {
+  const literals = code.match(new RegExp('const ' + name + ' = (\\{[\\s\\S]*?^  \\});', 'm'));
+  const localized = vm.runInNewContext('(' + literals[1] + ')');
+  compareTranslations('portal.' + file, localized.ru, localized.en);
+  check(!/[а-яё]/i.test(JSON.stringify(localized.en)), 'Guest English strings in ' + file);
+}
+for (const name of ['pTabs','pSections','pLayout','pLayoutIcon','pOnline','pContent','pBrand']) {
+  check(guestIds.includes(name) && (portal + guestShell).includes("$('" + name + "')"), 'Guest shell target ' + name);
+}
+for (const ref of values(guestHtml, /(?:href="|url\()#([\w-]+)/g)) {
+  if (ref !== 'home') check(guestIds.includes(ref), 'Unresolved SVG reference ' + ref);
+}
+const guestModules = ['studio-dom', 'studio-ui', 'studio-sprites', 'portal-shell', 'portal-views'];
+function loadGuestModules(context) {
+  context.document.documentElement.dataset = { layout: 'eclipse', surface: 'portal' };
+  context.document.createElementNS = (_, tag) => context.document.createElement(tag);
+  context.setInterval = () => 1;
+  context.clearInterval = () => {};
+  for (const name of guestModules)
+    vm.runInContext(read('js/' + name + '.js'), context, { filename: name + '.js' });
+}
+
+
 for (const id of ['pFind','jumpQuery','jumpTitle','jumpClose','studioJump','jumpList'])
   check(guestIds.includes(id) && portal.includes("$('" + id + "')"), 'Portal navigation ' + id);
 check(portal.includes("event.code !== 'KeyK'") && portal.includes('portalTabs(lang') && portal.includes('/bs_stats'), 'Guest shortcut');
@@ -317,7 +351,7 @@ check(portal.includes("['core', d.tabCore") && portal.includes('corePanel(') && 
 for (const route of ['overview', 'check-build']) check(core.includes('/api/core-status/' + route), 'Missing ' + route);
 for (const verdict of ['works', 'partial', 'missing', 'broken', 'unknown', 'unverified_unique'])
   check(dictionaries.CORE_I18N.ru[verdict], 'Missing verdict ' + verdict);
-check(portal.includes('data-player-view') && portal.includes("let activeTab = 'patchnotes'") &&
+check(portal.includes('data-player-view') && portal.includes("let activeTab = 'home'") &&
   !guestIds.includes('pBtnCopyPatch'), 'Guest default and player views');
 const pt = vm.runInNewContext('(' + portal.match(/const PT = (\{[\s\S]*?^  \});/m)[1] + ')');
 const tracker = portal.slice(portal.indexOf('function collectionProgress'), portal.indexOf('function fetchPortalChallenges'));
@@ -454,8 +488,8 @@ check(!/<(?:script|link)\b[^>]+(?:src|href)=["']https?:/i.test(html), 'Unexpecte
   check(scripts.get('js/quick-search.js').includes('/bs_stats'), 'Global stats shortcut');
   check(ids.has('chSubBtnStats') && html.includes('data-sub="stats"'), 'Statistics subtab');
   check(read('portal.html').includes('/js/character-stats.js') &&
-    read('js/portal.js').includes('characterStatsHtml(ladderInspectData.stats'), 'Guest statistics');
-  const render = vm.runInNewContext(scripts.get('js/character-stats.js') + '\ncharacterStatsHtml');
+    read('js/portal.js').includes('renderPlayerInspector({') && read('js/character-stats.js').includes('characterStatsView(inspectData.stats'), 'Guest statistics');
+  const render = vm.runInNewContext(scripts.get('js/studio-dom.js') + '\n' + scripts.get('js/character-stats.js') + '\ncharacterStatsHtml');
   const record = { name: '<Hero>', seconds: 0, sessions: 0, kills: 0, deaths: 0, online: false,
     recentSessions: [], maps: { Beach: 3 }, deathAreas: {}, deathKinds: {}, killTypes: {},
     currency: { 'Chaos Orb': 77 }, uniques: {}, crafts: {} };
@@ -483,7 +517,7 @@ check(!/<(?:script|link)\b[^>]+(?:src|href)=["']https?:/i.test(html), 'Unexpecte
 }
 {
   const body = scripts.get('js/patchnotes.js');
-  const patch = vm.runInNewContext(body + '\npatchNotes');
+  const patch = vm.runInNewContext(scripts.get('js/studio-dom.js') + '\n' + body + '\npatchNotes');
   const group = { id:'gems', title:'Gems', symbol:'◆', entries:[
     { label:'<test>', before:'0', after:'15', kind:'buff', art:'missing' }
   ] };
@@ -822,7 +856,7 @@ check(stylesCss.includes('/* === PACKAGE 4: LOOT TAB REDESIGN (TOKEN-ONLY) === *
   }
 
   // 5) Guest portal initial failure recovery
-  check(portal.includes('id="btnPortalRetry"') && portal.includes('data-portal-retry="1"') &&
+  check(portal.includes("retry.id = 'btnPortalRetry'") && portal.includes("retry.dataset.portalRetry = '1'") &&
     !portal.includes("if (!data) return;\n    $('jumpQuery')"),
     'portal.js must render retry button on summary failure and keep quick navigation accessible');
 
@@ -1874,6 +1908,7 @@ async function runV14FrameworkVmTests() {
       querySelector: sel => sel === 'main' ? main : rootDoc.querySelector(sel),
       querySelectorAll: sel => rootDoc.querySelectorAll(sel),
       addEventListener(ev, fn) { if (!docListeners.has(ev)) docListeners.set(ev, []); docListeners.get(ev).push(fn); },
+      removeEventListener(ev, fn) { docListeners.set(ev, (docListeners.get(ev) || []).filter(listener => listener !== fn)); },
       dispatch(ev, payload) { for (const fn of docListeners.get(ev) || []) fn(payload); }
     };
     return { document, byId, sectionByTab, header, main, unsavedBar, unsavedCount, jumpDialog, jumpQuery, jumpList };
@@ -2346,12 +2381,18 @@ async function runV14FrameworkVmTests() {
     });
     pCtx.window = pCtx;
     vm.runInContext(polishJs, pCtx, { filename: 'ui-polish.js' });
+    loadGuestModules(pCtx);
     vm.runInContext(portalCode, pCtx, { filename: 'portal.js' });
     const ptApi = pCtx.window.__portalTest;
     ptApi.setData({ portal: { title: 'Test' }, counts: { ladderEnabled: true } });
 
-    // Initial boot with #patchnotes/rules resolves F5 route immediately and keeps exact 9 tabs in #pTabs
-    check(pTabsEl.children.length === 9, 'Guest portal renders exact 9 tabs in #pTabs');
+    // The primary navigation plus More cover all nine existing data routes.
+    const guestRoutes = 'home,dropfeed,ladder,patchnotes,mirage,uniques,more';
+    check(Array.from(pTabsEl.children, el => el.dataset.ptab).join() === guestRoutes, 'Primary guest tabs and order');
+    const directory = pDom.document.createElement('div');
+    pCtx.bsPortalShell.directory(directory, 'ru', () => {});
+    check(Array.from(directory.children[1].children, el => el.dataset.ptab).join() ===
+      'mirage,uniques,challenges,core,cosmetics,filter,labyrinth,trees,deaths', 'Complete guest directory and mobile routes');
     check(ptApi.getActive().tab === 'patchnotes' && ptApi.getActive().sub === 'rules'
       && ptApi.computePortalCanonicalHash() === 'patchnotes/rules',
       'F5 boot at #patchnotes/rules resolves built-in rules subview immediately');
@@ -2367,7 +2408,7 @@ async function runV14FrameworkVmTests() {
       && pDom.document.getElementById('v1402Second')?.textContent === 'Действующие изменения'
       && pDom.document.getElementById('v1402More')?.textContent === 'Действуют стандартные правила'
       && !pDom.document.getElementById('v1402State')?.querySelector('details')
-      && pTabsEl.children.length === 9
+      && Array.from(pTabsEl.children, el => el.dataset.ptab).join() === guestRoutes
       && pContentEl.querySelector('[data-portal-v14-subtabs="patchnotes"]') !== null,
       'Guest #patchnotes/rules empty RU view matches V14-02 labels and renders inside #pContent');
 
@@ -2430,6 +2471,8 @@ async function runV14FrameworkVmTests() {
     check(lastPortalSubSignal.aborted === true, 'Switching guest tab cancels previous subview read signal');
     ptApi.selectPortalTab('core');
     check(ptApi.getActive().tab === 'core' && ptApi.getActive().sub === '', 'Switching away clears activePortalSub');
+    check(ptApi.resolvePortalRoute('home', '#rules') === 'patchnotes' && ptApi.getActive().sub === 'rules',
+      'Guest league rules deep link must open the Rules subview');
     check(ptApi.resolvePortalRoute('patchnotes', '#patchnotes/unknown') === 'patchnotes' && ptApi.getActive().sub === '',
       'Unknown guest subview URL falls back cleanly without using saved v14 subview');
     check(ptApi.resolvePortalRoute('patchnotes', '') === 'core', 'Empty URL restores saved guest tab');
@@ -4620,7 +4663,7 @@ async function runV14FrameworkVmTests() {
 
     // Verify bsCharacterModalHtml handles both bandit-present and legacy null-bandit snapshots in RU & EN
     const csCtx = vm.createContext({ console });
-    vm.runInContext(csJs, csCtx, { filename: 'character-stats.js' });
+    vm.runInContext(scripts.get('js/studio-dom.js') + '\n' + csJs, csCtx, { filename: 'character-stats.js' });
     const mkModalBuild = bandit => ({
       build: {
         name: 'SmokeExile', account: 'Acc', league: 'Standard', className: 'Marauder', ascendancyName: 'Juggernaut',
@@ -6110,8 +6153,14 @@ async function runV14FrameworkVmTests() {
       /  loadPortal\(\);\r?\n\}\)\(\);/,
       '  window.__portalW2 = { selectPortalTab, resolvePortalRoute, setLang: l => { lang = l; applyStaticLabels(); renderTabs(); renderContent(true); }, filterTabs };\n  loadPortal();\n})();'
     );
+    loadGuestModules(gpCtx);
     vm.runInContext(portalExported, gpCtx, { filename: 'portal.js' });
     await new Promise(r => setTimeout(r, 0));
+
+    check(gpCtx.__portalW2.resolvePortalRoute('home', '#rules') === 'patchnotes',
+      'Rules alias resolves to the same changes pane');
+    for (const key of ['home', 'mirage', 'uniques', 'more', 'dropfeed', 'deaths', 'patchnotes', 'core', 'challenges', 'cosmetics', 'filter', 'trees', 'labyrinth'])
+      check(gpCtx.__portalW2.resolvePortalRoute('home', '#' + key) === key, 'Guest deep link ' + key);
 
     // Check #core/variants on portal (dual separate counters + side-by-side comparison)
     gpCtx.__portalW2.selectPortalTab('core', { subView: 'variants', force: true, renew: true });
@@ -7218,7 +7267,7 @@ function runP15ContractChecks() {
   const studioSheet = read('design.css');
   const sharedSprites = read('js/studio-sprites.js');
   const themeSource = read('js/theme-manager.js');
-  const surfaceFiles = ['design.css', 'js/studio-ui.js', 'js/studio-sprites.js'];
+  const surfaceFiles = ['design.css', 'js/studio-dom.js', 'js/studio-ui.js', 'js/studio-sprites.js'];
   const serverSource = fs.readFileSync(path.join(web, '..', 'Server', 'WebEditorServer.cs'), 'utf8');
   for (const file of surfaceFiles) {
     check(['index.html','portal.html'].every(page => read(page).includes('"/' + file + '"'))
@@ -7242,7 +7291,8 @@ function runP15ContractChecks() {
   const iconServer = fs.readFileSync(path.join(web,'..','Server','IconCatalog.cs'),'utf8');
   check(!/HttpClient|https?:\/\/|WriteAllBytes|File\.Move/.test(iconServer) && serverSource.includes('_sprites.ReadAsync(art)'),
     'P6.2d local-only read-only game artwork');
-  for (const file of ['js/labyrinth.js', 'js/guide.js', 'js/drop-feed-view.js', 'js/filter.js']) {
+  for (const file of ['js/labyrinth.js', 'js/guide.js', 'js/patchnotes.js', 'js/drop-feed-view.js', 'js/filter.js',
+  'js/portal.js', 'js/portal-shell.js', 'js/portal-views.js', 'js/studio-dom.js', 'js/character-stats.js']) {
     check(!/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test(read(file)), 'P6.2d DOM-only renderer ' + file);
   }
   const themesCss = read('themes.css');

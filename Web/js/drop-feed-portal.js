@@ -2,7 +2,8 @@
 (function () {
   const DFP_I18N = {
     ru: {
-      title: 'Лента редкого дропа',
+      title: 'Лента находок',
+      live: 'Эфир', paused: 'Пауза', pause: 'Приостановить обновления', resume: 'Возобновить обновления', stale: 'Нет связи',
       sub: 'Живая лента редких уников, убер- и босс-находок, валюты, гадальных карт, скарабеев, идолов, ключей и Foil.',
       liveBadge: 'Обновление каждые 4 с',
       refresh: 'Обновить',
@@ -15,7 +16,8 @@
       totalLbl: n => `Показано: ${n}`,
     },
     en: {
-      title: 'Rare Drop Feed',
+      title: 'Drop Feed',
+      live: 'Live', paused: 'Paused', pause: 'Pause updates', resume: 'Resume updates', stale: 'Disconnected',
       sub: 'Live stream of rare uniques, uber & boss drops, chase currency, divination cards, scarabs, idols, keys, and foils.',
       liveBadge: 'Auto-updates every 4s',
       refresh: 'Refresh',
@@ -54,7 +56,24 @@
     titleWrap.append(el('h2', 'df-portal-title', d.title), el('div', 'df-sub', d.sub));
 
     const actions = el('div', 'df-head-actions');
-    const liveEl = el('span', 'badge ok df-live-badge', d.liveBadge);
+    const liveEl = el('button', 'df-live-badge pl-live', '', { type: 'button' });
+    let paused = false;
+    let stale = false;
+    let timestamp = '';
+    function showLive() {
+      const heading = paused ? d.paused : stale ? d.stale : d.live;
+      const action = paused ? d.resume : d.pause;
+      liveEl.title = [action, d.liveBadge, timestamp].filter(Boolean).join(' · ');
+      liveEl.setAttribute('aria-label', heading + ' · ' + action);
+      liveEl.classList.toggle('pl-paused', paused || stale);
+      liveEl.replaceChildren(window.bsSprites.glyph(paused ? 'play' : 'pause', 15), document.createTextNode(heading));
+    }
+    liveEl.onclick = () => {
+      paused = !paused;
+      showLive();
+      if (!paused) loadPortalFeed(true);
+    };
+    showLive();
     const countEl = el('span', 'badge hidden');
     const btnRef = el('button', 'btn sm', d.refresh, { type: 'button' });
     actions.append(liveEl, countEl, btnRef);
@@ -86,7 +105,7 @@
 
     function syncVisibility() {
       const visibleOnPortal = state.enabled && state.showOnPortal;
-      liveEl.classList.toggle('hidden', !state.loaded || state.error);
+      liveEl.classList.toggle('hidden', !state.loaded || state.error || !visibleOnPortal);
       liveEl.classList.toggle('ok', visibleOnPortal);
 
       if (state.error) {
@@ -116,7 +135,7 @@
     }
 
     async function loadPortalFeed(incremental) {
-      if (signal.aborted || inFlight) return;
+      if (signal.aborted || inFlight || (paused && incremental)) return;
       inFlight = true;
       try {
         const params = new URLSearchParams();
@@ -124,8 +143,10 @@
           params.set('sinceVersion', String(state.lastVersion));
         const qs = params.toString();
         const res = await request('/api/portal/drop-feed' + (qs ? '?' + qs : ''));
-        if (signal.aborted) return;
+        if (signal.aborted || (paused && incremental)) return;
         if (!res || !res.ok || !res.data || res.data.ok !== true) {
+          stale = true;
+          showLive();
           if (!state.loaded) {
             state.error = true;
             state.loaded = true;
@@ -134,8 +155,9 @@
           return;
         }
         const stamp = new Date().toLocaleTimeString(lang, { hour12: false });
-        const enabledNow = res.data.enabled !== false && res.data.showOnPortal !== false;
-        liveEl.textContent = (enabledNow ? d.liveBadge + ' · ' : '') + d.updated + ' ' + stamp;
+        stale = false;
+        timestamp = d.updated + ' ' + stamp;
+        showLive();
 
         const first = !state.loaded || state.error;
         state.error = false;
@@ -151,6 +173,7 @@
         const leagues = Array.isArray(res.data.leagues) ? res.data.leagues : [];
         const total = typeof res.data.totalCount === 'number' ? res.data.totalCount : entries.length;
         controller.setData(entries, leagues, total, !first && incremental);
+        if (first && opts.selectedFind) controller.reveal(opts.selectedFind);
       } finally {
         inFlight = false;
       }

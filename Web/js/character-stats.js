@@ -14,8 +14,16 @@ function csFormatPlaytime(seconds, language) {
     : `${h}${ru ? ' ч' : 'h'}`;
 }
 
-function csCurrGlyph(tint) {
-  return `<svg viewBox="0 0 24 24" fill="none" stroke="${tint}" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="8.2" fill="${tint}" fill-opacity=".094"/><circle cx="12" cy="12" r="4.2"/><path d="M12 3.8v2.4M12 17.8v2.4M3.8 12h2.4M17.8 12h2.4"/></svg>`;
+function csArt(el, art, kind, cls, size, data) {
+  const embedded = typeof data === 'string' && /^data:image\/png;base64,[a-z0-9+/=]+$/i.test(data);
+  const sprites = typeof window === 'object' ? window.bsSprites : null;
+  if (el === bsDom.el && sprites && !embedded) return sprites.image(art, { kind, cls, size });
+  const src = embedded ? data : sprites?.url(art);
+  if (!src) return el('svg', { viewBox: '0 0 24 24', class: cls, 'aria-hidden': 'true', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.6 },
+    el('path', { d: kind === 'currency' ? 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18m0 4 4 5-4 5-4-5Z' : 'M12 2 22 10 12 22 2 10ZM2 10h20L12 2Z' }));
+  const img = el('img', { class: cls, src, width: size, height: size, loading: 'lazy', decoding: 'async', alt: '', 'data-kind': kind });
+  if (el === bsDom.el) img.addEventListener('error', () => img.replaceWith(sprites.glyph(kind, size)), { once: true });
+  return img;
 }
 
 const CS_CURRENCIES = [
@@ -60,11 +68,15 @@ const CS_CORE_CURRENCIES = [
 ];
 
 function characterStatsHtml(stats, language, escape, opts) {
+  return String(characterStatsView(stats, language, opts, bsDom.html));
+}
+
+function characterStatsView(stats, language, opts, el = bsDom.el) {
   const ru = language === 'ru';
   const tr = (a, b) => ru ? a : b;
   const title = tr('Статистика персонажа', 'Character statistics');
   if (!stats?.record) {
-    return `<div class="cs-report cs-empty-state"><strong>${escape(title)}</strong><p>${escape(tr('Пока нет данных', 'No statistics yet'))}</p></div>`;
+    return el('div', 'cs-report cs-empty-state', el('strong', null, title), el('p', null, tr('Пока нет данных', 'No statistics yet')));
   }
   const s = stats.record;
   const hideZeros = !!opts?.hideZeros;
@@ -94,7 +106,7 @@ function characterStatsHtml(stats, language, escape, opts) {
     return Number(v || 0) > 0 && key && key !== '0' && key !== '-' && key.toLowerCase() !== 'null';
   }).sort((a, b) => b[1] - a[1]);
   const topMap = sorted(s.maps)[0];
-  const topMapLabel = topMap ? `${escape(topMap[0])} × ${n(topMap[1])}` : '—';
+  const topMapLabel = topMap ? `${topMap[0]} × ${n(topMap[1])}` : '—';
 
   const deathKindLabel = k => {
     const key = String(k || '').trim().toLowerCase();
@@ -113,32 +125,23 @@ function characterStatsHtml(stats, language, escape, opts) {
   }
   const topDeathKind = [...normalizedDeathKinds.entries()].sort((a, b) => b[1] - a[1])[0];
 
-  let mostDeathsHtml = '—';
-  if (topDeathArea) {
-    mostDeathsHtml = `${escape(topDeathArea[0])} × ${n(topDeathArea[1])}`;
-    if (topDeathKind) mostDeathsHtml += ` <span class="cs-sep">·</span> <span class="cs-kind-chip">${escape(topDeathKind[0])} × ${n(topDeathKind[1])}</span>`;
-  } else if (Number(s.deaths || 0) > 0) {
-    mostDeathsHtml = escape(tr('Неизвестная зона', 'Unknown area'));
-    if (topDeathKind) mostDeathsHtml += ` <span class="cs-sep">·</span> <span class="cs-kind-chip">${escape(topDeathKind[0])} × ${n(topDeathKind[1])}</span>`;
-  }
-
-  const recentList = (s.recentSessions || []).filter(x => Number(x) >= 0).slice(0, 6);
-  const recentHtml = recentList.length
-    ? recentList.map(sec => `<span class="cs-pill" title="${escape(duration(sec))}">${escape(csFormatPlaytime(sec, language))}</span>`).join('')
-    : '<span class="cs-muted">—</span>';
-
-  const mtxHtml = !stats.mtxEnabled
-    ? `<span class="cs-pill muted">${escape(tr('Дроп MTX выключен', 'MTX drops disabled'))}</span>`
+  const mostDeaths = topDeathArea || Number(s.deaths || 0) > 0
+    ? [topDeathArea ? topDeathArea[0] + ' × ' + n(topDeathArea[1]) : tr('Неизвестная зона', 'Unknown area'),
+      topDeathKind && [el('span', 'cs-sep', '·'), el('span', 'cs-kind-chip', topDeathKind[0] + ' × ' + n(topDeathKind[1]))]]
+    : '—';
+  const recent = (s.recentSessions || []).filter(sec => Number(sec) >= 0).slice(0, 6);
+  const sessions = recent.length
+    ? recent.map(sec => el('span', { class: 'cs-pill', title: duration(sec) }, csFormatPlaytime(sec, language)))
+    : el('span', 'cs-muted', '—');
+  const mtx = !stats.mtxEnabled
+    ? el('span', 'cs-pill muted', tr('Дроп MTX выключен', 'MTX drops disabled'))
     : stats.total > 0
-      ? `<span class="cs-mtx-progress"><strong>${n(stats.owned)} / ${n(stats.total)}</strong><progress aria-label="MTX" value="${Number(stats.owned || 0)}" max="${Number(stats.total || 1)}"></progress></span>`
-      : `<span class="cs-pill muted">${escape(tr('Каталог пуст', 'Empty catalog'))}</span>`;
-
-  const kpi = (label, value, sub, cls = '') => `
-    <div class="cs-kpi ${cls}">
-      <span class="cs-kpi-lbl">${escape(label)}</span>
-      <strong class="cs-kpi-val">${value}</strong>
-      ${sub ? `<span class="cs-kpi-sub">${escape(sub)}</span>` : ''}
-    </div>`;
+      ? el('span', 'cs-mtx-progress', el('strong', null, n(stats.owned) + ' / ' + n(stats.total)),
+          el('progress', { 'aria-label': 'MTX', value: Number(stats.owned || 0), max: Number(stats.total || 1) }))
+      : el('span', 'cs-pill muted', tr('Каталог пуст', 'Empty catalog'));
+  const kpi = (label, value, sub, cls = '') => el('div', 'cs-kpi ' + cls,
+    el('span', 'cs-kpi-lbl', label), el('strong', 'cs-kpi-val', value), sub && el('span', 'cs-kpi-sub', sub));
+  const meta = (label, value) => el('div', 'cs-meta-item', el('span', 'cs-meta-lbl', label), el('div', 'cs-meta-val', value));
 
   // Currencies: non-zero first (sorted by rarity order then count), then dimmed zeros.
   const allCurrKeys = new Set([...CS_CORE_CURRENCIES, ...Object.keys(s.currency || {})]);
@@ -154,32 +157,25 @@ function characterStatsHtml(stats, language, escape, opts) {
   });
   const visibleCurrRows = hideZeros ? currRows.filter(c => c.count > 0) : currRows;
   const zeroCurrCount = currRows.filter(c => c.count === 0).length;
-  const currIconsMap = stats.currencyIcons || {};
-
-  const currCardsHtml = visibleCurrRows.length === 0
-    ? `<div class="cs-empty-inline">${escape(tr('Валюта ещё не подобрана', 'No currency picked up yet'))}</div>`
-    : `<div class="cs-curr-grid">${visibleCurrRows.map(c => {
-        const iconData = currIconsMap[c.key];
-        const icoEl = iconData && /^data:image\/png;base64,[a-z0-9+/=]+$/i.test(iconData)
-          ? `<img class="cs-curr-ico" src="${iconData}" alt="">`
-          : `<span class="cs-curr-ico-svg">${csCurrGlyph(c.tint)}</span>`;
-        const cardCls = [
-          'cs-curr-card',
-          c.count === 0 ? 'cs-curr-zero' : 'cs-curr-nonzero',
-          c.count > 0 && c.tier === 'mirror' ? 'cs-curr-mirror' : '',
-          c.count > 0 && c.tier === 'rare' ? 'cs-curr-rare' : '',
-        ].filter(Boolean).join(' ');
-        return `<div class="${cardCls}">
-          <div class="cs-curr-left">
-            <span class="cs-curr-frame">${icoEl}</span>
-            <div class="cs-curr-names">
-              <span class="cs-curr-main">${escape(c.main)}</span>
-              ${c.sub ? `<span class="cs-curr-sub">${escape(c.sub)}</span>` : ''}
-            </div>
-          </div>
-          <strong class="cs-curr-num">${n(c.count)}</strong>
-        </div>`;
-      }).join('')}</div>`;
+  function currencyCards(rows, empty) {
+    if (!rows.length) return el('div', 'cs-empty-inline', empty);
+    return el('div', 'cs-curr-grid', rows.map(c => {
+      const cls = ['cs-curr-card', c.count ? 'cs-curr-nonzero' : 'cs-curr-zero',
+        c.count && ['mirror', 'rare'].includes(c.tier) ? 'cs-curr-' + c.tier : ''].join(' ');
+      const icon = csArt(el, stats.currencyArt?.[c.key], 'currency', 'cs-curr-ico', 27, stats.currencyIcons?.[c.key]);
+      return el('div', cls,
+        el('div', 'cs-curr-left', el('span', 'cs-curr-frame', icon),
+          el('div', 'cs-curr-names', el('span', 'cs-curr-main', c.main), c.sub && el('span', 'cs-curr-sub', c.sub))),
+        el('strong', 'cs-curr-num', n(c.count)));
+    }));
+  }
+  const currencies = currencyCards(visibleCurrRows, tr('Валюта ещё не подобрана', 'No currency picked up yet'));
+  const crafts = currencyCards(sorted(s.crafts).map(([key, count]) => ({ key, count, ...formatCurrency(key) })),
+    tr('Валюта для крафта ещё не применялась', 'No currency crafts recorded yet'));
+  const zeroToggle = zeroCurrCount > 0 && el('button', {
+    type: 'button', class: 'cs-zero-btn' + (hideZeros ? ' active' : ''),
+    'data-cs-zeros': hideZeros ? '1' : '0', 'aria-pressed': String(hideZeros)
+  }, hideZeros ? tr('Показать нули', 'Show zeros') + ' (' + zeroCurrCount + ')' : tr('Скрыть нули', 'Hide zeros'));
 
   // Kills by type: PoE rarity colors + stacked distribution bar
   const killDefs = [
@@ -193,281 +189,218 @@ function characterStatsHtml(stats, language, escape, opts) {
     ['uber', tr('Убер', 'Uber'), 'kill-uber', 'var(--danger)'],
   ];
   const ktTotal = Math.max(0, killDefs.reduce((acc, [k]) => acc + Number((s.killTypes || {})[k] || 0), 0));
-  const killBarHtml = ktTotal > 0
-    ? `<div class="cs-kill-bar" role="img" aria-label="${escape(tr('Распределение убийств', 'Kill distribution'))}">
-        ${killDefs.map(([k, label, , color]) => {
-          const v = Number((s.killTypes || {})[k] || 0);
-          if (v <= 0) return '';
-          const pct = Math.max(1.5, Math.round(v * 1000 / ktTotal) / 10);
-          return `<span class="cs-kill-seg" style="width:${pct}%;background:${color}" title="${escape(label)}: ${n(v)} (${pct}%)"></span>`;
-        }).join('')}
-      </div>`
-    : '';
-  const killCardsHtml = `<div class="cs-kills-grid">${killDefs.map(([k, label, cls, color]) => {
-    const v = Number((s.killTypes || {})[k] || 0);
-    const pct = ktTotal > 0 && v > 0 ? `${(v * 100 / ktTotal).toFixed(1)}%` : '';
-    return `<div class="cs-kill-card ${cls} ${v === 0 ? 'is-zero' : ''}" style="--k-color:${color}">
-      <div class="cs-kill-head"><span class="cs-kill-dot" style="background:${color}"></span><span class="cs-kill-lbl">${escape(label)}</span></div>
-      <div class="cs-kill-foot"><strong class="cs-kill-val">${n(v)}</strong>${pct ? `<span class="cs-kill-pct">${pct}</span>` : ''}</div>
-    </div>`;
-  }).join('')}</div>`;
+  const killBar = ktTotal > 0 && el('div', { class: 'cs-kill-bar', role: 'img', 'aria-label': tr('Распределение убийств', 'Kill distribution') },
+    killDefs.map(([key, label, , color]) => {
+      const count = Number(s.killTypes?.[key] || 0);
+      const pct = Math.round(count * 1000 / ktTotal) / 10;
+      return count > 0 && el('span', { class: 'cs-kill-seg', style: 'width:' + Math.max(1.5, pct) + '%;background:' + color,
+        title: label + ' · ' + n(count) + ' (' + pct + '%)' });
+    }));
+  const kills = el('div', 'cs-kills-grid', killDefs.map(([key, label, cls, color]) => {
+    const count = Number(s.killTypes?.[key] || 0);
+    return el('div', { class: 'cs-kill-card ' + cls + (count ? '' : ' is-zero'), style: '--k-color:' + color },
+      el('div', 'cs-kill-head', el('span', { class: 'cs-kill-dot', style: 'background:' + color }), el('span', 'cs-kill-lbl', label)),
+      el('div', 'cs-kill-foot', el('strong', 'cs-kill-val', n(count)),
+        count > 0 && ktTotal > 0 && el('span', 'cs-kill-pct', (count * 100 / ktTotal).toFixed(1) + '%')));
+  }));
 
-  // Unique drops: rarest unique showcase + tier grid
   const uniqTotal = total(s.uniques);
   const rarestName = String(s.rarest || '').trim();
-  const rarestIcon = stats.rarestIcon && /^data:image\/png;base64,[a-z0-9+/=]+$/i.test(stats.rarestIcon)
-    ? `<img class="cs-rarest-img" src="${stats.rarestIcon}" alt="">`
-    : `<span class="cs-rarest-svg"><svg viewBox="0 0 24 24" fill="none" stroke="var(--poe-unique)" stroke-width="1.6"><path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.5 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/></svg></span>`;
-  const rarestCard = `<div class="cs-rarest-card ${rarestName ? 'has-rarest' : ''}">
-    <div class="cs-rarest-left">
-      <div class="cs-rarest-frame">${rarestIcon}</div>
-      <div>
-        <div class="cs-rarest-kicker">${escape(tr('Редчайшая находка', 'Rarest drop'))}</div>
-        <div class="cs-rarest-name">${escape(rarestName || '—')}</div>
-      </div>
-    </div>
-    <div class="cs-rarest-right">
-      <span class="cs-rarest-lbl">${escape(tr('Всего уников', 'Total uniques'))}</span>
-      <strong class="cs-rarest-total">${n(uniqTotal)}</strong>
-    </div>
-  </div>`;
-  const uniqTierDefs = [
-    ['T0', 'var(--poe-gold)'], ['T1', 'var(--poe-unique)'], ['T2', 'var(--info)'], ['T3+', 'var(--muted)'], ['?', 'var(--text-dim)'],
+  const rarest = el('div', 'cs-rarest-card' + (rarestName ? ' has-rarest' : ''),
+    el('div', 'cs-rarest-left',
+      el('div', 'cs-rarest-frame', csArt(el, stats.rarestArt, 'unique', 'cs-rarest-img', 51, stats.rarestIcon)),
+      el('div', null, el('div', 'cs-rarest-kicker', tr('Редчайшая находка', 'Rarest drop')), el('div', 'cs-rarest-name', rarestName || '—'))),
+    el('div', 'cs-rarest-right', el('span', 'cs-rarest-lbl', tr('Всего уников', 'Total uniques')), el('strong', 'cs-rarest-total', n(uniqTotal))));
+  const tiers = [
+    ['T0', 'var(--poe-gold)'], ['T1', 'var(--poe-unique)'], ['T2', 'var(--info)'], ['T3+', 'var(--muted)'], ['?', 'var(--text-dim)']
   ];
-  const uniqGridHtml = `<div class="cs-tier-grid">${uniqTierDefs.map(([tier, col]) => {
-    const cnt = Number((s.uniques || {})[tier] || 0);
-    return `<div class="cs-tier-tile ${cnt === 0 ? 'is-zero' : ''}" style="--t-col:${col}">
-      <span>${tier}</span><strong>${n(cnt)}</strong>
-    </div>`;
-  }).join('')}</div>`;
-
-  // Crafts grid
-  const craftEntries = sorted(s.crafts);
-  const craftsHtml = craftEntries.length === 0
-    ? `<div class="cs-empty-inline">${escape(tr('Валюта для крафта ещё не применялась', 'No currency crafts recorded yet'))}</div>`
-    : `<div class="cs-curr-grid">${craftEntries.map(([k, v]) => {
-        const cm = formatCurrency(k);
-        const iconData = currIconsMap[k];
-        const icoEl = iconData && /^data:image\/png;base64,[a-z0-9+/=]+$/i.test(iconData)
-          ? `<img class="cs-curr-ico" src="${iconData}" alt="">`
-          : `<span class="cs-curr-ico-svg">${csCurrGlyph(cm.tint)}</span>`;
-        return `<div class="cs-curr-card cs-curr-nonzero">
-          <div class="cs-curr-left">
-            <span class="cs-curr-frame">${icoEl}</span>
-            <div class="cs-curr-names">
-              <span class="cs-curr-main">${escape(cm.main)}</span>
-              ${cm.sub ? `<span class="cs-curr-sub">${escape(cm.sub)}</span>` : ''}
-            </div>
-          </div>
-          <strong class="cs-curr-num">${n(v)}</strong>
-        </div>`;
-      }).join('')}</div>`;
-
-  // Completed challenges
-  const compList = stats.completed || [];
-  const challengesSection = stats.challengesEnabled === false
-    ? `<div class="cs-section">
-        <div class="cs-sec-head"><span class="cs-sec-title">${escape(tr('Достижения отключены', 'Challenges disabled'))}</span></div>
-      </div>`
-    : `<div class="cs-section">
-        <div class="cs-sec-head">
-          <span class="cs-sec-title">${escape(tr('Выполненные достижения', 'Completed challenges'))}</span>
-          <span class="cs-sec-badge">${n(compList.length)}</span>
-        </div>
-        ${compList.length
-          ? `<div class="cs-ch-pills">${compList.map(c => `<span class="cs-ch-pill">${escape((ru ? c.titleRu : c.titleEn) || c.titleEn || c.titleRu)}</span>`).join('')}</div>`
-          : `<div class="cs-empty-inline">${escape(tr('Пока нет выполненных достижений', 'No completed challenges yet'))}</div>`}
-      </div>`;
-
-  const zeroToggleHtml = zeroCurrCount > 0
-    ? `<button type="button" class="cs-zero-btn ${hideZeros ? 'active' : ''}" data-cs-zeros="${hideZeros ? '1' : '0'}" aria-pressed="${hideZeros}">
-        ${escape(hideZeros ? tr(`Показать нули (${zeroCurrCount})`, `Show zeros (${zeroCurrCount})`) : tr('Скрыть нули', 'Hide zeros'))}
-      </button>`
-    : '';
-
-  return `<div class="cs-report">
-    <div class="cs-hero">
-      <div class="cs-hero-left">
-        <span class="cs-hero-title">${escape(title)}</span>
-        <span class="cs-sep">·</span>
-        <strong class="cs-hero-char">${escape(s.name)}</strong>
-      </div>
-      <span class="cs-status-pill ${s.online ? 'online' : 'offline'}">
-        <span class="cs-dot"></span>${escape(s.online ? tr('В игре', 'Online') : tr('Вне игры', 'Offline'))}
-      </span>
-    </div>
-
-    <div class="cs-kpi-grid">
-      ${kpi(tr('В игре всего', 'Total playtime'), escape(csFormatPlaytime(s.seconds, language)), s.seconds > 0 ? duration(s.seconds) : '00:00:00', 'cs-kpi-gold')}
-      ${kpi(tr('Сессии', 'Sessions'), n(s.sessions))}
-      ${kpi(tr('Убийства', 'Kills'), n(s.kills), '', 'cs-kpi-accent')}
-      ${kpi(tr('Смерти', 'Deaths'), n(s.deaths), '', Number(s.deaths || 0) > 0 ? 'cs-kpi-danger' : '')}
-      ${kpi(tr('Без смертей / рекорд', 'Kill streak / best'), `${n(s.streak)} / ${n(s.bestStreak)}`)}
-      ${kpi(tr('Любимая карта', 'Favourite map'), topMapLabel)}
-    </div>
-
-    <div class="cs-meta-strip">
-      <div class="cs-meta-item"><span class="cs-meta-lbl">${escape(tr('Последние сессии', 'Recent sessions'))}</span><div class="cs-meta-val">${recentHtml}</div></div>
-      <div class="cs-meta-item"><span class="cs-meta-lbl">${escape(tr('Смерти чаще всего', 'Most deaths'))}</span><div class="cs-meta-val">${mostDeathsHtml}</div></div>
-      <div class="cs-meta-item"><span class="cs-meta-lbl">MTX · ${escape(tr('Аккаунт', 'Account'))}</span><div class="cs-meta-val">${mtxHtml}</div></div>
-    </div>
-
-    <div class="cs-section">
-      <div class="cs-sec-head">
-        <div class="cs-sec-title-group">
-          <span class="cs-sec-title">${escape(tr('Подобранная валюта', 'Currency picked up'))}</span>
-          <span class="cs-sec-badge gold">${n(total(s.currency))}</span>
-        </div>
-        ${zeroToggleHtml}
-      </div>
-      ${currCardsHtml}
-    </div>
-
-    <div class="cs-section">
-      <div class="cs-sec-head">
-        <span class="cs-sec-title">${escape(tr('Убийства по типу', 'Kills by type'))}</span>
-        <span class="cs-sec-badge">${n(ktTotal)}</span>
-      </div>
-      ${killBarHtml}
-      ${killCardsHtml}
-    </div>
-
-    <div class="cs-section">
-      <div class="cs-sec-head">
-        <span class="cs-sec-title">${escape(tr('Уникальные находки', 'Unique drops'))}</span>
-        <span class="cs-sec-badge">${n(uniqTotal)}</span>
-      </div>
-      ${rarestCard}
-      ${uniqGridHtml}
-      <div class="cs-tier-note">${escape(tr('Расчётные тиры по базовому весу · T0 ≤ 0.003 · T1 ≤ 0.02 · T2 ≤ 0.08 · T3+ > 0.08 · ? нет веса', 'Estimated tiers by base weight · T0 ≤ 0.003 · T1 ≤ 0.02 · T2 ≤ 0.08 · T3+ > 0.08 · ? unknown weight'))}</div>
-    </div>
-
-    <div class="cs-section">
-      <div class="cs-sec-head">
-        <span class="cs-sec-title">${escape(tr('Крафт по валюте', 'Crafts by currency'))}</span>
-        <span class="cs-sec-badge">${n(total(s.crafts))}</span>
-      </div>
-      ${craftsHtml}
-    </div>
-
-    ${challengesSection}
-  </div>`;
+  const tierGrid = el('div', 'cs-tier-grid', tiers.map(([tier, color]) => {
+    const count = Number(s.uniques?.[tier] || 0);
+    return el('div', { class: 'cs-tier-tile' + (count ? '' : ' is-zero'), style: '--t-col:' + color },
+      el('span', null, tier), el('strong', null, n(count)));
+  }));
+  const tierNote = tr('Расчётные тиры по базовому весу · T0 ≤ 0.003 · T1 ≤ 0.02 · T2 ≤ 0.08 · T3+ > 0.08 · ? нет веса',
+    'Estimated tiers by base weight · T0 ≤ 0.003 · T1 ≤ 0.02 · T2 ≤ 0.08 · T3+ > 0.08 · ? unknown weight');
+  const section = (name, count, ...body) => el('div', 'cs-section',
+    el('div', 'cs-sec-head', el('span', 'cs-sec-title', name), count != null && el('span', 'cs-sec-badge', n(count))), body);
+  const completed = stats.completed || [];
+  const challenges = stats.challengesEnabled === false
+    ? section(tr('Достижения отключены', 'Challenges disabled'))
+    : section(tr('Выполненные достижения', 'Completed challenges'), completed.length,
+        completed.length ? el('div', 'cs-ch-pills', completed.map(c => el('span', 'cs-ch-pill', (ru && c.titleRu) || c.titleEn || c.id || '—')))
+          : el('div', 'cs-empty-inline', tr('Пока нет выполненных достижений', 'No completed challenges yet')));
+  return el('div', 'cs-report',
+    el('div', 'cs-hero',
+      el('div', 'cs-hero-left', el('span', 'cs-hero-title', title), el('span', 'cs-sep', '·'), el('strong', 'cs-hero-char', s.name)),
+      el('span', 'cs-status-pill ' + (s.online ? 'online' : 'offline'), el('span', 'cs-dot'),
+        s.online ? tr('В игре', 'Online') : tr('Вне игры', 'Offline'))),
+    el('div', 'cs-kpi-grid',
+      kpi(tr('В игре всего', 'Total playtime'), csFormatPlaytime(s.seconds, language), duration(s.seconds), 'cs-kpi-gold'),
+      kpi(tr('Сессии', 'Sessions'), n(s.sessions)),
+      kpi(tr('Убийства', 'Kills'), n(s.kills), '', 'cs-kpi-accent'),
+      kpi(tr('Смерти', 'Deaths'), n(s.deaths), '', Number(s.deaths || 0) > 0 ? 'cs-kpi-danger' : ''),
+      kpi(tr('Без смертей / рекорд', 'Kill streak / best'), n(s.streak) + ' / ' + n(s.bestStreak)),
+      kpi(tr('Любимая карта', 'Favourite map'), topMapLabel)),
+    el('div', 'cs-meta-strip', meta(tr('Последние сессии', 'Recent sessions'), sessions),
+      meta(tr('Смерти чаще всего', 'Most deaths'), mostDeaths), meta('MTX · ' + tr('Аккаунт', 'Account'), mtx)),
+    el('div', 'cs-section', el('div', 'cs-sec-head',
+      el('div', 'cs-sec-title-group', el('span', 'cs-sec-title', tr('Подобранная валюта', 'Currency picked up')),
+        el('span', 'cs-sec-badge gold', n(total(s.currency)))), zeroToggle), currencies),
+    section(tr('Убийства по типу', 'Kills by type'), ktTotal, killBar, kills),
+    section(tr('Уникальные находки', 'Unique drops'), uniqTotal, rarest, tierGrid, el('div', 'cs-tier-note', tierNote)),
+    section(tr('Крафт по валюте', 'Crafts by currency'), total(s.crafts), crafts),
+    challenges);
 }
 
-// Shared two-tab Character Inspector Modal (Equipment & Build first by default, Statistics second)
-function bsRenderSocketsHtml(sockets, links, escape) {
-  if (!sockets || sockets.length === 0) return '';
-  const groups = [];
-  let idx = 0;
-  const lnk = links && links.length > 0 ? links : sockets.map(() => 1);
-  for (const sz of lnk) {
-    if (idx >= sockets.length) break;
-    const take = Math.min(Math.max(1, sz), sockets.length - idx);
-    const seg = [];
-    for (let k = 0; k < take; k++) {
-      const col = sockets[idx++];
-      seg.push(`<span class="ld-sock ld-sock-${escape(col)}">${escape(col)}</span>`);
+function renderPlayerSockets(sockets, links, el = bsDom.el, tiny = false) {
+  if (!sockets?.length) return '';
+  const marks = [];
+  let index = 0;
+  for (const group of links || []) {
+    if (index >= sockets.length) break;
+    if (index && !tiny) marks.push(el('span', 'ld-link-space'));
+    const end = Math.min(sockets.length, index + Math.max(1, Number(group) || 1));
+    for (let i = index; i < end; i++) {
+      if (i !== index) marks.push(tiny ? el('b') : el('span', 'ld-link-bar', '-'));
+      marks.push(mark(sockets[i]));
     }
-    groups.push(seg.join('<span class="ld-link-bar">-</span>'));
+    index = end;
   }
-  while (idx < sockets.length) {
-    const col = sockets[idx++];
-    groups.push(`<span class="ld-sock ld-sock-${escape(col)}">${escape(col)}</span>`);
+  while (index < sockets.length) {
+    if (index && !tiny) marks.push(el('span', 'ld-link-space'));
+    marks.push(mark(sockets[index++]));
   }
-  return `<div class="ld-sockets">${groups.join('<span style="width:6px;display:inline-block"></span>')}</div>`;
+  function mark(col) {
+    return tiny ? el('i', col) : el('span', 'ld-sock ld-sock-' + col, col);
+  }
+  return el('span', { class: tiny ? 'pd-sock' : 'ld-sockets', 'aria-hidden': tiny ? 'true' : null }, marks);
 }
 
-function bsRenderPoeTooltipHtml(item, slotNames, icoFn, icoKindFn, tr, escape) {
+function renderPlayerGem(g, tr, el, summary = false) {
+  return el('div', 'ld-gem-line',
+    el('span', 'bs-ico-row', csArt(el, g.iconArt, 'gem', 'bs-ico bs-ico-gem sm', 20),
+      el('span', 'ld-sock ld-sock-' + g.colour, g.colour), g.name,
+      summary && g.isSupport && el('small', 'u-muted', tr('(поддержка)', '(support)'))),
+    el('span', 'u-muted', summary ? g.level + '/' + g.quality + '%' : tr('Ур. ', 'Lvl ') + g.level + (g.quality > 0 ? ' / ' + g.quality + '%' : ''),
+      g.corrupted && el('span', 'poe-mod-corrupted', tr(' Осквернено', ' Corrupted'))));
+}
+
+function renderPlayerTooltip(item, slotNames, icoKindFn, tr, el = bsDom.el) {
   if (!item) return '';
-  const rarCls = 'poe-rarity-' + (item.rarity || 'normal').toLowerCase();
-  const slotLabel = slotNames[item.slotKey] || item.slotKey;
-  const showName = item.name && item.name.toLowerCase() !== (item.baseName || '').toLowerCase();
+  const rarity = 'poe-rarity-' + (item.rarity || 'normal').toLowerCase();
+  const slot = slotNames[item.slotKey] || item.slotKey;
+  const hasName = item.name && item.name.toLowerCase() !== (item.baseName || '').toLowerCase();
   const badges = [];
-  if (item.itemLevel) badges.push(`iLvl ${item.itemLevel}`);
-  if (item.quality > 0) badges.push(`+${item.quality}% ${tr('качества', 'Qual')}`);
+  if (item.itemLevel) badges.push('iLvl ' + item.itemLevel);
+  if (item.quality > 0) badges.push('+' + item.quality + '% ' + tr('качества', 'Qual'));
   if (item.synthesised) badges.push(tr('Синтезировано', 'Synthesised'));
-  if (item.fracturedCount > 0) badges.push(`${tr('Расколото', 'Fractured')} (${item.fracturedCount})`);
-  (item.influences || []).forEach(inf => badges.push(inf));
-
-  const secEnch = (item.enchants || []).length
-    ? `<div class="poe-tt-sec">${item.enchants.map(l => `<div class="poe-mod-enchant">${escape(l)}</div>`).join('')}</div>` : '';
-  const secImp = (item.implicits || []).length
-    ? `<div class="poe-tt-sec">${item.implicits.map(l => `<div class="poe-mod-implicit">${escape(l)}</div>`).join('')}</div>` : '';
-  const secScourge = (item.scourge || []).length
-    ? `<div class="poe-tt-sec">${item.scourge.map(l => `<div class="poe-mod-scourge">${escape(l)}</div>`).join('')}</div>` : '';
-  const secExp = (item.explicits || []).length
-    ? `<div class="poe-tt-sec">${item.explicits.map(m => {
-        const cls = m.fractured ? 'poe-mod-fractured' : m.crafted ? 'poe-mod-crafted' : 'poe-mod-explicit';
-        const tag = m.fractured ? tr(' [Расколото]', ' [Fractured]') : m.crafted ? tr(' [Станок]', ' [Crafted]') : '';
-        return `<div class="${cls}">${escape(m.text)}${tag ? `<span style="opacity:.75;font-size:11px">${tag}</span>` : ''}</div>`;
-      }).join('')}</div>` : '';
-  const secGems = (item.gems || []).length
-    ? `<div class="poe-tt-sec">
-        <div style="font-size:11px;color:var(--muted);margin-bottom:4px">${escape(tr('Камни в гнездах', 'Socketed Gems'))} (${item.gems.length}):</div>
-        ${item.gems.map(g => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;margin-bottom:3px">
-          <span class="bs-ico-row" style="gap:5px">${icoFn(g.iconArt, 'gem', 'bs-ico-gem sm')} <span class="ld-sock ld-sock-${escape(g.colour)}" style="width:14px;height:14px;font-size:9px">${escape(g.colour)}</span>${escape(g.name)}</span>
-          <span style="color:var(--muted)">${escape(tr('Ур.', 'Lvl'))} ${g.level}${g.quality > 0 ? ` / ${g.quality}%` : ''}${g.corrupted ? ` <span class="poe-mod-corrupted">${tr('Осквернено', 'Corrupted')}</span>` : ''}</span>
-        </div>`).join('')}
-      </div>` : '';
-  const secFlags = (item.corrupted || item.mirrored)
-    ? `<div class="poe-tt-sec" style="text-align:center">
-        ${item.mirrored ? `<div class="poe-mod-mirrored">${tr('Отражено', 'Mirrored')}</div>` : ''}
-        ${item.corrupted ? `<div class="poe-mod-corrupted">${tr('Осквернено', 'Corrupted')}</div>` : ''}
-      </div>` : '';
-
-  return `<div class="poe-tooltip ${rarCls}">
-    <div class="poe-tt-hdr">
-      <div style="text-align:center;margin-bottom:6px">${icoFn(item.iconArt, icoKindFn(item.itemClass), 'xl')}</div>
-      <div style="font-size:11px;color:var(--muted);text-transform:uppercase">${escape(slotLabel)} · ${escape(item.itemClass || '')}</div>
-      ${showName ? `<div style="font-size:15px;font-weight:800" class="${rarCls}">${escape(item.name)}</div>` : ''}
-      <div style="font-size:13.5px;font-weight:600" class="${showName ? '' : rarCls}">${escape(item.baseName)}</div>
-      ${badges.length ? `<div style="display:flex;justify-content:center;gap:6px;flex-wrap:wrap;margin-top:5px">${badges.map(b => `<span class="badge">${escape(b)}</span>`).join('')}</div>` : ''}
-      ${item.sockets?.length ? `<div style="display:flex;justify-content:center;margin-top:6px">${bsRenderSocketsHtml(item.sockets, item.links, escape)}</div>` : ''}
-    </div>
-    ${secEnch}${secImp}${secScourge}${secExp}${secGems}${secFlags}
-  </div>`;
+  if (item.fracturedCount > 0) badges.push(tr('Расколото', 'Fractured') + ' (' + item.fracturedCount + ')');
+  badges.push(...(item.influences || []));
+  const mods = (rows, kind) => rows?.length > 0 && el('div', 'poe-tt-sec',
+    rows.map(line => el('div', 'poe-mod-' + kind, line)));
+  return el('div', 'poe-tooltip ' + rarity,
+    el('div', 'poe-tt-hdr',
+      el('div', 'ld-tt-icon', csArt(el, item.iconArt, icoKindFn(item.itemClass), 'bs-ico xl', 48)),
+      el('div', 'ld-tt-slot', slot + ' · ' + (item.itemClass || '')),
+      hasName && el('div', 'ld-tt-name ' + rarity, item.name),
+      el('div', 'ld-tt-base ' + (hasName ? '' : rarity), item.baseName),
+      badges.length > 0 && el('div', 'ld-tt-tags', badges.map(b => el('span', 'badge', b))),
+      renderPlayerSockets(item.sockets, item.links, el)),
+    mods(item.enchants, 'enchant'), mods(item.implicits, 'implicit'), mods(item.scourge, 'scourge'),
+    item.explicits?.length > 0 && el('div', 'poe-tt-sec', item.explicits.map(m => {
+      const kind = m.fractured ? 'fractured' : m.crafted ? 'crafted' : 'explicit';
+      const tag = m.fractured ? tr(' [Расколото]', ' [Fractured]') : m.crafted ? tr(' [Станок]', ' [Crafted]') : '';
+      return el('div', 'poe-mod-' + kind, m.text, tag && el('small', null, tag));
+    })),
+    item.gems?.length > 0 && el('div', 'poe-tt-sec',
+      el('small', 'u-muted', tr('Камни в гнёздах', 'Socketed gems') + ' (' + item.gems.length + ')'),
+      item.gems.map(g => renderPlayerGem(g, tr, el))),
+    (item.corrupted || item.mirrored) && el('div', 'poe-tt-sec ld-tt-flags',
+      item.mirrored && el('div', 'poe-mod-mirrored', tr('Отражено', 'Mirrored')),
+      item.corrupted && el('div', 'poe-mod-corrupted', tr('Осквернено', 'Corrupted'))));
 }
 
-function bsCharacterModalHtml(opts) {
+function renderPlayerGear(equipment, selected, slots, icoKindFn, tr, el) {
+  if (!equipment.length) return el('div', 'u-muted', '—');
+  const bySlot = Object.create(null);
+  equipment.forEach((item, index) => (bySlot[item.slotKey] ||= []).push({ item, index }));
+  const button = (i, cls, props, ...content) => el('button', {
+    type: 'button', class: cls + (i === selected ? ' selected' : ''), 'data-ld-item-idx': i,
+    'aria-pressed': String(i === selected), ...props
+  }, content);
+  function cell(key, entry = bySlot[key]?.[0], kind) {
+    const label = slots[key] || key;
+    if (!entry) return el('div', { class: 'pd-slot empty', title: label }, el('span', 'pd-lbl', label));
+    const { item, index } = entry;
+    const name = item.name || item.baseName;
+    const rarity = String(item.rarity || '').toLowerCase();
+    const cls = 'pd-slot' + (['unique', 'rare', 'magic'].includes(rarity) ? ' r-' + rarity : '');
+    return button(index, cls, { 'aria-label': label + ' · ' + name, title: name },
+      csArt(el, item.iconArt, kind || icoKindFn(item.itemClass), 'bs-ico pd-img', 48),
+      renderPlayerSockets(item.sockets, item.links, el, true));
+  }
+  const flasks = (bySlot.Flask || []).slice().sort((a, b) => (a.item.x ?? 0) - (b.item.x ?? 0));
+  const jewels = bySlot.PassiveJewel || [];
+  const grid = ['Weapon1', 'Helmet', 'Offhand1', 'Ring1', 'BodyArmour', 'Amulet', 'Gloves', 'Belt', 'Boots', 'Ring2', '', 'Ring3'];
+  if (bySlot.Weapon2 || bySlot.Offhand2) grid.push('Weapon2', '', 'Offhand2');
+  const mannequin = el('div', 'pd-wrap',
+    el('div', 'pd-doll', grid.map(key => key ? cell(key) : el('div'))),
+    flasks.length > 0 && el('div', 'pd-flasks', flasks.map(e => cell('Flask', e, 'flask'))),
+    jewels.length > 0 && el('div', 'pd-flasks pd-jewels', jewels.map(e => cell('PassiveJewel', e, 'jewel'))));
+  function listEntry(item, index) {
+    const slot = slots[item.slotKey] || item.slotKey;
+    const suffix = item.slotKey === 'Flask' ? ' #' + ((item.x ?? 0) + 1) : item.slotKey === 'PassiveJewel' ? ' #' + (index + 1) : '';
+    const rarity = 'poe-rarity-' + (item.rarity || 'normal').toLowerCase();
+    const tags = [];
+    if (item.corrupted) tags.push(el('span', 'u-tone-danger', tr('Осквернено', 'Corrupted')));
+    if (item.synthesised) tags.push(el('span', 'u-tone-info', tr('Синтезировано', 'Synth')));
+    if (item.fracturedCount > 0) tags.push(el('span', 'u-tone-gold', tr('Расколото', 'Frac')));
+    for (const inf of item.influences || []) tags.push(el('span', 'u-tone-influence', inf));
+    return button(index, 'ld-item-card ' + rarity, {},
+      el('span', 'ld-item-slot', slot + suffix), el('span', 'ld-item-name ' + rarity, item.name || item.baseName),
+      item.name && item.name !== item.baseName && el('span', 'ld-item-base', item.baseName),
+      tags.length > 0 && el('span', 'ld-item-tags', tags), renderPlayerSockets(item.sockets, item.links, el));
+  }
+  return [
+    el('div', 'pd-layout', mannequin, el('div', null, renderPlayerTooltip(equipment[selected], slots, icoKindFn, tr, el))),
+    el('details', 'pd-list', el('summary', null, tr('Список экипировки', 'Equipment list') + ' (' + equipment.length + ')'),
+      el('div', 'ld-equip-grid', equipment.map(listEntry)))
+  ];
+}
+
+function renderPlayerInspector(opts, el = bsDom.el) {
   const {
     charName, loading, inspectData, snapId, modalTab = 'build', selectedItemIdx = 0,
-    language, escape, icoFn, icoKindFn, statsHtml, labels,
+    language, icoKindFn, hideZeros, labels,
     backdropId = 'pLdModalBackdrop', closeBtnId = 'btnPLdClose',
     checkBtnId = 'btnPLdCheckBuildModal', pobBtnId = 'btnPLdCopyPobModal',
   } = opts;
+  if (!charName) return '';
   const ru = language === 'ru';
   const tr = (a, b) => ru ? a : b;
-  const closeLbl = labels?.close || tr('Закрыть', 'Close');
-
-  if (!charName) return '';
-  if (loading) {
-    return `<div class="modal-backdrop" id="${backdropId}">
-      <div class="modal ld-char-modal">
-        <div class="modal-hdr ld-char-modal-hdr"><h3>${escape(charName)}</h3><button type="button" class="btn-sm" id="${closeBtnId}">${escape(closeLbl)}</button></div>
-        <div class="modal-body ld-char-modal-body" data-bs-skel="character"><div class="u-muted u-sm ld-char-loading">${escape(labels?.loading || tr('Загрузка сборки…', 'Loading build…'))}</div></div>
-      </div>
-    </div>`;
-  }
-
+  const fmt = n => Number(n || 0).toLocaleString(ru ? 'ru-RU' : 'en-US');
+  const titleId = backdropId + 'Title';
+  const bodyId = backdropId + 'Body';
+  const native = el === bsDom.el;
+  const label = { 'aria-modal': 'true', 'aria-labelledby': titleId };
+  const shell = (...content) => el(native ? 'dialog' : 'div',
+    { class: 'modal-backdrop', id: backdropId, ...(native ? label : {}) },
+    el('div', { class: 'modal ld-char-modal', ...(native ? {} : { role: 'dialog', ...label }) }, content));
+  const action = (id, cls, label) => el('button', { type: 'button', class: cls, id }, label);
+  const close = action(closeBtnId, 'btn-sm', labels?.close || tr('Закрыть', 'Close'));
   const b = inspectData?.build;
-  const avail = inspectData?.availableSnapshots || [];
-  if (!b) {
-    return `<div class="modal-backdrop" id="${backdropId}">
-      <div class="modal ld-char-modal">
-        <div class="modal-hdr ld-char-modal-hdr"><h3>${escape(charName)}</h3><button type="button" class="btn-sm" id="${closeBtnId}">${escape(closeLbl)}</button></div>
-        <div class="modal-body ld-char-modal-body ld-char-empty">${escape(labels?.empty || tr('Персонаж не найден', 'Character not found'))}</div>
-      </div>
-    </div>`;
+  if (loading || !b) {
+    return shell(el('div', 'modal-hdr ld-char-modal-hdr', el('h3', { id: titleId }, charName), close),
+      loading ? el('div', { class: 'modal-body ld-char-modal-body', 'data-bs-skel': 'character', role: 'status' },
+        el('div', 'u-muted u-sm ld-char-loading', labels?.loading || tr('Загрузка сборки…', 'Loading build…')))
+        : el('div', 'modal-body ld-char-modal-body ld-char-empty', labels?.empty || tr('Персонаж не найден', 'Character not found')));
   }
-
-  const slotNames = labels?.slotNames || {};
+  const slots = labels?.slotNames || {};
   const equip = b.equipment || [];
   const itemIdx = selectedItemIdx >= equip.length ? 0 : Math.max(0, selectedItemIdx);
-  const selectedItem = equip[itemIdx] || null;
   const tel = b.telemetry || {};
   const ps = b.passives || {};
-  const lvlShort = tr('Ур.', 'Lvl');
-  const lvlDisplay = b.paragonLevel > 0 ? `100 (+${b.paragonLevel})` : b.level;
+  const level = row => tr('Ур. ', 'Lvl ') + (row.paragonLevel > 0 ? '100 (+' + row.paragonLevel + ')' : row.level);
   const banditText = (() => {
     const raw = typeof b.bandit === 'string' ? b.bandit.trim() : '';
     if (raw === 'Kraityn') return tr('Крайтын', 'Kraityn');
@@ -476,198 +409,97 @@ function bsCharacterModalHtml(opts) {
     if (raw === 'None') return tr('Убить всех (Эрамир)', 'Kill All (Eramir)');
     return tr('Нет данных в снимке', 'Not recorded in snapshot');
   })();
+  const banditLabel = tr('Выбор разбойника', 'Bandit choice');
   const pobParagonHint = b.paragonLevel > 0
-    ? tr(
-        `В PoB XML уровень ограничен 1–100; дополнительные уровни Paragon (+${b.paragonLevel}) добавлены в заметки сборки.`,
-        `PoB XML clamps character level to 1–100; Paragon super-levels (+${b.paragonLevel}) are exported in Build Notes.`
-      )
-    : tr(
-        'Экспорт PoB включает выбор разбойника из снимка; для старых снимков без данных указывается «Убить всех» с пометкой.',
-        'PoB export includes the snapshot bandit choice; older snapshots without bandit data default to Kill All with a note.'
-      );
-  const vitalsLine = (b.liveMaxLife || b.liveMaxEnergyShield)
-    ? `<span class="badge danger">${tr('Здоровье', 'Life')}: ${Number(b.liveMaxLife || 0).toLocaleString()}</span> <span class="badge info">${tr('Энергощит', 'ES')}: ${Number(b.liveMaxEnergyShield || 0).toLocaleString()}</span>`
-    : '';
+    ? tr('В PoB XML уровень ограничен 1–100. Уровни Paragon (+' + b.paragonLevel + ') добавлены в заметки сборки.',
+      'PoB XML clamps the character level to 1–100. Paragon levels (+' + b.paragonLevel + ') are exported in Build Notes.')
+    : tr('В PoB передаётся выбор разбойника из снимка. Если он неизвестен, в экспорте указано «Убить всех» с пометкой.',
+      'PoB export includes the snapshot bandit choice. Older snapshots without bandit data default to Kill All with a note.');
+  const snapshot = (id, text) => el('button', {
+    type: 'button', class: 'ld-tm-pill' + (snapId === id ? ' active' : ''), 'data-ld-snap': id, 'aria-pressed': String(snapId === id)
+  }, text);
+  const snapshots = el('div', 'ld-timemachine-inline',
+    el('span', 'ld-tm-lbl', tr('Снимок', 'Time Machine')), snapshot('live', labels?.tmLive || tr('Сейчас (Live)', 'Live')),
+    (inspectData.availableSnapshots || []).map(s => snapshot(s.id, ((ru && s.label) || s.labelEn || s.id) + ' · ' + level(s))));
+  const tab = (id, label, badge) => el('button', {
+    type: 'button', class: 'ld-modal-tab' + (modalTab === id ? ' active' : ''), 'data-ld-mtab': id,
+    role: 'tab', 'aria-selected': String(modalTab === id), 'aria-controls': bodyId, id: bodyId + '-' + id
+  }, label, badge);
+  const tabs = el('div', { class: 'ld-modal-tabs', role: 'tablist', 'aria-label': charName },
+    tab('build', tr('Экипировка и билд', 'Equipment & Build')), tab('stats', tr('Статистика', 'Statistics'),
+      b.isOnline ? el('span', 'ld-mtab-badge online', tr('В игре', 'Online'))
+        : el('span', 'ld-mtab-badge', fmt(inspectData.stats?.record?.kills ?? tel.totalKills))));
+  const headerItem = (label, value, icon) => el('span', 'ld-hdr-sum-item', icon, el('span', null, label), el('strong', null, value));
+  const summary = el('div', 'ld-hdr-summary',
+    headerItem(tr('Навык', 'Main skill'), b.mainSkill || '—', csArt(el, inspectData.mainSkillIcon, 'gem', 'bs-ico bs-ico-gem sm', 20)),
+    headerItem(tr('Дерево / Атлас', 'Tree / Atlas'), (ps.allocatedCount || 0) + ' · ' + (ps.atlasAllocatedCount || 0) + '/' + (ps.atlasPoints || 0)),
+    headerItem(tr('Убийства / Смерти', 'Kills / Deaths'), fmt(tel.totalKills) + ' / ' + fmt(tel.deaths)),
+    headerItem(tr('В игре', 'Playtime'), csFormatPlaytime(tel.playtimeSeconds, language)),
+    headerItem(tr('Карты', 'Maps'), fmt(tel.mapsCompleted)));
+  const header = el('div', 'modal-hdr ld-char-modal-hdr',
+    el('div', 'ld-char-hdr-main',
+      el('div', 'ld-char-hdr-top',
+        b.isOnline && el('span', 'ld-online-dot'), el('h3', { id: titleId }, b.name || charName), el('span', 'badge', b.account),
+        el('span', 'badge ok', (b.ascendancyName || b.className || '—') + ' · ' + level(b)), el('span', 'badge', b.league),
+        !!(b.liveMaxLife || b.liveMaxEnergyShield) && [
+          el('span', 'badge danger', tr('Здоровье ', 'Life ') + fmt(b.liveMaxLife)),
+          el('span', 'badge info', tr('Энергощит ', 'ES ') + fmt(b.liveMaxEnergyShield))]),
+      summary),
+    el('div', 'ld-char-hdr-actions', action(checkBtnId, 'btn', tr('Проверить билд', 'Check Build')),
+      action(pobBtnId, 'btn primary', tr('Копировать PoB', 'Copy PoB')), close));
+  const note = el('div', 'bsu-modal-pob-strip',
+    el('span', null, el('strong', null, banditLabel), ' ' + banditText,
+      !b.bandit && el('span', 'bsu-pob-assumption', tr(' Старый снимок · в PoB «Убить всех»', ' Legacy snapshot · Kill All in PoB'))),
+    el('span', null, el('strong', null, tr('PoB уровень', 'PoB level')), b.paragonLevel > 0
+      ? tr(' XML макс. 100 · Paragon +' + b.paragonLevel + ' в заметках', ' XML max 100 · Paragon +' + b.paragonLevel + ' in Build Notes')
+      : tr(' XML ур. ', ' XML lvl ') + Math.min(100, Number(b.level || 1))));
 
-  const tmPills = [
-    `<button type="button" class="ld-tm-pill ${snapId === 'live' ? 'active' : ''}" data-ld-snap="live">${escape(labels?.tmLive || tr('Сейчас (Live)', 'Live'))}</button>`,
-    ...avail.map(s => {
-      const lbl = ru ? (s.label || s.labelEn) : (s.labelEn || s.label);
-      const lvl = s.paragonLevel > 0 ? `100(+${s.paragonLevel})` : s.level;
-      return `<button type="button" class="ld-tm-pill ${snapId === s.id ? 'active' : ''}" data-ld-snap="${escape(s.id)}">${escape(lbl)} · ${escape(lvlShort)} ${lvl}</button>`;
-    }),
-  ].join('');
+  function buildBody() {
+    const section = (name, content, badge) => el('div', 'portal-card',
+      el('div', 'portal-card-hdr', el('div', 'portal-card-title', name), badge), content);
+    const skills = b.skillGroups?.length ? el('div', 'grid-2', b.skillGroups.map(group => {
+      const slot = slots[group.slotKey] || group.slotKey;
+      return el('div', 'portal-card ld-gem-card',
+        el('div', 'ld-gem-line', el('strong', null, group.mainGem || slot), el('span', 'badge', slot + ' · ' + group.linkCount + 'L')),
+        (group.gems || []).map(g => renderPlayerGem(g, tr, el, true)));
+    })) : el('div', 'u-muted', '—');
+    const pills = (values, label, cls = '') => values?.length > 0 && el('div', null, el('div', 'u-muted', label),
+      el('div', 'ld-passive-pills', values.map(n => el('span', 'ld-passive-pill ' + cls, n.name || n))));
+    const none = tr('Нет', 'None');
+    const tree = el('div', 'ld-passives',
+      pills(ps.ascendancyNodeNames, tr('Восхождение', 'Ascendancy') + ' · ' + (ps.ascendancyName || none), 'asc'),
+      pills(ps.keystones, tr('Ключевые пассивные умения', 'Keystones'), 'keystone'),
+      pills(ps.notables, tr('Значимые умения', 'Notables') + ' (' + (ps.notables?.length || 0) + ')'),
+      el('div', 'ld-tree-stats',
+        headerItem(banditLabel, banditText),
+        headerItem(tr('Пантеон', 'Pantheon'), (ps.pantheonMajor || none) + ' / ' + (ps.pantheonMinor || none)),
+        headerItem(tr('Атлас', 'Atlas'), (ps.atlasAllocatedCount || 0) + ' / ' + (ps.atlasPoints || 0))),
+      el('div', 'field-hint', pobParagonHint));
+    return [
+      section(tr('Экипировка и самоцветы', 'Equipment & Jewels'), renderPlayerGear(equip, itemIdx, slots, icoKindFn, tr, el)),
+      section(tr('Связки камней', 'Skill Links'), skills),
+      section(tr('Дерево пассивных умений и Атлас', 'Passive Tree & Atlas'), tree,
+        el('span', 'badge', tr('Узлов ', 'Nodes ') + fmt(ps.allocatedCount) + tr(' · Кластер ', ' · Cluster ') +
+          fmt(ps.clusterCount) + tr(' · Мастерства ', ' · Masteries ') + fmt(ps.masteryCount)))
+    ];
+  }
+  function statsBody() {
+    return el('div', 'portal-card',
+      snapId !== 'live' && el('div', 'cs-snap-note', tr('Показана живая статистика персонажа на текущий момент', 'Showing current live character statistics')),
+      characterStatsView(inspectData.stats, language, { hideZeros }, el));
+  }
+  return shell(header, el('div', 'ld-modal-bar', tabs, snapshots), note,
+    el('div', { class: 'modal-body ld-char-modal-body', id: bodyId, role: 'tabpanel',
+      'aria-labelledby': bodyId + '-' + modalTab, tabindex: 0 }, modalTab === 'stats' ? statsBody() : buildBody()));
+}
 
-  const bySlot = {};
-  equip.forEach((it, idx) => { (bySlot[it.slotKey] = bySlot[it.slotKey] || []).push({ it, idx }); });
-  const rarKey = it => { const r = String(it.rarity || '').toLowerCase(); return r === 'unique' ? 'r-unique' : r === 'rare' ? 'r-rare' : r === 'magic' ? 'r-magic' : ''; };
-  const pdSockets = (sockets, links) => {
-    if (!sockets || !sockets.length) return '';
-    const lnk = links && links.length ? links : sockets.map(() => 1);
-    let i = 0; const out = [];
-    for (const sz of lnk) {
-      for (let k = 0; k < sz && i < sockets.length; k++, i++) {
-        if (k > 0) out.push('<b></b>');
-        out.push(`<i class="${escape(sockets[i])}"></i>`);
-      }
-    }
-    while (i < sockets.length) out.push(`<i class="${escape(sockets[i++])}"></i>`);
-    return `<span class="pd-sock">${out.join('')}</span>`;
-  };
-  const pdCell = (key, nth = 0, cls = '') => {
-    const label = slotNames[key] || key;
-    const e = (bySlot[key] || [])[nth];
-    if (!e) return `<div class="pd-slot empty ${cls}" title="${escape(label)}"><span class="pd-lbl">${escape(label)}</span></div>`;
-    const it = e.it;
-    return `<div class="pd-slot ${rarKey(it)} ${cls} ${e.idx === itemIdx ? 'selected' : ''}" data-ld-item-idx="${e.idx}" title="${escape(it.name || it.baseName)}">
-      ${icoFn(it.iconArt, icoKindFn(it.itemClass), 'pd-img')}
-      ${pdSockets(it.sockets, it.links)}
-    </div>`;
-  };
-  const spacer = '<div></div>';
-  const hasSwap = (bySlot.Weapon2 || bySlot.Offhand2);
-  const flasks = (bySlot.Flask || []).slice().sort((a, b) => (a.it.x ?? 0) - (b.it.x ?? 0));
-  const jewels = bySlot.PassiveJewel || [];
-  const pdFlaskCell = e => `<div class="pd-slot ${rarKey(e.it)} ${e.idx === itemIdx ? 'selected' : ''}" data-ld-item-idx="${e.idx}" title="${escape(e.it.name || e.it.baseName)}">${icoFn(e.it.iconArt, 'flask', 'pd-img')}</div>`;
-  const dollHtml = `<div class="pd-wrap">
-    <div class="pd-doll">
-      ${pdCell('Weapon1')}${pdCell('Helmet')}${pdCell('Offhand1')}
-      ${pdCell('Ring1')}${pdCell('BodyArmour')}${pdCell('Amulet')}
-      ${pdCell('Gloves')}${pdCell('Belt')}${pdCell('Boots')}
-      ${pdCell('Ring2')}${spacer}${pdCell('Ring3')}
-      ${hasSwap ? `${pdCell('Weapon2')}${spacer}${pdCell('Offhand2')}` : ''}
-    </div>
-    ${flasks.length ? `<div class="pd-flasks">${flasks.map(pdFlaskCell).join('')}</div>` : ''}
-    ${jewels.length ? `<div class="pd-flasks">${jewels.map(e => `<div class="pd-slot ${rarKey(e.it)} ${e.idx === itemIdx ? 'selected' : ''}" style="width:52px;height:52px" data-ld-item-idx="${e.idx}" title="${escape(e.it.name || e.it.baseName)}">${icoFn(e.it.iconArt, 'jewel', 'pd-img')}</div>`).join('')}</div>` : ''}
-  </div>`;
-
-  const equipHtml = equip.length === 0
-    ? `<div style="color:var(--muted);font-size:12.5px">—</div>`
-    : `<div class="pd-layout">${dollHtml}<div>${bsRenderPoeTooltipHtml(selectedItem, slotNames, icoFn, icoKindFn, tr, escape)}</div></div>
-      <details class="pd-list"><summary>${escape(tr('Список экипировки', 'Equipment list'))} (${equip.length})</summary><div class="ld-equip-grid">${equip.map((it, idx) => {
-        const rarCls = 'poe-rarity-' + (it.rarity || 'normal').toLowerCase();
-        const slotLabel = slotNames[it.slotKey] || it.slotKey;
-        const slotSub = it.slotKey === 'Flask' ? ` #${(it.x ?? 0) + 1}` : it.slotKey === 'PassiveJewel' ? ` #${idx + 1}` : '';
-        const tags = [];
-        if (it.corrupted) tags.push(`<span class="u-tone-danger">${tr('Осквернено', 'Corrupted')}</span>`);
-        if (it.synthesised) tags.push(`<span class="u-tone-info">${tr('Синтезировано', 'Synth')}</span>`);
-        if (it.fracturedCount > 0) tags.push(`<span class="u-tone-gold">${tr('Расколото', 'Frac')}</span>`);
-        (it.influences || []).forEach(inf => tags.push(`<span class="u-tone-influence">${escape(inf)}</span>`));
-        return `<div class="ld-item-card ${rarCls} ${idx === itemIdx ? 'selected' : ''}" data-ld-item-idx="${idx}">
-          <div class="ld-item-slot">${escape(slotLabel + slotSub)}</div>
-          <div class="ld-item-name ${rarCls}">${escape(it.name || it.baseName)}</div>
-          ${it.name && it.name !== it.baseName ? `<div class="ld-item-base">${escape(it.baseName)}</div>` : ''}
-          ${tags.length ? `<div style="font-size:10.5px;display:flex;gap:5px;flex-wrap:wrap">${tags.join(' · ')}</div>` : ''}
-          ${bsRenderSocketsHtml(it.sockets, it.links, escape)}
-        </div>`;
-      }).join('')}</div></details>`;
-
-  const skillGroups = b.skillGroups || [];
-  const skillsHtml = skillGroups.length === 0
-    ? `<div style="color:var(--muted);font-size:12.5px">—</div>`
-    : `<div class="grid-2">${skillGroups.map(grp => {
-        const slotLbl = slotNames[grp.slotKey] || grp.slotKey;
-        return `<div class="portal-card" style="padding:10px 12px">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
-            <strong style="font-size:13px;color:var(--accent)">${escape(grp.mainGem || slotLbl)}</strong>
-            <span class="badge">${escape(slotLbl)} · ${grp.linkCount}L</span>
-          </div>
-          <div style="display:flex;flex-direction:column;gap:3px">
-            ${(grp.gems || []).map(g => `<div style="display:flex;justify-content:space-between;font-size:12px">
-              <span class="bs-ico-row" style="gap:5px">${icoFn(g.iconArt, 'gem', 'bs-ico-gem sm')}<span class="ld-sock ld-sock-${escape(g.colour)}" style="width:14px;height:14px;font-size:9px">${escape(g.colour)}</span>${escape(g.name)}${g.isSupport ? ' <span style="color:var(--muted);font-size:10.5px">(Support)</span>' : ''}</span>
-              <span style="color:var(--muted)">${g.level}/${g.quality}%</span>
-            </div>`).join('')}
-          </div>
-        </div>`;
-      }).join('')}</div>`;
-
-  const killsCount = Number(inspectData?.stats?.record?.kills ?? tel.totalKills ?? 0);
-  const statsBadge = b.isOnline
-    ? `<span class="ld-mtab-badge online">${escape(tr('В игре', 'Online'))}</span>`
-    : `<span class="ld-mtab-badge">${killsCount.toLocaleString(ru ? 'ru-RU' : 'en-US')}</span>`;
-
-  const hdrSummaryHtml = `<div class="ld-hdr-summary">
-    <span class="ld-hdr-sum-item">${icoFn(inspectData?.mainSkillIcon, 'gem', 'bs-ico-gem sm')}<span>${escape(tr('Навык', 'Main skill'))}:</span> <strong>${escape(b.mainSkill || '—')}</strong></span>
-    <span class="ld-hdr-sep" aria-hidden="true">·</span>
-    <span class="ld-hdr-sum-item"><span>${escape(tr('Дерево / Атлас', 'Tree / Atlas'))}:</span> <strong>${ps.allocatedCount || 0} · ${ps.atlasAllocatedCount || 0}/${ps.atlasPoints || 0}</strong></span>
-    <span class="ld-hdr-sep" aria-hidden="true">·</span>
-    <span class="ld-hdr-sum-item"><span>${escape(tr('Убийства / Смерти', 'Kills / Deaths'))}:</span> <strong>${Number(tel.totalKills || 0).toLocaleString()} / ${Number(tel.deaths || 0).toLocaleString()}</strong></span>
-    <span class="ld-hdr-sep" aria-hidden="true">·</span>
-    <span class="ld-hdr-sum-item"><span>${escape(tr('В игре', 'Playtime'))}:</span> <strong>${escape(csFormatPlaytime(tel.playtimeSeconds, language))}</strong> · <span>${escape(tr('Карты', 'Maps'))}:</span> <strong>${Number(tel.mapsCompleted || 0).toLocaleString()}</strong></span>
-  </div>`;
-
-  const buildBodyHtml = `
-    <div class="portal-card" style="margin-bottom:12px">
-      <div class="portal-card-hdr"><div class="portal-card-title">${escape(tr('Экипировка и самоцветы', 'Equipment & Jewels'))}</div></div>
-      ${equipHtml}
-    </div>
-
-    <div class="portal-card" style="margin-bottom:12px">
-      <div class="portal-card-hdr"><div class="portal-card-title">${escape(tr('Связки камней', 'Skill Links'))}</div></div>
-      ${skillsHtml}
-    </div>
-
-    <div class="portal-card">
-      <div class="portal-card-hdr">
-        <div class="portal-card-title">${escape(tr('Дерево пассивных умений и Атлас', 'Passive Tree & Atlas'))}</div>
-        <span class="badge">${escape(tr(`Узлов: ${ps.allocatedCount || 0} · Кластер: ${ps.clusterCount || 0} · Мастерства: ${ps.masteryCount || 0}`, `Nodes: ${ps.allocatedCount || 0} · Cluster: ${ps.clusterCount || 0} · Masteries: ${ps.masteryCount || 0}`))}</span>
-      </div>
-      <div style="display:flex;flex-direction:column;gap:10px">
-        ${(ps.ascendancyNodeNames || []).length ? `<div><div style="font-size:11.5px;color:var(--muted);margin-bottom:4px">${escape(tr('Восхождение', 'Ascendancy'))}: ${escape(ps.ascendancyName || '')}</div><div class="ld-passive-pills">${ps.ascendancyNodeNames.map(n => `<span class="ld-passive-pill asc">${escape(n)}</span>`).join('')}</div></div>` : ''}
-        ${(ps.keystones || []).length ? `<div><div style="font-size:11.5px;color:var(--muted);margin-bottom:4px">${escape(tr('Ключевые пассивные умения', 'Keystones'))}</div><div class="ld-passive-pills">${ps.keystones.map(k => `<span class="ld-passive-pill keystone">${escape(k.name)}</span>`).join('')}</div></div>` : ''}
-        ${(ps.notables || []).length ? `<div><div style="font-size:11.5px;color:var(--muted);margin-bottom:4px">${escape(tr('Значимые умения', 'Notables'))} (${ps.notables.length})</div><div class="ld-passive-pills">${ps.notables.map(n => `<span class="ld-passive-pill">${escape(n.name)}</span>`).join('')}</div></div>` : ''}
-        <div style="font-size:12px;color:var(--muted);display:flex;gap:14px;flex-wrap:wrap">
-          <span><strong>${escape(tr('Выбор разбойника', 'Bandit choice'))}:</strong> ${escape(banditText)}</span>
-          <span><strong>${escape(tr('Пантеон', 'Pantheon'))}:</strong> ${escape(ps.pantheonMajor || tr('Нет', 'None'))} / ${escape(ps.pantheonMinor || tr('Нет', 'None'))}</span>
-          <span><strong>${escape(tr('Атлас', 'Atlas'))}:</strong> ${ps.atlasAllocatedCount || 0} / ${ps.atlasPoints || 0}</span>
-        </div>
-        <div class="field-hint">${escape(pobParagonHint)}</div>
-      </div>
-    </div>`;
-
-  const statsBodyHtml = `
-    <div class="portal-card">
-      ${snapId === 'live' ? '' : `<div class="cs-snap-note">${escape(tr('Показана живая статистика персонажа на текущий момент', 'Showing current live character statistics'))}</div>`}
-      ${statsHtml}
-    </div>`;
-
-  return `<div class="modal-backdrop" id="${backdropId}">
-    <div class="modal ld-char-modal">
-      <div class="modal-hdr ld-char-modal-hdr">
-        <div class="ld-char-hdr-main">
-          <div class="ld-char-hdr-top">
-            ${b.isOnline ? '<span class="ld-online-dot"></span>' : ''}
-            <h3>${escape(b.name)}</h3>
-            <span class="badge">${escape(b.account)}</span>
-            <span class="badge ok">${escape(b.ascendancyName || b.className)} · ${escape(lvlShort)} ${lvlDisplay}</span>
-            <span class="badge">${escape(b.league)}</span>
-            ${vitalsLine}
-          </div>
-          ${hdrSummaryHtml}
-        </div>
-        <div class="ld-char-hdr-actions">
-          <button type="button" class="btn" id="${checkBtnId}">${escape(tr('Проверить билд', 'Check Build'))}</button>
-          <button type="button" class="btn primary" id="${pobBtnId}">${escape(tr('Копировать PoB', 'Copy PoB'))}</button>
-          <button type="button" class="btn-sm" id="${closeBtnId}">${escape(closeLbl)}</button>
-        </div>
-      </div>
-      <div class="ld-modal-bar">
-        <div class="ld-modal-tabs" role="tablist">
-          <button type="button" class="ld-modal-tab ${modalTab === 'build' ? 'active' : ''}" data-ld-mtab="build" role="tab" aria-selected="${modalTab === 'build'}">${escape(tr('Экипировка и билд', 'Equipment & Build'))}</button>
-          <button type="button" class="ld-modal-tab ${modalTab === 'stats' ? 'active' : ''}" data-ld-mtab="stats" role="tab" aria-selected="${modalTab === 'stats'}">${escape(tr('Статистика', 'Statistics'))}${statsBadge}</button>
-        </div>
-        <div class="ld-timemachine-inline">
-          <span class="ld-tm-lbl">${escape(tr('Снимок:', 'Time Machine:'))}</span>
-          ${tmPills}
-        </div>
-      </div>
-      <div class="bsu-modal-pob-strip">
-        <span><strong>${escape(tr('Выбор разбойника', 'Bandit choice'))}:</strong> ${escape(banditText)}${!b.bandit ? ` <span class="bsu-pob-assumption">${escape(tr('Старый снимок: в PoB «Убить всех»', 'Legacy snapshot: Kill All in PoB'))}</span>` : ''}</span>
-        <span><strong>${escape(tr('PoB уровень', 'PoB level'))}:</strong> ${b.paragonLevel > 0 ? escape(tr(`XML макс. 100 · Paragon +${b.paragonLevel} в заметках`, `XML max 100 · Paragon +${b.paragonLevel} in Build Notes`)) : escape(tr(`XML ур. ${Math.min(100, Number(b.level || 1))}`, `XML lvl ${Math.min(100, Number(b.level || 1))}`))}</span>
-      </div>
-      <div class="modal-body ld-char-modal-body">
-        ${modalTab === 'stats' ? statsBodyHtml : buildBodyHtml}
-      </div>
-    </div>
-  </div>`;
+// Retain the string-returning adapters used by the existing admin view.
+function bsRenderSocketsHtml(sockets, links) {
+  return String(renderPlayerSockets(sockets, links, bsDom.html));
+}
+function bsRenderPoeTooltipHtml(item, slotNames, icoFn, icoKindFn, tr) {
+  return String(renderPlayerTooltip(item, slotNames, icoKindFn, tr, bsDom.html));
+}
+function bsCharacterModalHtml(opts) {
+  return String(renderPlayerInspector(opts, bsDom.html));
 }

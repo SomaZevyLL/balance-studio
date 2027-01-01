@@ -416,10 +416,13 @@ public sealed partial class WebEditorServer
         var acc = _access.Current;
 
         bool compact = view == "compatibility";
+        if (view == "mirage") return PortalWishes(snap);
+        if (view == "uniques") return PortalUniques(snap);
         if (view == "header")
             return new
             {
                 Portal = new { Title = acc.PortalTitle, Welcome = acc.PortalWelcome },
+                Overview = PortalHighlights(snap),
                 Counts = new
                 {
                     LadderEnabled = snap.Ladder.Enabled,

@@ -2,7 +2,7 @@
 (function () {
   const PT = {
     ru: {
-      readOnly: 'Гостевой портал · Только просмотр',
+      readOnly: 'Только просмотр',
     ldLeaders: 'Лидеры лиги', ldSelection: 'Первые в выборке', ldDetails: 'Статистика и экспорт', ldRefine: 'Сортировка',
     chCommands: 'Команды в игре', sections: 'Разделы',
       copyPatch: 'Скопировать текстовый патчноут',
@@ -32,8 +32,8 @@
       ldKpiDeaths: 'Всего смертей',
       ldKpiSnaps: 'Снимки',
       ldAllLeagues: 'Все лиги',
-      ldAllClasses: 'Все классы / восхождения',
-      ldSearchPh: 'Поиск по персонажу, аккаунту или скиллу...',
+      ldAllClasses: 'Классы и восхождения',
+      ldSearchPh: 'Персонаж, аккаунт или навык',
       ldSortXp: 'Опыт и уровень',
       ldSortKills: 'Убийства',
       ldSortBosses: 'Боссы',
@@ -375,7 +375,7 @@
       v14EconomyNext: 'Далее',
     },
     en: {
-      readOnly: 'Guest Portal · View only',
+      readOnly: 'View only',
     ldLeaders: 'League leaders', ldSelection: 'Top matches', ldDetails: 'Statistics and export', ldRefine: 'Sort results',
     chCommands: 'In-game commands', sections: 'Sections',
       copyPatch: 'Copy text patchnotes',
@@ -405,8 +405,8 @@
       ldKpiDeaths: 'Total Deaths',
       ldKpiSnaps: 'Snapshots',
       ldAllLeagues: 'All Leagues',
-      ldAllClasses: 'All Classes / Ascendancies',
-      ldSearchPh: 'Search character, account, or main skill...',
+      ldAllClasses: 'Classes & Ascendancies',
+      ldSearchPh: 'Character, account or main skill',
       ldSortXp: 'Level & XP',
       ldSortKills: 'Kills',
       ldSortBosses: 'Bosses',
@@ -758,7 +758,7 @@
   };
   let lang = typeof bsStorage !== 'undefined' ? bsStorage.getLang() : 'ru';
   const tr = (ru, en) => lang === 'ru' ? ru : en;
-  let activeTab = 'patchnotes';
+  let activeTab = 'home';
   let treeRoute;
   let data = null;
   // Challenges read-only state
@@ -790,17 +790,6 @@
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const signed = (n, suf = '') => (n > 0 ? '+' : '') + n + suf;
 
-  // ---- Item icons: /api/portal/icon proxy-cache with built-in SVG placeholders ----
-  const ICO_SVG = {
-    item: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="5" y="4" width="14" height="16" rx="2"/><path d="M9 9h6M9 13h6"/></svg>',
-    gem: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 4h12l4 6-10 11L2 10z"/><path d="M2 10h20M9 4l3 17M15 4l-3 17"/></svg>',
-    currency: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg>',
-    unique: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.5 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/></svg>',
-    weapon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 19l10-10M14 5h5v5M5 19l-1 1"/></svg>',
-    armour: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 5l4-2h6l4 2v6c0 5-3 8-7 10-4-2-7-5-7-10z"/></svg>',
-    jewel: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="14" r="6"/><path d="M9 5h6l-1 3h-4z"/></svg>',
-    flask: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M10 3h4M11 3v6l-5 9a2 2 0 002 3h8a2 2 0 002-3l-5-9V3"/></svg>',
-  };
   const icoKindFor = (cls) => {
     const c = String(cls || '').toLowerCase();
     if (/flask/.test(c)) return 'flask';
@@ -808,22 +797,6 @@
     if (/bow|wand|sword|axe|mace|dagger|claw|sceptre|staff|quiver|shield|weapon/.test(c)) return 'weapon';
     if (/helmet|glove|boot|body|armour/.test(c)) return 'armour';
     return 'item';
-  };
-  const icoFallback = (kind, cls) =>
-    `<span class="bs-ico bs-ico-fallback ${esc(cls || '')}" aria-hidden="true">${ICO_SVG[kind] || ICO_SVG.item}</span>`;
-  window.bsIconFail = function (img) {
-    const kind = img.dataset.kind || 'item';
-    const span = document.createElement('span');
-    span.className = img.className + ' bs-ico-fallback';
-    span.append(window.bsSprites.glyph(kind));
-    img.replaceWith(span);
-  };
-  /** <img> for an iconArt path (lazy, cached) or an inline SVG placeholder when no art / load failure. */
-  const ico = (art, kind = 'item', cls = '') => {
-    const sz = cls.includes('xl') ? 64 : cls.includes('lg') ? 40 : cls.includes('sm') ? 22 : 28;
-    return art
-      ? `<img class="bs-ico ${esc(cls)}" width="${sz}" height="${sz}" data-kind="${esc(kind)}" loading="lazy" decoding="async" alt="" src="${window.bsSprites.url(art)}" onerror="bsIconFail(this)">`
-      : icoFallback(kind, cls);
   };
 
   function showToast(msg, tone) {
@@ -858,43 +831,42 @@
     ];
   }
 
+  const shell = window.bsPortalShell;
+  const topLevelTabs = () => new Set([...portalTabs(lang).map(([id]) => id), ...shell.extra]);
+  const go = next => {
+    if (next === 'rules') selectPortalTab('patchnotes', { subView: 'rules' });
+    else selectPortalTab(next);
+    if (activeTab === 'home') refreshOverview();
+    window.scrollTo(0, 0);
+    $('pContent').focus?.({ preventScroll: true });
+  };
   function renderTabs() {
-    const tabs = $('pTabs');
-    const control = $('pSections');
-    if (control) {
-      const show = open => {
-        control.setAttribute('aria-expanded', String(open));
-        if (!open && tabs.contains(document.activeElement)) control.focus({ preventScroll: true });
-      };
-      control.onclick = () => show(control.getAttribute('aria-expanded') !== 'true');
-      tabs.onkeydown = e => {
-        if (e.key === 'Escape' && control.offsetWidth) { e.preventDefault(); show(false); }
-      };
-      if (control.offsetWidth) show(false);
-    }
-    for (const [id, label] of portalTabs(lang)) {
-      let button = tabs.querySelector('[data-ptab="' + id + '"]');
-      if (!button) {
-        button = document.createElement('button');
-        button.className = 'portal-tab';
-        button.dataset.ptab = id;
-        button.onclick = () => {
-          const ladderOn = data?.counts?.ladderEnabled !== false;
-          const savedCh = typeof bsStorage !== 'undefined' ? bsStorage.getSubtab(PORTAL_SUBTABS_KEY, 'challenges') : null;
-          const next = id === 'challenges'
-            ? (ladderOn && savedCh !== 'challenges' ? 'ladder' : 'challenges')
-            : id;
-          selectPortalTab(next);
-        };
-        tabs.append(button);
-      }
-      const selected = activeTab === id || (id === 'challenges' && activeTab === 'ladder');
-      if (button.textContent !== label) button.textContent = label;
-      button.classList.toggle('active', selected);
-      if (selected && control) control.textContent = t().sections + ' · ' + label;
-      button.setAttribute('aria-pressed', String(selected));
+    shell.render({ lang, active: activeTab, go, overview: data?.overview, failed: portalLoadFailed });
+  }
+
+  let updatingHeader = false;
+  let homeView;
+  let selectedFind;
+  async function refreshOverview() {
+    if (!data || portalLoading || updatingHeader || document.visibilityState === 'hidden') return;
+    updatingHeader = true;
+    try {
+      const response = await fetch('/api/portal/summary?view=header', { cache: 'no-store' });
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      const fresh = await response.json();
+      const previous = data.overview;
+      data = fresh;
+      shell.status(lang, data.overview, false);
+      if (activeTab === 'home') homeView?.update(data);
+      else if (activeTab === 'mirage' && JSON.stringify(previous?.mirage) !== JSON.stringify(data.overview?.mirage))
+        renderContent(true);
+    } catch {
+      shell.status(lang, null, true);
+    } finally {
+      updatingHeader = false;
     }
   }
+
 
   let portalLoading = false;
   let portalLoadFailed = false;
@@ -981,7 +953,7 @@
     const d = t();
     if (tabId === 'ladder') return d.tabLadder;
     if (tabId === 'challenges') return d.tabChallenges;
-    return new Map(portalTabs(lang)).get(tabId) || tabId;
+    return shell.labels[lang][tabId] || new Map(portalTabs(lang)).get(tabId) || tabId;
   }
 
   function renderPortalErrorState() {
@@ -989,13 +961,15 @@
     const host = $('pContent');
     if (!host) return;
     const hint = d.loadOfflineHint(portalTabDisplayLabel(activeTab));
-    host.innerHTML = `<div class="portal-empty portal-error-state" data-portal-state="error" role="alert">
-      <div><strong>${esc(d.loadErr)}</strong></div>
-      <div class="u-muted u-sm u-mt-8">${esc(hint)}</div>
-      <div class="u-mt-12"><button type="button" class="btn primary" id="btnPortalRetry" data-portal-retry="1">${esc(d.loadRetry)}</button></div>
-    </div>`;
-    const btn = $('btnPortalRetry');
-    if (btn) btn.onclick = () => loadPortal();
+    const { node, button } = window.bsUI;
+    const retry = button(d.loadRetry, 'btn primary', loadPortal);
+    retry.id = 'btnPortalRetry';
+    retry.dataset.portalRetry = '1';
+    const panel = node('div', 'portal-empty portal-error-state', node('strong', '', d.loadErr),
+      node('div', 'u-muted u-sm u-mt-8', hint), node('div', 'u-mt-12', retry));
+    panel.dataset.portalState = 'error';
+    panel.setAttribute('role', 'alert');
+    host.replaceChildren(panel);
   }
 
   function computePortalCanonicalHash() {
@@ -1013,7 +987,7 @@
       const cKey = getSaved('core') || $('pContent')?.querySelector('[data-core].active')?.dataset.core || '';
       return cKey && cKey !== 'check' ? `core/${cKey}` : 'core';
     }
-    return activeTab || 'patchnotes';
+    return activeTab || 'home';
   }
 
   function syncPortalUrl(replace = false) {
@@ -1021,9 +995,9 @@
     bsStorage.writeUrlHash(computePortalCanonicalHash(), replace);
   }
 
-  function resolvePortalRoute(fallbackTab = 'patchnotes', overrideHash) {
-    const validTop = new Set(portalTabs(lang).map(([id]) => id));
-    const fallback = (fallbackTab === 'ladder' || validTop.has(fallbackTab)) ? fallbackTab : 'patchnotes';
+  function resolvePortalRoute(fallbackTab = 'home', overrideHash) {
+    const validTop = topLevelTabs();
+    const fallback = (fallbackTab === 'ladder' || validTop.has(fallbackTab)) ? fallbackTab : 'home';
     const ladderOn = data?.counts?.ladderEnabled !== false;
     const savedSub = name => typeof bsStorage !== 'undefined' ? bsStorage.getSubtab(PORTAL_SUBTABS_KEY, name) : null;
     const url = typeof bsStorage !== 'undefined' ? bsStorage.parseUrlRoute(overrideHash) : { hasUrlTab: false, hashRest: [] };
@@ -1039,6 +1013,9 @@
       } else if (url.tab === 'challenges') {
         if (explicitSub === 'ladder') target = ladderOn ? 'ladder' : 'challenges';
         else target = 'challenges';
+      } else if (url.tab === 'rules') {
+        target = 'patchnotes';
+        explicitSub = 'rules';
       } else if (validTop.has(url.tab)) {
         target = url.tab;
       } else {
@@ -1087,10 +1064,10 @@
 
   function selectPortalTab(next, opts = {}) {
     const ladderOn = data?.counts?.ladderEnabled !== false;
-    const validTop = new Set(portalTabs(lang).map(([id]) => id));
+    const validTop = topLevelTabs();
     let resolved = next;
     if (resolved === 'ladder' && !ladderOn) resolved = 'challenges';
-    if (resolved !== 'ladder' && !validTop.has(resolved)) resolved = 'patchnotes';
+    if (resolved !== 'ladder' && !validTop.has(resolved)) resolved = 'home';
     const nextSub = opts.subView && getPortalSubView(resolved, opts.subView)
       ? String(opts.subView).trim().toLowerCase()
       : '';
@@ -1111,7 +1088,7 @@
     if (!opts.fromHistory && !portalHistoryNavigating) {
       syncPortalUrl(false);
     }
-    if (!opts.skipTabs) renderTabs();
+    renderTabs();
     if (!data) {
       if (portalLoadFailed && !portalLoading) {
         loadPortal();
@@ -1294,7 +1271,7 @@
   function viewRequest(tab, signal) {
     async function request(url, options = {}) {
       const read = (options.method || 'GET').toUpperCase() === 'GET';
-      const cacheable = read && !url.startsWith('/api/core-status/mods') && !url.startsWith('/api/portal/patchnotes') && !url.startsWith('/api/trees/') && !url.startsWith('/api/filter/') && !url.startsWith('/api/portal/ladder') && !url.startsWith('/api/portal/drop-feed') && !url.startsWith('/api/portal/deaths') && !url.startsWith('/api/portal/v14/');
+      const cacheable = read && !url.startsWith('/api/portal/summary') && !url.startsWith('/api/core-status/mods') && !url.startsWith('/api/portal/patchnotes') && !url.startsWith('/api/trees/') && !url.startsWith('/api/filter/') && !url.startsWith('/api/portal/ladder') && !url.startsWith('/api/portal/drop-feed') && !url.startsWith('/api/portal/deaths') && !url.startsWith('/api/portal/v14/');
       async function load() {
         try {
           const collection = url.startsWith('/api/portal/cosmetics/tracker?view=collection');
@@ -1357,6 +1334,7 @@
 
   function renderContent(renew = false) {
     if (!data) return;
+    homeView = undefined;
     if (activeTab === 'patchnotes' && (!activePortalSub || activePortalSub === 'rules')) {
       const signal = bsView('patchnotes', false);
       if (viewSignal !== signal) viewSignal = signal;
@@ -1371,10 +1349,25 @@
       signal.addEventListener('abort', () => {
         clearTimeout(ladderSearchTimer);
         challengesPortalLoading = ladderPortalLoading = ladderInspectLoading = false;
-        ladderInspectChar = ladderInspectData = null;
+        if (ladderInspectChar) closeInspector(false);
       }, {once:true});
     }
     const request = viewRequest(viewKey, signal);
+    if (activeTab === 'home') {
+      homeView = window.bsPortalViews.home($('pContent'), {
+        lang, data, request, signal, go,
+        find: id => { selectedFind = id; go('dropfeed'); },
+        inspect: name => {
+          go('ladder');
+          if (activeTab === 'ladder') openLadderInspector(name);
+        }
+      });
+      return;
+    }
+    if (activeTab === 'more') return shell.directory($('pContent'), lang, go);
+    if (activeTab === 'mirage' || activeTab === 'uniques')
+      return window.bsPortalViews[activeTab]($('pContent'), { lang, request, signal, go });
+
     const activeSubEntry = activePortalSub ? getPortalSubView(activeTab, activePortalSub) : null;
     if (activeSubEntry) {
       const host = $('pContent');
@@ -1414,29 +1407,46 @@
       return ret;
     }
     if (activeTab === 'dropfeed' && typeof mountDropFeedPortal === 'function') {
-      const ret = mountDropFeedPortal($('pContent'), { lang, request, signal, esc, ico, tr });
+      const ret = mountDropFeedPortal($('pContent'), { lang, request, signal, esc, tr, selectedFind });
+      selectedFind = undefined;
       attachPortalSubBar();
       return ret;
     }
     if (activeTab === 'deaths' && typeof mountDeathRecapPortal === 'function')
-      return mountDeathRecapPortal($('pContent'), { lang, request, signal, esc, ico, tr });
-    let html = '';
-    if (activeTab === 'challenges') html = renderChallengesPortal();
-    else if (activeTab === 'ladder') html = renderLadderPortal();
-
+      return mountDeathRecapPortal($('pContent'), { lang, request, signal, esc, tr });
+    const host = $('pContent');
+    const { el } = bsDom;
+    const prev = host.contains(document.activeElement) ? document.activeElement : null;
+    const prevId = prev?.id;
+    const search = prevId === 'pLdSearchInput' ? [prev.selectionStart, prev.selectionEnd] : null;
+    const selectedSort = prev?.dataset?.ldSort;
+    const details = Array.from(host.querySelectorAll('.ld-fold, .ch-commands'), item => item.open);
+    const page = [];
     if (['challenges', 'ladder'].includes(activeTab) && data.counts?.ladderEnabled !== false) {
-      const buttons = [['ladder', t().tabLadder], ['challenges', t().tabChallenges]].map(([key, label]) =>
-        `<button class="bs-subtab ${activeTab === key ? 'active' : ''}" data-player-view="${key}" aria-pressed="${activeTab === key}">${esc(label)}</button>`);
-      html = `<div class="bs-subtabs">${buttons.join('')}</div>` + html;
+      const switches = [['ladder', t().tabLadder], ['challenges', t().tabChallenges]];
+      page.push(el('div', 'bs-subtabs', switches.map(([key, label]) => el('button', {
+        type: 'button', class: 'bs-subtab' + (activeTab === key ? ' active' : ''),
+        'data-player-view': key, 'aria-pressed': String(activeTab === key)
+      }, label))));
     }
-    $('pContent').innerHTML = html;
-    $('pContent').querySelectorAll('[data-player-view]').forEach(btn => {
-      btn.onclick = () => {
-        selectPortalTab(btn.dataset.playerView, { skipTabs: true });
-      };
+    if (activeTab === 'challenges') page.push(renderChallengesPortal());
+    if (activeTab === 'ladder') page.push(renderLadderPortal());
+    host.replaceChildren(...page.flat().filter(Boolean));
+    host.querySelectorAll('[data-player-view]').forEach(btn => {
+      btn.onclick = () => selectPortalTab(btn.dataset.playerView);
     });
     if (activeTab === 'challenges') bindChallengesPortalEvents();
     if (activeTab === 'ladder') bindLadderPortalEvents();
+    host.querySelectorAll('.ld-fold, .ch-commands').forEach((item, i) => {
+      if (details[i] != null) item.open = details[i];
+    });
+    if (ladderInspectChar && !$('pLdModalBackdrop')) drawInspector();
+    else if (prevId && $(prevId)) {
+      $(prevId).focus({ preventScroll: true });
+      if (search) $(prevId).setSelectionRange(...search);
+    } else if (selectedSort) {
+      Array.from(host.querySelectorAll('[data-ld-sort]')).find(b => b.dataset.ldSort === selectedSort)?.focus({ preventScroll: true });
+    }
   }
 
   let collectionAccount = '';
@@ -2026,141 +2036,95 @@
       : r.type === 'mtx'
         ? `MTX: ${r.label || r.target}`
         : `${r.amount > 1 ? r.amount + '× ' : ''}${r.label || r.target}`;
-    const rIco = r.iconArt ? ico(r.iconArt, r.type === 'unique' ? 'unique' : 'currency', `sm ${r.type === 'unique' ? 'bs-ico-unique' : 'bs-ico-currency'}`) : '';
-    return `<span class="ch-reward-pill ${cls}">${rIco}${esc(text)}</span>`;
+    const kind = r.type === 'unique' ? 'unique' : r.type === 'mtx' ? 'cosmetics' : 'currency';
+    const icon = r.iconArt ? window.bsSprites.frame(r.iconArt, { size: 23, kind }) : window.bsSprites.glyph(kind, 17);
+    return bsDom.el('span', 'ch-reward-pill ' + cls, icon, text);
+  }
+
+  function portalKpi(label, value, tone = '') {
+    const { el } = bsDom;
+    return el('div', 'kpi-tile', el('div', 'kpi-lbl', label), el('div', 'kpi-val ' + tone, value));
+  }
+
+  function portalSelect(id, label, rows, selected, empty) {
+    const { el } = bsDom;
+    return el('select', { id, 'aria-label': label },
+      empty && el('option', { value: '' }, empty),
+      rows.map(([value, title]) => el('option', { value, selected: selected === value }, title)));
   }
 
   function renderChallengesPortal() {
+    const { el } = bsDom;
     const d = t();
     if (!challengesPortalData) {
       fetchPortalChallenges();
-      return `<div class="portal-empty">${esc(d.loading)}</div>`;
+      return el('div', 'portal-empty', d.loading);
     }
-    if (!challengesPortalData.enabled) {
-      return `<div class="portal-empty">${esc(d.chDisabled)}</div>`;
-    }
-
+    if (!challengesPortalData.enabled) return el('div', 'portal-empty', d.chDisabled);
     const pData = challengesPortalData;
     const accs = pData.accounts || [];
     const ps = pData.playerSummary;
     const rots = pData.rotations || [];
+    const number = v => Number(v || 0).toLocaleString(lang === 'ru' ? 'ru-RU' : 'en-US');
     const rotationName = name => {
       const value = name || 'Постоянные';
       const label = lang === 'en' ? value.replace(/^Постоянные$/, 'Permanent').replace(/^Ротация (\d+)$/, 'Rotation $1') : value;
       return name === pData.activeRotation ? '★ ' + label : label;
     };
+    const controls = el('div', 'portal-card pl-filter-panel',
+      el('div', 'pl-filter-fields',
+        el('label', { for: 'pChAccSelect', class: 'u-muted' }, d.chAccLabel),
+        portalSelect('pChAccSelect', d.chAccLabel, accs.map(a => [a, a]), pData.selectedAccount, !accs.length && d.cNoAccs),
+        portalSelect('pChRotSelect', d.chAllRot, rots.map(r => [r, rotationName(r)]), challengesPortalRot, d.chAllRot),
+        portalSelect('pChDiffSelect', d.chAllDiff, ['easy', 'medium', 'hard', 'uber'].map(k => [k, d.chDiff[k]]), challengesPortalDiff, d.chAllDiff),
+        el('button', { type: 'button', class: 'btn-sm', id: 'pChRefreshBtn' }, d.chRefresh)),
+      el('div', 'ch-command-hint', d.chCmdHint));
+    if (ps) {
+      const level = ps.maxParagonLevel > 100 ? '100(+' + (ps.maxParagonLevel - 100) + ')' : ps.maxLevel;
+      controls.append(el('div', 'grid-4 u-mt-12',
+        portalKpi(d.chKpiDone, ps.completed + ' / ' + (pData.totalActive || 0), 'ok'),
+        portalKpi(d.chKpiPts, ps.points + ' / ' + (pData.totalPoints || 0), 'accent'),
+        portalKpi(d.chKpiClaim, ps.unclaimed, ps.unclaimed > 0 ? 'warn' : 'u-muted'),
+        el('div', 'kpi-tile', el('div', 'kpi-lbl', d.chKpiStats),
+          el('div', 'u-sm u-mt-4', tr('Ур. ', 'Lvl ') + level + ' · ' + number(ps.totalKills) + tr(' уб. · ', ' kills · ') +
+            number(ps.mapsCompleted) + tr(' карт · Шахта ', ' maps · Delve ') + number(ps.maxDelveDepth)))));
+    }
 
-    const accOpts = accs.length === 0
-      ? `<option value="">${esc(d.cNoAccs)}</option>`
-      : accs.map(a => `<option value="${esc(a)}" ${(pData.selectedAccount || '') === a ? 'selected' : ''}>${esc(a)}</option>`).join('');
-
-    const kpiHtml = ps ? `
-      <div class="grid-4 u-mt-12">
-        <div class="kpi-tile">
-          <div class="kpi-lbl">${esc(d.chKpiDone)}</div>
-          <div class="kpi-val ok">${ps.completed} / ${pData.totalActive || 0}</div>
-        </div>
-        <div class="kpi-tile">
-          <div class="kpi-lbl">${esc(d.chKpiPts)}</div>
-          <div class="kpi-val accent">${ps.points} / ${pData.totalPoints || 0}</div>
-        </div>
-        <div class="kpi-tile">
-          <div class="kpi-lbl">${esc(d.chKpiClaim)}</div>
-          <div class="kpi-val ${ps.unclaimed > 0 ? 'warn' : 'u-muted'}">${ps.unclaimed}</div>
-        </div>
-        <div class="kpi-tile">
-          <div class="kpi-lbl">${esc(d.chKpiStats)}</div>
-          <div class="u-sm u-mt-4">
-            ${lang === 'en' ? 'Lvl' : 'Ур.'} ${ps.maxParagonLevel > 100 ? `100(+${ps.maxParagonLevel - 100})` : ps.maxLevel} · ${Number(ps.totalKills || 0).toLocaleString()} ${lang === 'en' ? 'kills' : 'уб.'} · ${ps.mapsCompleted || 0} ${lang === 'en' ? 'maps' : 'карт'} · ${lang === 'en' ? 'Delve' : 'Шахта'} ${ps.maxDelveDepth || 0}
-          </div>
-        </div>
-      </div>
-    ` : '';
-
-    const msList = pData.milestones || [];
-    const msHtml = msList.length === 0 ? '' : `
-      <div class="portal-card" style="margin-bottom:12px">
-        <div class="portal-card-hdr"><div class="portal-card-title">${esc(d.chMilestonesTitle)}</div></div>
-        <div class="ch-ms-strip">
-          ${msList.map(m => {
-            const title = lang === 'en' ? (m.titleEn || m.titleRu) : (m.titleRu || m.titleEn);
-            const pct = m.threshold > 0 ? Math.min(100, Math.round((m.progress || 0) * 100 / m.threshold)) : 0;
-            const badge = m.completed
-              ? (m.claimed ? `<span class="badge ok">${esc(d.chClaimedBadge)}</span>` : `<span class="badge ch-diff-hard">${esc(d.chWaitClaimBadge)}</span>`)
-              : `<span class="badge">${m.progress || 0} / ${m.threshold}</span>`;
-            return `<div class="ch-ms-card ${m.completed ? 'done' : ''}">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
-                <strong style="font-size:13px">${esc(title)}</strong>
-                ${badge}
-              </div>
-              <div class="portal-bar"><div class="portal-bar-fill ${m.completed ? 'full' : ''}" style="width:${pct}%"></div></div>
-              <div class="ch-rewards-row">${(m.rewards || []).map(formatPortalRewardPill).join('')}</div>
-            </div>`;
-          }).join('')}
-        </div>
-      </div>
-    `;
-
+    function stateBadge(row, goal) {
+      if (!row.completed) return el('span', 'badge', number(row.progress) + ' / ' + number(goal));
+      return row.claimed ? el('span', 'badge ok', d.chClaimedBadge) : el('span', 'badge ch-diff-hard', d.chWaitClaimBadge);
+    }
+    function rewards(row, goal) {
+      const pct = goal > 0 ? Math.max(0, Math.min(100, Math.round((row.progress || 0) * 100 / goal))) : 0;
+      const bar = el('div', 'portal-bar-fill' + (row.completed ? ' full' : ''));
+      bar.style.width = pct + '%';
+      return [el('div', 'portal-bar', bar), el('div', 'ch-rewards-row', (row.rewards || []).map(formatPortalRewardPill))];
+    }
+    const title = row => (lang === 'ru' && row.titleRu) || row.titleEn || row.id || '—';
+    const milestones = pData.milestones || [];
+    const strip = milestones.length > 0 && el('div', 'portal-card pl-filter-panel',
+      el('div', 'portal-card-hdr', el('div', 'portal-card-title', d.chMilestonesTitle)),
+      el('div', 'ch-ms-strip', milestones.map(m => el('div', 'ch-ms-card' + (m.completed ? ' done' : ''),
+        el('div', 'ch-card-top', el('strong', null, title(m)), stateBadge(m, m.threshold)), rewards(m, m.threshold)))));
     const allChallenges = pData.challenges || [];
-    const list = allChallenges.filter(c => {
-      if (challengesPortalDiff && c.difficulty !== challengesPortalDiff) return false;
-      return true;
-    }).sort((a, b) => Number(!!a.completed) - Number(!!b.completed));
-
+    const list = allChallenges.filter(c => !challengesPortalDiff || c.difficulty === challengesPortalDiff)
+      .sort((a, b) => Number(!!a.completed) - Number(!!b.completed));
     const emptyChallengesMsg = allChallenges.length === 0
       ? tr('На этом сервере пока не созданы достижения.', 'No challenges are configured on this server yet.')
       : d.cNoItems;
-    const cardsHtml = list.length === 0
-      ? `<div class="portal-empty">${esc(emptyChallengesMsg)}</div>`
-      : `<div class="ch-grid">${list.map(c => {
-          const title = lang === 'en' ? (c.titleEn || c.titleRu) : (c.titleRu || c.titleEn);
-          const desc = lang === 'en' ? (c.descriptionEn || c.descriptionRu) : (c.descriptionRu || c.descriptionEn);
-          const diffLbl = d.chDiff[c.difficulty] || c.difficulty;
-          const pct = c.targetValue > 0 ? Math.min(100, Math.round((c.progress || 0) * 100 / c.targetValue)) : 0;
-          const stateBadge = c.completed
-            ? (c.claimed ? `<span class="badge ok">${esc(d.chClaimedBadge)}</span>` : `<span class="badge ch-diff-hard">${esc(d.chWaitClaimBadge)}</span>`)
-            : `<span class="badge">${Number(c.progress || 0).toLocaleString()} / ${Number(c.targetValue || 1).toLocaleString()}</span>`;
-          return `<div class="ch-card ${c.completed ? 'done' : ''} ${c.status === 'archived' ? 'archived' : ''}">
-            <div class="ch-card-top">
-              <div>
-                <div class="ch-card-title">${esc(title)}</div>
-                <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">
-                  <span class="badge ch-diff-${esc(c.difficulty)}">${esc(diffLbl)} · ${esc(d.chPts(c.points))}</span>
-                  <span class="badge">${esc(rotationName(c.rotation))}</span>
-                  <span class="badge">${esc(d.chCompletedBy(c.completionPct ?? 0))}</span>
-                </div>
-              </div>
-              ${stateBadge}
-            </div>
-            ${desc ? `<div class="ch-card-desc">${esc(desc)}</div>` : ''}
-            <div class="portal-bar"><div class="portal-bar-fill ${c.completed ? 'full' : ''}" style="width:${pct}%"></div></div>
-            <div class="ch-rewards-row">${(c.rewards || []).map(formatPortalRewardPill).join('')}</div>
-          </div>`;
-        }).join('')}</div>`;
-
-    return `
-      <div class="portal-card" style="margin-bottom:12px">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-            <label for="pChAccSelect" style="font-size:12.5px;color:var(--muted)">${esc(d.chAccLabel)}</label>
-            <select id="pChAccSelect" style="min-width:170px">${accOpts}</select>
-            <select id="pChRotSelect">
-              <option value="">${esc(d.chAllRot)}</option>
-              ${rots.map(r => `<option value="${esc(r)}" ${challengesPortalRot === r ? 'selected' : ''}>${esc(rotationName(r))}</option>`).join('')}
-            </select>
-            <select id="pChDiffSelect">
-              <option value="">${esc(d.chAllDiff)}</option>
-              ${['easy', 'medium', 'hard', 'uber'].map(k => `<option value="${k}" ${challengesPortalDiff === k ? 'selected' : ''}>${esc(d.chDiff[k])}</option>`).join('')}
-            </select>
-            <button type="button" class="btn-sm" id="pChRefreshBtn">${esc(d.chRefresh)}</button>
-          </div>
-          </div>
-        <div class="ch-command-hint">${esc(d.chCmdHint)}</div>
-        ${kpiHtml}
-      </div>
-      ${msHtml}
-      ${cardsHtml}
-    `;
+    const cards = !list.length ? el('div', 'portal-empty', emptyChallengesMsg) : el('div', 'ch-grid', list.map(c => {
+      const desc = (lang === 'ru' && c.descriptionRu) || c.descriptionEn;
+      const diffLbl = d.chDiff[c.difficulty] || c.difficulty;
+      return el('div', 'ch-card' + (c.completed ? ' done' : '') + (c.status === 'archived' ? ' archived' : ''),
+        el('div', 'ch-card-top', el('div', null,
+          el('div', 'ch-card-title', title(c)),
+          el('div', 'pl-filter-fields u-mt-4',
+            el('span', 'badge ch-diff-' + c.difficulty, diffLbl + ' · ' + d.chPts(c.points)),
+            el('span', 'badge', rotationName(c.rotation)), el('span', 'badge', d.chCompletedBy(c.completionPct ?? 0)))),
+          stateBadge(c, c.targetValue || 1)),
+        desc && el('div', 'ch-card-desc', desc), rewards(c, c.targetValue));
+    }));
+    return [controls, strip, cards];
   }
 
   function bindChallengesPortalEvents() {
@@ -2171,8 +2135,6 @@
       hint.replaceWith(commands);
       commands.append(hint);
     }
-    for (const [id, label] of [['pChAccSelect', d.chAccLabel], ['pChRotSelect', d.chAllRot], ['pChDiffSelect', d.chAllDiff]])
-      $(id)?.setAttribute('aria-label', label);
     const accSel = $('pChAccSelect');
     if (accSel) accSel.onchange = () => {
       challengesPortalAcc = accSel.value;
@@ -2240,13 +2202,14 @@
   }
 
   function openLadderInspector(charName, snapId = 'live', resetTab = true) {
+    if (!ladderInspectChar) inspectorOpener = document.activeElement;
     ladderInspectChar = charName;
     ladderInspectSnap = snapId || 'live';
     ladderInspectLoading = true;
     ladderSelectedItemIdx = 0;
     if (resetTab) ladderModalTab = 'build';
     hidePdTip();
-    renderContent();
+    drawInspector();
     const skelHost = document.querySelector('#pLdModalBackdrop [data-bs-skel="character"]');
     const stopSkel = skelHost && typeof bsDelayedSkeleton === 'function' ? bsDelayedSkeleton(skelHost, 'character') : () => {};
 
@@ -2260,14 +2223,14 @@
         stopSkel();
         ladderInspectData = j && j.found ? j : null;
         ladderInspectLoading = false;
-        if (activeTab === 'ladder') renderContent();
+        if (activeTab === 'ladder') drawInspector(resetTab ? null : '[data-ld-snap].active');
       })
       .catch(() => {
         if (stale()) return;
         stopSkel();
         ladderInspectData = null;
         ladderInspectLoading = false;
-        if (activeTab === 'ladder') renderContent();
+        if (activeTab === 'ladder') drawInspector(resetTab ? null : '[data-ld-snap].active');
       });
   }
 
@@ -2301,16 +2264,14 @@
 
   function checkLadderCharacterCompatibility(charName, snapId = 'live') {
     if (!charName || typeof corePanel?.queueCharacterCheck !== 'function') return;
-    ladderInspectChar = null;
-    ladderInspectData = null;
+    closeInspector(false);
     corePanel.queueCharacterCheck(charName, snapId || 'live');
     selectPortalTab('core', { force: true });
   }
 
   function renderLadderInspectorModal(d) {
     if (!ladderInspectChar) return '';
-    const statsHtml = ladderInspectData ? characterStatsHtml(ladderInspectData.stats, lang, esc, { hideZeros: ladderStatsHideZeros }) : '';
-    return bsCharacterModalHtml({
+    return renderPlayerInspector({
       charName: ladderInspectChar,
       loading: ladderInspectLoading,
       inspectData: ladderInspectData,
@@ -2318,10 +2279,8 @@
       modalTab: ladderModalTab,
       selectedItemIdx: ladderSelectedItemIdx,
       language: lang,
-      escape: esc,
-      icoFn: ico,
       icoKindFn: icoKindFor,
-      statsHtml,
+      hideZeros: ladderStatsHideZeros,
       labels: {
         close: d.ldClose,
         loading: d.ldLoadingChar,
@@ -2340,10 +2299,10 @@
     const d = t();
     if (!ladderPortalData) {
       fetchPortalLadder();
-      return `<div class="portal-empty">${esc(d.loading)}</div>`;
+      return bsDom.el('div', 'portal-empty', d.loading);
     }
     if (!ladderPortalData.enabled) {
-      return `<div class="portal-empty">${esc(d.ldDisabled)}</div>`;
+      return bsDom.el('div', 'portal-empty', d.ldDisabled);
     }
 
     const sum = ladderPortalData.summary || {};
@@ -2362,107 +2321,60 @@
       ['maps', d.ldSortMaps],
     ];
 
-    const rowsHtml = chars.length === 0
-      ? `<div class="portal-empty">${esc(!leagues.length && !classes.length || !(ladderQuery || ladderLeague || ladderClass) ? d.ldEmpty : d.ldNoChars)}</div>`
-      : `<div class="ld-table-wrap"><table class="ld-table">
-          <thead><tr>
-            <th>${esc(d.ldThRank)}</th>
-            <th>${esc(d.ldThChar)}</th>
-            <th>${esc(d.ldThClass)}</th>
-            <th>${esc(d.ldThLvl)}</th>
-            <th>${esc(d.ldThSkill)}</th>
-            <th>${esc(d.ldThKills)}</th>
-            <th>${esc(d.ldThDeaths)}</th>
-            <th>${esc(d.ldThHours)}</th>
-            <th>${esc(d.ldThChal)}</th>
-            <th>${esc(d.ldThDelve)}</th>
-            <th>${esc(d.ldThSnaps)}</th>
-            <th></th>
-          </tr></thead>
-          <tbody>${chars.map(c => {
-            const rankCls = c.rank === 1 ? 'ld-rank-1' : c.rank === 2 ? 'ld-rank-2' : c.rank === 3 ? 'ld-rank-3' : '';
-            const lvlHtml = c.paragonLevel > 0
-              ? `<strong>${c.level}</strong> <span class="badge ok">+${c.paragonLevel}</span>`
-              : `<strong>${c.level}</strong>`;
-            return `<tr class="ld-row" data-ld-open="${esc(c.name)}">
-              <td class="${rankCls}">#${c.rank}</td>
-              <td class="ld-col-char">
-                ${c.isOnline ? '<span class="ld-online-dot" title="Online"></span>' : ''}
-                <strong>${esc(c.name)}</strong>${c.dead ? ' <span class="u-tone-danger u-xs">[RIP]</span>' : ''}
-                <div class="ld-sub">${esc(c.account)} · ${esc(c.league)}</div>
-              </td>
-              <td class="ld-col-class">${esc(c.ascendancyName || c.className)}${c.ascendancyName ? `<div class="ld-sub">${esc(c.className)}</div>` : ''}</td>
-              <td>${lvlHtml}</td>
-              <td class="ld-col-skill"><span class="bs-ico-row ld-skill-row">${c.mainSkill ? ico(c.mainSkillIcon, 'gem', 'bs-ico-gem sm') : ''}<span class="ld-skill-name"${c.mainSkill ? ` title="${esc(c.mainSkill)}" tabindex="0"` : ''}>${esc(c.mainSkill || '—')}</span></span></td>
-              <td>${Number(c.totalKills || 0).toLocaleString()}</td>
-              <td>${Number(c.deaths || 0).toLocaleString()}</td>
-              <td>${esc(csFormatPlaytime(c.playtimeSeconds, lang))}</td>
-              <td>${c.challengesCompleted || 0} <span class="ld-sub-inline">(${c.challengesPoints || 0})</span></td>
-              <td>${c.delveDepth || 0}</td>
-              <td><span class="badge">${c.snapshotCount || 0}</span></td>
-              <td class="ld-actions-cell">
-                <div class="ld-actions">
-                  <button type="button" class="btn-sm primary" data-ld-inspect="${esc(c.name)}">${esc(d.ldInspectBtn)}</button>
-                  <button type="button" class="btn-sm" data-ld-check="${esc(c.name)}">${esc(d.ldCheckBuildBtn)}</button>
-                  <button type="button" class="btn-sm" data-ld-pob="${esc(c.name)}" title="${esc(d.ldCopyPob)}">${esc(d.ldPobShort)}</button>
-                </div>
-              </td>
-            </tr>`;
-          }).join('')}</tbody>
-        </table></div>`;
-
-    return `
-      <div class="ld-kpi-grid">
-        <div class="kpi-tile"><div class="kpi-lbl">${esc(d.ldKpiPlayers)}</div><div class="kpi-val">${sum.totalCharacters || 0}</div></div>
-        <div class="kpi-tile"><div class="kpi-lbl">${esc(d.ldKpiOnline)}</div><div class="kpi-val ok">${sum.onlineCount || 0}</div></div>
-        <div class="kpi-tile"><div class="kpi-lbl">${esc(d.ldKpiKills)}</div><div class="kpi-val accent">${Number(sum.totalKills || 0).toLocaleString()}</div></div>
-        <div class="kpi-tile"><div class="kpi-lbl">${esc(d.ldKpiDeaths)}</div><div class="kpi-val danger">${Number(sum.totalDeaths || 0).toLocaleString()}</div></div>
-        <div class="kpi-tile"><div class="kpi-lbl">${esc(d.ldKpiSnaps)}</div><div class="kpi-val u-tone-info">${sum.totalSnapshotsCount ?? sum.snapshotGroupsCount ?? 0}</div></div>
-      </div>
-
-      <div class="portal-card" style="margin-bottom:12px">
-        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-          <select id="pLdLeagueSel" style="min-width:150px">
-            <option value="" ${ladderLeague === '' ? 'selected' : ''}>${esc(d.ldAllLeagues)}</option>
-            ${leagues.map(l => `<option value="${esc(l)}" ${ladderLeague === l ? 'selected' : ''}>${esc(l)}</option>`).join('')}
-          </select>
-          <select id="pLdClassSel" style="min-width:170px">
-            <option value="">${esc(d.ldAllClasses)}</option>
-            ${classes.map(c => `<option value="${esc(c)}" ${ladderClass === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
-          </select>
-          <input type="text" id="pLdSearchInput" style="flex:1;min-width:200px" placeholder="${esc(d.ldSearchPh)}" value="${esc(ladderQuery)}">
-          <button type="button" class="btn-sm" id="pLdRefreshBtn">${esc(d.chRefresh)}</button>
-        </div>
-        <div class="ld-sort-bar">
-          ${sortDefs.map(([k, lbl]) => `<button type="button" class="ld-sort-btn ${ladderSort === k ? 'active' : ''}" data-ld-sort="${k}">${esc(lbl)}${ladderSort === k ? (ladderDir === 'asc' ? ' ↑' : ' ↓') : ''}</button>`).join('')}
-        </div>
-      </div>
-
-      <div class="portal-card" style="margin-bottom:12px">
-        <div class="field-hint" id="pLdPobExportNote">${esc(d.ldPobExportNote)}</div>
-      </div>
-
-      <div class="portal-card">${rowsHtml}</div>
-      ${renderLadderInspectorModal(d)}
-    `;
+    const { el } = bsDom;
+    const fmt = v => Number(v || 0).toLocaleString(lang === 'ru' ? 'ru-RU' : 'en-US');
+    const labels = [d.ldThRank, d.ldThChar, d.ldThClass, d.ldThLvl, d.ldThSkill, d.ldThKills, d.ldThDeaths,
+      d.ldThHours, d.ldThChal, d.ldThDelve, d.ldThSnaps, ''];
+    const action = (kind, name, text, title = text) => el('button', {
+      type: 'button', class: kind === 'inspect' ? 'btn-sm primary' : 'btn-sm', ['data-ld-' + kind]: name,
+      'aria-label': text + ' · ' + name, title
+    }, text);
+    function row(c) {
+      const rank = [1, 2, 3].includes(c.rank) ? 'ld-rank-' + c.rank : '';
+      const gem = c.mainSkill && window.bsSprites.frame(c.mainSkillIcon, { size: 23, kind: 'gem' });
+      const cells = [
+        el('td', rank, '#' + c.rank),
+        el('td', 'ld-col-char', c.isOnline && el('span', { class: 'ld-online-dot', title: tr('В игре', 'Online') }),
+          el('strong', null, c.name), c.dead && el('span', 'u-tone-danger u-xs', ' [RIP]'),
+          el('div', 'ld-sub', c.account + ' · ' + c.league)),
+        el('td', 'ld-col-class', window.bsSprites.frame(window.bsSprites.classArt(c), { size: 28, kind: 'class' }),
+          c.ascendancyName || c.className, c.ascendancyName && el('div', 'ld-sub', c.className)),
+        el('td', null, el('strong', null, c.level), c.paragonLevel > 0 && el('span', 'badge ok', '+' + c.paragonLevel)),
+        el('td', 'ld-col-skill', el('span', 'bs-ico-row ld-skill-row', gem,
+          el('span', { class: 'ld-skill-name', title: c.mainSkill || null }, c.mainSkill || '—'))),
+        el('td', null, fmt(c.totalKills)), el('td', null, fmt(c.deaths)), el('td', null, csFormatPlaytime(c.playtimeSeconds, lang)),
+        el('td', null, c.challengesCompleted || 0, el('span', 'ld-sub-inline', ' (' + (c.challengesPoints || 0) + ')')),
+        el('td', null, c.delveDepth || 0), el('td', null, el('span', 'badge', c.snapshotCount || 0)),
+        el('td', 'ld-actions-cell', el('div', 'ld-actions',
+          action('inspect', c.name, d.ldInspectBtn), action('check', c.name, d.ldCheckBuildBtn),
+          action('pob', c.name, d.ldPobShort, d.ldCopyPob)))
+      ];
+      cells.forEach((cell, i) => { if (i >= 3 && labels[i]) cell.dataset.label = labels[i]; });
+      return el('tr', { class: 'ld-row', 'data-ld-open': c.name }, cells);
+    }
+    const showEmpty = !leagues.length && !classes.length || !(ladderQuery || ladderLeague || ladderClass);
+    const rows = chars.length === 0 ? el('div', 'portal-empty', showEmpty ? d.ldEmpty : d.ldNoChars)
+      : el('div', 'ld-table-wrap', el('table', { class: 'ld-table', 'aria-label': d.tabLadder },
+        el('thead', null, el('tr', null, labels.map(label => el('th', { scope: 'col' }, label)))),
+        el('tbody', null, chars.map(row))));
+    const kpis = el('div', 'ld-kpi-grid',
+      portalKpi(d.ldKpiPlayers, sum.totalCharacters || 0), portalKpi(d.ldKpiOnline, sum.onlineCount || 0, 'ok'),
+      portalKpi(d.ldKpiKills, fmt(sum.totalKills), 'accent'), portalKpi(d.ldKpiDeaths, fmt(sum.totalDeaths), 'danger'),
+      portalKpi(d.ldKpiSnaps, sum.totalSnapshotsCount ?? sum.snapshotGroupsCount ?? 0, 'u-tone-info'));
+    const controls = el('div', 'portal-card pl-filter-panel',
+      el('div', 'pl-filter-fields',
+        portalSelect('pLdLeagueSel', d.ldAllLeagues, leagues.map(l => [l, l]), ladderLeague, d.ldAllLeagues),
+        portalSelect('pLdClassSel', d.ldAllClasses, classes.map(c => [c, c]), ladderClass, d.ldAllClasses),
+        el('input', { type: 'text', id: 'pLdSearchInput', placeholder: d.ldSearchPh, 'aria-label': d.ldSearchPh, value: ladderQuery }),
+        el('button', { type: 'button', class: 'btn-sm', id: 'pLdRefreshBtn' }, d.chRefresh)),
+      el('div', 'ld-sort-bar', sortDefs.map(([key, label]) => el('button', {
+        type: 'button', class: 'ld-sort-btn' + (ladderSort === key ? ' active' : ''), 'data-ld-sort': key, 'aria-pressed': String(ladderSort === key)
+      }, label + (ladderSort === key ? (ladderDir === 'asc' ? ' ↑' : ' ↓') : '')))));
+    const note = el('div', 'portal-card', el('div', { class: 'field-hint', id: 'pLdPobExportNote' }, d.ldPobExportNote));
+    return [kpis, controls, note, el('div', 'portal-card', rows)];
   }
 
   function bindLadderPortalEvents() {
-    for (const sel of $('pContent').querySelectorAll('select')) {
-      if (sel.options.length) sel.setAttribute('aria-label', sel.options[0].textContent);
-    }
-    const table = $('pContent').querySelector('.ld-table');
-    if (table) {
-      const labels = Array.from(table.querySelectorAll('thead th'), th => th.textContent);
-      const byName = new Map((ladderPortalData?.characters || []).map(c => [c.name, c]));
-      table.querySelectorAll('.ld-row').forEach(row => {
-        const c = byName.get(row.dataset.ldOpen);
-        if (c) row.querySelector('.ld-col-class')?.prepend(window.bsSprites.frame(window.bsSprites.classArt(c), { size: 28, kind: 'class' }));
-        Array.from(row.cells).forEach((cell, i) => {
-          if (i >= 3 && labels[i]) cell.dataset.label = labels[i];
-        });
-      });
-    }
     if (window.bsUI) {
       const { node, disclosure } = window.bsUI;
       const d = t();
@@ -2524,6 +2436,7 @@
     document.querySelectorAll('[data-ld-open]').forEach(row => {
       row.onclick = e => {
         if (e.target.closest('button')) return;
+        row.querySelector('[data-ld-inspect]')?.focus({ preventScroll: true });
         openLadderInspector(row.dataset.ldOpen, 'live');
       };
     });
@@ -2540,41 +2453,86 @@
       btn.onclick = e => { e.stopPropagation(); copyCharacterPob(btn.dataset.ldPob, 'live'); };
     });
 
-    const closeBtn = $('btnPLdClose');
-    if (closeBtn) closeBtn.onclick = () => { ladderInspectChar = null; ladderInspectData = null; renderContent(); };
-    const backdrop = $('pLdModalBackdrop');
-    if (backdrop) backdrop.onclick = e => {
-      if (e.target === backdrop) { ladderInspectChar = null; ladderInspectData = null; renderContent(); }
-    };
+  }
+
+  let inspectorOpener;
+  function closeInspector(restore = true) {
+    ++inspectorSerial;
+    hidePdTip();
+    ladderInspectLoading = false;
+    ladderInspectChar = ladderInspectData = null;
+    const dialog = $('pLdModalBackdrop');
+    if (dialog) {
+      dialog.close();
+      dialog.remove();
+    }
+    if (restore) {
+      const target = inspectorOpener?.isConnected ? inspectorOpener : $('pLdSearchInput') || $('pContent');
+      target?.focus({ preventScroll: true });
+    }
+    inspectorOpener = null;
+  }
+
+  // Keep the table, its scroll position and the native focus boundary across item/snapshot changes.
+  function drawInspector(focusSelector, preserve = false) {
+    if (!ladderInspectChar || activeTab !== 'ladder') return;
+    const previous = $('pLdModalBackdrop');
+    const scroll = previous?.querySelector('.ld-char-modal-body')?.scrollTop || 0;
+    const panelScroll = previous?.querySelector('.ld-char-modal')?.scrollTop || 0;
+    const listOpen = previous?.querySelector('.pd-list')?.open;
+    const next = renderLadderInspectorModal(t());
+    const backdrop = previous || next;
+    if (previous) previous.replaceChildren(...next.childNodes);
+    else {
+      $('pContent').after(backdrop);
+      backdrop.oncancel = e => { e.preventDefault(); closeInspector(); };
+      backdrop.onclick = e => { if (e.target === backdrop) closeInspector(); };
+      backdrop.showModal();
+    }
+    $('btnPLdClose').onclick = () => closeInspector();
     const checkModalBtn = $('btnPLdCheckBuildModal');
     if (checkModalBtn) checkModalBtn.onclick = () => checkLadderCharacterCompatibility(ladderInspectChar, ladderInspectSnap);
     const pobModalBtn = $('btnPLdCopyPobModal');
     if (pobModalBtn) pobModalBtn.onclick = () => copyCharacterPob(ladderInspectChar, ladderInspectSnap);
-
-    document.querySelectorAll('[data-ld-mtab]').forEach(btn => {
+    const tabs = [...backdrop.querySelectorAll('[data-ld-mtab]')];
+    for (const btn of tabs) {
       btn.onclick = () => {
         ladderModalTab = btn.dataset.ldMtab;
         hidePdTip();
-        renderContent();
+        drawInspector('[data-ld-mtab].active');
       };
-    });
-    const zBtn = document.querySelector('#pLdModalBackdrop [data-cs-zeros]');
-    if (zBtn) zBtn.onclick = () => { ladderStatsHideZeros = !ladderStatsHideZeros; renderContent(); };
-    document.querySelectorAll('[data-ld-snap]').forEach(btn => {
+      btn.onkeydown = e => {
+        if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+        e.preventDefault();
+        tabs.find(tab => tab !== btn)?.click();
+      };
+    }
+    const zBtn = backdrop.querySelector('[data-cs-zeros]');
+    if (zBtn) zBtn.onclick = () => { ladderStatsHideZeros = !ladderStatsHideZeros; drawInspector('[data-cs-zeros]', true); };
+    backdrop.querySelectorAll('[data-ld-snap]').forEach(btn => {
       btn.onclick = () => openLadderInspector(ladderInspectChar, btn.dataset.ldSnap, false);
     });
-    document.querySelectorAll('[data-ld-item-idx]').forEach(card => {
+    backdrop.querySelectorAll('[data-ld-item-idx]').forEach(card => {
+      const slot = card.classList.contains('pd-slot');
       card.onclick = () => {
         ladderSelectedItemIdx = Number(card.dataset.ldItemIdx);
         hidePdTip();
-        renderContent();
+        drawInspector(slot ? '.pd-slot.selected' : '.ld-item-card.selected', true);
       };
-      if (!card.classList.contains('pd-slot')) {
+      if (!slot) {
         card.onmouseenter = ev => showPdTip(Number(card.dataset.ldItemIdx), ev);
         card.onmousemove = ev => movePdTip(ev);
         card.onmouseleave = hidePdTip;
       }
     });
+    if (preserve) {
+      const list = backdrop.querySelector('.pd-list');
+      if (list) list.open = !!listOpen;
+      backdrop.querySelector('.ld-char-modal-body').scrollTop = scroll;
+      backdrop.querySelector('.ld-char-modal').scrollTop = panelScroll;
+    }
+    const focus = focusSelector && backdrop.querySelector(focusSelector);
+    (focus || $('btnPLdClose')).focus({ preventScroll: true });
   }
 
   // ---- Instant floating PoE tooltip (with item art) for paper-doll slots ----
@@ -2599,8 +2557,9 @@
     const el = document.createElement('div');
     el.id = 'pdTipFloat';
     el.className = 'pd-tt-float';
-    el.innerHTML = bsRenderPoeTooltipHtml(it, t().ldSlotNames, ico, icoKindFor, tr, esc);
-    document.body.appendChild(el);
+    el.setAttribute('aria-hidden', 'true');
+    el.append(renderPlayerTooltip(it, t().ldSlotNames, icoKindFor, tr));
+    $('pLdModalBackdrop').append(el);
     movePdTip(ev);
   }
 
@@ -2613,7 +2572,9 @@
     $('pFind').setAttribute('aria-label', $('jumpTitle').textContent + ' · Ctrl+K');
     $('pReadOnlyBadge').textContent = d.readOnly;
     $('pLangBtn').title = tr('Переключить на английский', 'Switch to Russian');
-    $('pLangBtn').textContent = lang === 'ru' ? 'RU ⇄ EN' : 'EN ⇄ RU';
+    $('pLangBtn').textContent = lang === 'ru' ? 'RU' : 'EN';
+    $('pLangBtn').setAttribute('aria-label', $('pLangBtn').textContent + ' · ' + $('pLangBtn').title);
+    if ($('pBrand')) $('pBrand').title = shell.labels[lang].home;
     if (typeof bsTheme !== 'undefined' && typeof bsTheme.localize === 'function') bsTheme.localize();
     if (data?.portal) {
       $('pTitle').textContent = data.portal.title || 'LocalExile';
@@ -2627,7 +2588,7 @@
   async function loadPortal() {
     if (portalLoading) return;
     portalLoading = true;
-    $('pContent').innerHTML = `<div class="portal-empty">${esc(t().loading)}</div>`;
+    $('pContent').replaceChildren(window.bsUI.node('div', 'portal-empty', t().loading));
     try {
       const r = await fetch('/api/portal/summary?view=header', { cache: 'no-store' });
       if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -2683,6 +2644,7 @@
         ? 'достижения челленджи испытания ачивки вехи прогресс achievements challenges milestones progress'
         : alternate.get(id)) + (id === 'cosmetics' ? ' MTX' : '') + (extraAliases[id] || '')
     ]);
+    targets.push(...shell.search(lang));
     const treesLabel = new Map(portalTabs(lang)).get('trees');
     targets.push(
       ['character', TREE_I18N[lang].character + ' · ' + treesLabel, 'дерево персонажа пассивки восхождение мастерства character passive tree ascendancy masteries'],
@@ -2766,7 +2728,12 @@
       return;
     }
     const first = $('jumpList').firstElementChild;
-    if (event.key === 'Enter' && event.target === $('jumpQuery')) first?.click();
+    if (event.key === 'Enter' && event.target === $('jumpQuery') && !event.isComposing) {
+      // Closing the dialog restores focus to the opener before the default Enter action.
+      event.preventDefault();
+      first?.click();
+      return;
+    }
     if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
     event.preventDefault();
     const current = $('jumpList').querySelector(':focus');
@@ -2793,8 +2760,12 @@
     queueMicrotask(() => { lastPortalHistoryKey = ''; });
     portalHistoryNavigating = true;
     try {
-      const next = resolvePortalRoute('patchnotes', overrideHash);
+      // The URL resolver sets the candidate subview. Compare it with what is
+      // actually on screen so Back/Forward also switches two cached siblings.
+      const previousSub = activePortalSub;
+      const next = resolvePortalRoute('home', overrideHash);
       const nextSub = activePortalSub;
+      activePortalSub = previousSub;
       const isChanges = next === 'patchnotes' && (!nextSub || nextSub === 'rules');
       selectPortalTab(next, { subView: nextSub, skipPersist: false, fromHistory: true, force: !isChanges && (next === 'core' || next === 'trees' || !!nextSub), renew: !isChanges && (next === 'trees' || !!nextSub) });
     } finally {
@@ -2826,6 +2797,7 @@
     const card = document.createElement('div');
     card.className = 'v14-card bsu-portal-card';
     card.id = 'v1402';
+    card.setAttribute('role', 'region');
     card.setAttribute('aria-labelledby', 'v1402Title');
 
     const hdr = document.createElement('div');
@@ -3068,6 +3040,7 @@
     const card = document.createElement('div');
     card.className = 'v14-card bsu-portal-card';
     card.id = 'v1430';
+    card.setAttribute('role', 'region');
     card.setAttribute('aria-labelledby', 'v1430Title');
 
     const hdr = document.createElement('div');
@@ -3430,6 +3403,7 @@
     const card = document.createElement('div');
     card.className = 'v14-card bsu-portal-card';
     card.id = 'v1431';
+    card.setAttribute('role', 'region');
     card.setAttribute('aria-labelledby', 'v1431Title');
 
     const title = document.createElement('h2');
@@ -3850,6 +3824,7 @@
     const card = document.createElement('div');
     card.className = 'v14-card bsu-portal-card';
     card.id = 'v1441Portal';
+    card.setAttribute('role', 'region');
     card.setAttribute('aria-labelledby', 'v1441PortalTitle');
 
     const hdr = document.createElement('div');
@@ -4087,5 +4062,7 @@
   } finally {
     if (typeof bsFinishBoot === 'function') bsFinishBoot();
   }
+  document.addEventListener('visibilitychange', refreshOverview);
+  if (typeof setInterval === 'function') setInterval(refreshOverview, 20000);
   loadPortal();
 })();

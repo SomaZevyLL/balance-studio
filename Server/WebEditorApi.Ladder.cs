@@ -191,19 +191,22 @@ public sealed partial class WebEditorServer
         record.DeathAreas = _telemetryService.SanitizeDeathAreas(record.DeathAreas);
         record.DeathKinds = PlayerTelemetryService.NormalizeDeathKinds(record.DeathKinds);
 
+        var currencyArt = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var currencyIcons = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var curr in record.Currency.Keys.Concat(record.Crafts.Keys).Concat(KnownStatCurrencies))
         {
-            if (string.IsNullOrWhiteSpace(curr) || currencyIcons.ContainsKey(curr)) continue;
+            if (string.IsNullOrWhiteSpace(curr) || currencyArt.ContainsKey(curr)) continue;
             string art = IconCatalog.ByBaseName(curr);
-            if (!string.IsNullOrEmpty(art) && IconCatalog.CachedIcon(art) is { } uri)
+            if (string.IsNullOrEmpty(art)) continue;
+            currencyArt[curr] = art;
+            if (IconCatalog.CachedIcon(art) is { } uri)
                 currencyIcons[curr] = uri;
         }
-        string rarestIcon = "";
+        string rarestIcon = "", rarestArt = "";
         if (!string.IsNullOrWhiteSpace(record.Rarest))
         {
-            string rareArt = IconCatalog.ForUnique(record.Rarest);
-            if (!string.IsNullOrEmpty(rareArt) && IconCatalog.CachedIcon(rareArt) is { } rareUri)
+            rarestArt = IconCatalog.ForUnique(record.Rarest);
+            if (!string.IsNullOrEmpty(rarestArt) && IconCatalog.CachedIcon(rarestArt) is { } rareUri)
                 rarestIcon = rareUri;
         }
 
@@ -218,6 +221,8 @@ public sealed partial class WebEditorServer
         return new
         {
             Record = record,
+            CurrencyArt = currencyArt,
+            RarestArt = rarestArt,
             CurrencyIcons = currencyIcons,
             RarestIcon = rarestIcon,
             ChallengesEnabled = challenges.Enabled,

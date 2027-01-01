@@ -371,7 +371,7 @@ async function p62cWrites({js, need, visit, hit, fire, label}) {
   }
 }
 
-async function p62cPortal({js, until, lang, label}) {
+async function p62cPortal({js, until, send, lang, label}) {
   const q = JSON.stringify;
   const url = 'http://localhost:' + admin + '/api/restored/mirage/config';
   const saved = (await (await fetch(url)).json()).config;
@@ -399,6 +399,51 @@ async function p62cPortal({js, until, lang, label}) {
       ' && ' + field + '.selectionStart===2 && ' + field + '.selectionEnd===4' : '');
     assert(await until(expected, 2000), label + ' lost search or focus ' + selector);
   };
+  await js("document.querySelector('#pTabs [data-ptab=home]').click()");
+  assert(await until("!!document.querySelector('.pl-home .pl-metrics') && document.querySelectorAll('.pl-metric').length===4"), label + ' overview');
+  const state = await js(`(() => {
+    const shell = document.querySelector('.pl-home'), picker = document.querySelector('#pLayout');
+    const result = [picker.value];
+    for (const key of ['atlas', 'chronicle', 'eclipse']) {
+      picker.value = key;
+      picker.dispatchEvent(new Event('change', { bubbles: true }));
+      if (document.documentElement.dataset.layout !== key || localStorage.bs_portal_layout !== key ||
+          shell !== document.querySelector('.pl-home') || document.documentElement.scrollWidth > innerWidth) return [];
+      result.push(key);
+    }
+    return result;
+  })()`);
+  assert.deepEqual(state, ['eclipse', 'atlas', 'chronicle', 'eclipse'], label + ' persistent layouts, stable overview');
+  assert.equal(await js("!!document.querySelector('.pl-hero.pl-league-only')"), !saved.enabled, label + ' dynamic league headline');
+  // The centre must remain clickable while :active applies its press effect.
+  const point = await js(`(() => {
+    const picker = document.querySelector('#pLayout');
+    picker.value = 'atlas';
+    picker.dispatchEvent(new Event('change', { bubbles: true }));
+    const tile = document.querySelector('.pl-point[data-point=more]');
+    tile.scrollIntoView({block:'center', behavior:'instant'});
+    const r = tile.getBoundingClientRect();
+    return {x:r.left + r.width / 2, y:r.top + r.height / 2};
+  })()`);
+  for (const type of ['mousePressed','mouseReleased']) {
+    await send('Input.dispatchMouseEvent', { type, ...point, button:'left', clickCount:1 });
+    if (type === 'mousePressed') await delay(100);
+  }
+  assert(await until("!!document.querySelector('.pl-directory [data-ptab=core]')"), label + ' Atlas centre target');
+  await js(`(() => {
+    const picker = document.querySelector('#pLayout');
+    picker.value = 'eclipse';
+    picker.dispatchEvent(new Event('change', { bubbles: true }));
+    const jump = document.querySelector('#pFind');
+    jump.focus();
+    jump.click();
+  })()`);
+  await send('Input.insertText', { text:lang === 'ru' ? 'Уники' : 'Uniques' });
+  for (const type of ['keyDown','keyUp']) {
+    await send('Input.dispatchKeyEvent', { type, key:'Enter', code:'Enter', windowsVirtualKeyCode:13, text:type === 'keyDown' ? '\r' : '' });
+  }
+  assert(await until("document.querySelector('#pTabs')?.dataset.active==='uniques' && !document.querySelector('#studioJump').open"), label + ' Enter accepts a single result');
+  await js("document.querySelector('#pTabs [data-ptab=patchnotes]').click()");
   await waitFor('patchnotes',null,'initial');
   const original = await js(pane('patchnotes')+'.dataset.snapshot');
   try {
@@ -415,6 +460,11 @@ async function p62cPortal({js, until, lang, label}) {
     await verifySearch('[data-pn-search]', true);
     await open('rules');
     await waitFor('rules',a,'enter');
+    await js('history.back()');
+    await waitFor('patchnotes',a,'browser back');
+    await verifySearch('[data-pn-search]');
+    await js('history.forward()');
+    await waitFor('rules',a,'browser forward');
     assert(await js("!!document.querySelector('[data-rules-market]')?.textContent.trim()"), label+' missing market status');
     await setSearch('#v1402Query');
     await delay(360);
@@ -432,7 +482,8 @@ async function p62cPortal({js, until, lang, label}) {
     await open('patchnotes');
     await waitFor('patchnotes',c,'remount');
     const d = await post(saved);
-    await js("document.querySelector('[data-ptab=core]').click()");
+    await js("document.querySelector('#pTabs [data-ptab=more]').click()");
+    await js("document.querySelector('.pl-directory [data-ptab=core]').click()");
     assert(await until("!document.querySelector('[data-portal-changes-pane=patchnotes]')"),label+' left patchnotes');
     await js("document.querySelector('[data-ptab=patchnotes]').click()");
     await waitFor('patchnotes',d,'tab resume');
@@ -628,7 +679,7 @@ async function main() {
         "visible:document.body.innerText.length,admin:!!document.querySelector('#aBugAccess,#scRequireLeagueCompletion,#faustusPatientRange,#qolRing3,#cModelEnabled,#v1421Backpack,#dcQuestGems,#v1439Noble,#ePrEnabled,#v1420DropEnabled,#cAddPetRule,#btnSimSmartId,#btnAStashOrganise,#btnAStashUndo'),offline:!!document.querySelector('#pTabs[data-portal-offline]'),w:document.documentElement.scrollWidth})");
       if (guest.lang !== lang || guest.theme !== theme || guest.visible < 30 || guest.admin || guest.offline || guest.w > width + 1)
         problems.push(current + ' ' + JSON.stringify(guest));
-      await p62cPortal({ js, until, lang, label });
+      await p62cPortal({ js, until, send, lang, label });
       await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: init.identifier });
       console.log('[P6 Chrome] ' + label + ' checked ' + routeChecks.length + ' routes + guest');
       if (problems.length || issues.length) break;

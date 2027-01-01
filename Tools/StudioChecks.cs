@@ -6550,7 +6550,7 @@ internal static class StudioChecks
                 ctx.Response.ContentType=Path.GetExtension(path) switch {".html"=>"text/html",".css"=>"text/css",_=>"text/javascript"}+"; charset=utf-8";
                 // Keep unrelated startup requests off the isolated fixture.
                 content=content.Replace("initApp();</script>","checkAuthStatus=async()=>({authorized:true});loadGems=loadPresetsForScope=()=>{};initApp();</script>")
-                    .Replace("let activeTab = 'patchnotes'","let activeTab = 'filter'");
+                    .Replace("let activeTab = 'home'","let activeTab = 'filter'");
             }
             ctx.Response.Close(System.Text.Encoding.UTF8.GetBytes(content),false);
         }
@@ -6562,8 +6562,10 @@ internal static class StudioChecks
         string portal = File.ReadAllText(Path.Combine(mod, "Web/js/portal.js"));
         string tabs = portal[portal.IndexOf("function portalTabs(", StringComparison.Ordinal)..portal.IndexOf("function renderTabs(", StringComparison.Ordinal)];
         Check(tabs.Split("['").Length - 1 == 9 && tabs.Contains("['trees',") && tabs.Contains("['labyrinth',") && tabs.Contains("['filter',") && tabs.Contains("['cosmetics', d.tabCosmetics]") && tabs.Contains("['dropfeed', d.tabDropFeed]") && tabs.Contains("['deaths', d.tabDeaths]") &&
-            portal.Contains("let activeTab = 'patchnotes'") && portal.Contains("portalTabs(lang).map") &&
-            portal.Contains("event.code !== 'KeyK'"), "Guest navigation and Ctrl+K");
+            portal.Contains("let activeTab = 'home'") && portal.Contains("portalTabs(lang).map") &&
+            portal.Contains("event.code !== 'KeyK'") &&
+            File.ReadAllText(Path.Combine(mod, "Web/js/portal-shell.js")).Contains("['home', 'dropfeed', 'ladder', 'patchnotes', 'mirage', 'uniques', 'more']"),
+            "Guest navigation and Ctrl+K");
         string server = File.ReadAllText(Path.Combine(mod, "Server/WebEditorServer.cs"));
         string guest = server[server.IndexOf("async Task HandlePortalOnlyRequestAsync(", StringComparison.Ordinal)..server.IndexOf("async Task HandleRequestAsync(", StringComparison.Ordinal)];
         int guard = guest.IndexOf("!string.Equals(method, \"GET\"", StringComparison.Ordinal);
@@ -14017,7 +14019,8 @@ internal static class StudioChecks
                 return;
             }
 
-            if (path is "/api/portal/summary" && ctx.Request.QueryString["fixture"] != "actual")
+            if (path is "/api/portal/summary" && ctx.Request.QueryString["fixture"] != "actual"
+                && ctx.Request.QueryString["view"] is not ("header" or "uniques" or "mirage"))
             {
                 string summaryJson = """
                 {
@@ -14249,6 +14252,39 @@ internal static class StudioChecks
                 Check((int)(await http.PostAsync($"http://127.0.0.2:{qPort + 1}/{mutPath}", new System.Net.Http.StringContent("{}"))).StatusCode == 403, $"Guest POST /{mutPath} must return 403");
             }
             Check((int)(await http.PutAsync($"http://127.0.0.2:{qPort + 1}/api/portal/summary", new System.Net.Http.StringContent("{}"))).StatusCode == 403, "Guest PUT must return 403");
+
+            foreach (var view in new[] { "header", "mirage", "uniques" })
+            {
+                var endpoint = guestUrl + "/api/portal/summary?view=" + view;
+                using var part = JsonDocument.Parse(await http.GetStringAsync(endpoint));
+                var body = part.RootElement;
+                Check(body.GetProperty("ok").GetBoolean() && !body.TryGetProperty("config", out _), "Guest read model " + view);
+                if (view == "header")
+                {
+                    var overview = body.GetProperty("overview");
+                    Check(overview.GetProperty("leaders").GetArrayLength() <= 3 &&
+                        overview.GetProperty("leaders").EnumerateArray().All(c => !c.TryGetProperty("account", out _))
+                        && overview.GetProperty("actsXp").GetDouble() > 0 && overview.GetProperty("lootQuantity").GetDouble() >= 0
+                        && (overview.GetProperty("mirage").ValueKind == JsonValueKind.Object) == qolState.Current.EffectiveMirageRestored.Enabled,
+                        "Guest highlights follow active league configuration and visibility");
+                }
+                else if (view == "mirage")
+                {
+                    var wishes = body.GetProperty("wishes");
+                    Check(wishes.GetArrayLength() == 49 && wishes.EnumerateArray().All(w =>
+                        w.GetProperty("nameEn").GetString()?.Length > 0 && w.GetProperty("nameRu").GetString()?.Length > 0
+                        && !w.TryGetProperty("baseWeight", out _)), "Public wish catalogue");
+                }
+                else
+                {
+                    var items = body.GetProperty("uniques");
+                    Check(items.GetArrayLength() > 0 && items.EnumerateArray().All(item =>
+                        item.TryGetProperty("tier", out _) && item.TryGetProperty("iconArt", out _) &&
+                        !item.TryGetProperty("baseWeight", out _)), "Public uniques with sprites and tiers");
+                }
+                Check((int)(await http.PostAsync(endpoint, new System.Net.Http.StringContent("{}"))).StatusCode == 403,
+                    "Guest summaries reject writes " + view);
+            }
 
             // 5. Live HTTP tests: Campaign QoL config returns ok:true, MTX sorting on 7075 and 7076
             using (var qolDoc = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.2:{qPort}/api/qol/config")))

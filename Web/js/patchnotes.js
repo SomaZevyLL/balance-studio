@@ -2,8 +2,8 @@ const patchI18N = {
   ru: {
     title: 'Патчноут',
     kinds: 'Все',
-    kindBuff: 'Баффы',
-    kindNerf: 'Нерфы',
+    kindBuff: 'Усиления',
+    kindNerf: 'Ослабления',
     kindNew: 'Новое',
     kindNeutral: 'Нейтрально',
     buff: 'Бафф',
@@ -27,11 +27,11 @@ const patchI18N = {
     searchPh: 'Поиск по предмету, камню, узлу или классу…',
     emptyTitle: 'Сервер использует базовые правила',
     emptySub: 'Отличий от стандартных параметров сервера сейчас нет. Все предметы, камни, дроп и лиговые механики работают по базовым правилам.',
-    sumChanges: 'правок',
-    sumBuffs: 'баффов',
-    sumNerfs: 'нерфов',
-    sumNew: 'нового',
-    sumSections: 'разделов',
+    sumChanges: 'правка|правки|правок',
+    sumBuffs: 'усиление|усиления|усилений',
+    sumNerfs: 'ослабление|ослабления|ослаблений',
+    sumNew: 'новинка|новинки|новинок',
+    sumSections: 'раздел|раздела|разделов',
     showMoreTpl: 'Показать ещё {n}',
     showLess: 'Свернуть',
   },
@@ -63,93 +63,82 @@ const patchI18N = {
     searchPh: 'Search item, gem, passive node or class…',
     emptyTitle: 'The server uses default rules',
     emptySub: 'There are currently no active overrides compared with default server settings. Items, gems, drops and mechanics run at vanilla baseline.',
-    sumChanges: 'changes',
-    sumBuffs: 'buffs',
-    sumNerfs: 'nerfs',
+    sumChanges: 'change|changes',
+    sumBuffs: 'buff|buffs',
+    sumNerfs: 'nerf|nerfs',
     sumNew: 'new',
-    sumSections: 'sections',
+    sumSections: 'section|sections',
     showMoreTpl: 'Show {n} more',
     showLess: 'Show less',
   }
 };
 
 const patchNotes = (() => {
-  const escape = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
   const url = (guest, language) => (guest ? '/api/portal' : '/api') + '/patchnotes?lang=' + language;
   const kinds = ['buff', 'nerf', 'new', 'neutral'];
   const COLLAPSE_LIMIT = 5;
   const ART_PATH_RE = /^Art\/(?:2DItems|2DArt)\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/;
 
-  const svg = body => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
-
+  // Optimized local fallback shapes, shared by the live and standalone journals.
   const PN_SVG = {
-    // General & Loot subtypes
-    sliders: svg('<line x1="4" y1="7" x2="20" y2="7"/><circle cx="9" cy="7" r="2"/><line x1="4" y1="12" x2="20" y2="12"/><circle cx="15" cy="12" r="2"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="11" cy="17" r="2"/>'),
-    currency: svg('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/><path d="M12 4v2.5M12 17.5V20M4 12h2.5M17.5 12H20"/>'),
-    cards: svg('<rect x="6" y="4" width="12" height="16" rx="2"/><path d="M9.5 9h5M9.5 12.5h5M9.5 16h3"/>'),
-    maps: svg('<polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/>'),
-    scarab: svg('<ellipse cx="12" cy="13" rx="5.5" ry="6.5"/><path d="M9.5 7.5L8 4.5M14.5 7.5L16 4.5M6.5 11H4M17.5 11H20M6.5 15H4.5M17.5 15h2M12 6.5v13"/>'),
-    chest: svg('<rect x="3" y="8" width="18" height="12" rx="2"/><path d="M3 12h18M7 8V6a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v2"/><circle cx="12" cy="14" r="1.5"/>'),
-    monsters: svg('<circle cx="12" cy="11" r="6"/><path d="M9 17v3h6v-3"/><circle cx="9.5" cy="10.5" r="1"/><circle cx="14.5" cy="10.5" r="1"/><path d="M10.5 14h3"/>'),
-    tiers: svg('<path d="M4 18h4v-4H4zM10 18h4v-8h-4zM16 18h4V6h-4z"/>'),
-    gem: svg('<polygon points="6 4 18 4 21 9 12 20 3 9"/><path d="M3 9h18M9 4l3 16 3-16"/>'),
-    awakened: svg('<polygon points="12 3 15.5 8.5 21 10 16.5 14.5 17.5 21 12 18 6.5 21 7.5 14.5 3 10 8.5 8.5"/>'),
-    unique: svg('<path d="M12 3l6 4.5v5c0 4.5-2.6 7.5-6 8.5-3.4-1-6-4-6-8.5v-5z"/><path d="M9 11l3 3 3-3"/>'),
-    flask: svg('<path d="M9 3h6M10 3v5l-5 9a2 2 0 0 0 1.7 3h10.6A2 2 0 0 0 19 17l-5-9V3"/><path d="M7.5 14h9"/>'),
-    dice: svg('<rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1"/><circle cx="15" cy="9" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="9" cy="15" r="1"/><circle cx="15" cy="15" r="1"/>'),
-    anvil: svg('<path d="M4 9h16l-2 4h-4l1 5H9l1-5H6z"/><path d="M7 18h10"/>'),
-    corrupt: svg('<path d="M12 3v18M5 8l7-5 7 5M5 16l7 5 7-5"/><circle cx="12" cy="12" r="2.5"/>'),
-    synthesis: svg('<polygon points="12 3 20 7.5 20 16.5 12 21 4 16.5 4 7.5"/><circle cx="12" cy="12" r="3"/>'),
-    sparkle: svg('<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M18.5 3.5v3M17 5h3"/>'),
-    idol: svg('<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M10 7h4M10 11h4M10 15h4"/>'),
-    wisp: svg('<path d="M12 3c3 3.5 5 6 5 9.5a5 5 0 1 1-10 0C7 9 9 6.5 12 3z"/><circle cx="12" cy="13" r="1.5"/>'),
-
-    // Passive Tree & Ascendancy Node Kinds
-    ascendancy: svg('<path d="M4 17l2-9 6 4 6-4 2 9z"/><path d="M6 20h12"/><circle cx="12" cy="6" r="1.6"/>'),
-    keystone: svg('<polygon points="12 2 21 12 12 22 3 12"/><polygon points="12 7 16.5 12 12 17 7.5 12"/>'),
-    notable: svg('<polygon points="8 3 16 3 21 8 21 16 16 21 8 21 3 16 3 8"/><circle cx="12" cy="12" r="3.2"/>'),
-    mastery: svg('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><path d="M12 4v4M12 16v4M4 12h4M16 12h4"/>'),
-    small_node: svg('<circle cx="12" cy="12" r="4.5"/><path d="M12 3v4.5M12 16.5V21M3 12h4.5M16.5 12H21"/>'),
-    atlas_tree: svg('<circle cx="12" cy="12" r="8.5"/><polygon points="12 5 14.2 9.8 19 12 14.2 14.2 12 19 9.8 14.2 5 12 9.8 9.8"/>'),
-    breach_tree: svg('<path d="M12 3v4M12 17v4M4.5 7.5l3.5 2M16 14.5l3.5 2M19.5 7.5l-3.5 2M8 14.5l-3.5 2"/><circle cx="12" cy="12" r="4"/>'),
-    sec_trees: svg('<circle cx="12" cy="5" r="2.5"/><circle cx="6" cy="17" r="2.5"/><circle cx="18" cy="17" r="2.5"/><path d="M12 7.5V12M12 12L7.5 15M12 12l4.5 3"/>'),
-
-    // League mechanics
-    breach: svg('<path d="M12 3v4M12 17v4M4.5 7.5l3.5 2M16 14.5l3.5 2M19.5 7.5l-3.5 2M8 14.5l-3.5 2"/><circle cx="12" cy="12" r="4"/>'),
-    harvest: svg('<path d="M12 20V10"/><path d="M12 14c-4 0-6-3-6-6 3 0 6 2 6 6z"/><path d="M12 11c4 0 6-3 6-6-3 0-6 2-6 6z"/>'),
-    delirium: svg('<path d="M4 12c2.5-4 5.5-6 8-6s5.5 2 8 6c-2.5 4-5.5 6-8 6s-5.5-2-8-6z"/><circle cx="12" cy="12" r="2.5"/>'),
-    ritual: svg('<circle cx="12" cy="12" r="8"/><polygon points="12 6 17.2 15 6.8 15"/><circle cx="12" cy="12" r="1.5"/>'),
-    expedition: svg('<circle cx="12" cy="13" r="6"/><path d="M12 7V4M12 4l2.5-1.5M7 10l-2-2M17 10l2-2"/>'),
-    delve: svg('<path d="M4 19l4-10 4 5 4-8 4 13z"/><circle cx="12" cy="6" r="1.5"/>'),
-    heist: svg('<path d="M12 15v2"/><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>'),
-    legion: svg('<path d="M12 3l2.5 5H19l-3.5 3.5L17 17l-5-3-5 3 1.5-5.5L5 8h4.5z"/>'),
-    blight: svg('<path d="M12 4v16M7 9c0-2.5 2.2-4.5 5-4.5s5 2 5 4.5M6 15h12M8 19h8"/>'),
-    abyss: svg('<path d="M3 10l5 3-3 5 7-2 5 4 2-6 2-3-5-1-3-6-4 5z"/>'),
-    essence: svg('<polygon points="12 2 18 9 15 21 9 21 6 9"/><path d="M12 2v19M6 9h12"/>'),
-    beyond: svg('<circle cx="12" cy="12" r="8"/><path d="M8.5 8.5c2-1.5 5-1.5 7 0M8.5 15.5c2 1.5 5 1.5 7 0M12 4v16"/>'),
-    betrayal: svg('<path d="M12 3l7 4v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V7z"/><path d="M9.5 11.5h5M12 9v5"/>'),
-    incursion: svg('<polygon points="12 3 20 19 4 19"/><polygon points="12 9 16 17 8 17"/>'),
-    bestiary: svg('<path d="M6 15c0-3 2.5-5 6-5s6 2 6 5-2.5 5-6 5-6-2-6-5z"/><circle cx="7" cy="8" r="1.5"/><circle cx="11" cy="6.5" r="1.5"/><circle cx="15" cy="7.5" r="1.5"/><circle cx="18" cy="10" r="1.5"/>'),
-    ultimatum: svg('<circle cx="12" cy="12" r="8"/><path d="M9 9l6 6M15 9l-6 6"/>'),
-    harbinger: svg('<circle cx="12" cy="7" r="3"/><path d="M6 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M4 12h3M17 12h3"/>'),
-    shrine: svg('<path d="M7 20h10M9 20v-7l3-9 3 9v7"/><path d="M9 13h6"/>'),
-    swords: svg('<path d="M14.5 4.5l5 5L8 21H3v-5z"/><path d="M5.5 4.5l5 5M14 14l5 5"/>'),
-    settlers: svg('<path d="M3 18h18M5 18v-6l4-3 4 3v6M13 18v-8l3-2 3 2v8"/>'),
-    deepwater: svg('<path d="M3 10c2-2 4-2 6 0s4 2 6 0 4-2 6 0"/><path d="M3 15c2-2 4-2 6 0s4 2 6 0 4-2 6 0"/><circle cx="12" cy="5.5" r="1.5"/>'),
-
-    // Progression, MTX, Challenges, Commands
-    waypoint: svg('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5"/><path d="M12 4v3M12 17v3M4 12h3M17 12h3"/>'),
-    bolt: svg('<polygon points="13 3 5 14 11 14 10 21 19 10 13 10"/>'),
-    paw: svg('<circle cx="7" cy="9" r="1.5"/><circle cx="12" cy="7" r="1.5"/><circle cx="17" cy="9" r="1.5"/><path d="M8 15.5c0-2 1.8-3.5 4-3.5s4 1.5 4 3.5c0 1.5-1.5 2.5-4 2.5s-4-1-4-2.5z"/>'),
-    mtx: svg('<polygon points="12 3 14.5 8.5 20.5 9.2 16 13.4 17.2 19.3 12 16.4 6.8 19.3 8 13.4 3.5 9.2 9.5 8.5"/>'),
-    trophy: svg('<path d="M8 4h8v6a4 4 0 0 1-8 0z"/><path d="M8 6H5v2a3 3 0 0 0 3 3M16 6h3v2a3 3 0 0 1-3 3M12 14v4M8 20h8"/>'),
-    terminal: svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12 15h5"/>'),
-
-    // Distinct editorial section header icons
-    sec_gems: svg('<path d="M12 3l7 9-7 9-7-9z"/><path d="M12 3v18"/>'),
-    sec_uniques: svg('<path d="M4 17h16l-1.5-8-4 3-2.5-5-2.5 5-4-3z"/><line x1="5" y1="20" x2="19" y2="20"/>'),
-    sec_loot: svg('<line x1="12" y1="4" x2="12" y2="20"/><line x1="7" y1="20" x2="17" y2="20"/><line x1="5" y1="8" x2="19" y2="8"/><path d="M5 8l-2 5h4zM19 8l-2 5h4z"/>'),
-    sec_leagues: svg('<circle cx="12" cy="12" r="9"/><polygon points="12 6 14 10 18 12 14 14 12 18 10 14 6 12 10 10"/>'),
+    sliders: ["M4 7h16",["circle",{"cx":"9","cy":"7","r":"2"}],"M4 12h16",["circle",{"cx":"15","cy":"12","r":"2"}],"M4 17h16",["circle",{"cx":"11","cy":"17","r":"2"}]],
+    currency: [["circle",{"cx":"12","cy":"12","r":"8"}],["circle",{"cx":"12","cy":"12","r":"3.5"}],"M12 4v2.5m0 11V20m-8-8h2.5m11 0H20"],
+    cards: [["rect",{"width":"12","height":"16","x":"6","y":"4","rx":"2"}],"M9.5 9h5m-5 3.5h5m-5 3.5h3"],
+    maps: ["m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zm6-3v15m6-12v15"],
+    scarab: [["ellipse",{"cx":"12","cy":"13","rx":"5.5","ry":"6.5"}],"M9.5 7.5 8 4.5m6.5 3 1.5-3M6.5 11H4m13.5 0H20M6.5 15h-2m13 0h2M12 6.5v13"],
+    chest: [["rect",{"width":"18","height":"12","x":"3","y":"8","rx":"2"}],"M3 12h18M7 8V6a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v2",["circle",{"cx":"12","cy":"14","r":"1.5"}]],
+    monsters: [["circle",{"cx":"12","cy":"11","r":"6"}],"M9 17v3h6v-3",["circle",{"cx":"9.5","cy":"10.5","r":"1"}],["circle",{"cx":"14.5","cy":"10.5","r":"1"}],"M10.5 14h3"],
+    tiers: ["M4 18h4v-4H4zm6 0h4v-8h-4zm6 0h4V6h-4z"],
+    gem: ["M6 4h12l3 5-9 11L3 9z","M3 9h18M9 4l3 16 3-16"],
+    awakened: ["m12 3 3.5 5.5L21 10l-4.5 4.5 1 6.5-5.5-3-5.5 3 1-6.5L3 10l5.5-1.5z"],
+    unique: ["m12 3 6 4.5v5c0 4.5-2.6 7.5-6 8.5-3.4-1-6-4-6-8.5v-5z","m9 11 3 3 3-3"],
+    flask: ["M9 3h6m-5 0v5l-5 9a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-9V3M7.5 14h9"],
+    dice: [["rect",{"width":"16","height":"16","x":"4","y":"4","rx":"3"}],["circle",{"cx":"9","cy":"9","r":"1"}],["circle",{"cx":"15","cy":"9","r":"1"}],["circle",{"cx":"12","cy":"12","r":"1"}],["circle",{"cx":"9","cy":"15","r":"1"}],["circle",{"cx":"15","cy":"15","r":"1"}]],
+    anvil: ["M4 9h16l-2 4h-4l1 5H9l1-5H6zm3 9h10"],
+    corrupt: ["M12 3v18M5 8l7-5 7 5M5 16l7 5 7-5",["circle",{"cx":"12","cy":"12","r":"2.5"}]],
+    synthesis: ["m12 3 8 4.5v9L12 21l-8-4.5v-9z",["circle",{"cx":"12","cy":"12","r":"3"}]],
+    sparkle: ["m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zm6.5.5v3M17 5h3"],
+    idol: [["rect",{"width":"10","height":"18","x":"7","y":"3","rx":"2"}],"M10 7h4m-4 4h4m-4 4h4"],
+    wisp: ["M12 3c3 3.5 5 6 5 9.5a5 5 0 1 1-10 0C7 9 9 6.5 12 3",["circle",{"cx":"12","cy":"13","r":"1.5"}]],
+    ascendancy: ["m4 17 2-9 6 4 6-4 2 9zm2 3h12",["circle",{"cx":"12","cy":"6","r":"1.6"}]],
+    keystone: ["m12 2 9 10-9 10-9-10z","m12 7 4.5 5-4.5 5-4.5-5z"],
+    notable: ["M8 3h8l5 5v8l-5 5H8l-5-5V8z",["circle",{"cx":"12","cy":"12","r":"3.2"}]],
+    mastery: [["circle",{"cx":"12","cy":"12","r":"8"}],["circle",{"cx":"12","cy":"12","r":"4"}],"M12 4v4m0 8v4m-8-8h4m8 0h4"],
+    small_node: [["circle",{"cx":"12","cy":"12","r":"4.5"}],"M12 3v4.5m0 9V21m-9-9h4.5m9 0H21"],
+    atlas_tree: [["circle",{"cx":"12","cy":"12","r":"8.5"}],"m12 5 2.2 4.8L19 12l-4.8 2.2L12 19l-2.2-4.8L5 12l4.8-2.2z"],
+    breach_tree: ["M12 3v4m0 10v4M4.5 7.5l3.5 2m8 5 3.5 2m0-9-3.5 2m-8 5-3.5 2",["circle",{"cx":"12","cy":"12","r":"4"}]],
+    sec_trees: [["circle",{"cx":"12","cy":"5","r":"2.5"}],["circle",{"cx":"6","cy":"17","r":"2.5"}],["circle",{"cx":"18","cy":"17","r":"2.5"}],"M12 7.5V12m0 0-4.5 3m4.5-3 4.5 3"],
+    breach: ["M12 3v4m0 10v4M4.5 7.5l3.5 2m8 5 3.5 2m0-9-3.5 2m-8 5-3.5 2",["circle",{"cx":"12","cy":"12","r":"4"}]],
+    harvest: ["M12 20V10m0 4c-4 0-6-3-6-6 3 0 6 2 6 6m0-3c4 0 6-3 6-6-3 0-6 2-6 6"],
+    delirium: ["M4 12c2.5-4 5.5-6 8-6s5.5 2 8 6c-2.5 4-5.5 6-8 6s-5.5-2-8-6",["circle",{"cx":"12","cy":"12","r":"2.5"}]],
+    ritual: [["circle",{"cx":"12","cy":"12","r":"8"}],"m12 6 5.2 9H6.8z",["circle",{"cx":"12","cy":"12","r":"1.5"}]],
+    expedition: [["circle",{"cx":"12","cy":"13","r":"6"}],"M12 7V4m0 0 2.5-1.5M7 10 5 8m12 2 2-2"],
+    delve: ["M4 19 8 9l4 5 4-8 4 13z",["circle",{"cx":"12","cy":"6","r":"1.5"}]],
+    heist: ["M12 15v2",["rect",{"width":"14","height":"10","x":"5","y":"10","rx":"2"}],"M8 10V7a4 4 0 0 1 8 0v3"],
+    legion: ["m12 3 2.5 5H19l-3.5 3.5L17 17l-5-3-5 3 1.5-5.5L5 8h4.5z"],
+    blight: ["M12 4v16M7 9c0-2.5 2.2-4.5 5-4.5s5 2 5 4.5M6 15h12M8 19h8"],
+    abyss: ["m3 10 5 3-3 5 7-2 5 4 2-6 2-3-5-1-3-6-4 5z"],
+    essence: ["m12 2 6 7-3 12H9L6 9zm0 0v19M6 9h12"],
+    beyond: [["circle",{"cx":"12","cy":"12","r":"8"}],"M8.5 8.5a6 6 0 0 1 7 0m-7 7a6 6 0 0 0 7 0M12 4v16"],
+    betrayal: ["m12 3 7 4v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V7zm-2.5 8.5h5M12 9v5"],
+    incursion: ["m12 3 8 16H4z","m12 9 4 8H8z"],
+    bestiary: ["M6 15c0-3 2.5-5 6-5s6 2 6 5-2.5 5-6 5-6-2-6-5",["circle",{"cx":"7","cy":"8","r":"1.5"}],["circle",{"cx":"11","cy":"6.5","r":"1.5"}],["circle",{"cx":"15","cy":"7.5","r":"1.5"}],["circle",{"cx":"18","cy":"10","r":"1.5"}]],
+    ultimatum: [["circle",{"cx":"12","cy":"12","r":"8"}],"m9 9 6 6m0-6-6 6"],
+    harbinger: [["circle",{"cx":"12","cy":"7","r":"3"}],"M6 20c0-3.3 2.7-6 6-6s6 2.7 6 6M4 12h3m10 0h3"],
+    shrine: ["M7 20h10m-8 0v-7l3-9 3 9v7m-6-7h6"],
+    swords: ["m14.5 4.5 5 5L8 21H3v-5zm-9 0 5 5M14 14l5 5"],
+    settlers: ["M3 18h18M5 18v-6l4-3 4 3v6m0 0v-8l3-2 3 2v8"],
+    deepwater: ["M3 10q3-3 6 0c3 3 4 2 6 0s4-2 6 0M3 15q3-3 6 0c3 3 4 2 6 0s4-2 6 0",["circle",{"cx":"12","cy":"5.5","r":"1.5"}]],
+    waypoint: [["circle",{"cx":"12","cy":"12","r":"8"}],["circle",{"cx":"12","cy":"12","r":"2.5"}],"M12 4v3m0 10v3m-8-8h3m10 0h3"],
+    bolt: ["M13 3 5 14h6l-1 7 9-11h-6z"],
+    paw: [["circle",{"cx":"7","cy":"9","r":"1.5"}],["circle",{"cx":"12","cy":"7","r":"1.5"}],["circle",{"cx":"17","cy":"9","r":"1.5"}],"M8 15.5c0-2 1.8-3.5 4-3.5s4 1.5 4 3.5c0 1.5-1.5 2.5-4 2.5s-4-1-4-2.5"],
+    mtx: ["m12 3 2.5 5.5 6 .7-4.5 4.2 1.2 5.9-5.2-2.9-5.2 2.9L8 13.4 3.5 9.2l6-.7z"],
+    trophy: ["M8 4h8v6a4 4 0 0 1-8 0z","M8 6H5v2a3 3 0 0 0 3 3m8-5h3v2a3 3 0 0 1-3 3m-4 3v4m-4 2h8"],
+    terminal: [["rect",{"width":"18","height":"16","x":"3","y":"4","rx":"2"}],"m7 9 3 3-3 3m5 0h5"],
+    sec_gems: ["m12 3 7 9-7 9-7-9zm0 0v18"],
+    sec_uniques: ["M4 17h16l-1.5-8-4 3L12 7l-2.5 5-4-3zm1 3h14"],
+    sec_loot: ["M12 4v16m-5 0h10M5 8h14M5 8l-2 5h4zm14 0-2 5h4z"],
+    sec_leagues: [["circle",{"cx":"12","cy":"12","r":"9"}],"m12 6 2 4 4 2-4 2-2 4-2-4-4-2 4-2z"],
   };
 
   const SECTION_ICON = {
@@ -368,7 +357,7 @@ const patchNotes = (() => {
     const groups = doc.sections.map(groupSection);
     const search = new Map();
     for (const g of groups) for (const e of g.entries) {
-      search.set(e, `${g.title} ${e.subgroupTitle || ''} ${e.badge || ''} ${e.entity || ''} ${e.subMeta || ''} ${e.label || ''} ${e.before || ''} ${e.after || ''}`.toLowerCase());
+      search.set(e, `${g.id} ${g.title} ${e.subgroupTitle || ''} ${e.badge || ''} ${e.entity || ''} ${e.subMeta || ''} ${e.label || ''} ${e.before || ''} ${e.after || ''}`.toLowerCase());
     }
     const index = { groups, search };
     indexed.set(doc, index);
@@ -396,132 +385,112 @@ const patchNotes = (() => {
     }).filter(g => g.count);
   }
 
-  function changes(rows, t, extra = false) {
+  function ornament(key, el) {
+    const paths = Object.hasOwn(PN_SVG, key) ? PN_SVG[key] : PN_SVG.sliders;
+    return el('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+      'stroke-width': 1.75, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+      paths.map(shape => typeof shape === 'string' ? el('path', { d: shape }) : el(shape[0], shape[1])));
+  }
+
+  function changes(rows, t, extra = false, el = bsDom.el) {
     return rows.map(e => {
       const tone = kinds.includes(e.kind) ? e.kind : 'neutral';
-      const deltaText = formatDeltaDisplay(e.before, e.after, e.delta);
-      const tagText = deltaText || t[tone];
-      const extraCls = extra ? ' pn-change-extra' : '';
-      const ct = e.changeType || (e.before === '—' ? 'added' : 'changed');
-
-      if (ct === 'added') {
-        return `<div class="pn-change pn-${tone} pn-ct-added${extraCls}">
-          <span class="pn-op pn-op-add" aria-hidden="true">+</span>
-          <span class="pn-row-lbl">${escape(e.label)}</span>
-          <span class="pn-diff"><strong>${escape(e.after)}</strong> <span class="pn-tag pn-tag-${tone}">${escape(tagText)}</span></span>
-        </div>`;
-      }
-      if (ct === 'removed') {
-        return `<div class="pn-change pn-${tone} pn-ct-removed${extraCls}">
-          <span class="pn-op pn-op-rem" aria-hidden="true">−</span>
-          <span class="pn-row-lbl">${escape(e.label)}</span>
-          <span class="pn-diff"><del class="pn-del-rem">${escape(e.before)}</del> <span class="pn-arr" aria-hidden="true">→</span> <strong>${escape(e.after)}</strong> <span class="pn-tag pn-tag-${tone}">${escape(tagText)}</span></span>
-        </div>`;
-      }
-      return `<div class="pn-change pn-${tone}${extraCls}">
-        <span class="pn-row-lbl">${escape(e.label)}</span>
-        <span class="pn-diff">${e.before === '—' ? '' : '<del>' + escape(e.before) + '</del> <span class="pn-arr" aria-hidden="true">→</span> '}<strong>${escape(e.after)}</strong> <span class="pn-tag pn-tag-${tone}">${escape(tagText)}</span></span>
-      </div>`;
-    }).join('');
+      const tag = formatDeltaDisplay(e.before, e.after, e.delta) || t[tone];
+      const type = e.changeType || (e.before === '—' ? 'added' : 'changed');
+      const added = type === 'added';
+      const removed = type === 'removed';
+      const op = added ? 'add' : 'rem';
+      const opClass = added || removed ? ' pn-ct-' + type : '';
+      return el('div', 'pn-change pn-' + tone + opClass + (extra ? ' pn-change-extra' : ''),
+        (added || removed) && el('span', { class: 'pn-op pn-op-' + op, 'aria-hidden': 'true' }, added ? '+' : '−'),
+        el('span', 'pn-row-lbl', e.label),
+        el('span', 'pn-diff',
+          !added && e.before !== '—' && [
+            el('del', removed ? 'pn-del-rem' : null, e.before), ' ',
+            el('span', { class: 'pn-arr', 'aria-hidden': 'true' }, '→'), ' '
+          ],
+          el('strong', null, e.after), ' ', el('span', 'pn-tag pn-tag-' + tone, tag)));
+    });
   }
 
-  function entriesHtml(doc, g, entities, t, liveIcons, lastSubRef = null) {
-    const out = [];
+  function entries(doc, group, entities, t, liveIcons, lastSub, el = bsDom.el) {
+    const result = [];
     for (const [name, rows, meta] of entities) {
-      const subId = meta?.subId || '';
-      const subTitle = meta?.subTitle || '';
-      if (subId && (!lastSubRef || lastSubRef.current !== subId)) {
-        if (lastSubRef) lastSubRef.current = subId;
-        const subMeta = (g.subgroups || []).find(s => s.id === subId);
-        const domId = subMeta?.domId || slugId(g.id, subId);
-        const subCnt = subMeta?.count ?? rows.length;
-        const subIco = subId.startsWith('asc:') ? PN_SVG.ascendancy
-          : subId === 'tree:atlas' ? PN_SVG.atlas_tree
-          : subId === 'tree:breach' ? PN_SVG.breach_tree
-          : PN_SVG.sec_trees;
-        out.push(`<div class="pn-subgroup-head" id="${escape(domId)}" data-pn-sub="${escape(domId)}">
-          <span class="pn-subgroup-ico" aria-hidden="true">${subIco}</span>
-          <span class="pn-subgroup-title">${escape(subTitle || subId)}</span>
-          <span class="pn-subgroup-cnt">${subCnt}</span>
-        </div>`);
+      const id = meta?.subId;
+      if (id && lastSub.current !== id) {
+        lastSub.current = id;
+        const sub = group.subgroups?.find(s => s.id === id);
+        const domId = sub?.domId || slugId(group.id, id);
+        const key = id.startsWith('asc:') ? 'ascendancy'
+          : id === 'tree:atlas' ? 'atlas_tree' : id === 'tree:breach' ? 'breach_tree' : 'sec_trees';
+        result.push(el('div', { class: 'pn-subgroup-head', id: domId, 'data-pn-sub': domId },
+          el('span', { class: 'pn-subgroup-ico', 'aria-hidden': 'true' }, ornament(key, el)),
+          el('span', 'pn-subgroup-title', meta.subTitle || id), el('span', 'pn-subgroup-cnt', sub?.count ?? rows.length)));
       }
 
-      const rawArt = rows.map(e => e.art).find(Boolean) || resolveKnownArt(g.id, name);
-      const data = rawArt && doc.icons?.[rawArt];
-      const svgKey = resolveEntrySvgKey(g.id, name, rows);
-      const fallbackSvg = PN_SVG[svgKey] || PN_SVG.sliders;
-      let icon;
-      if (typeof data === 'string' && /^data:image\/png;base64,[a-z0-9+/=]+$/i.test(data)) {
-        icon = `<img src="${data}" width="32" height="32" alt="">`;
-      } else if (liveIcons && rawArt && ART_PATH_RE.test(rawArt)) {
-        icon = `<img src="${window.bsSprites.url(rawArt)}" width="32" height="32" loading="lazy" decoding="async" alt="" data-pn-fb="${escape(svgKey)}">`;
-      } else {
-        icon = fallbackSvg;
-      }
-      const tones = rows.map(e => kinds.includes(e.kind) ? e.kind : 'neutral');
-      const entryTone = resolveEntryTone(tones);
-      const rarCls = rarityClass(g.id, name, rows);
-      const extraCount = rows.length > COLLAPSE_LIMIT ? rows.length - COLLAPSE_LIMIT : 0;
-      const badgeText = meta?.badge || rows.map(r => r.badge).find(Boolean) || '';
-      const subMetaText = meta?.subMeta || rows.map(r => r.subMeta).find(Boolean) || '';
-
-      const rowsHtml = changes(rows.slice(0, COLLAPSE_LIMIT), t);
-      const moreBtn = extraCount > 0
-        ? `<button type="button" class="pn-more-btn" data-pn-more="${extraCount}" aria-expanded="false">${escape(t.showMoreTpl.replace('{n}', String(extraCount)))}</button>`
-        : '';
-
-      out.push(`<article class="pn-entry ${rarCls} pn-tone-${entryTone}">
-        <span class="pn-icon">${icon}</span>
-        <div class="pn-entry-body">
-          <div class="pn-entity-head">
-            <h3 class="pn-entity-name">${escape(name)}</h3>
-            ${badgeText ? `<span class="pn-entity-badge">${escape(badgeText)}</span>` : ''}
-            ${subMetaText ? `<span class="pn-entity-meta">${escape(subMetaText)}</span>` : ''}
-          </div>
-          <div class="pn-changes">${rowsHtml}</div>
-          ${moreBtn}
-        </div>
-      </article>`);
+      const art = rows.map(e => e.art).find(Boolean) || resolveKnownArt(group.id, name);
+      const data = art && doc.icons?.[art];
+      const key = resolveEntrySvgKey(group.id, name, rows);
+      const embedded = typeof data === 'string' && /^data:image\/png;base64,[a-z0-9+/=]+$/i.test(data);
+      const src = embedded ? data : liveIcons && art && ART_PATH_RE.test(art) ? window.bsSprites.url(art) : '';
+      const icon = src ? el('img', { src, width: 32, height: 32, loading: 'lazy', decoding: 'async', alt: '', 'data-pn-fb': key })
+        : ornament(key, el);
+      const tone = resolveEntryTone(rows.map(e => kinds.includes(e.kind) ? e.kind : 'neutral'));
+      const rarity = rarityClass(group.id, name, rows);
+      const extra = Math.max(0, rows.length - COLLAPSE_LIMIT);
+      const badge = meta?.badge || rows.map(r => r.badge).find(Boolean);
+      const info = meta?.subMeta || rows.map(r => r.subMeta).find(Boolean);
+      result.push(el('article', 'pn-entry ' + rarity + ' pn-tone-' + tone,
+        el('span', 'pn-icon', icon), el('div', 'pn-entry-body',
+          el('div', 'pn-entity-head', el('h3', 'pn-entity-name', name),
+            badge && el('span', 'pn-entity-badge', badge), info && el('span', 'pn-entity-meta', info)),
+          el('div', 'pn-changes', changes(rows.slice(0, COLLAPSE_LIMIT), t, false, el)),
+          extra > 0 && el('button', { type: 'button', class: 'pn-more-btn', 'data-pn-more': extra, 'aria-expanded': 'false' },
+            t.showMoreTpl.replace('{n}', String(extra))))));
     }
-    return out.join('');
+    return result;
   }
 
-  function sectionHtml(g, body) {
-    const secSvgKey = SECTION_ICON[g.id];
-    const secIconHtml = PN_SVG[secSvgKey] || escape(g.symbol);
-    return `<section class="pn-section" id="pn-${escape(g.id)}" data-pn-sec="${escape(g.id)}" data-pn-sym="${escape(g.symbol)}">
-      <div class="pn-sec-head">
-        <span class="pn-sec-sym" aria-hidden="true">${secIconHtml}</span>
-        <h2 class="pn-sec-title">${escape(g.title)}</h2>
-        <span class="pn-sec-cnt">${g.count}</span>
-      </div>
-      <div class="pn-list">${body}</div>
-    </section>`;
+  function section(group, body, el = bsDom.el) {
+    const key = SECTION_ICON[group.id];
+    const attrs = { class: 'pn-section', id: 'pn-' + group.id, 'data-pn-sec': group.id, 'data-pn-sym': group.symbol };
+    return el('section', attrs,
+      el('div', 'pn-sec-head', el('span', { class: 'pn-sec-sym', 'aria-hidden': 'true' }, key ? ornament(key, el) : group.symbol),
+        el('h2', 'pn-sec-title', group.title), el('span', 'pn-sec-cnt', group.count)),
+      el('div', 'pn-list', body));
   }
 
   function cards(doc, groups, t, liveIcons = false) {
+    const { html } = bsDom;
     return groups.map(groupSection).map(g =>
-      sectionHtml(g, entriesHtml(doc, g, g.entities, t, liveIcons, { current: '' }))).join('');
+      section(g, entries(doc, g, g.entities, t, liveIcons, { current: '' }, html), html)).join('');
   }
 
   function summaryLine(doc, t) {
-    const rows = (doc.sections || []).flatMap(g => g.entries || []);
-    const buffCnt = rows.filter(e => e.kind === 'buff').length;
-    const nerfCnt = rows.filter(e => e.kind === 'nerf').length;
-    const newCnt = rows.filter(e => e.kind === 'new').length;
-    const secCnt = (doc.sections || []).length;
-    return `<div class="pn-summary">
-      <span class="pn-sum-item"><span class="pn-dot pn-dot-total" aria-hidden="true"></span><span><strong>${rows.length.toLocaleString()}</strong> ${escape(t.sumChanges)}</span></span>
-      <span class="pn-sum-sep" aria-hidden="true">·</span>
-      <span class="pn-sum-item pn-sum-buff"><span class="pn-dot pn-dot-buff" aria-hidden="true"></span><span><strong>+${buffCnt.toLocaleString()}</strong> ${escape(t.sumBuffs)}</span></span>
-      <span class="pn-sum-sep" aria-hidden="true">·</span>
-      <span class="pn-sum-item pn-sum-nerf"><span class="pn-dot pn-dot-nerf" aria-hidden="true"></span><span><strong>−${nerfCnt.toLocaleString()}</strong> ${escape(t.sumNerfs)}</span></span>
-      <span class="pn-sum-sep" aria-hidden="true">·</span>
-      <span class="pn-sum-item pn-sum-new"><span class="pn-dot pn-dot-new" aria-hidden="true"></span><span><strong>+${newCnt.toLocaleString()}</strong> ${escape(t.sumNew)}</span></span>
-      <span class="pn-sum-sep" aria-hidden="true">·</span>
-      <span class="pn-sum-item pn-sum-sec"><span class="pn-dot pn-dot-sec" aria-hidden="true"></span><span><strong>${secCnt.toLocaleString()}</strong> ${escape(t.sumSections)}</span></span>
-    </div>`;
+    const { el } = bsDom;
+    const rows = doc.sections.flatMap(g => g.entries || []);
+    const count = kind => rows.filter(e => e.kind === kind).length;
+    const locale = t === patchI18N.ru ? 'ru' : 'en';
+    const plurals = new Intl.PluralRules(locale);
+    const field = (kind, n, forms) => {
+      const words = forms.split('|');
+      const rule = plurals.select(n);
+      const caption = rule === 'one' ? words[0] : rule === 'few' ? words[1] : words.at(-1);
+      return [kind, n.toLocaleString(locale), caption];
+    };
+    const fields = [
+      field('total', rows.length, t.sumChanges), field('buff', count('buff'), t.sumBuffs),
+      field('nerf', count('nerf'), t.sumNerfs), field('new', count('new'), t.sumNew),
+      field('sec', doc.sections.length, t.sumSections)
+    ];
+    return el('div', 'pn-summary', fields.map(([kind, value, caption], i) => [
+      i > 0 && el('span', { class: 'pn-sum-sep', 'aria-hidden': 'true' }, '·'),
+      el('span', 'pn-sum-item pn-sum-' + kind,
+        el('span', { class: 'pn-dot pn-dot-' + kind, 'aria-hidden': 'true' }),
+        el('span', null, el('strong', null, value), ' ', caption))
+    ]));
   }
+
 
   async function copy(text, t, notify) {
     try {
@@ -563,59 +532,41 @@ const patchNotes = (() => {
       const doc = response.data;
       if (!page.isConnected || !Array.isArray(doc.sections)) throw Error();
 
-      const downloadLinks = snapshot
-        ? `<a class="pn-exp-item" download="patchnotes.md" href="data:text/markdown;charset=utf-8,${encodeURIComponent(doc.markdown || '')}" data-dl="md">${escape(t.download)} .md</a>`
-        : ['md', 'html'].map(ext =>
-            `<a class="pn-exp-item" download="patchnotes.${ext}" href="${endpoint}&amp;format=${ext}" data-dl="${ext}">${escape(t.download)} .${ext}</a>`
-          ).join('');
-
-      const refreshBtnHtml = snapshot
-        ? ''
-        : `<button type="button" class="btn pn-refresh-btn" data-refresh title="${escape(t.refresh)}" aria-label="${escape(t.refresh)}"><span aria-hidden="true">↻</span> <span>${escape(t.refresh)}</span></button>`;
-
+      const { el } = bsDom;
+      const btn = (cls, attrs, ...kids) => el('button', { type: 'button', class: cls, ...attrs }, ...kids);
+      const downloads = (snapshot ? ['md'] : ['md', 'html']).map(ext =>
+        el('a', {
+          class: 'pn-exp-item', download: 'patchnotes.' + ext, 'data-dl': ext,
+          href: snapshot ? 'data:text/markdown;charset=utf-8,' + encodeURIComponent(doc.markdown || '')
+            : endpoint + '&format=' + ext
+        }, t.download + ' .' + ext));
       const empty = guest && !doc.sections.some(section => section.entries?.length);
-      const exportHtml = empty ? '' : `
-        <div class="pn-export-wrap">
-          <button type="button" class="btn primary pn-export-btn" data-export-toggle aria-expanded="false">${escape(t.exportBtn)}</button>
-          <div class="pn-export-menu hidden">
-            <button type="button" class="pn-exp-item" data-copy="markdown">${escape(t.discord)}</button>
-            <button type="button" class="pn-exp-item" data-copy="text">${escape(t.copy)}</button>
-            ${downloadLinks}
-          </div>
-        </div>`;
+      const exports = !empty && el('div', 'pn-export-wrap',
+        btn('btn primary pn-export-btn', { 'data-export-toggle': '', 'aria-expanded': 'false' }, t.exportBtn),
+        el('div', 'pn-export-menu hidden', btn('pn-exp-item', { 'data-copy': 'markdown' }, t.discord),
+          btn('pn-exp-item', { 'data-copy': 'text' }, t.copy), downloads));
+      const refresh = !snapshot && btn('btn pn-refresh-btn', { 'data-refresh': '', title: t.refresh, 'aria-label': t.refresh },
+        el('span', { 'aria-hidden': 'true' }, '↻'), ' ', el('span', null, t.refresh));
+      const searchIcon = el('svg', { class: 'pn-search-ico', viewBox: '0 0 20 20', fill: 'none',
+        stroke: 'currentColor', 'stroke-width': 1.8, 'aria-hidden': 'true' },
+        el('circle', { cx: 8.5, cy: 8.5, r: 5.5 }), el('path', { d: 'M13 13l4 4', 'stroke-linecap': 'round' }));
+      const workspace = empty || doc.sections.length === 0
+        ? [el('div', 'pn-empty-box', el('h3', null, t.emptyTitle), el('p', null, doc.empty || t.emptySub))]
+        : [
+          el('div', 'pn-toolbar',
+            el('div', 'pn-search-wrap', searchIcon,
+              el('input', { type: 'search', class: 'pn-search', 'data-pn-search': '', placeholder: t.searchPh, 'aria-label': t.searchPh })),
+            el('div', { class: 'pn-kind-seg', 'data-pn-kinds': '', role: 'group', 'aria-label': t.kinds })),
+          el('div', { class: 'pn-filter-status hidden', 'data-pn-status': '' },
+            el('output', { 'data-pn-match': '' }), btn('btn-sm ghost', { 'data-pn-clear': '' }, t.resetFilters)),
+          el('div', 'pn-journal', el('div', { class: 'pn-feed', 'data-pn-content': '' }),
+            el('aside', { class: 'pn-toc', 'data-pn-toc-wrap': '', 'aria-label': t.tocTitle },
+              el('div', 'pn-toc-title', t.tocTitle), el('nav', { class: 'pn-toc-list', 'data-pn-nav': '' })))
+        ];
+      page.replaceChildren(el('div', 'pn-hero',
+        el('div', 'pn-hero-main', el(guest ? 'h2' : 'h1', 'pn-hero-title', doc.title), !empty && summaryLine(doc, t)),
+        el('div', 'pn-hero-actions', exports, refresh)), ...workspace);
 
-      const searchIcon = '<svg class="pn-search-ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l4 4" stroke-linecap="round"/></svg>';
-
-      const workspaceHtml = empty || doc.sections.length === 0
-        ? `<div class="pn-empty-box"><h3>${escape(t.emptyTitle)}</h3><p>${escape(doc.empty || t.emptySub)}</p></div>`
-        : `<div class="pn-toolbar">
-            <div class="pn-search-wrap">
-              ${searchIcon}
-              <input type="search" class="pn-search" data-pn-search placeholder="${escape(t.searchPh)}" aria-label="${escape(t.searchPh)}">
-            </div>
-            <div class="pn-kind-seg" data-pn-kinds role="group" aria-label="${escape(t.kinds)}"></div>
-          </div>
-          <div class="pn-filter-status hidden" data-pn-status>
-            <output data-pn-match></output>
-            <button type="button" class="btn-sm ghost" data-pn-clear>${escape(t.resetFilters)}</button>
-          </div>
-          <div class="pn-journal">
-            <div class="pn-feed" data-pn-content></div>
-            <aside class="pn-toc" data-pn-toc-wrap aria-label="${escape(t.tocTitle)}">
-              <div class="pn-toc-title">${escape(t.tocTitle)}</div>
-              <nav class="pn-toc-list" data-pn-nav></nav>
-            </aside>
-          </div>`;
-
-      page.innerHTML = `
-        <div class="pn-hero">
-          <div class="pn-hero-main">
-            <h1 class="pn-hero-title">${escape(doc.title)}</h1>
-            ${empty ? '' : summaryLine(doc, t)}
-          </div>
-          <div class="pn-hero-actions">${exportHtml}${refreshBtnHtml}</div>
-        </div>
-        ${workspaceHtml}`;
 
       if (!snapshot && guest) request.onDocument?.(root, doc);
       const expWrap = page.querySelector('.pn-export-wrap');
@@ -626,6 +577,9 @@ const patchNotes = (() => {
         expBtn?.setAttribute('aria-expanded', 'false');
       };
       if (expBtn && expMenu) {
+        expWrap.onkeydown = e => {
+          if (e.key === 'Escape') { closeMenu(); expBtn.focus(); }
+        };
         expBtn.onclick = e => {
           e.stopPropagation();
           const open = expMenu.classList.contains('hidden');
@@ -706,7 +660,7 @@ const patchNotes = (() => {
         const img = e.target;
         if (img?.tagName === 'IMG' && img.dataset.pnFb) {
           const wrap = img.closest('.pn-icon');
-          if (wrap) wrap.replaceChildren(window.bsSprites.glyph(img.dataset.pnFb));
+          if (wrap) wrap.replaceChildren(ornament(img.dataset.pnFb, el));
         }
       }, true);
 
@@ -723,7 +677,7 @@ const patchNotes = (() => {
           if (!page.isConnected || signal?.aborted) return;
           const batch = group.entities.slice(renderedEntities, renderedEntities + limit);
           if (batch.length) {
-            list.insertAdjacentHTML('beforeend', entriesHtml(doc, group, batch, t, !snapshot, lastSubRef));
+            list.append(...entries(doc, group, batch, t, !snapshot, lastSubRef));
             renderedEntities += batch.length;
           }
           const remaining = group.entities.length - renderedEntities;
@@ -789,14 +743,17 @@ const patchNotes = (() => {
             ['new', t.kindNew, counts.new], ['neutral', t.kindNeutral, counts.neutral],
           ];
         }
-        kindsHost.innerHTML = kindDefs.map(([k, lbl, cnt]) =>
-          `<button type="button" class="pn-kind-btn ${activeKind === k ? 'active' : ''}" data-kind-pick="${k}" aria-pressed="${activeKind === k}">
-            <span>${escape(lbl)}</span><span class="cnt">${cnt}</span>
-          </button>`
-        ).join('');
-        kindsHost.querySelectorAll('[data-kind-pick]').forEach(btn => {
-          btn.onclick = () => { activeKind = btn.dataset.kindPick; renderFilter(); };
-        });
+        const restoreFilter = kindsHost.contains(document.activeElement);
+        kindsHost.replaceChildren(...kindDefs.map(([key, title, count]) => {
+          const active = key === activeKind;
+          const control = btn('pn-kind-btn' + (active ? ' active' : ''),
+            { 'data-kind-pick': key, 'aria-pressed': String(active) },
+            el('span', null, title), el('span', 'cnt', count));
+          control.onclick = () => { activeKind = key; renderFilter(); };
+          return control;
+        }));
+        if (restoreFilter) kindsHost.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
+
 
         const filteredGroups = activeKind ? filterGroups(searchMatched,
           e => (kinds.includes(e.kind) ? e.kind : 'neutral') === activeKind) : searchMatched;
@@ -806,22 +763,12 @@ const patchNotes = (() => {
         matchEl.textContent = `${t.matched}: ${shownCount}`;
 
         tocWrap.classList.toggle('hidden', filteredGroups.length === 0);
-        navHost.innerHTML = filteredGroups.map(g => {
-          const subsHtml = (g.subgroups && g.subgroups.length > 0)
-            ? `<div class="pn-toc-subs">${g.subgroups.map(sub =>
-                `<button type="button" class="pn-toc-sublink" data-pn-toc-sec="${escape(g.id)}" data-pn-toc-sub="${escape(sub.domId)}">
-                  <span class="pn-toc-name">${escape(sub.title)}</span>
-                  <span class="pn-toc-cnt">${sub.count}</span>
-                </button>`).join('')}</div>`
-            : '';
-          return `<div class="pn-toc-group">
-            <button type="button" class="pn-toc-link" data-pn-toc="${escape(g.id)}">
-              <span class="pn-toc-name">${escape(g.title)}</span>
-              <span class="pn-toc-cnt">${g.count}</span>
-            </button>
-            ${subsHtml}
-          </div>`;
-        }).join('');
+        const tocLabel = g => [el('span', 'pn-toc-name', g.title), el('span', 'pn-toc-cnt', g.count)];
+        navHost.replaceChildren(...filteredGroups.map(g => el('div', 'pn-toc-group',
+          btn('pn-toc-link', { 'data-pn-toc': g.id }, tocLabel(g)),
+          g.subgroups?.length > 0 && el('div', 'pn-toc-subs', g.subgroups.map(sub =>
+            btn('pn-toc-sublink', { 'data-pn-toc-sec': g.id, 'data-pn-toc-sub': sub.domId }, tocLabel(sub)))))));
+
 
         navHost.querySelectorAll('[data-pn-toc]').forEach(btn => {
           btn.onclick = () => {
@@ -844,13 +791,10 @@ const patchNotes = (() => {
           };
         });
 
-        contentEl.innerHTML = filteredGroups.length
-          ? filteredGroups.map(g => sectionHtml(g, '')).join('')
-          : `<div class="pn-empty-box">
-              <h3>${escape(t.noneTitle)}</h3>
-              <p>${escape(t.none)}</p>
-              <button type="button" class="btn u-mt-12" data-pn-empty-reset>${escape(t.resetFilters)}</button>
-            </div>`;
+        contentEl.replaceChildren(...(filteredGroups.length
+          ? filteredGroups.map(g => section(g))
+          : [el('div', 'pn-empty-box', el('h3', null, t.noneTitle), el('p', null, t.none),
+            btn('btn u-mt-12', { 'data-pn-empty-reset': '' }, t.resetFilters))]));
 
         let budget = PAGE_SIZE;
         contentEl.querySelectorAll('.pn-section').forEach((section, i) => {
@@ -883,7 +827,7 @@ const patchNotes = (() => {
             const articles = [...list.querySelectorAll(':scope > .pn-entry')];
             const idx = articles.indexOf(entry);
             const [, rows] = sectionEntries.get(list)[idx];
-            entry.querySelector('.pn-changes').insertAdjacentHTML('beforeend', changes(rows.slice(COLLAPSE_LIMIT), t, true));
+            entry.querySelector('.pn-changes').append(...changes(rows.slice(COLLAPSE_LIMIT), t, true));
           }
           entry.querySelectorAll('.pn-change-extra').forEach(row => row.classList.toggle('hidden', !next));
           moreBtn.setAttribute('aria-expanded', String(next));

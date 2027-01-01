@@ -327,7 +327,7 @@ try {
     $studioCss = [IO.File]::ReadAllText((Join-Path $ModDir 'Web\design.css'), [Text.Encoding]::UTF8)
     $studioThemes = @('default', 'newyear-2027', 'obsidian', 'atlas', 'faridun', 'vaal', 'slate', 'parchment')
     foreach ($surface in @($rawHtml, $guestHtml)) {
-        foreach ($asset in @('/design.css', '/js/studio-sprites.js', '/js/studio-ui.js', '/js/theme-manager.js')) {
+        foreach ($asset in @('/design.css', '/js/studio-dom.js', '/js/studio-sprites.js', '/js/studio-ui.js', '/js/theme-manager.js')) {
             if (($surface.Split([string[]]@('"' + $asset + '"'), [StringSplitOptions]::None)).Count -ne 2) {
                 throw "Each shell must load $asset exactly once."
             }
@@ -342,7 +342,15 @@ try {
     if (-not $guestHtml.Contains("includes(th)?th:'obsidian'") -or -not $rawHtml.Contains("includes(th)?th:'slate'")) {
         throw 'The initial theme must match the surface.'
     }
-    Write-Pass 'Shared local assets and eight initial themes checked on both listeners.'
+    foreach ($layout in @('eclipse','atlas','chronicle')) {
+        if (-not $guestHtml.Contains("'" + $layout + "'")) { throw "Missing guest layout $layout." }
+    }
+    foreach ($asset in @('/js/portal-shell.js','/js/portal-views.js','/portal.css')) {
+        if (-not $guestHtml.Contains('"' + $asset + '"') -or -not (Test-Path -LiteralPath (Join-Path $ModDir ('Web' + $asset)) -PathType Leaf)) {
+            throw "Missing local portal asset $asset."
+        }
+    }
+    Write-Pass 'Shared local assets, three guest layouts and eight initial themes checked on both listeners.'
 
     # Mask HTML comments and <script>...</script> bodies while preserving line numbers
     $maskPreservingLines = {

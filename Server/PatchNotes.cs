@@ -612,7 +612,8 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             };
             string mrSpawnAfter = string.Join(" · ", spawnParts);
             string mrSpawnLbl = L("Энкаунтер Миража на картах", "Mirage map encounter");
-            Sections[^1].Entries.Add(new(mrSpawnLbl, L("Выкл.", "Off"), mrSpawnAfter, "new", null, mrEntity));
+            Sections[^1].Entries.Add(new(mrSpawnLbl, L("Выкл.", "Off"), mrSpawnAfter, "new",
+                IconCatalog.NormalizeArt(IconCatalog.ByBaseId(MirageRestoredEngine.CoinRestoreId)), mrEntity));
             AddAdmin("idols", "mirage", "", "mirageEnabled", $"{mrEntity} · {mrSpawnLbl}", mrSpawnAfter, "new");
 
             var rewardParts = new List<string>(7)
@@ -631,7 +632,8 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             };
             string mrRewardAfter = string.Join(" · ", rewardParts);
             string mrRewardLbl = L("Награды Миража и ключ Saresh", "Mirage rewards & Saresh key");
-            Sections[^1].Entries.Add(new(mrRewardLbl, "—", mrRewardAfter, "neutral", null, mrEntity));
+            Sections[^1].Entries.Add(new(mrRewardLbl, "—", mrRewardAfter, "neutral",
+                IconCatalog.NormalizeArt(IconCatalog.ByBaseId(MirageRestoredEngine.BlackBaryaId)), mrEntity));
             AddAdmin("idols", "mirage", "", "mirageBlackBaryaChance", $"{mrEntity} · {mrRewardLbl}", mrRewardAfter, "neutral");
 
             string coinsAfter = mr.EnableWishCoins
@@ -639,7 +641,8 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                     $"active (5 CurrencyWish* coins, skill gems lvl {mr.MinGemLevelForWishCoin}+, 5 Afarud <-> Maraketh pairs)")
                 : L("отключены", "disabled");
             string coinsLbl = L("Использование монет желаний", "Wish Coins usage");
-            Sections[^1].Entries.Add(new(coinsLbl, L("Выкл.", "Off"), coinsAfter, mr.EnableWishCoins ? "new" : "neutral", null, mrEntity));
+            Sections[^1].Entries.Add(new(coinsLbl, L("Выкл.", "Off"), coinsAfter, mr.EnableWishCoins ? "new" : "neutral",
+                IconCatalog.NormalizeArt(IconCatalog.ByBaseId(MirageRestoredEngine.CoinPowerRedId)), mrEntity));
             AddAdmin("idols", "mirage", "", "mirageEnableWishCoins", $"{mrEntity} · {coinsLbl}", coinsAfter, mr.EnableWishCoins ? "new" : "neutral");
         }
         Group("loot", L("Награды и генератор лута", "Drops and Loot Generator"), "⚖");
@@ -2560,14 +2563,17 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
     internal string Html()
     {
         static string H(string s) => WebUtility.HtmlEncode(s);
-        var css = File.ReadAllText(Path.Combine(webRoot, "patchnotes.css"));
-        var script = File.ReadAllText(Path.Combine(webRoot, "js", "patchnotes.js"));
+        var css = File.ReadAllText(Path.Combine(webRoot, "patchnotes.css")) + "\n"
+            + File.ReadAllText(Path.Combine(webRoot, "design.css"));
+        var script = File.ReadAllText(Path.Combine(webRoot, "js", "studio-dom.js")) + "\n"
+            + File.ReadAllText(Path.Combine(webRoot, "js", "patchnotes.js"));
         // Keep the default JSON encoder: user text must never terminate the inline script.
         var snapshot = JsonSerializer.Serialize(this, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
         return $$"""
-            <!doctype html><html lang="{{L("ru","en")}}"><meta charset=utf-8>
+            <!doctype html><html lang="{{L("ru","en")}}" data-theme="obsidian" data-surface="journal"><meta charset=utf-8>
             <meta name=viewport content="width=device-width,initial-scale=1"><title>{{H(Title)}}</title>
-            <style>body{margin:3vw;background:#090e12;color:#eee;font:16px/1.55 system-ui}pre{white-space:pre-wrap}{{css}}</style>
+            <style>body{margin:3vw;background:var(--bg);color:var(--text);font:16px/1.55 system-ui}pre{white-space:pre-wrap}{{css}}</style>
+            <svg width="0" height="0" aria-hidden="true"></svg>
             <main><h1>◆ {{H(Title)}}</h1><pre>{{H(Text)}}</pre></main>
             <script>{{script}}
             patchNotes.offline(document.querySelector('main'), document.documentElement.lang, {{snapshot}});
@@ -2613,7 +2619,7 @@ public sealed partial class WebEditorServer
         if (ctx.Request.QueryString["format"] == "version")
             return WriteJsonAsync(ctx, 200, new { Ok = true, notes.SnapshotId, notes.Revision, notes.BuiltAt,
                 Market = ctx.Request.QueryString["market"] == "1" ? MarketStatus() : null });
-        return SendNotesAsync(ctx, notes);
+        return SendNotesAsync(ctx, notes, _sprites);
     }
 
     internal static CachedJson NotesJson(PatchNotes notes, bool copy = false)
@@ -2632,16 +2638,36 @@ public sealed partial class WebEditorServer
         }
     }
 
-    internal static Task SendNotesAsync(StudioHttpContext ctx, PatchNotes notes)
+    internal static async Task SendNotesAsync(StudioHttpContext ctx, PatchNotes notes, LocalSpritePack? sprites = null)
     {
         var format = ctx.Request.QueryString["format"];
-        if (format == "copy") return NotesJson(notes, copy: true).Send(ctx);
+        if (format == "copy") { await NotesJson(notes, copy: true).Send(ctx); return; }
         if (format is "md" or "html")
         {
             ctx.Response.Headers["Content-Disposition"] = $"attachment; filename=\"patchnotes.{format}\"";
-            return WriteResponseAsync(ctx, 200, format == "md" ? "text/markdown; charset=utf-8" : "text/html; charset=utf-8",
-                format == "md" ? notes.Markdown : notes.ExportCopy().Html());
+            if (format == "md")
+            {
+                await WriteResponseAsync(ctx, 200, "text/markdown; charset=utf-8", notes.Markdown);
+                return;
+            }
+            var copy = notes.ExportCopy();
+            if (sprites is not null)
+            {
+                // Reuse the attachment budget without expanding the cached public response.
+                int left = 2_000_000 - copy.Icons.Values.Sum(value => value.Length);
+                foreach (var art in copy.Sections.SelectMany(s => s.Entries).Select(e => e.Art).OfType<string>().Distinct().Take(256))
+                {
+                    if (left < 128) break;
+                    if (copy.Icons.ContainsKey(art) || await sprites.ReadAsync(art).ConfigureAwait(false) is not { } png) continue;
+                    var uri = "data:image/png;base64," + Convert.ToBase64String(png);
+                    if (uri.Length > left) continue;
+                    copy.Icons[art] = uri;
+                    left -= uri.Length;
+                }
+            }
+            await WriteResponseAsync(ctx, 200, "text/html; charset=utf-8", copy.Html());
+            return;
         }
-        return NotesJson(notes).Send(ctx);
+        await NotesJson(notes).Send(ctx);
     }
 }
