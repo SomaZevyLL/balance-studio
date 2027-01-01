@@ -804,6 +804,8 @@ public sealed class CadiroFatedEngine : IDisposable
     {
         int targetCount = Math.Clamp(cfg.OffersPerSpawn, CadiroFatedConfig.MinOffersPerSpawn, CadiroFatedConfig.MaxOffersPerSpawn);
         var result = new List<CadiroOffer>(targetCount);
+        var pool = _catalog.OfferPool(cfg);
+        if (pool == default) return result;
         var usedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         for (int slot = 0; slot < targetCount; slot++)
@@ -812,7 +814,7 @@ public sealed class CadiroFatedEngine : IDisposable
             CadiroOffer? offer = null;
             for (int attempt = 0; attempt < 24 && offer is null; attempt++)
             {
-                var category = RollCategory(cfg, rng);
+                var category = RollCategory(pool, rng);
                 if (category is null) break;
                 offer = category.Value switch
                 {
@@ -831,11 +833,9 @@ public sealed class CadiroFatedEngine : IDisposable
         return result;
     }
 
-    CadiroOfferCategory? RollCategory(CadiroFatedConfig cfg, Random rng)
+    static CadiroOfferCategory? RollCategory(CadiroFatedConfig.OfferWeights pool, Random rng)
     {
-        double wf = (cfg.FatedUniquesEnabled && _catalog.HasAnyActiveFated(cfg)) ? Math.Max(0.0, cfg.CategoryWeightFated) : 0.0;
-        double wr = _catalog.HasAnyActiveRegularTier(cfg) ? Math.Max(0.0, cfg.CategoryWeightRegularUnique) : 0.0;
-        double wc = _catalog.CurrencyOffers.Count > 0 ? Math.Max(0.0, cfg.CategoryWeightCurrency) : 0.0;
+        var (wf, wr, wc) = pool;
         double total = wf + wr + wc;
         if (total <= 0.0) return null;
 

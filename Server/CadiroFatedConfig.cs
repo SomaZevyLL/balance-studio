@@ -292,12 +292,25 @@ public sealed record CadiroFatedConfig
         };
     }
 
+    internal readonly record struct OfferWeights(double Fated, double Regular, double Currency)
+    {
+        internal (double FatedPct, double RegularUniquePct, double CurrencyPct) Percent()
+        {
+            double total = Fated + Regular + Currency;
+            return total <= 0 ? default :
+                (Math.Round(Fated / total * 100, 2), Math.Round(Regular / total * 100, 2),
+                 Math.Round(Currency / total * 100, 2));
+        }
+    }
+
     public static (double FatedPct, double RegularUniquePct, double CurrencyPct) ComputeCategoryChances(
-        CadiroFatedConfig cfg,
-        bool hasActiveFated,
-        bool hasActiveRegular,
+        CadiroFatedConfig cfg, bool hasActiveFated, bool hasActiveRegular, bool hasActiveCurrency) =>
+        Weights(cfg, hasActiveFated, hasActiveRegular, hasActiveCurrency).Percent();
+
+    internal static OfferWeights Weights(CadiroFatedConfig cfg, bool hasActiveFated, bool hasActiveRegular,
         bool hasActiveCurrency)
     {
+        if (!cfg.CadiroEnabled || cfg.MapSpawnChancePct <= 0) return default;
         double wf = (cfg.FatedUniquesEnabled && hasActiveFated && double.IsFinite(cfg.CategoryWeightFated))
             ? Math.Max(0.0, cfg.CategoryWeightFated)
             : 0.0;
@@ -308,15 +321,7 @@ public sealed record CadiroFatedConfig
             ? Math.Max(0.0, cfg.CategoryWeightCurrency)
             : 0.0;
 
-        double total = wf + wr + wc;
-        if (total <= 0.0)
-            return (0.0, 0.0, 0.0);
-
-        return (
-            Math.Round(wf / total * 100.0, 2),
-            Math.Round(wr / total * 100.0, 2),
-            Math.Round(wc / total * 100.0, 2)
-        );
+        return new(wf, wr, wc);
     }
 
     public static Dictionary<string, double> ComputeTierChances(

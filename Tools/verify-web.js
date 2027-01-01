@@ -1162,6 +1162,9 @@ async function runBsSyncVmTests() {
   for (const id of ['cfMapSpawnChancePct','cfOffersPerSpawn','cfGoldChestsMin','cfGoldChestsMax','cfGoldChestDropMultiplier','cfPriceMultiplier','cfWeightFated','cfWeightRegular','cfWeightCurrency'])
     getOrMake(id, 'input', { type: 'number', value: '0', valueAsNumber: 0 });
   getOrMake('panelCadiro', 'section', { querySelectorAll: () => [] });
+  for (const id of ['cfPreviewError','cfKpiFatedTotal','cfKpiFatedEnabled','cfKpiRegularTotal','cfKpiCurrencyTotal',
+    'cfPctFated','cfPctRegular','cfPctCurrency','cfCatBarFated','cfCatBarRegular','cfCatBarCurrency','cfCurrencyPrices','cfFatedBody'])
+    getOrMake(id, 'span', { style: {}, replaceChildren() {} });
   for (const id of ['mirageEnabled','mirageGuaranteeOnMaps','mirageEnableFaridunDaemon','mirageApplyLeagueVariants','mirageEnableWishCoins','mirageEnableExtendedWishes','mirageEnableSpecialEncounters'])
     getOrMake(id, 'input', { type: 'checkbox' });
   for (const id of ['mirageBaseChancePct','mirageMinAreaLevel','mirageWishChoicesCount','mirageAstralChainCount','mirageRewardMultiplier','mirageBlackBaryaChance','mirageWishCoinsMult','mirageDjinnVaalMult','mirageHarvestSeedMult','mirageAstrolabeMult','mirageMinGemLevel','mirageZarokhAnomaliesCount','mirageZarokhCacheChancePct','mirageAfarudUniqueMult','mirageSigilWeightBonusPct','mirageRidanBossChancePct'])
@@ -1301,6 +1304,8 @@ async function runBsSyncVmTests() {
         if (method === 'POST') serverLabOrb = JSON.parse(opts.body);
         return { ok: true, data: { ok: true, config: { ...serverLabOrb }, catalog: { totalEnchants: 3, baseTypeExists: true, slots: [] } } };
       }
+      if (url === '/api/restored/cadiro-fated/preview')
+        return { ok: true, data: { ok: true, config: JSON.parse(opts.body), categoryChances: {}, tiers: [], fatedItems: [] } };
       if (url === '/api/restored/cadiro-fated/config') {
         if (method === 'POST') serverCadiro = JSON.parse(opts.body);
         return { ok: true, data: { ok: true, config: JSON.parse(JSON.stringify(serverCadiro)), tiers: [], fatedItems: [], catalog: { regularUniqueCount: 100, currencyOfferCount: 10 } } };
@@ -1327,6 +1332,8 @@ async function runBsSyncVmTests() {
     Intl
   });
   ctx.window = ctx;
+  const saveHelpers = appJs.slice(appJs.indexOf('const studioSaves ='), appJs.indexOf('async function apiRequest('));
+  vm.runInContext(saveHelpers, ctx, { filename: 'app.js#studioSaves' });
   vm.runInContext(syncJs, ctx, { filename: 'sync-bridge.js' });
   vm.runInContext(scripts.get('js/routes.js') + '\n' + navJs, ctx, { filename: 'navigation.js' });
   vm.runInContext(hubMirrorsJs, ctx, { filename: 'leagues-hub-mirrors.js' });

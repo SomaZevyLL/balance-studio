@@ -212,7 +212,9 @@ function applyLangSkipCampaign() {
 
 async function loadSkipCampaign() {
   try {
+    const acceptLoad = studioSaves.read('btnScSave');
     const res = await apiRequest('/api/skipcampaign/config');
+    if (!acceptLoad()) return false;
     if (!res.ok) return;
     const data = res.data;
     skipCampaignCfg = data.config || {
@@ -422,7 +424,11 @@ function discardSkipCampaign() {
   }
 }
 
-async function saveSkipCampaignConfig(opts = null) {
+function saveSkipCampaignConfig(opts = null) {
+  return studioSaves.run('btnScSave', 'panelSkipCampaign', () => submitSkipCampaignConfig(opts));
+}
+
+async function submitSkipCampaignConfig(opts) {
   if (!validNumbers($('panelSkipCampaign').querySelectorAll('input[type="number"]:not(#scRewardAmount)'))) return false;
   const payload = readSkipCampaignPayload();
   try {

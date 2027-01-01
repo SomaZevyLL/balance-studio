@@ -43,6 +43,28 @@ public sealed partial class WebEditorServer
 
     sealed record BossRequest(string? BossKey, bool? IsUber, bool All, BossTableRule? Rule, BossPityKey? Key);
 
+    static bool TryBossRule(BossRequest? req, out string key, out BossTableRule cleaned)
+    {
+        key = "";
+        cleaned = new();
+        if (req is not { All: false, BossKey: { } bossKey, IsUber: bool uber, Rule: { } rule }
+            || !BossLootCatalogBridge.Current.Bosses.TryGetValue(bossKey, out var boss) || boss.Pools(uber).Length == 0)
+            return false;
+        key = BossTableRule.Key(boss.BossKey, uber);
+        var rows = boss.Pools(uber).SelectMany(p => p.Rows.Select(r => (Row: r, p.Weighted))).ToDictionary(x => x.Row.RowKey);
+        if (rule.PityMode is not ("guarantee" or "ramp")
+            || (rule.PityEnabled || !string.IsNullOrEmpty(rule.PityTargetItem)) && !rows.Values.Any(x => x.Row.ItemId == rule.PityTargetItem))
+            return false;
+        Dictionary<string, double> weights = new();
+        foreach (var (id, value) in rule.ItemWeightOverrides ?? new())
+        {
+            if (!rows.TryGetValue(id, out var entry) || !double.IsFinite(value) || value < 0 || value > (entry.Weighted ? 1e9 : 1))
+                return false;
+            if (entry.Row.Weight != value) weights[id] = value;
+        }
+        cleaned = rule with { ItemWeightOverrides = weights };
+        return true;
+    }
     async Task BossLootApi(StudioHttpContext ctx, string method, string path)
     {
         Task Bad() => WriteJsonAsync(ctx, 400, new { Ok = false, Code = "invalid_boss", Error = "Invalid boss loot request" });
@@ -65,29 +87,12 @@ public sealed partial class WebEditorServer
         }
         else if (path == "/api/loot/bosses/reset" && req.All && req.BossKey == null)
             _state.SetBossTable(null, null);
-        else if (!req.All && req.BossKey != null && req.IsUber is bool uber
+        else if (path == "/api/loot/bosses/reset" && !req.All && req.BossKey != null && req.IsUber is bool uber
             && BossLootCatalogBridge.Current.Bosses.TryGetValue(req.BossKey, out var boss) && boss.Pools(uber).Length > 0)
-        {
-            string key = BossTableRule.Key(boss.BossKey, uber);
-            if (path == "/api/loot/bosses/reset") _state.SetBossTable(key, null);
-            else if (path == "/api/loot/bosses/save" && req.Rule is { } rule)
-            {
-                var rows = boss.Pools(uber).SelectMany(p => p.Rows.Select(r => (Row: r, p.Weighted))).ToDictionary(x => x.Row.RowKey);
-                if (rule.PityMode is not ("guarantee" or "ramp")
-                    || (rule.PityEnabled || !string.IsNullOrEmpty(rule.PityTargetItem)) && !rows.Values.Any(x => x.Row.ItemId == rule.PityTargetItem))
-                { await Bad(); return; }
-                Dictionary<string, double> weights = new();
-                foreach (var (id, value) in rule.ItemWeightOverrides ?? new())
-                {
-                    if (!rows.TryGetValue(id, out var entry) || !double.IsFinite(value) || value < 0 || value > (entry.Weighted ? 1e9 : 1))
-                    { await Bad(); return; }
-                    if (entry.Row.Weight != value) weights[id] = value;
-                }
-                _state.SetBossTable(key, rule with { ItemWeightOverrides = weights });
-            }
-            else { await Bad(); return; }
-        }
+            _state.SetBossTable(BossTableRule.Key(boss.BossKey, uber), null);
+        else if (path == "/api/loot/bosses/save" && TryBossRule(req, out string key, out var cleaned))
+            _state.SetBossTable(key, cleaned);
         else { await Bad(); return; }
-        await WriteJsonAsync(ctx, 200, new { Ok = true, Version = _state.Version });
+        await WriteJsonAsync(ctx, 200, new { Ok = true, Version = _state.Version, LootStamp = LootStamp(_state.Current.Loot) });
     }
 }

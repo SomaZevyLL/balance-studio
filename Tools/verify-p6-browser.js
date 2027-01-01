@@ -97,10 +97,355 @@ function checkPlayerDrafts(route, selector) {
   return true;
 }
 
+
+// These tests only run on the two loopback listeners created by StudioChecks.
+async function p62cAdmin({ js, until, send, width, height, lang, theme, label }) {
+  const q = JSON.stringify;
+  const need = async (expr, name, timeout = 10000) => {
+    if (await until(expr, timeout)) return;
+    const context = await js(`({
+      hash: location.hash, view: studioNav.currentView(), focus: document.activeElement?.id,
+      dialogs: document.querySelectorAll('dialog[open]').length, alert: document.querySelector('[role=alert]:not(.hidden)')?.textContent?.slice(0,70),
+      mirage: [mirageLoaded, mirageBusy, mirageData?.wishes?.length, studioNav.dirty('mirage')],
+      market: [$('faustusMarketStatus')?.dataset.marketStatus, $('v1444Market')?.dataset.marketStatus],
+      loot: [lootLoaded, lootConfig?.global?.quantity, lootItemDrafts.size, lootNeedsRead]
+    })`);
+    throw Error(label + ' ' + name + ' ' + JSON.stringify(context));
+  };
+  const visible = selector => '!!document.querySelector(' + q(selector) + ')?.getClientRects().length';
+  const visit = async (route, selector, condition = 'true') => {
+    await js('location.hash=' + q('#' + route));
+    await need(visible(selector) + ' && (' + condition + ')', '#' + route + ' ' + selector, 18000);
+  };
+  const click = async (selector, center = true) => {
+    await need(visible(selector), selector);
+    const rect = await js('((s,center)=>{const e=document.querySelector(s);' +
+      'if(center)e.scrollIntoView({block:"center",behavior:"instant"});' +
+      'const r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;' +
+      'return {x,y,left:r.left,right:r.right,top:r.top,bottom:r.bottom,w:innerWidth,h:innerHeight,' +
+      'hit:e.contains(document.elementFromPoint(x,y))&&!e.disabled}})(' + q(selector) + ',' + center + ')');
+    assert(rect.hit && rect.left >= 0 && rect.right <= rect.w && rect.top >= 0 && rect.bottom <= rect.h,
+      label + ' unreachable ' + selector + ' ' + JSON.stringify(rect));
+    const { x, y } = rect;
+    for (const type of ['mousePressed', 'mouseReleased'])
+      await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+  };
+  const fire = (selector, value) => js('((el,v)=>{el.value=v;for(const type of ["input","change"])' +
+    'el.dispatchEvent(new Event(type,{bubbles:true}))})(document.querySelector(' + q(selector) + '),' + q(value) + ')');
+  const hit = selector => js('document.querySelector(' + q(selector) + ').click()');
+  const presets = async (roundTrip = false) => {
+    for (const [route, scope] of [['content/mirage','mirage'],['content/cadiro','cadiro'],['qol/skip','skipcampaign']]) {
+      const selector = '[data-preset-toggle=' + scope + ']';
+      await visit(route, selector);
+      await click(selector);
+      await need(visible('[data-psaveas=' + scope + ']'), scope + ' menu');
+      await delay(120);
+      await click('[data-psaveas=' + scope + ']', false);
+      await need(visible('#presetModal[open] [data-preset-save-form]') +
+        " && document.activeElement?.name==='presetName'", scope + ' Save as', 2400);
+      if (roundTrip) {
+        const name = 'P62c ' + lang + ' ' + scope;
+        const selection = 'selectedPresetByScope[' + q(scope) + ']';
+        const list = 'presetsByScope[' + q(scope) + ']';
+        const input = '#presetModal [name=presetName]';
+        await fire(input, '   ');
+        assert(await js("!document.querySelector(" + q(input) + ").checkValidity()"), label + ' blank preset name');
+        await fire(input, name);
+        await click('#presetModal [data-preset-save-form] button[type=submit]');
+        await need("!$('presetModal').open && " + list + '?.some(p=>!p.builtIn&&p.name===' + q(name) + '&&p.id===' + selection + ')',
+          scope + ' save and select');
+        const created = await js(selection);
+        assert(created, scope + ' saved preset id');
+        await click(selector);
+        await delay(120);
+        await click('[data-pdel=' + scope + ']', false);
+        await need("$('bsConfirmDialog')?.open && $('bsConfirmDialog').innerText.includes(" + q(name) + ")", scope + ' deletion prompt');
+        await click('#bsConfirmOk');
+        await need("!$('bsConfirmDialog').open && !" + list + '.some(p=>p.id===' + q(created) + ')', scope + ' removed fixture');
+      } else await click('#btnClosePresetModal', false);
+      await need("!document.querySelector('#presetModal[open]')", scope + ' close');
+    }
+  };
+  await presets(width === 1366 && theme === 'default');
+  if (width === 1366) {
+    await send('Emulation.setDeviceMetricsOverride', {width:1610, height:970, deviceScaleFactor:1, mobile:false});
+    await presets();
+    await send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor:1, mobile:false});
+  }
+
+  await visit('content/mirage', '#mirageMinAreaLevel', 'mirageLoaded && mirageData.wishes.length===49');
+  await fire('#mirageMinAreaLevel', 77);
+  await fire('#mirageSigilWeightBonusPct', 50);
+  await need("studioNav.dirty('mirage') && $('mrKpiWishes').textContent==='49 / 49 / 47' && $('mrWishesBody').textContent.includes('100 ')", 'Mirage level and resonance');
+  await visit('leagues', '[data-lg-tile=faridun]');
+  await hit('[data-lg-tile=faridun]');
+  await need(visible('[data-lg-inner=mirage]'), 'Faridun subtab');
+  await hit('[data-lg-inner=mirage]');
+  const mirror = '[data-sync-domain=mirage][data-sync-field=minAreaLevel]';
+  await need(visible(mirror) + ' && document.querySelector(' + q(mirror) + ').value==="77"', 'main to mirror');
+  await fire(mirror, 81);
+  await hit('.lg-mirage-mirror [data-lg-jump=mirage]');
+  await need(visible('#mirageMinAreaLevel') + " && $('mirageMinAreaLevel').value==='81' && studioNav.dirty('mirage') && !$('mirageSave').disabled", 'mirror to main');
+  await hit('#mirageRefresh');
+  await need(visible('#bsConfirmCancel'), 'confirm dirty refresh');
+  await hit('#bsConfirmCancel');
+  assert.equal(await js("$('mirageMinAreaLevel').value"), '81');
+  await js("window.p62Toasts=[];window.p62OldToast=toast;toast=(s,...args)=>{p62Toasts.push(String(s));p62OldToast(s,...args)};" +
+    "window.p62Fetch=window.fetch;window.fetch=(u,o)=>String(u).endsWith('/api/restored/mirage/config')&&o?.method==='POST'?Promise.reject(new TypeError('offline')):p62Fetch(u,o)");
+  try {
+    await hit('#mirageSave');
+    await need("p62Toasts.length>0&&!mirageBusy&&!$('mirageSave').disabled&&studioNav.dirty('mirage')", 'retry after outage');
+    const messages = await js('p62Toasts');
+    assert(messages.length === 1 && !messages[0].includes('Save failed') && /[\u0400-\u04ff]/.test(messages[0]) === (lang === 'ru'),
+      label + ' Mirage failure ' + JSON.stringify(messages));
+  } finally { await js('window.fetch=p62Fetch;toast=p62OldToast'); }
+  await js("studioNav.discard('mirage')");
+  await need("!studioNav.dirty('mirage')", 'discard Mirage');
+  await visit('content/cadiro','#cfPriceMultiplier','cadiroLoaded');
+  await fire('#cfPriceMultiplier', 20);
+  await fire('#cfTierP_T0', 4500000);
+  await need("$('cfTierEff_T0').textContent.replace(/[^0-9]/g,'')==='50000000' && $('cfCurrencyPrices').rows.length>0", 'Cadiro cap');
+  if (!(await js("$('cfCadiroEnabled').checked"))) await hit('#cfCadiroEnabled');
+  for (let i=0; i<6; i++) await fire('#cfTierW_T' + i, 0);
+  await fire('#cfWeightCurrency', 45);
+  await need("$('cfPctRegular').textContent==='0%' && $('cfPctCurrency').textContent==='100%' && /^0 \\/ [1-9]/.test($('cfKpiFatedEnabled').textContent)", 'Cadiro pool draft');
+  await js("studioNav.discard('cadiro')");
+  await need("!studioNav.dirty('cadiro')", 'discard Cadiro');
+
+  await visit('crafting/recombinator', '#v1449Ilvl0', "!$('v1449Compare').disabled");
+  await click('#v1449Ilvl0');
+  await js("window.p62Input=$('v1449Ilvl0');p62Input.select()");
+  for (const text of ['8','4']) {
+    await send('Input.insertText', { text });
+    assert(await js("document.activeElement===p62Input&&p62Input===$('v1449Ilvl0')"), label + ' lost input focus');
+  }
+  assert.equal(await js("p62Input.value"), '84');
+  await js("window.p62Calls=[];window.fetch=(u,o)=>{if(String(u).startsWith('/api/v14/recombinator?'))p62Calls.push(String(u));return p62Fetch(u,o)}");
+  try {
+    await fire('#v1449Ilvl1',103);
+    await hit('#v1449Compare');
+    await delay(150);
+    assert(await js("!p62Calls.length&&document.activeElement===$('v1449Ilvl1')&&$('v1449Ilvl1').validity.rangeOverflow"), label + ' invalid level accepted');
+    await fire('#v1449Ilvl1',82);
+    await hit('#v1449Compare');
+    await need("p62Calls.length===1 && /:84:.*\\|\\d+:82:/.test(new URL(p62Calls[0],location.href).searchParams.get('pair'))", 'compare both levels');
+  } finally { await js('window.fetch=p62Fetch'); }
+  await visit('economy/faustus','#faustusEnabled',"studioNav.canBaseline('faustus')");
+  const initial = await js("$('faustusEnabled').checked");
+  await hit('#faustusEnabled');
+  await need("studioNav.currentView()==='faustus' && studioNav.dirty('faustus') && $('btnUnsavedDiscard').getClientRects().length", 'Faustus unsaved changes');
+  await hit('#btnUnsavedDiscard');
+  await need("!studioNav.dirty('faustus') && $('faustusEnabled').checked===" + initial, 'Faustus discard');
+  const market = id => "$('" + id + "')?.dataset.marketStatus && $('" + id + "').textContent.includes('Standard →')";
+  await need(market('faustusMarketStatus'), 'Faustus market and bindings');
+  const activeMarket = await js("$('faustusMarketStatus').dataset.marketStatus");
+  await visit('economy/rates', '#v1444Market', market('v1444Market'));
+  assert.equal(await js("$('v1444Market').dataset.marketStatus"), activeMarket, label + ' rates and Faustus');
+  await visit('loot/lootgenerator', '#simRun', "!$('simRun').disabled");
+  if (await js("$('simDraft').checked")) await hit('#simDraft');
+  await fire('#simRolls', 8);
+  await fire('#simSeed', 180);
+  await hit('#simRun');
+  await need(visible('#simSeries') + " && $('simSeries').textContent.includes(" +
+    q(lang === 'ru' ? 'До выдачи на землю' : 'Before ground delivery') +
+    ") && $('simSeries').textContent.includes('Perfect Rolls')", 'generator stage and exclusions');
+  if (width === 1366 && theme === 'default') await p62cWrites({ js, need, visit, hit, fire, label });
+}
+
+async function p62cWrites({js, need, visit, hit, fire, label}) {
+  const q = JSON.stringify;
+  // Hold the first response until the second click. Simulate a lost acknowledgement
+  // for Loot after the real stand has applied the batch. The other cases fail before sending.
+  const cases = [
+    ['qol/skip','skipCampaignLoaded','btnScSave','skipcampaign','scEnabled'],
+    ['qol/qol','qolConvenienceLoaded','btnSaveQolConv','qol','qolRing3'],
+    ['crafting/synthesis','craftingLoaded','btnSaveCraft','crafting','cSynthEnabled'],
+    ['loot/exciting','excitingLoaded','btnSaveExc','exciting','ePrEnabled'],
+    ['loot','lootLoaded&&!!lootStamp','btnSaveLoot','loot','lGQty']
+  ];
+  const chaos = '#lootItemList input[data-li-val="Metadata/Items/Currency/CurrencyRerollRare"]';
+  const weight = 'lootConfig.itemWeights?.["Metadata/Items/Currency/CurrencyRerollRare"]';
+  for (const [route, ready, button, section, field] of cases) {
+    await visit(route,'#'+button,ready);
+    if (section==='loot') await hit('#lSubCategories');
+    if (section==='exciting') await hit('#eSubWellRolled');
+    await need('!!$('+q(field)+')',field);
+    const loot = section==='loot';
+    const before = await js(loot ? "$('lGQty').valueAsNumber" : '$('+q(field)+').checked');
+    let priorWeight;
+    if (loot) {
+      await fire('#lGQty', 1.5);
+      await hit('#btnSaveLoot');
+      await need("!studioSaves.busy('btnSaveLoot') && lootConfig.global.quantity===1.5", 'establish Loot baseline');
+      await fire('#lGQty', 3.25);
+      await hit('#lSubItems');
+      await hit('#lootItemCatFilters [data-licat=currency]');
+      await fire('#lootItemSearch', 'CurrencyRerollRare');
+      await need('!!document.querySelector(' + q(chaos) + ')', 'Chaos Orb catalog');
+      priorWeight = await js('document.querySelector(' + q(chaos) + ').valueAsNumber');
+      await fire(chaos, 7.75);
+    } else await hit('#'+field);
+    const b = '$('+q(button)+')';
+    await need('!'+b+'.disabled',button+' enabled');
+    await js("window.p62Posted=0;window.p62Applied=0;window.p62Gate=new Promise(r=>window.p62Release=r);" +
+      "window.fetch=async (u,o)=>{if(o?.method==='POST'&&String(u)==="+q('/api/'+section+'/save')+"){" +
+      "p62Posted++;await p62Gate;"+(loot?"const res=await p62Fetch(u,o);p62Applied=res.status;await res.text();":"")+
+      "throw new TypeError('offline')}return p62Fetch(u,o)}");
+    try {
+      await js(b+'.click();'+b+'.click()');
+      await need("p62Posted===1&&"+b+".disabled&&studioSaves.busy("+q(button)+")", button+' pending');
+      await js('p62Release()');
+      await need('!studioSaves.busy('+q(button)+')&&!'+b+'.disabled',button+' finally');
+      assert.equal(await js('p62Posted'),1,label+' duplicate '+button);
+      if (loot) assert(await js("p62Applied===200 && !studioNav.dirty('loot') && lootConfig.global.quantity===3.25 && !lootNeedsRead && " + weight + "===7.75"),
+        label+' lost receipt did not reconcile');
+    } finally { await js('p62Release();window.fetch=p62Fetch'); }
+    if (loot) {
+      await need('document.querySelector(' + q(chaos) + ')?.valueAsNumber===7.75', 'weight after lost reply');
+      await fire(chaos, priorWeight);
+      await hit('#lSubCategories');
+      const priorRarity = await js("$('lGRar').valueAsNumber");
+      await fire('#lGQty', 101);
+      await hit('#btnSaveLoot');
+      await need("!studioSaves.busy('btnSaveLoot') && lootConfig.global.quantity===101", 'save Q=101');
+      await js('loadLoot()');
+      await need("['lGQty','lGRar','lGGold','lGMaps'].every(id=>+$(id).max===1000 && $(id).checkValidity()) && " +
+        "$('lGQty').valueAsNumber===101 && +document.querySelector('[data-lrange=lGQty]').max===5", 'numeric range after reload');
+      await fire('#lGRar', 2.75);
+      await hit('#btnSaveLoot');
+      await need("!studioSaves.busy('btnSaveLoot') && lootConfig.global.rarity===2.75", 'save rarity with Q=101');
+      await js('loadLoot()');
+      await need("$('lGQty').valueAsNumber===101 && $('lGRar').valueAsNumber===2.75", 'read Q and rarity');
+      await fire('#lGRar', priorRarity);
+      await fire('#lGQty',before);
+      await hit('#btnSaveLoot');
+      await need("!studioSaves.busy('btnSaveLoot')&&!studioNav.dirty('loot')&&lootConfig.global.quantity==="+before+
+        ' && lootConfig.global.rarity==='+priorRarity+' && ('+weight+'??1)==='+priorWeight,'restore Loot');
+    } else {
+      assert.equal(await js('$('+q(field)+').checked'), !before, label + ' failed draft '+field);
+      await hit('#'+field);
+    }
+  }
+  // Produce real /api/changes entries on the stand and use the header navigator.
+  const load = async area => (await (await fetch('http://localhost:' + admin + '/api/' + area + '/config')).json()).config;
+  const save = async (area, config) => {
+    const res = await fetch('http://localhost:' + admin + '/api/' + area + '/save', {
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(config)
+    });
+    assert(res.ok && (await res.json()).ok,label+' prepare '+area);
+  };
+  const pets = await load('cosmetics'), exciting = await load('exciting');
+  const p = structuredClone(pets), e = structuredClone(exciting);
+  p.pets.enabled = true;
+  p.pets.pickupDelaySeconds = 1.25;
+  p.pets.profiles[0].range = 85;
+  p.pets.profiles[6].range = 25;
+  e.specialMods.fractured.enabled = true;
+  e.implicits.enabled = e.empowered.enabled = e.extraFractured.enabled = e.perfectRolls.enabled = true;
+  try {
+    await save('cosmetics',p);
+    await save('exciting',e);
+    await js("Promise.all([loadCosmetics(),loadExciting()]).then(refreshStudioChanges)");
+    for (const [target, selector] of [
+      ['PickupDelaySeconds','#cosmSubPets .bs-nav-highlight'],
+      ['T0.Range','#cTiersBody [data-pet-row="0"]'],
+      ['T6.Range','#cTiersBody [data-pet-row="6"]'],
+      ['SpecialMods.Fractured.Enabled','#excSpecialGrid [data-spec-card=fractured]'],
+      ['Implicits.Enabled','#excCardImp'],
+      ['Empowered.Enabled','#excCardEmp'],
+      ['ExtraFractured.Enabled','#excCardExp'],
+      ['PerfectRolls.Enabled','#excCardPerfect']
+    ]) {
+      await js("document.querySelectorAll('.bs-nav-highlight').forEach(n=>n.classList.remove('bs-nav-highlight'))");
+      await hit('#hdrModified');
+      await need("!!document.querySelector('[data-chg-search]')",'change search '+target);
+      await fire('[data-chg-search]',target);
+      await need("document.querySelectorAll('.bs-chg-item').length===1",'one link for '+target);
+      await hit('.bs-chg-item');
+      await need("((e)=>!!e?.getClientRects().length&&(e.matches('.bs-nav-highlight')||!!e.querySelector('.bs-nav-highlight')))(document.querySelector("+
+        q(selector)+"))", 'target '+target);
+    }
+  } finally {
+    await save('cosmetics',pets);
+    await save('exciting',exciting);
+  }
+}
+
+async function p62cPortal({js, until, lang, label}) {
+  const q = JSON.stringify;
+  const url = 'http://localhost:' + admin + '/api/restored/mirage/config';
+  const saved = (await (await fetch(url)).json()).config;
+  const post = async config => {
+    const r = await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(config)});
+    assert(r.ok && (await r.json()).ok, label + ' temporary server config');
+    const version = await (await fetch('http://localhost:' + portal + '/api/portal/patchnotes?lang=' + lang + '&format=version')).json();
+    assert(version.snapshotId,label+' version probe');
+    return version.snapshotId;
+  };
+  const pane = name => 'document.querySelector("[data-portal-changes-pane=' + name + ']:not([hidden])")';
+  const waitFor = async (name, id, msg) => {
+    const root = pane(name);
+    assert(await until(root + '?.dataset.snapshot' + (id ? '===' + q(id) : '') +
+      ' && !!' + root + '?.querySelector("[data-revision-status]")?.textContent', 12000), label+' '+name+' '+msg);
+  };
+  const open = async name => {
+    const key = name === 'rules' ? 'rules' : '';
+    await js('document.querySelector(' + q('[data-portal-v14-subtabs=patchnotes] [data-portal-v14-sub="'+key+'"]') + ').click()');
+  };
+  const setSearch = async selector => js('((e)=>{e.focus();e.value="Mirage";e.dispatchEvent(new Event("input",{bubbles:true}));e.setSelectionRange(2,4)})(document.querySelector('+q(selector)+'))');
+  const verifySearch = async (selector, focused = false) => {
+    const field = 'document.querySelector(' + q(selector) + ')';
+    const expected = field + '?.value==="Mirage"' + (focused ? ' && document.activeElement===' + field +
+      ' && ' + field + '.selectionStart===2 && ' + field + '.selectionEnd===4' : '');
+    assert(await until(expected, 2000), label + ' lost search or focus ' + selector);
+  };
+  await waitFor('patchnotes',null,'initial');
+  const original = await js(pane('patchnotes')+'.dataset.snapshot');
+  try {
+    if (!await js("!!document.querySelector('[data-pn-search]')")) {
+      const first = await post({...saved,enabled:true,rewardMultiplier:1.25});
+      await js('window.dispatchEvent(new Event("focus"))');
+      await waitFor('patchnotes',first,'first non-empty revision');
+    }
+    await setSearch('[data-pn-search]');
+    const a = await post({...saved,enabled:true,rewardMultiplier:2.25});
+    assert.notEqual(a, original);
+    await js('window.dispatchEvent(new Event("focus"))');
+    await waitFor('patchnotes',a,'focus');
+    await verifySearch('[data-pn-search]', true);
+    await open('rules');
+    await waitFor('rules',a,'enter');
+    assert(await js("!!document.querySelector('[data-rules-market]')?.textContent.trim()"), label+' missing market status');
+    await setSearch('#v1402Query');
+    await delay(360);
+    const b = await post({...saved,enabled:true,rewardMultiplier:3.25});
+    await js('window.dispatchEvent(new Event("focus"))');
+    await waitFor('rules',b,'focus');
+    await verifySearch('#v1402Query', true);
+    await open('patchnotes');
+    await waitFor('patchnotes',b,'return');
+    await verifySearch('[data-pn-search]');
+    const c = await post({...saved,enabled:true,rewardMultiplier:4.25});
+    await open('rules');
+    await waitFor('rules',c,'cached return');
+    await verifySearch('#v1402Query');
+    await open('patchnotes');
+    await waitFor('patchnotes',c,'remount');
+    const d = await post(saved);
+    await js("document.querySelector('[data-ptab=core]').click()");
+    assert(await until("!document.querySelector('[data-portal-changes-pane=patchnotes]')"),label+' left patchnotes');
+    await js("document.querySelector('[data-ptab=patchnotes]').click()");
+    await waitFor('patchnotes',d,'tab resume');
+  } finally {
+    const end = (await (await fetch(url)).json()).config;
+    if (JSON.stringify(end)!==JSON.stringify(saved)) await post(saved);
+  }
+}
+
 async function main() {
-  assert([admin, portal].every(x => Number.isInteger(x) && x > 1024 && x <= 65535) && admin !== portal);
+  assert([admin, portal].every(x => Number.isInteger(x) && x > 1024 && x <= 65535 && x !== 7075 && x !== 7076) && admin !== portal);
   assert(/^balance-studio-verify-[a-f0-9]{32}$/i.test(path.basename(process.cwd())), 'Chrome requires the isolated verification folder');
-  const profile = path.resolve('chrome-p6');
+  const profile = fs.mkdtempSync(path.resolve('chrome-p6-'));
   const exe = path.join(process.env.ProgramFiles, 'Google', 'Chrome', 'Application', 'chrome.exe');
   const chrome = spawn(exe, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
     '--disable-background-networking', '--disable-sync', '--disable-extensions', '--disable-component-update',
@@ -247,6 +592,10 @@ async function main() {
           await js("document.querySelector('#panelCore [data-core=mods]').click()");
           if (!(await until("document.querySelector('#panelCore [data-mods-list]')?.innerText.includes('le-trade-plus')")))
             problems.push(current + ' missing mod registry');
+          const summary = await js("document.querySelector('#panelCore [data-mods-summary]').innerText");
+          if (!(lang === 'ru' ? /сопоставлено \d+ из \d+/.test(summary) && summary.includes('Последнее успешное чтение')
+            : /matched \d+ of \d+/.test(summary) && summary.includes('Last successful read') && !/[\u0400-\u04ff]/.test(summary)))
+            problems.push(current + ' incomplete ID coverage ' + summary);
           const registryText = await js("document.querySelector('#panelCore [data-mods-list]').innerText");
           if (!registryText.includes(lang === 'ru' ? 'ручная публикация недоступна' : 'Manual publishing is blocked while') ||
               (lang === 'en' && /[\u0400-\u04ff]/.test(registryText))) problems.push(current + ' registry translation');
@@ -262,6 +611,8 @@ async function main() {
         }
         examined++;
       }
+      current = label + ' editor clicks';
+      await p62cAdmin({ js, until, send, width, height, lang, theme, label });
       current = label + ' portal';
       await send('Page.navigate', { url: 'http://localhost:' + portal + '/?p6portal=' + label });
       assert(await until("location.search === '?p6portal=" + label + "' && document.readyState === 'complete'", 25000), current);
@@ -277,12 +628,14 @@ async function main() {
         "visible:document.body.innerText.length,admin:!!document.querySelector('#aBugAccess,#scRequireLeagueCompletion,#faustusPatientRange,#qolRing3,#cModelEnabled,#v1421Backpack,#dcQuestGems,#v1439Noble,#ePrEnabled,#v1420DropEnabled,#cAddPetRule,#btnSimSmartId,#btnAStashOrganise,#btnAStashUndo'),offline:!!document.querySelector('#pTabs[data-portal-offline]'),w:document.documentElement.scrollWidth})");
       if (guest.lang !== lang || guest.theme !== theme || guest.visible < 30 || guest.admin || guest.offline || guest.w > width + 1)
         problems.push(current + ' ' + JSON.stringify(guest));
+      await p62cPortal({ js, until, lang, label });
       await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: init.identifier });
       console.log('[P6 Chrome] ' + label + ' checked ' + routeChecks.length + ' routes + guest');
       if (problems.length || issues.length) break;
     }
     assert.equal(problems.length + issues.length, 0, [...new Set([...problems, ...issues])].slice(0, 20).join('\n'));
     assert.equal(examined, routeChecks.length * configs.length);
+    console.log('[OK] P6.2c preset round trips including menus at 1610x970, Mirage draft and outage, Cadiro, Recombinator focus, Faustus, duplicate clicks, receipt, Q=101, change links, portal revision and search.');
     console.log('[OK] P6 Headless Chrome ' + examined + ' admin views + 8 guest views, RU/EN, default/newyear-2027, 1366x768/1920x1080.');
   } finally {
     if (ws && ws.readyState === WebSocket.OPEN) {

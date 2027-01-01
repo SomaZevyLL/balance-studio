@@ -17,7 +17,7 @@ const CADIRO_I18N = {
     cadiroEnabledHint: 'Только обычное игровое золото (Gold 3.29). Никаких Perandus Coins. Города, убежище, кампания, Labyrinth и босс-арены исключены.',
     spawnChance: 'Шанс спавна на карте, %',
     offersPerSpawn: 'Предложений за встречу (1–3)',
-    priceMult: 'Общий множитель цен в золоте (×)',
+    priceMult: "Множитель цены в золоте (×), предел 50 000 000",
     spawnGuards: 'Спавнить стражу Перандуса рядом с Cadiro',
     allowSecondCadiroInMirage: 'Разрешать второго Cadiro в копии Миража (отдельный шанс, товары и сундуки)',
     chestsTitle: 'Сундуки Перандуса (опционально)',
@@ -27,7 +27,7 @@ const CADIRO_I18N = {
     chestsMax: 'Макс. сундуков (1–4)',
     chestsMult: 'Множитель золота из сундуков (×)',
     catCardTitle: 'Веса категорий предложений Cadiro',
-    catCardHint: 'Любые веса 0–10000 автоматически нормируются в 100%. Если Fated-уники выключены, их вес исключается и перераспределяется между активными категориями.',
+    catCardHint: "Показаны доли при первом выборе категории. Пустые и выключенные пулы исключены. При повторных выборах предметы не дублируются. При нулевом шансе появления или выключенном Cadiro предложений нет.",
     wFated: 'Вес: Fated-уники',
     wRegular: 'Вес: Обычные уники (T0–T5)',
     wCurrency: 'Вес: Валюта (орбы)',
@@ -45,7 +45,9 @@ const CADIRO_I18N = {
     fatedSoleSourceHint: 'Единственный источник Fated-уников — ассортимент Cadiro. Они не добавляются в мировой дроп и сундуки.',
     fatedNeedsCadiro: 'Включите Cadiro, чтобы Fated-уники появлялись на картах. Пока Cadiro выключен, Fated-уники в игре не спавнятся.',
     kpiFatedTotal: 'Всего Fated-уников',
-    kpiFatedEnabled: 'Активно в пуле',
+    kpiFatedEnabled: 'Доступно / с весом',
+  cap: 'предел', noPreview: 'Не удалось получить доли. Показаны предварительные цены.',
+  currencyPrices: 'Цены за стопку валюты',
     kpiRegularTotal: 'Обычных уников (T0–T5)',
     kpiCurrencyTotal: 'Валютных офферов',
     searchPh: 'Поиск Fated-уника, базового уника или типа...',
@@ -86,7 +88,7 @@ const CADIRO_I18N = {
     cadiroEnabledHint: 'Regular 3.29 Gold only. Zero Perandus Coins. Towns, hideouts, campaign, Labyrinth, and boss arenas are excluded.',
     spawnChance: 'Map spawn chance, %',
     offersPerSpawn: 'Offers per spawn (1-3)',
-    priceMult: 'Global Gold price multiplier (x)',
+    priceMult: "Gold price multiplier (×), cap 50,000,000",
     spawnGuards: 'Spawn a Perandus guard pack near Cadiro',
     allowSecondCadiroInMirage: 'Allow a second Cadiro in Mirage (separate roll, stock and chests)',
     chestsTitle: 'Perandus Gold Chests (optional)',
@@ -96,7 +98,7 @@ const CADIRO_I18N = {
     chestsMax: 'Max chests (1-4)',
     chestsMult: 'Chest Gold drop multiplier (x)',
     catCardTitle: 'Cadiro Offer Category Weights',
-    catCardHint: 'Any weights 0-10000 auto-normalize to 100%. When Fated Uniques are disabled, their weight is excluded and redistributed among active categories.',
+    catCardHint: "Initial category chances exclude empty and disabled pools. Further draws reject duplicates. No offers if Cadiro is off or spawn chance is zero.",
     wFated: 'Weight: Fated Uniques',
     wRegular: 'Weight: Regular Uniques (T0-T5)',
     wCurrency: 'Weight: Currency stacks',
@@ -114,7 +116,9 @@ const CADIRO_I18N = {
     fatedSoleSourceHint: 'Cadiro is the sole source of Fated Uniques. They are never added to global drops or chests.',
     fatedNeedsCadiro: 'Enable Cadiro so Fated Uniques can appear in maps. While Cadiro is disabled, Fated Uniques will not spawn.',
     kpiFatedTotal: 'Total Fated Uniques',
-    kpiFatedEnabled: 'Active in pool',
+    kpiFatedEnabled: 'Available / weighted',
+  cap: 'cap', noPreview: 'Shares unavailable. Prices are provisional.',
+  currencyPrices: 'Prices per currency stack',
     kpiRegularTotal: 'Regular Uniques (T0-T5)',
     kpiCurrencyTotal: 'Currency offers',
     searchPh: 'Search Fated unique, base unique, or base type...',
@@ -327,32 +331,51 @@ function fillCadiroForm(data) {
   recalcCadiroLiveStats();
 }
 
+const cfPreview = latestRequest();
+let cfPendingTimer, cfResult = null, cfBody = '';
+const cfCap = () => cadiroData?.maxGoldPrice ?? 50000000;
+function cfGold(value) {
+  const amount = Math.min(cfCap(), Math.max(0, Math.round(value)));
+  return cfFmtInt(amount) + ' ' + cfT().goldSuffix + (amount === cfCap() ? ' · ' + cfT().cap : '');
+}
+function cfElement(parent, tag, cls, value) {
+  const el = document.createElement(tag);
+  if (cls) el.className = cls;
+  if (value != null) el.textContent = String(value);
+  parent.append(el);
+  return el;
+}
+function cfInput(parent, cls, value, price) {
+  const el = cfElement(cfElement(parent, 'td'), 'input', 'input-sm ' + cls);
+  el.type = 'number';
+  el.min = '0';
+  el.max = price ? String(cfCap()) : '10000';
+  el.step = price ? '1' : 'any';
+  el.value = value ?? '';
+  return el;
+}
 function renderCadiroTiers(cfgOverride = null) {
   const body = $('cfTiersBody');
   if (!body) return;
   const cfg = cfgOverride || cadiroDraft || cadiroData?.config || {};
   const tierMeta = new Map((cadiroData?.tiers || []).map(x => [x.tier, x]));
-  const rows = CF_TIERS.map(tier => {
-    const info = tierMeta.get(tier) || { poolCount: 0 };
-    const w = cfg.tierWeights?.[tier] ?? CF_DEFAULT_TIER_WEIGHTS[tier];
-    const p = cfg.tierGoldPrices?.[tier] ?? CF_DEFAULT_TIER_PRICES[tier];
-    return `<tr>
-      <td><span class="cf-tier-badge cf-tier-${tier.toLowerCase()}">${tier}</span></td>
-      <td class="cf-num">${info.poolCount || 0}</td>
-      <td><input type="number" class="input-sm cf-tier-input" id="cfTierW_${tier}" min="0" max="10000" step="any" value="${w}"></td>
-      <td class="cf-num" id="cfTierPct_${tier}">0%</td>
-      <td><input type="number" class="input-sm cf-tier-input" id="cfTierP_${tier}" min="0" max="50000000" step="1" value="${p}"></td>
-      <td class="cf-num cf-gold-val" id="cfTierEff_${tier}">0</td>
-    </tr>`;
-  });
-  body.innerHTML = rows.join('');
+  body.replaceChildren();
+  for (const tier of CF_TIERS) {
+    const row = cfElement(body, 'tr');
+    cfElement(cfElement(row, 'td'), 'span', 'cf-tier-badge cf-tier-' + tier.toLowerCase(), tier);
+    cfElement(row, 'td', 'cf-num', tierMeta.get(tier)?.poolCount ?? 0);
+    cfInput(row, 'cf-tier-input', cfg.tierWeights?.[tier] ?? CF_DEFAULT_TIER_WEIGHTS[tier], false).id = 'cfTierW_' + tier;
+    cfElement(row, 'td', 'cf-num', '…').id = 'cfTierPct_' + tier;
+    cfInput(row, 'cf-tier-input', cfg.tierGoldPrices?.[tier] ?? CF_DEFAULT_TIER_PRICES[tier], true).id = 'cfTierP_' + tier;
+    cfElement(row, 'td', 'cf-num cf-gold-val').id = 'cfTierEff_' + tier;
+  }
 }
 
 function getEffectiveFatedEntry(entry) {
   const ov = cadiroFatedOverridesDraft[entry.id] || cadiroFatedOverridesDraft[entry.name] || null;
   const weight = ov && Number.isFinite(Number(ov.weight)) ? Math.max(0, Math.min(10000, Number(ov.weight))) : (entry.defaultWeight ?? 100);
   const overridePrice = ov && ov.goldPrice !== null && ov.goldPrice !== undefined && ov.goldPrice !== ''
-    ? Math.max(0, Math.min(50000000, Math.round(Number(ov.goldPrice))))
+    ? Math.max(0, Math.min(cfCap(), Math.round(Number(ov.goldPrice))))
     : null;
   const basePrice = overridePrice !== null ? overridePrice : (entry.defaultGoldPrice ?? 10000);
   const modified = Math.abs(weight - (entry.defaultWeight ?? 100)) > 1e-6 || overridePrice !== null;
@@ -368,12 +391,6 @@ function renderCadiroFatedTable() {
   const flt = $('cfFatedFilter')?.value || 'all';
   const mult = Math.max(0.05, Math.min(20, cfNum('cfPriceMultiplier', 1)));
 
-  let totalWeight = 0;
-  for (const item of items) {
-    const eff = getEffectiveFatedEntry(item);
-    if (eff.weight > 0) totalWeight += eff.weight;
-  }
-
   const filtered = [];
   for (const item of items) {
     const eff = getEffectiveFatedEntry(item);
@@ -387,48 +404,40 @@ function renderCadiroFatedTable() {
     filtered.push({ item, eff });
   }
 
-  if (filtered.length === 0) {
-    body.innerHTML = `<tr><td colspan="6" class="cf-empty">${esc(t.fatedEmpty)}</td></tr>`;
+  body.replaceChildren();
+  if (!filtered.length) {
+    cfElement(cfElement(body, 'tr'), 'td', 'cf-empty', t.fatedEmpty).colSpan = 6;
     return;
   }
-
-  body.innerHTML = filtered.map(({ item, eff }) => {
-    const share = totalWeight > 0 && eff.weight > 0 ? ((eff.weight / totalWeight) * 100).toFixed(2) + '%' : '0%';
-    const finalGold = Math.max(0, Math.round(eff.basePrice * mult));
-    const rowCls = eff.weight <= 0 ? 'cf-row-off' : eff.modified ? 'cf-row-mod' : '';
-    const safeId = esc(item.id);
-    return `<tr class="${rowCls}" data-cf-fated-id="${safeId}">
-      <td>
-        <div class="cf-item-name">${esc(item.name)}</div>
-        <div class="cf-item-meta">Lv. ${item.requiredLevel || 1}</div>
-      </td>
-      <td>
-        <div class="cf-item-base">${esc(item.baseUniqueName || '')}</div>
-        <div class="cf-item-meta">${esc(item.baseTypeName || '')}</div>
-      </td>
-      <td>
-        <input type="number" class="input-sm cf-fated-w" data-cf-w="${safeId}" min="0" max="10000" step="any" value="${eff.weight}">
-      </td>
-      <td class="cf-num" data-cf-pct="${safeId}">${share}</td>
-      <td>
-        <input type="number" class="input-sm cf-fated-p" data-cf-p="${safeId}" min="0" max="50000000" step="1"
-               value="${eff.overridePrice !== null ? eff.overridePrice : ''}"
-               placeholder="${esc(t.defPlaceholder(cfFmtInt(item.defaultGoldPrice || 0)))}">
-      </td>
-      <td class="cf-num">
-        <span class="cf-gold-val" data-cf-eff="${safeId}">${cfFmtInt(finalGold)} ${esc(t.goldSuffix)}</span>
-        <button type="button" class="btn sm cf-row-reset" data-cf-reset="${safeId}" title="${esc(t.resetRowTitle)}" ${eff.modified ? '' : 'disabled'}>↺</button>
-      </td>
-    </tr>`;
-  }).join('');
+  const current = new Map((cfResult?.fatedItems || []).map(x => [x.id, x]));
+  for (const {item, eff} of filtered) {
+    const row = cfElement(body, 'tr', eff.weight <= 0 ? 'cf-row-off' : eff.modified ? 'cf-row-mod' : '');
+    row.dataset.cfFatedId = item.id;
+    const name = cfElement(row, 'td');
+    cfElement(name, 'div', 'cf-item-name', item.name);
+    cfElement(name, 'div', 'cf-item-meta', (lang === 'ru' ? 'Ур. ' : 'Lv. ') + (item.requiredLevel || 1));
+    const base = cfElement(row, 'td');
+    cfElement(base, 'div', 'cf-item-base', item.baseUniqueName);
+    cfElement(base, 'div', 'cf-item-meta', item.baseTypeName);
+    cfInput(row, 'cf-fated-w', eff.weight, false).dataset.cfW = item.id;
+    const fromServer = current.get(item.id);
+    cfElement(row, 'td', 'cf-num', cfPct(fromServer?.effectiveChancePct)).dataset.cfPct = item.id;
+    const price = cfInput(row, 'cf-fated-p', eff.overridePrice, true);
+    price.placeholder = t.defPlaceholder(cfFmtInt(item.defaultGoldPrice || 0));
+    price.dataset.cfP = item.id;
+    const last = cfElement(row, 'td', 'cf-num');
+    cfElement(last, 'span', 'cf-gold-val', cfGold(fromServer?.effectiveGoldPrice ?? eff.basePrice * mult)).dataset.cfEff = item.id;
+    const reset = cfElement(last, 'button', 'btn sm cf-row-reset', '↺');
+    reset.type = 'button';
+    reset.dataset.cfReset = item.id;
+    reset.title = t.resetRowTitle;
+    reset.disabled = !eff.modified;
+  }
 }
 
 function recalcCadiroLiveStats() {
   const t = cfT();
   const cfg = readCadiroConfig();
-  const items = cadiroData?.fatedItems || [];
-  const tierMeta = new Map((cadiroData?.tiers || []).map(x => [x.tier, x]));
-  const mult = Math.max(0.05, Math.min(20, cfg.priceMultiplier));
 
   // Status badge & contextual warning
   const st = $('cfStatus');
@@ -458,74 +467,78 @@ function recalcCadiroLiveStats() {
     chestBox.classList.toggle('is-muted', !cfg.perandusGoldChestsEnabled);
   }
 
-  // Fated active stats
-  let fatedTotalW = 0;
-  let fatedActiveCount = 0;
-  for (const item of items) {
-    const eff = getEffectiveFatedEntry(item);
-    if (eff.weight > 0) {
-      fatedActiveCount++;
-      fatedTotalW += eff.weight;
+  const body = JSON.stringify(cfg);
+  const current = cfPreview.begin();
+  clearTimeout(cfPendingTimer);
+  if (cadiroData && body === JSON.stringify(normalizeCadiroConfig(cadiroData.config))) {
+    cfResult = cadiroData;
+    cfBody = body;
+  } else if (cfBody !== body) cfResult = null;
+  paintCadiroStats(cfg, cfResult);
+  if (cfResult || !cadiroLoaded) return;
+  cfPendingTimer = setTimeout(async () => {
+    const res = await apiRequest('/api/restored/cadiro-fated/preview', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body, silentError: true
+    }, current);
+    if (!current()) return;
+    if (!res.ok || !res.data?.ok) {
+      paintCadiroStats(cfg, null, true);
+      return;
     }
-  }
-  if ($('cfKpiFatedTotal')) $('cfKpiFatedTotal').textContent = String(items.length);
-  if ($('cfKpiFatedEnabled')) $('cfKpiFatedEnabled').textContent = String(fatedActiveCount);
-  if ($('cfKpiRegularTotal')) $('cfKpiRegularTotal').textContent = String(cadiroData?.catalog?.regularUniqueCount ?? 0);
-  if ($('cfKpiCurrencyTotal')) $('cfKpiCurrencyTotal').textContent = String(cadiroData?.catalog?.currencyOfferCount ?? 0);
+    cfBody = body;
+    cfResult = res.data;
+    paintCadiroStats(cfg, cfResult);
+  }, 140);
+}
 
-  // Regular tiers live percentages & prices
-  let tierTotalW = 0;
+function cfPct(value, empty = '…') {
+  return value == null ? empty : value.toLocaleString(lang === 'ru' ? 'ru-RU' : 'en-US', {maximumFractionDigits: 2}) + '%';
+}
+
+function paintCadiroStats(cfg, data, failed = false) {
+  const t = cfT();
+  const pending = failed ? '—' : '…';
+  const mult = Math.max(0.05, Math.min(20, cfg.priceMultiplier));
+  const catalog = data?.catalog;
+  const items = cadiroData?.fatedItems || [];
+  $('cfPreviewError').textContent = failed ? t.noPreview : '';
+  $('cfKpiFatedTotal').textContent = String(items.length);
+  $('cfKpiFatedEnabled').textContent = catalog ? catalog.fatedEnabledCount + ' / ' + catalog.fatedWeightedCount : pending;
+  $('cfKpiRegularTotal').textContent = String(cadiroData?.catalog?.regularUniqueCount ?? 0);
+  $('cfKpiCurrencyTotal').textContent = String(cadiroData?.catalog?.currencyOfferCount ?? 0);
+  const tiers = new Map((data?.tiers || []).map(x => [x.tier, x]));
   for (const tier of CF_TIERS) {
-    const poolCount = tierMeta.get(tier)?.poolCount ?? 1;
-    const w = poolCount > 0 ? Math.max(0, cfg.tierWeights[tier] || 0) : 0;
-    tierTotalW += w;
+    const meta = tiers.get(tier);
+    if ($('cfTierPct_' + tier)) $('cfTierPct_' + tier).textContent = cfPct(meta?.chancePct, pending);
+    if ($('cfTierEff_' + tier)) $('cfTierEff_' + tier).textContent = cfGold(meta?.effectiveGoldPrice ?? (cfg.tierGoldPrices[tier] || 0) * mult);
   }
-  for (const tier of CF_TIERS) {
-    const poolCount = tierMeta.get(tier)?.poolCount ?? 1;
-    const w = poolCount > 0 ? Math.max(0, cfg.tierWeights[tier] || 0) : 0;
-    const pct = tierTotalW > 0 ? (w / tierTotalW) * 100 : 0;
-    const effGold = Math.max(0, Math.round(Math.max(0, cfg.tierGoldPrices[tier] || 0) * mult));
-    if ($('cfTierPct_' + tier)) $('cfTierPct_' + tier).textContent = pct.toFixed(1) + '%';
-    if ($('cfTierEff_' + tier)) $('cfTierEff_' + tier).textContent = `${cfFmtInt(effGold)} ${t.goldSuffix}`;
+  const chances = data?.categoryChances;
+  for (const [key, value] of [['Fated', chances?.fatedPct], ['Regular', chances?.regularUniquePct], ['Currency', chances?.currencyPct]]) {
+    $('cfPct' + key).textContent = cfPct(value, pending);
+    $('cfCatBar' + key).style.width = (value || 0) + '%';
   }
-
-  // Category weights auto-normalized to 100%
-  const wf = (cfg.fatedUniquesEnabled && fatedActiveCount > 0) ? Math.max(0, cfg.categoryWeightFated) : 0;
-  const wr = tierTotalW > 0 ? Math.max(0, cfg.categoryWeightRegularUnique) : 0;
-  const wc = (cadiroData?.catalog?.currencyOfferCount ?? 1) > 0 ? Math.max(0, cfg.categoryWeightCurrency) : 0;
-  const wSum = wf + wr + wc;
-  const pf = wSum > 0 ? (wf / wSum) * 100 : 0;
-  const pr = wSum > 0 ? (wr / wSum) * 100 : 0;
-  const pc = wSum > 0 ? (wc / wSum) * 100 : 0;
-
-  if ($('cfPctFated')) $('cfPctFated').textContent = cfg.fatedUniquesEnabled ? pf.toFixed(1) + '%' : t.catOff;
-  if ($('cfPctRegular')) $('cfPctRegular').textContent = pr.toFixed(1) + '%';
-  if ($('cfPctCurrency')) $('cfPctCurrency').textContent = pc.toFixed(1) + '%';
-  if ($('cfCatBarFated')) $('cfCatBarFated').style.width = pf.toFixed(2) + '%';
-  if ($('cfCatBarRegular')) $('cfCatBarRegular').style.width = pr.toFixed(2) + '%';
-  if ($('cfCatBarCurrency')) $('cfCatBarCurrency').style.width = pc.toFixed(2) + '%';
-
-  // Update visible Fated rows' share & effective Gold price without rebuilding inputs
-  const body = $('cfFatedBody');
-  if (body) {
-    const byId = new Map(items.map(x => [x.id, x]));
-    body.querySelectorAll('tr[data-cf-fated-id]').forEach(tr => {
-      const id = tr.dataset.cfFatedId;
-      const item = byId.get(id);
-      if (!item) return;
-      const eff = getEffectiveFatedEntry(item);
-      const share = fatedTotalW > 0 && eff.weight > 0 ? ((eff.weight / fatedTotalW) * 100).toFixed(2) + '%' : '0%';
-      const finalGold = Math.max(0, Math.round(eff.basePrice * mult));
-      const pctCell = tr.querySelector(`[data-cf-pct="${CSS.escape(id)}"]`);
-      const effCell = tr.querySelector(`[data-cf-eff="${CSS.escape(id)}"]`);
-      const rstBtn = tr.querySelector(`[data-cf-reset="${CSS.escape(id)}"]`);
-      if (pctCell) pctCell.textContent = share;
-      if (effCell) effCell.textContent = `${cfFmtInt(finalGold)} ${t.goldSuffix}`;
-      if (rstBtn) rstBtn.disabled = !eff.modified;
-      tr.classList.toggle('cf-row-off', eff.weight <= 0);
-      tr.classList.toggle('cf-row-mod', eff.weight > 0 && eff.modified);
-    });
+  const currencies = $('cfCurrencyPrices');
+  currencies.replaceChildren();
+  for (const item of data?.currencyOffers || cadiroData?.currencyOffers || []) {
+    const row = cfElement(currencies, 'tr');
+    cfElement(row, 'td', '', item.stackSize + ' × ' + item.name);
+    cfElement(row, 'td', 'cf-num', cfFmtInt(item.defaultGoldPrice));
+    cfElement(row, 'td', 'cf-num cf-gold-val', cfGold(data ? item.effectiveGoldPrice : item.defaultGoldPrice * mult));
   }
+  const byId = new Map(items.map(x => [x.id, x]));
+  const calculated = new Map((data?.fatedItems || []).map(x => [x.id, x]));
+  $('cfFatedBody').querySelectorAll('tr[data-cf-fated-id]').forEach(tr => {
+    const id = tr.dataset.cfFatedId;
+    const item = byId.get(id);
+    if (!item) return;
+    const eff = getEffectiveFatedEntry(item);
+    const actual = calculated.get(id);
+    tr.querySelector('[data-cf-pct]').textContent = cfPct(actual?.effectiveChancePct, pending);
+    tr.querySelector('[data-cf-eff]').textContent = cfGold(actual?.effectiveGoldPrice ?? eff.basePrice * mult);
+    tr.querySelector('[data-cf-reset]').disabled = !eff.modified;
+    tr.classList.toggle('cf-row-off', eff.weight <= 0);
+    tr.classList.toggle('cf-row-mod', eff.weight > 0 && eff.modified);
+  });
 }
 
 function applyLangCadiro() {
@@ -600,7 +613,7 @@ async function saveCadiroFated(opts = null) {
       body: JSON.stringify(payload),
     });
     if (!res.ok || !res.data?.ok) {
-      if (!opts?.silentToast && typeof toast === 'function') toast(res.data?.error || 'Save failed', 'error');
+      if (!opts?.silentToast && typeof toast === 'function') toast(res.message || apiErrorMessage(res.status), 'error');
       return false;
     }
     cadiroData = res.data;
@@ -642,7 +655,7 @@ async function resetCadiroFated() {
   try {
     const res = await apiRequest('/api/restored/cadiro-fated/reset', { method: 'POST' });
     if (!res.ok || !res.data?.ok) {
-      toast(res.data?.error || 'Reset failed', 'error');
+      toast(res.message || apiErrorMessage(res.status), 'error');
       return;
     }
     cadiroData = res.data;
@@ -719,7 +732,7 @@ function wireCadiroEvents() {
       const raw = target.value.trim();
       cadiroFatedOverridesDraft[id] = {
         weight: prev.weight,
-        goldPrice: raw === '' ? null : (Number.isFinite(Number(raw)) ? Math.max(0, Math.min(50000000, Math.round(Number(raw)))) : null),
+        goldPrice: raw === '' ? null : (Number.isFinite(Number(raw)) ? Math.max(0, Math.min(cfCap(), Math.round(Number(raw)))) : null),
       };
     }
     recalcCadiroLiveStats();

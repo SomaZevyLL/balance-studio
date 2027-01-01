@@ -75,6 +75,27 @@ async function main() {
     let mockLootConfig, mockLootItems, mockLootUniques, mockExcitingConfig, mockGambaConfig;
     let mockAfflictionConfig, mockCadiroConfig, mockFastCampaignConfig, mockCraftingConfig, mockIdolConfig;
     let mockLeaguesConfig, mockDifficultyConfig, mockAwakenedConfig, mockLadderConfig, mockLabOrbConfig;
+    function mockItemWrite(body) {
+      for (const list of Object.values(mockLootItems)) {
+        const it = list.find(x => x.id === body.id);
+        if (it) {
+          it.factor = Number(body.factor);
+          it.modified = Math.abs(it.factor - 1) > 1e-6;
+          it.chance.individualMult = it.factor;
+          it.chance.effectiveMult = it.factor;
+          it.chance.effectiveChancePct = Number((it.chance.baseChancePct * it.factor).toFixed(4));
+        }
+      }
+    }
+    function mockUniqueWrite(body) {
+      const u = mockLootUniques.find(x => x.key === body.key);
+      if (u) {
+        const w = body.weights || { globalFactor: null, monsterKillFactor: null, monsterRarity: 'any', strongboxFactor: null, containerFactor: null };
+        u.weights = { ...w };
+        u.modified = !!(w.globalFactor != null || w.monsterKillFactor != null || w.strongboxFactor != null || w.containerFactor != null);
+      }
+      return u;
+    }
     const resetStatefulMocks = () => {
       savedPosts = [];
       for (const it of [...gambaMockItems, ...gambaMockCards, ...gambaMockValdoMods]) {
@@ -183,6 +204,7 @@ async function main() {
     let checkingTrees = true;
     let inNavigationSuite = false;
     const hits = path => requestCounts.get(path) || 0;
+    let useRealLootConfig = false;
     let useRealUniquesApi = false;
     let useRealDifficultyApi = false;
     const respondJson = (requestId, payload, status = 200) => send('Fetch.fulfillRequest', {
@@ -214,7 +236,9 @@ async function main() {
           if (guest && (checkingTrees || url.pathname.startsWith('/api/trees/')) &&
               (p.request.method !== 'GET' || url.pathname === '/api/trees/stats/search'))
             errors.push('Guest mutation or stat search: ' + url);
-          requestCounts.set(url.pathname, hits(url.pathname) + 1);
+          const countKey = url.pathname === '/api/portal/patchnotes' && url.searchParams.get('format') === 'version'
+            ? url.pathname + '?format=version' : url.pathname;
+          requestCounts.set(countKey, hits(countKey) + 1);
           url.hostname = '127.0.0.2';
           url.port = String(basePort + Number(url.port) - 7075);
           // The isolated navigation fixture has no live account database.
@@ -439,9 +463,9 @@ async function main() {
             await respondJson(p.requestId, { ok: true, originalActive: false, config: mockFastCampaignConfig });
             return;
           }
-          if (url.pathname === '/api/loot/config') {
+          if (!useRealLootConfig && url.pathname === '/api/loot/config') {
             await respondJson(p.requestId, {
-              version: 1,
+              version: 1, lootStamp: 'fixture',
               profileKeys: ['normal', 'magic', 'rare', 'unique', 'map_boss', 'pinnacle_boss', 'uber_boss', 'rogue_exile', 'essence', 'tormented', 'league'],
               counts: { currency: 3, card: 2, scarab: 2, unique: 2 },
               config: mockLootConfig
@@ -450,15 +474,19 @@ async function main() {
           }
           if (url.pathname === '/api/loot/save') {
             const incoming = JSON.parse(p.request.postData || '{}');
-            // Match WebEditorApi.Loot.cs: /api/loot/save preserves dedicated section configs.
+            assert.equal(incoming.lootStamp, 'fixture');
+            assert(incoming.commitId && Array.isArray(incoming.bosses), 'Loot editor sends one versioned batch');
+            incoming.items.forEach(mockItemWrite);
+            incoming.uniques.forEach(mockUniqueWrite);
+            // Dedicated QoL sections have independent save buttons.
             mockLootConfig = {
-              ...incoming,
+              ...incoming.config,
               fullStackDrops: mockLootConfig.fullStackDrops,
               antiClutter: mockLootConfig.antiClutter,
               smartIdentify: mockLootConfig.smartIdentify
             };
             savedPosts.push({ path: url.pathname, body: incoming });
-            await respondJson(p.requestId, { ok: true, version: 2, config: mockLootConfig });
+            await respondJson(p.requestId, { ok: true, version: 2, lootStamp: 'fixture', commitId: incoming.commitId, config: mockLootConfig });
             return;
           }
           if (url.pathname === '/api/loot/smartid/save') {
@@ -530,28 +558,14 @@ async function main() {
           if (url.pathname === '/api/loot/item/save') {
             const body = JSON.parse(p.request.postData || '{}');
             savedPosts.push({ path: url.pathname, body });
-            for (const list of Object.values(mockLootItems)) {
-              const it = list.find(x => x.id === body.id);
-              if (it) {
-                it.factor = Number(body.factor);
-                it.modified = Math.abs(it.factor - 1) > 1e-6;
-                it.chance.individualMult = it.factor;
-                it.chance.effectiveMult = it.factor;
-                it.chance.effectiveChancePct = Number((it.chance.baseChancePct * it.factor).toFixed(4));
-              }
-            }
+            mockItemWrite(body);
             await respondJson(p.requestId, { ok: true, id: body.id, factor: Number(body.factor), modified: Math.abs(Number(body.factor) - 1) > 1e-6 });
             return;
           }
           if (url.pathname === '/api/loot/unique/save') {
             const body = JSON.parse(p.request.postData || '{}');
             savedPosts.push({ path: url.pathname, body });
-            const u = mockLootUniques.find(x => x.key === body.key);
-            if (u) {
-              const w = body.weights || { globalFactor: null, monsterKillFactor: null, monsterRarity: 'any', strongboxFactor: null, containerFactor: null };
-              u.weights = { ...w };
-              u.modified = !!(w.globalFactor != null || w.monsterKillFactor != null || w.strongboxFactor != null || w.containerFactor != null);
-            }
+            const u = mockUniqueWrite(body);
             await respondJson(p.requestId, { ok: true, key: body.key, modified: u?.modified ?? false, weights: u?.weights });
             return;
           }
@@ -1808,7 +1822,11 @@ async function main() {
         await js(`document.querySelector('#bsConfirmDialog').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
         await until(`document.querySelector('#presetModal .lp-empty') !== null`, 'deleting league profile restores empty state');
         await click('#btnClosePresetModal');
-        await until(`document.querySelector('#presetModal').classList.contains('hidden')`, 'league profiles modal closes');
+        await until(`document.querySelector('#presetModal').classList.contains('hidden') && !document.querySelector('#presetModal').open`, 'league profiles modal closes');
+        await click('#btnLeagueProfiles');
+        await until(`document.querySelector('#presetModal').open && !!document.querySelector('#btnLpJumpHistory')`, 'league profiles modal reopens');
+        await click('#btnLpJumpHistory');
+        await until(`!document.querySelector('#presetModal').open && location.hash==='#server/history' && document.querySelector('#aRevisionsCard').offsetWidth>0`, 'league profiles link opens the actual history tab');
 
         await js(`switchTab('idols', 'affliction')`);
         await until(`!document.querySelector('#panelAffliction').classList.contains('hidden') && typeof afflictionState !== 'undefined' && !!afflictionState`, 'affliction panel loaded');
@@ -1877,7 +1895,11 @@ async function main() {
             cards2x2: kRect.top >= gRect.bottom - 1 && fRect.top >= iRect.bottom - 1 && Math.abs(gRect.left - kRect.left) <= 2 && Math.abs(iRect.left - fRect.left) <= 2,
             microChips: document.querySelectorAll('#lootGlobalGrid .lm-chips, #lootKindsGrid .lm-chips, #lootIndepGrid .lm-chips, #lootGlobalGrid .qchip, #lootKindsGrid .qchip, #lootIndepGrid .qchip').length,
             sliderCount: sliders.length,
-            inpsOk: numInps.length === 20 && numInps.every(i => { const h = Math.round(i.getBoundingClientRect().height); return h >= 30 && h <= 36; }),
+            budgetsOk: [['lGRandomLimit', 32, 1024], ['lGGoldLimit', 0, 5000000]].every(([id, min, max]) => {
+              const i = document.getElementById(id);
+              return i?.type === 'number' && +i.min === min && +i.max === max && +i.step === 1 && i.checkValidity();
+            }) && document.getElementById('lGGoldUsesQ')?.type === 'checkbox',
+            inpsOk: numInps.length === 22 && numInps.every(i => { const h = Math.round(i.getBoundingClientRect().height); return h >= 30 && h <= 36; }),
             hintsOk: hints.length === 20 && hints.every(h => h.innerText.trim().length > 0),
             catSharesCount: document.querySelectorAll('#lootKindsCard [data-cat-share], #lootFlaskSubCard [data-cat-share]').length,
             indepRows: document.querySelectorAll('#lootIndepGrid .loot-param-row').length,
@@ -1898,7 +1920,7 @@ async function main() {
         })()`);
         console.log('[Chrome Loot 2x2]', lang, width + 'x' + height, `leftCol=${lootGlobalMeta.leftColH}px rightCol=${lootGlobalMeta.rightColH}px diff=${lootGlobalMeta.colDiffH}px bottomDiff=${lootGlobalMeta.bottomDiffH}px`);
         assert(lootGlobalMeta.calcVisible && lootGlobalMeta.calcAboveCards && lootGlobalMeta.calcOneRow && lootGlobalMeta.calcH <= 120, 'Loot Global live summary must sit compactly above cards: ' + JSON.stringify(lootGlobalMeta));
-        assert(lootGlobalMeta.twoColTop && lootGlobalMeta.cards2x2 && lootGlobalMeta.colDiffH <= 6 && lootGlobalMeta.bottomDiffH <= 6 && lootGlobalMeta.flaskNoteOk && lootGlobalMeta.microChips === 0 && lootGlobalMeta.sliderCount === 20 && lootGlobalMeta.inpsOk && lootGlobalMeta.hintsOk && lootGlobalMeta.catSharesCount === 7 && lootGlobalMeta.globalRows === 6 && lootGlobalMeta.kindsRows === 4 && lootGlobalMeta.indepRows === 7 && lootGlobalMeta.flaskSubRows === 3 && !lootGlobalMeta.hasRawCSharpNames && lootGlobalMeta.tierPicksOk, 'Loot Categories must render balanced equal-height 2x2 cards (diff<=6px) with Flask note and 0 raw C# names: ' + JSON.stringify(lootGlobalMeta));
+        assert(lootGlobalMeta.twoColTop && lootGlobalMeta.cards2x2 && lootGlobalMeta.colDiffH <= 6 && lootGlobalMeta.bottomDiffH <= 6 && lootGlobalMeta.flaskNoteOk && lootGlobalMeta.microChips === 0 && lootGlobalMeta.sliderCount === 20 && lootGlobalMeta.inpsOk && lootGlobalMeta.hintsOk && lootGlobalMeta.catSharesCount === 7 && lootGlobalMeta.globalRows === 9 && lootGlobalMeta.budgetsOk && lootGlobalMeta.kindsRows === 4 && lootGlobalMeta.indepRows === 7 && lootGlobalMeta.flaskSubRows === 3 && !lootGlobalMeta.hasRawCSharpNames && lootGlobalMeta.tierPicksOk, 'Loot Categories must render balanced equal-height 2x2 cards (diff<=6px) with Flask note and 0 raw C# names: ' + JSON.stringify(lootGlobalMeta));
         if (lootBossShotsDir) {
           await js(`document.querySelector('#lootKindsCard')?.scrollIntoView({ block: 'end' })`);
           await wait(120);
@@ -2131,7 +2153,9 @@ async function main() {
         assert.equal(fsNeutral.enabled, false, 'Full Stack master toggle starts off');
         assert(fsNeutral.rows.length === 6 && fsNeutral.rows.every(r => r.mode === 'off' && r.chHidden && r.chW === 0 && !/каждый дроп|every drop/i.test(r.hint)),
           'Inactive Full Stack rows must show Off with hidden chance input and no every-drop hint: ' + JSON.stringify(fsNeutral));
-        assert(/независимо|independent/i.test(fsNeutral.help), 'Full Stack subtitle must note independence from Cleanup & Merging');
+        assert(/увеличенные стопки пропускают Merge|enlarged stacks skip Merge/i.test(fsNeutral.help)
+          && /после промаха.+порог|missed roll.+threshold/i.test(fsNeutral.help),
+          'Full Stack explains Merge both on an increase and on a missed roll: ' + fsNeutral.help);
         for (const tid of ['#lAcMergeEnabled', '#lAcDeleteEnabled', '#lSiEnabled', '#lFsEnabled']) {
           const before = await js(`document.querySelector(${JSON.stringify(tid)}).checked`);
           await realMouseClick(tid);
@@ -2201,7 +2225,19 @@ async function main() {
         const stayedOn = await js(`(${JSON.stringify(lootToggleIds)}).every(sel => document.querySelector(sel)?.checked === true)`);
         assert.equal(stayedOn, true, 'All 4 QoL drop toggles must stay ON after click + pause without bouncing back');
         await click('#btnSaveFullStack');
+        const antiRoute = '/api/loot/anticlutter/save';
+        const antiBefore = hits(antiRoute);
         await click('#btnSaveAntiClutter');
+        await until(`document.querySelector('#bsConfirmDialog')?.open && document.querySelector('#btnSaveAntiClutter').disabled`, 'server-side deletion needs explicit confirmation');
+        assert.match(await js("document.querySelector('#bsConfirmDialog').innerText"), lang === 'ru' ? /всех игроков.*S[0-6]/s : /all players.*S[0-6]/s);
+        await js(`document.querySelector('#bsConfirmDialog').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+        await until(`!document.querySelector('#bsConfirmDialog').open && !document.querySelector('#btnSaveAntiClutter').disabled && document.querySelector('#lAcDeleteEnabled').checked`, 'cancel preserves the draft and restores the button');
+        assert.equal(hits(antiRoute), antiBefore, 'cancellation sent no AntiClutter save');
+        await click('#btnSaveAntiClutter');
+        await until(`document.querySelector('#bsConfirmDialog')?.open`, 'deletion prompt reopens');
+        await js(`document.querySelector('#bsConfirmDialog').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
+        await until(`!document.querySelector('#btnSaveAntiClutter').disabled`, 'confirmed AntiClutter save completed');
+        assert.equal(hits(antiRoute), antiBefore + 1, 'confirmed the server filter once');
         await click('#btnSaveSmartId');
         await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'All 4 QoL drop toggles saved via section buttons');
         await reload(true);
@@ -2326,7 +2362,8 @@ async function main() {
         await until(`!document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'unsaved bar appears on Chaos Orb inline input without clicking checkmark');
         await click('#btnUnsavedSave');
         await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden') && document.querySelector('#lootItemList tr[data-li-id="Metadata/Items/Currency/CurrencyRerollRare"]')?.classList.contains('modified') && Number(document.querySelector('#lootItemList input[data-li-val="Metadata/Items/Currency/CurrencyRerollRare"]').value) === 3.25`, 'bottom Save button flushes Chaos Orb inline input');
-        assert(savedPosts.some(x => x.path === '/api/loot/item/save' && x.body.id === 'Metadata/Items/Currency/CurrencyRerollRare' && x.body.factor === 3.25), 'POST /api/loot/item/save must be sent for Chaos Orb');
+        assert(savedPosts.some(x => x.path === '/api/loot/save' && x.body.items?.some(item =>
+          item.id === 'Metadata/Items/Currency/CurrencyRerollRare' && item.factor === 3.25)), 'Batch must persist Chaos Orb');
 
         // Test Unique + Sources edited WITHOUT clicking row checkmark -> saved via bottom #btnUnsavedSave!
         await click('#lootItemCatFilters button[data-licat="unique"]');
@@ -2339,7 +2376,9 @@ async function main() {
         await until(`!document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'unsaved bar appears on unique source edits');
         await click('#btnUnsavedSave');
         await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden') && document.querySelector('#lootItemList tr[data-lu-key="UniqueItem1"]')?.classList.contains('modified')`, 'bottom Save button flushes Mageblood unique + source weights');
-        assert(savedPosts.some(x => x.path === '/api/loot/unique/save' && x.body.key === 'UniqueItem1' && x.body.weights?.globalFactor === 5 && x.body.weights?.monsterKillFactor === 2.5 && x.body.weights?.monsterRarity === 'boss'), 'POST /api/loot/unique/save must persist unique global + source weights');
+        assert(savedPosts.some(x => x.path === '/api/loot/save' && x.body.uniques?.some(item => item.key === 'UniqueItem1'
+          && item.weights?.globalFactor === 5 && item.weights?.monsterKillFactor === 2.5 && item.weights?.monsterRarity === 'boss')),
+          'Batch must persist unique global + source weights');
 
         // Verify #bsUnsavedBar Save & Discard across remaining editable views
         await click('#pageLoot .view-btn[data-open="exciting"]');
@@ -2969,7 +3008,7 @@ async function main() {
             cyr: (document.querySelector('#v1405')?.innerText.match(/[\\u0400-\\u04FF]+/g) || []).length,
           }))()`);
           assert(fMetaCombat.hash === '#combat/formulas' && fMetaCombat.combatActive && fMetaCombat.firstIndex !== '1'
-            && Number(fMetaCombat.cntEdit) > 0 && Number(fMetaCombat.cntEdit) < 136
+            && Number(fMetaCombat.cntEdit) > 0 && Number(fMetaCombat.cntEdit) < 137
             && fMetaCombat.roBadge === false && fMetaCombat.rows > 0
             && fMetaCombat.textareas === 0 && fMetaCombat.textInputs === 0 && fMetaCombat.docOv <= 1
             && (lang !== 'en' || fMetaCombat.cyr === 0),
@@ -2982,7 +3021,7 @@ async function main() {
             cntCalc: document.querySelector('#v1405CntCalc')?.textContent || '',
             cntDiag: document.querySelector('#v1405CntDiag')?.textContent || '',
           })`);
-          assert(fMetaAll.cntEdit === '136' && fMetaAll.cntCalc === '33' && fMetaAll.cntDiag === '418',
+          assert(fMetaAll.cntEdit === '137' && fMetaAll.cntCalc === '33' && fMetaAll.cntDiag === '417',
             'V14-05 global role counts on All domain chip failed: ' + JSON.stringify(fMetaAll));
           await click('#v1405DomainChips [data-group="combat"]');
           await until(`document.querySelector('#v1405DomainChips [data-group="combat"]')?.classList.contains('active')`, 'V14-05 restored combat domain chip');
@@ -3389,11 +3428,14 @@ async function main() {
         console.log('[UI-1] Core', core);
         assert.deepEqual(core.slice(1), [0,0]);
         const notesHits = hits('/api/portal/patchnotes');
+        const versionKey = '/api/portal/patchnotes?format=version';
+        const notesProbes = hits(versionKey);
         await click('[data-ptab="patchnotes"]');
         await until("document.querySelectorAll('.pn-entry').length === 2");
         assert.equal(hits('/api/core-status/overview'), overview);
         assert.equal(hits('/api/portal/summary'), summaries);
-        assert.equal(hits('/api/portal/patchnotes'), notesHits);
+        assert.equal(hits(versionKey), notesProbes + 1, 'returning to PatchNotes probes the active snapshot once');
+        assert.equal(hits('/api/portal/patchnotes'), notesHits, 'an unchanged revision keeps the cached body');
         assert(await js('coreButton.isConnected'), 'Portal keeps tab buttons');
         await click('.pn [data-refresh]');
         await until("document.querySelectorAll('.pn-entry').length === 2");
@@ -3712,8 +3754,11 @@ async function main() {
             requestAnimationFrame(function frame() { observeBoss(); requestAnimationFrame(frame); });
           }`
         });
+        useRealLootConfig = true; // Read the actual server version for boss writes.
         await send('Page.navigate', { url: bossUrl });
         await until(bossReady, 'direct boss route');
+        await until("lootLoaded && /^[0-9a-f]{64}$/i.test(lootStamp)", 'boss editor loaded the server stamp');
+        const bossStamp = await js('lootStamp');
         // Verify Bosses UI redesign: category/quick filter chips, grouped list, zero raw tech IDs in visible subtitles, segmented Normal|Uber, expressive pool headers
         const bossUiMeta = await js(`(() => {
           const listEl = document.querySelector('#bossList');
@@ -3791,6 +3836,7 @@ async function main() {
         await setVal('#bossEditor [data-limit]', '17');
         await click('#bossEditor [data-save]');
         await until("document.querySelector('#bossList [aria-pressed=true] .mod-tag')", 'saved boss');
+        assert.notEqual(await js('lootStamp'), bossStamp, 'boss save refreshed the shared loot stamp');
         await js('window.bossFlash = true');
         await reload();
         await until(bossReady + " && !window.bossFlash && document.querySelector('#bossEditor [data-limit]').value === '17'", 'boss reload without flash');
@@ -3804,6 +3850,8 @@ async function main() {
         await until("document.querySelector('#bsConfirmDialog')?.open");
         await js("document.querySelector('#bsConfirmDialog').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))");
         await until("!document.querySelector('#bossEditor [data-enable]').checked && !document.querySelector('#bossList [aria-pressed=true] .mod-tag')", 'reset boss');
+        await until("lootLoaded && lootStamp===" + JSON.stringify(bossStamp), 'reset restored the initial stamp');
+        useRealLootConfig = false;
         await click('#lSubCategories');
         await until("document.querySelector('#lootSubBosses.hidden')");
         // Run after the editing scenarios so navigation cannot alter their saved defaults.

@@ -6448,6 +6448,9 @@ body:has(#bsUnsavedBar:not(.hidden)) .bs-toast-stack {
 }
 .preset-popover {
   position: absolute;
+  box-sizing: border-box;
+  overflow: auto;
+  overscroll-behavior: contain;
   top: calc(100% + 6px);
   right: 0;
   z-index: 60;

@@ -181,22 +181,22 @@ public sealed partial class MirageRestoredEngine
         new(
             "MapModWishDjinnsChestBronze", "JewelCache",
             "Wish for Jewels (Bronze)", "Желание Самоцветов (Бронза)",
-            "Breaking the Astral Chain spawns a Bronze Djinn's Jewel Cache",
-            "Разрушение Астральной цепи создаёт Бронзовый тайник самоцветов Джинна",
+            "The first cache on the last chain adds 2 jewel rolls (Bronze Djinn). Drop restrictions apply.",
+            "Первый тайник последней цепи добавляет 2 попытки получить самоцвет (Бронзовый Джинн). Действуют запреты дропа.",
             new Dictionary<uint, int> { [Stat.MapContainsDjinnCacheBronze] = 1 },
             "jewel_bronze", null, MirageDjinnSigil.Kelari, false, "Varashta_Wish_DjinnsChestBronze", 0, 100, false),
         new(
             "MapModWishDjinnsChestSilver", "JewelCache",
             "Wish for Jewels (Silver)", "Желание Самоцветов (Серебро)",
-            "Breaking the Astral Chain spawns a Silver Djinn's Jewel Cache",
-            "Разрушение Астральной цепи создаёт Серебряный тайник самоцветов Джинна",
+            "The first cache on the last chain adds 3 jewel rolls (Silver Djinn). Drop restrictions apply.",
+            "Первый тайник последней цепи добавляет 3 попытки получить самоцвет (Серебряный Джинн). Действуют запреты дропа.",
             new Dictionary<uint, int> { [Stat.MapContainsDjinnCacheSilver] = 1 },
             "jewel_silver", null, MirageDjinnSigil.Kelari, false, "Varashta_Wish_DjinnsChestSilver", 0, 100, false),
         new(
             "MapModWishDjinnsChestGold", "JewelCache",
             "Wish for Jewels (Gold)", "Желание Самоцветов (Золото)",
-            "Breaking the Astral Chain spawns a Golden Djinn's Jewel Cache",
-            "Разрушение Астральной цепи создаёт Золотой тайник самоцветов Джинна",
+            "The first cache on the last chain adds 4 jewel rolls (Golden Djinn). Drop restrictions apply.",
+            "Первый тайник последней цепи добавляет 4 попытки получить самоцвет (Золотой Джинн). Действуют запреты дропа.",
             new Dictionary<uint, int> { [Stat.MapContainsDjinnCacheGold] = 1 },
             "jewel_gold", null, MirageDjinnSigil.Kelari, false, "Varashta_Wish_DjinnsChestGold", 0, 100, false),
         new(
@@ -223,8 +223,8 @@ public sealed partial class MirageRestoredEngine
         new(
             "MapModBossAddition", "FaridunFullMap",
             "Wish for Terror", "Желание Ужаса",
-            "Breaking the Astral Chain summons a standalone Pinnacle Boss (Shaper/Elder/Venarius/Sirus/Dread, lv 81+)",
-            "Разрушение цепи призывает дополнительного пиннакл-босса (Создатель/Древний/Венарий/Сирус/Ужас, ур. 81+)",
+            "Breaking the last Astral Chain summons a standalone Pinnacle Boss (Shaper/Elder/Venarius/Sirus/Dread, lv 81+)",
+            "Разрушение последней цепи призывает дополнительного пиннакл-босса (Создатель/Древний/Венарий/Сирус/Ужас, ур. 81+)",
             new Dictionary<uint, int> { [Stat.MapBossSpawnStandalonePinnacle] = 1 },
             "unique", null, MirageDjinnSigil.Kelari, false, "Varashta_Wish_BossReplacement", 81, 100, false),
         new(
@@ -237,8 +237,8 @@ public sealed partial class MirageRestoredEngine
         new(
             "CacheWishScarabs", "JewelCache",
             "Wish for Skittering", "Желание Скарабеев (Тайник)",
-            "Breaking the Astral Chain spawns an Astral Scarab Cache with guaranteed Scarabs",
-            "Разрушение Астральной цепи создаёт Астральный тайник скарабеев",
+            "First cache on the last chain adds 1–10 Scarab rolls, depending on R.",
+            "Первый тайник последней цепи добавляет 1–10 попыток получить скарабеев в зависимости от R.",
             new Dictionary<uint, int> { [Stat.FaridunGrantCacheScarabsOnBreakingChain] = 1 },
             "scarab", null, MirageDjinnSigil.Kelari, false, "Varashta_Wish_Generic_Random", 0, 100, false),
         new(
@@ -251,8 +251,8 @@ public sealed partial class MirageRestoredEngine
         new(
             "CacheWishGreenCoin", "JewelCache",
             "Wish for Sands", "Желание Песков",
-            "Breaking the Astral Chain spawns an Astral Wish Cache with a guaranteed Coin of Skill",
-            "Разрушение Астральной цепи создаёт тайник с гарантированной Coin of Skill",
+            "First cache on the last chain adds a supported Coin of Skill",
+            "Первый тайник последней цепи добавляет поддерживаемую Coin of Skill",
             new Dictionary<uint, int> { [Stat.FaridunGrantGreenCoinOnBreakingChain] = 1 },
             "coin", CoinSkillGreenId, MirageDjinnSigil.Kelari, false, "Varashta_Wish_Generic_Random", 0, 100, true),
 
@@ -316,15 +316,15 @@ public sealed partial class MirageRestoredEngine
         new(
             "MapModWishNamelessSeer", "FaridunFullMap",
             "Wish for Providence", "Желание Провидения",
-            "Breaking the Astral Chain summons the Nameless Seer offering 1 free Unique item",
-            "Разрушение Астральной цепи призывает Безымянного Провидца (Nameless Seer) с 1 бесплатным уником",
+            "Breaking the last Astral Chain summons the Nameless Seer offering 1 free Unique item",
+            "Разрушение последней Астральной цепи призывает Безымянного Провидца (Nameless Seer) с 1 бесплатным уником",
             new Dictionary<uint, int> { [Stat.FaridunSpawnNamelessSeerOnBreakingChain] = 1 },
             "unique", null, MirageDjinnSigil.Navira, false, "Varashta_Wish_NamelessSeer", 0, 100, false),
         new(
             "MapModWishReflectingMist", "FaridunFullMap",
             "Wish for Reflection", "Желание Отражения",
-            "Breaking the Astral Chain summons a Reflecting Mist with mirrored Jewellery / Reflective Mist currency",
-            "Разрушение Астральной цепи призывает Отражающий Туман (Reflecting Mist) с парой бижутерии или сферой тумана",
+            "Breaking the last Astral Chain summons a Reflecting Mist with mirrored Jewellery / Reflective Mist currency",
+            "Разрушение последней Астральной цепи призывает Отражающий Туман (Reflecting Mist) с парой бижутерии или сферой тумана",
             new Dictionary<uint, int> { [Stat.FaridunSpawnReflectingMistOnBreakingChain] = 1 },
             "unique", null, MirageDjinnSigil.Navira, false, "Varashta_Wish_ReflectingMist", 0, 100, false),
         new(
@@ -351,15 +351,15 @@ public sealed partial class MirageRestoredEngine
         new(
             "CacheWishStackedDecks", "JewelCache",
             "Wish for Augury", "Желание Предсказаний",
-            "Breaking the Astral Chain spawns an Astral Augury Cache with Stacked Decks",
-            "Разрушение Астральной цепи создаёт Астральный тайник с Колодами карт (Stacked Decks)",
+            "First cache on the last chain adds Stacked Decks when supported.",
+            "Первый тайник последней цепи добавляет Колоды карт (Stacked Decks), если предмет поддерживается.",
             new Dictionary<uint, int> { [Stat.FaridunGrantCacheStackedDeckOnBreakingChain] = 1 },
             "card", StackedDeckItemId, MirageDjinnSigil.Navira, false, "Varashta_Wish_Generic_Random", 0, 100, false),
         new(
             "CacheWishBlueCoin", "JewelCache",
             "Wish for Tides", "Желание Приливов",
-            "Breaking the Astral Chain spawns an Astral Wish Cache with a guaranteed Coin of Knowledge",
-            "Разрушение Астральной цепи создаёт тайник с гарантированной Coin of Knowledge",
+            "First cache on the last chain adds a supported Coin of Knowledge",
+            "Первый тайник последней цепи добавляет поддерживаемую Coin of Knowledge",
             new Dictionary<uint, int> { [Stat.FaridunGrantBlueCoinOnBreakingChain] = 1 },
             "coin", CoinKnowledgeBlueId, MirageDjinnSigil.Navira, false, "Varashta_Wish_Generic_Random", 0, 100, true),
 
@@ -381,8 +381,8 @@ public sealed partial class MirageRestoredEngine
         new(
             "MapModWishGoldFind", "FaridunFullMap",
             "Wish for Gold", "Желание Золота",
-            "+80 percentage points to increased Gold from kills. The Fountain has a separate ×2 reward multiplier.",
-            "+80 п.п. к увеличению золота с убийств. Отдельно для фонтана действует ×2 к награде.",
+            "+80 percentage points to increased Gold from kills. The Fountain separately rolls 7 piles at ×2R or 9 at ×2.5R if enhanced.",
+            "+80 п.п. к увеличению золота с убийств. Фонтан отдельно даёт 7 стопок по ×2R или 9 по ×2,5R при усилении.",
             new Dictionary<uint, int> { [Stat.MapGoldFoundPlusPct] = 80 },
             "gold", null, MirageDjinnSigil.Ruzhan, true, "Varashta_Wish_GoldFind", 0, 100, true),
         new(
@@ -472,15 +472,15 @@ public sealed partial class MirageRestoredEngine
         new(
             "CacheWishMaps", "JewelCache",
             "Wish for Distant Horizons", "Желание Дальних Горизонтов",
-            "Breaking the Astral Chain spawns an Astral Cartography Cache with high-tier Maps",
-            "Разрушение Астральной цепи создаёт Астральный тайник с картами Атласа",
+            "First cache on the last chain adds 1–8 Map attempts (tier 1–16, based on area level).",
+            "Первый тайник последней цепи добавляет 1–8 попыток получить карты Атласа тира 1–16 по уровню зоны.",
             new Dictionary<uint, int> { [Stat.FaridunGrantCacheMapsOnBreakingChain] = 1 },
             "maps", null, MirageDjinnSigil.Ruzhan, false, "Varashta_Wish_Generic_Random", 0, 100, false),
         new(
             "CacheWishRedCoin", "JewelCache",
             "Wish for Flame", "Желание Пламени",
-            "Breaking the Astral Chain spawns an Astral Wish Cache with a guaranteed Coin of Power",
-            "Разрушение Астральной цепи создаёт тайник с гарантированной Coin of Power",
+            "First cache on the last chain adds a supported Coin of Power",
+            "Первый тайник последней цепи добавляет поддерживаемую Coin of Power",
             new Dictionary<uint, int> { [Stat.FaridunGrantRedCoinOnBreakingChain] = 1 },
             "coin", CoinPowerRedId, MirageDjinnSigil.Ruzhan, false, "Varashta_Wish_Generic_Random", 0, 100, true),
 
@@ -519,6 +519,14 @@ public sealed partial class MirageRestoredEngine
         string.Equals(wish.Id, "MapModWishNamelessSeer", StringComparison.Ordinal)
         || string.Equals(wish.Id, "MapModWishReflectingMist", StringComparison.Ordinal);
 
+    internal static bool HasWishRow(MirageWishDefinition wish) => wish.BaseWeight > 0
+        && (FaridunWishRowsCache.Value.Count == 0 || TryGetFaridunWishRow(wish.Id, out _));
+
+    internal static bool AllowedWish(MirageRestoredConfig cfg, MirageWishDefinition wish, int areaLevel) =>
+        (cfg.EnableSpecialEncounters || !IsSpecialEncounterWish(wish))
+        && (areaLevel <= 0 || wish.MinAreaLevel <= areaLevel)
+        && HasWishRow(wish);
+
     public static List<MirageWishDefinition> RollWishes(
         MirageRestoredConfig cfg,
         int areaLevel,
@@ -532,11 +540,7 @@ public sealed partial class MirageRestoredEngine
         for (int i = 0; i < source.Count; i++)
         {
             var w = source[i];
-            if (!cfg.EnableSpecialEncounters && IsSpecialEncounterWish(w))
-                continue;
-            if (areaLevel > 0 && w.MinAreaLevel > areaLevel)
-                continue;
-            if (w.BaseWeight <= 0 || FaridunWishRowsCache.Value.Count != 0 && !TryGetFaridunWishRow(w.Id, out _)) continue;
+            if (!AllowedWish(cfg, w, areaLevel)) continue;
             double weight = w.BaseWeight;
             if (activeSigil != MirageDjinnSigil.None && w.Sigil == activeSigil)
                 weight *= sigilMult;

@@ -43,7 +43,7 @@ internal sealed class PlayerVisualRules(BalanceStudioState state, Action<string>
             _counters = next.UniversalMapKillCounter ? next : null;
             bool command = _counters?.AllowKillCounterCommand == true;
             bool changed = command != (_counterCommand is not null);
-            if (_counters is not null) _counter ??= GameHooks.AreaStatsComposed.Add(_owner, Compose);
+            if (_counters is not null) _counter ??= GameEvents.PlayerEntered.Add(_owner, OnCounterEntered);
             else Interlocked.Exchange(ref _counter, null)?.Dispose();
             if (command) _counterCommand ??= GameEvents.Command(_owner, "killcounter", "/killcounter on|off", CounterCommand, "on", "off");
             else Interlocked.Exchange(ref _counterCommand, null)?.Dispose();
@@ -60,20 +60,26 @@ internal sealed class PlayerVisualRules(BalanceStudioState state, Action<string>
     static bool WantsCounter(ConvenienceConfig c, string character) => !c.AllowKillCounterCommand
         || !Saves.IsOpen || string.IsNullOrWhiteSpace(character) || CharacterSaves.ModuleData(character, CounterKey) != "1";
 
-    internal void Compose(AreaStatsRequest request, Dictionary<uint, int> stats)
+    // PlayerEntered runs after PlayerSent. AreaStats belongs to the instance and
+    // is shared by every party member (including copies made for a Mirage).
+    internal Task OnCounterEntered(Player player) =>
+        _disposed || _counters is null ? Task.CompletedTask : SyncMap(player);
+
+    internal byte[]? CounterPacket(Player p)
     {
-        if (_counters is not { } c || request.Map is null || _disposed) return;
-        if (WantsCounter(c, request.Character)) stats[Stat.MapDeviceType] = CounterType(c);
+        if (p.Closed || p.LeavingArea || !p.Connection.PlayerSent || Game.IsNonCombatHub(p)) return null;
+        var map = Game.MapRunOf(p);
+        var stats = p.Instance?.KeptAreaStats;
+        if (map is null && (stats is null || stats.GetValueOrDefault(Stat.MapTier) <= 0
+            || !MirageRestoredEngine.IsRecreatedMirageStats(stats))) return null;
+        int original = stats?.GetValueOrDefault(Stat.MapDeviceType, map?.MapDeviceType ?? 0) ?? map?.MapDeviceType ?? 0;
+        var cfg = _counters;
+        int device = cfg is not null && WantsCounter(cfg, Program.CharacterName(p)) ? CounterType(cfg) : original;
+        return InstanceProtocol.AreaStatUpdate((ushort)Stat.MapDeviceType, device);
     }
 
-    Task SyncMap(Player p)
-    {
-        if (p.Closed || p.LeavingArea || !p.Connection.PlayerSent || Game.MapRunOf(p) is not { } map || Game.IsNonCombatHub(p))
-            return Task.CompletedTask;
-        var cfg = _counters;
-        int device = cfg is not null && WantsCounter(cfg, Program.CharacterName(p)) ? CounterType(cfg) : map.MapDeviceType;
-        return Program.Send(p, InstanceProtocol.AreaStatUpdate((ushort)Stat.MapDeviceType, device), "map kill counter");
-    }
+    Task SyncMap(Player p) => CounterPacket(p) is { } bytes
+        ? Program.Send(p, bytes, "map kill counter") : Task.CompletedTask;
 
     static string L(string ru, string en) => InGameText.L(InGameText.IsRu, ru, en);
 

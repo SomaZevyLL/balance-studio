@@ -915,7 +915,9 @@ function commitCraftingBaseline() {
 }
 
 async function loadCrafting() {
+  const acceptLoad = studioSaves.read('btnSaveCraft');
   const res = await apiRequest('/api/crafting/state');
+  if (!acceptLoad()) return false;
   if (!res.ok) return false;
   craftingState = res.data;
   craftingLoaded = true;
@@ -1188,7 +1190,7 @@ function syncCraftModalPoolRemoveState() {
 
 function readCraftingFormIntoDraft(report = true) {
   if (!craftingDraft) return null;
-  const fields = $('panelCrafting').querySelectorAll('input[type="number"]:not([id^="cSim"]):not([id^="cMod"])');
+  const fields = $('panelCrafting').querySelectorAll('input[type="number"]:not([id^="cSim"]):not([id^="cMod"]):not(#v1449Details input)');
   if (!validNumbers(fields, report, el => el.hasAttribute('data-ov-w'))) return null;
   const num = id => $(id).valueAsNumber;
 
@@ -1335,17 +1337,23 @@ async function discardCrafting() {
   return true;
 }
 
-async function saveCrafting(opts = null) {
+function saveCrafting(opts = null) {
+  return studioSaves.run('btnSaveCraft', 'panelCrafting', () => submitCrafting(opts));
+}
+
+async function submitCrafting(opts) {
   const payload = $('panelCrafting') ? readCraftingFormIntoDraft(true) : craftingDraft;
   if (!payload) return false;
   const headers = { 'Content-Type': 'application/json' };
   if (opts?.skipRevision) headers['X-BS-Skip-Revision'] = '1';
+  const sent = JSON.stringify(payload);
   const res = await apiRequest('/api/crafting/save', {
     method: 'POST',
     headers,
-    body: JSON.stringify(payload)
+    body: sent
   });
   if (!res.ok) return false;
+  const edited = JSON.stringify(craftingDraft) !== sent ? craftingDraft : null;
   craftingState = res.data;
   craftingDraft = JSON.parse(JSON.stringify(craftingState.config));
   indexCraftMetaFromState(craftingState);
@@ -1355,7 +1363,14 @@ async function saveCrafting(opts = null) {
     updateCraftNormBadges();
   }
   commitCraftingBaseline();
-  if (typeof bsSync !== 'undefined') bsSync.notify('crafting', 'saved', 'crafting');
+  if (edited) {
+    craftingDraft = edited;
+    fillCraftingFormFromDraft();
+    renderCraftingPools();
+    updateCraftNormBadges();
+    studioNav.refresh('crafting');
+  }
+  if (typeof bsSync !== 'undefined') bsSync.notify('crafting', edited ? 'draft' : 'saved', 'crafting');
   if (!opts?.silentToast && typeof toast === 'function') toast(CRAFT_T().toastSaved);
   return true;
 }
@@ -2113,6 +2128,7 @@ let rcCtrl = null;
 let rcReqGen = 0;
 let rcLastResult = null;
 let rcLastErr = '';
+let rcEdited = false;
 const rcState = {
   base0: 0,
   ilvl0: 84,
@@ -2173,6 +2189,43 @@ function rcEligibleMods(baseIdx, ilvl) {
     && Number(m.level || 0) <= Number(ilvl || 1));
 }
 
+function invalidateRcResult() {
+  ++rcReqGen;
+  cancelRcReq();
+  rcEdited = true;
+  rcLastResult = null;
+  rcLastErr = '';
+  paintRcResults();
+}
+
+function refreshRcMods(index) {
+  const select = $('v1449Mod' + index);
+  if (!select) return;
+  const mods = rcEligibleMods(rcState['base' + index], rcState['ilvl' + index]);
+  const field = 'mod' + index;
+  if (!mods.some(m => m.index === rcState[field])) rcState[field] = (mods[index] || mods[0])?.index ?? -1;
+  const choices = document.createDocumentFragment();
+  for (const mod of mods) {
+    const choice = document.createElement('option');
+    choice.textContent = mod.label;
+    choice.value = String(mod.index);
+    choice.selected = mod.index === rcState[field];
+    choices.append(choice);
+  }
+  select.replaceChildren(choices);
+}
+
+function readRcLevels() {
+  for (const index of [0, 1]) {
+    const level = $('v1449Ilvl' + index);
+    if (!level || !level.reportValidity()) return false;
+    if (rcState['ilvl' + index] !== level.valueAsNumber) {
+      rcState['ilvl' + index] = level.valueAsNumber;
+      refreshRcMods(index);
+    }
+  }
+  return true;
+}
 function setRecombMode(isRecomb, opts = {}) {
   rcActiveMode = Boolean(isRecomb);
   const stdBtn = $('cSimModeStdBtn');
@@ -2253,7 +2306,7 @@ function paintRcControls() {
       if (b.index === curVal) opt.selected = true;
       sel.append(opt);
     }
-    sel.onchange = () => { onPick(Number(sel.value)); paintRcControls(); };
+    sel.onchange = () => { onPick(Number(sel.value)); refreshRcMods(Number(id.slice(-1))); invalidateRcResult(); };
     return sel;
   }
 
@@ -2265,12 +2318,13 @@ function paintRcControls() {
     inp.max = '100';
     inp.step = '1';
     inp.value = String(curVal);
-    inp.oninput = () => {
-      const n = Number(inp.value);
-      if (Number.isInteger(n) && n >= 1 && n <= 100) {
-        onChange(n);
-        paintRcControls();
-      }
+    inp.required = true;
+    inp.oninput = invalidateRcResult;
+    inp.onchange = () => {
+      invalidateRcResult();
+      if (!inp.checkValidity()) return;
+      onChange(inp.valueAsNumber);
+      refreshRcMods(Number(id.slice(-1)));
     };
     return inp;
   }
@@ -2285,7 +2339,7 @@ function paintRcControls() {
       if (m.index === curVal) opt.selected = true;
       sel.append(opt);
     }
-    sel.onchange = () => onChange(Number(sel.value));
+    sel.onchange = () => { onChange(Number(sel.value)); invalidateRcResult(); };
     return sel;
   }
 
@@ -2351,7 +2405,11 @@ function paintRcControls() {
     const opP = document.createElement('option'); opP.value = 'predictable'; opP.textContent = t.rcPred; opP.selected = modeVal === 'predictable';
     const opU = document.createElement('option'); opU.value = 'unpredictable'; opU.textContent = t.rcRand; opU.selected = modeVal === 'unpredictable';
     mSel.append(opP, opU);
-    mSel.onchange = () => { onMode(mSel.value); paintRcControls(); paintRcResults(); };
+    mSel.onchange = () => {
+      onMode(mSel.value);
+      c0.disabled = c1.disabled = mSel.value !== 'predictable';
+      invalidateRcResult();
+    };
 
     const checks = document.createElement('div');
     checks.className = 'bsu-inline-group';
@@ -2359,14 +2417,14 @@ function paintRcControls() {
     const c0Wrap = document.createElement('label');
     c0Wrap.className = 'bsu-toggle-pill';
     const c0 = document.createElement('input'); c0.type = 'checkbox'; c0.className = 'bs-toggle'; c0.id = prefix + 'Use0'; c0.checked = use0; c0.disabled = modeVal !== 'predictable';
-    c0.onchange = () => onUse0(c0.checked);
+    c0.onchange = () => { onUse0(c0.checked); invalidateRcResult(); };
     const c0T = document.createElement('span'); c0T.textContent = t.rcUse0;
     c0Wrap.append(c0, c0T);
 
     const c1Wrap = document.createElement('label');
     c1Wrap.className = 'bsu-toggle-pill';
     const c1 = document.createElement('input'); c1.type = 'checkbox'; c1.className = 'bs-toggle'; c1.id = prefix + 'Use1'; c1.checked = use1; c1.disabled = modeVal !== 'predictable';
-    c1.onchange = () => onUse1(c1.checked);
+    c1.onchange = () => { onUse1(c1.checked); invalidateRcResult(); };
     const c1T = document.createElement('span'); c1T.textContent = t.rcUse1;
     c1Wrap.append(c1, c1T);
 
@@ -2397,7 +2455,7 @@ function paintRcResults() {
     set('v1449GoldA', '—'); set('v1449GoldB', '—'); set('v1449GoldDelta', '—');
     set('v1449DustA', '—'); set('v1449DustB', '—'); set('v1449DustDelta', '—');
     set('v1449ChanceA', '—'); set('v1449ChanceB', '—'); set('v1449ChanceDelta', '—');
-    set('v1449Reasons', '');
+    set('v1449Reasons', rcEdited ? (lang === 'ru' ? 'Параметры изменены. Сравните ещё раз.' : 'Inputs changed. Compare again.') : '');
     if ($('v1449RandNote')) $('v1449RandNote').hidden = !hasRandomMode;
     return;
   }
@@ -2487,6 +2545,8 @@ async function runRecombCompare() {
     const ok = await loadRecombCatalog();
     if (!ok) return;
   }
+  if (!readRcLevels()) return;
+  rcEdited = false;
   const t = CRAFT_T();
   const sig = makeRcSignal();
   const myGen = ++rcReqGen;
@@ -2534,11 +2594,14 @@ function mountRecombCompare() {
     const swapBtn = $('v1449Swap');
     if (swapBtn) {
       swapBtn.onclick = () => {
+      if (!readRcLevels()) return;
+      const recompute = !!rcLastResult;
+      invalidateRcResult();
         const tmpMode = rcState.modeA, tmp0 = rcState.aUse0, tmp1 = rcState.aUse1;
         rcState.modeA = rcState.modeB; rcState.aUse0 = rcState.bUse0; rcState.aUse1 = rcState.bUse1;
         rcState.modeB = tmpMode; rcState.bUse0 = tmp0; rcState.bUse1 = tmp1;
         paintRcControls();
-        if (rcLastResult) runRecombCompare();
+      if (recompute) runRecombCompare();
       };
     }
   }

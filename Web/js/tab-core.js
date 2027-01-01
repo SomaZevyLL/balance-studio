@@ -28,8 +28,12 @@ const CORE_I18N = {
     unverified_unique: 'Уник не подтверждён', all: 'Все статусы', categories: 'Все категории', act: 'Акт', details: 'Заметки и известные проблемы',
     quotes: 'Цитаты', showing: n => `Показано: ${n}`, termsLabel: 'Список компонентов',
     mods: 'Моды',
-    modsChecked: n => n ? 'Проверено ' + n + ' ' + ({ one: 'мод', few: 'мода' }[new Intl.PluralRules('ru').select(n)] || 'модов') : 'Нет модов для проверки',
-    modsClean: 'Конфликтов с загруженными модами не обнаружено.',
+    modsChecked: (n, total) => 'Реестр ID · сопоставлено ' + n + ' из ' + total,
+    modsClean: 'По известным ID пересечений не найдено.',
+    modsUnknown: 'Загруженные ID вне реестра',
+    modsLastRead: 'Последнее успешное чтение',
+    modsReadFail: 'Список прочитать не удалось. Данные могут быть неполными или устаревшими.',
+    modsNone: 'Список загруженных сторонних модов пуст.',
     modsDetectedTitle: 'Загруженные моды из базы совместимости',
     modsRegistryTitle: 'Справочник модов сообщества',
     modsSearch: 'Фильтр по ID мода…',
@@ -108,8 +112,12 @@ const CORE_I18N = {
     unverified_unique: 'Unverified unique', all: 'All statuses', categories: 'All categories', act: 'Act', details: 'Notes and known issues',
     quotes: 'Excerpts', showing: n => `Showing: ${n}`, termsLabel: 'Component list',
     mods: 'Mods',
-    modsChecked: n => n ? n + (n === 1 ? ' mod checked' : ' mods checked') : 'No mods to check',
-    modsClean: 'No conflicts detected among loaded mods.',
+    modsChecked: (n, total) => 'ID registry · matched ' + n + ' of ' + total,
+    modsClean: 'No overlaps found for the known IDs.',
+    modsUnknown: 'Loaded IDs outside the registry',
+    modsLastRead: 'Last successful read',
+    modsReadFail: 'Could not read the list. Results may be incomplete or out of date.',
+    modsNone: 'No third-party mods are loaded.',
     modsDetectedTitle: 'Loaded mods in compatibility database',
     modsRegistryTitle: 'Community mod reference',
     modsSearch: 'Filter by mod ID…',
@@ -930,8 +938,20 @@ const corePanel = (() => {
       modsSummaryEl.classList.remove('hidden');
       const detected = modsReport.detected || [];
       const registry = modsReport.registry || [];
-      add(modsSummaryEl, 'span', d.modsChecked(detected.length), 'core-sum-pill');
-      if (detected.length && modsReport.conflictCount === 0 && modsReport.partialCount === 0) {
+      const loaded = modsReport.loadedMods || [];
+      const unknown = modsReport.unknownModIds || loaded.filter(id => !detected.some(m => m.modId.toLowerCase() === id.toLowerCase()));
+      const matched = Math.max(0, loaded.length - unknown.length);
+      add(modsSummaryEl, 'span', d.modsChecked(matched, loaded.length), 'core-sum-pill');
+      const date = modsReport.lastSuccessUtc ? new Date(modsReport.lastSuccessUtc) : null;
+      const last = date && Number.isFinite(date.getTime()) ? date.toLocaleString(language === 'ru' ? 'ru-RU' : 'en-GB') : '—';
+      add(modsSummaryEl, 'span', d.modsLastRead + ' · ' + last, 'core-sum-pill');
+      if (modsReport.readFailed) add(modsSummaryEl, 'span', d.modsReadFail, 'core-sum-pill').dataset.state = 'broken';
+      else if (!loaded.length) add(modsSummaryEl, 'span', d.modsNone, 'core-sum-pill');
+      if (unknown.length) {
+        const names = add(modsSummaryEl, 'span', d.modsUnknown + ' · ' + unknown.join(', '), 'core-sum-pill');
+        names.dataset.state = 'partial';
+      }
+      if (matched && !unknown.length && !modsReport.readFailed && date && modsReport.conflictCount === 0 && modsReport.partialCount === 0) {
         add(modsSummaryEl, 'span', d.modsClean, 'core-sum-pill core-mod-clean');
       } else {
         for (const [sev, cnt, stateKey] of [
@@ -960,12 +980,19 @@ const corePanel = (() => {
         modsListEl.textContent = d.loading;
         modsReq = request('/api/core-status/mods', { cache: 'no-store', signal });
       }
-      const res = await modsReq;
+      const pending = modsReq;
+      const res = await pending;
+      if (pending !== modsReq) return;
+      modsReq = null;
       if (!current() || view !== 'mods') return;
       if (!res.ok) {
-        modsReq = null;
-        modsSummaryEl.classList.add('hidden');
-        modsListEl.textContent = d.error;
+        if (modsReport) {
+          modsReport = { ...modsReport, readFailed: true };
+          renderMods();
+        } else {
+          modsSummaryEl.classList.add('hidden');
+          modsListEl.textContent = d.error;
+        }
         return;
       }
       modsReport = res.data;
@@ -984,7 +1011,7 @@ const corePanel = (() => {
       find('[data-mods]').hidden = view !== 'mods';
       stamp.hidden = stamp.nextElementSibling.hidden = view !== 'content';
       if (view === 'content' && !grid.childElementCount) loadRegistry();
-      if (view === 'mods' && !modsReport) loadMods();
+      if (view === 'mods') loadMods();
     }
     for (const [key, label] of Object.entries(d.groups)) groups.add(new Option(label, key));
     for (const key of ['works', 'partial', 'missing']) states.add(new Option(d[key], key));

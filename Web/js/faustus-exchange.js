@@ -2,7 +2,7 @@
 const FAUSTUS_I18N = {
   ru: {
     title: 'Биржа Фаустуса (SSF)',
-    sub: 'Строгий белый список торгуемых позиций («ненастроенное нельзя купить»), множитель комиссии в золоте, слоты ордеров и лимиты без изменения файла курсов.',
+    sub: 'Эта форма меняет только параметры Фаустуса. Таблицы цен публикуются отдельно в разделе «Курсы».',
     save: 'Сохранить биржу',
     reset: 'Сбросить биржу',
     resetConfirm: 'Сбросить настройки Биржи Фаустуса к ванили (выкл.)?',
@@ -11,7 +11,7 @@ const FAUSTUS_I18N = {
     statusOff: 'Ваниль (выкл.)',
     statusClosed: 'SSF: торговля закрыта (0 поз.)',
     statusStrict: n => `SSF allowlist: ${n} поз.`,
-    statusOpen: 'Активно (все пары открыты)',
+    statusOpen: 'Нет ограничений списка SSF',
     enabled: 'Включить правила Биржи Фаустуса',
     enabledHlp: 'При выключении мод полностью прозрачен: 0 вмешательства в пакеты, комиссии и слоты.',
     strictAllowlist: 'Строгий белый список («ненастроенное нельзя купить»)',
@@ -40,7 +40,7 @@ const FAUSTUS_I18N = {
     maxPerDay: 'Лимит ордеров в сутки на аккаунт (0 = без лимита)',
     maxPerDayHlp: 'Сутки считаются по UTC (до 500). Хранится в памяти без создания ревизий.',
     infoNoteTitle: 'Совместимость и старые ордера:',
-    infoNoteText: 'Balance Studio НЕ перезаписывает data/currency-exchange-rates.json и совместим со сторонними экономическими модами. Уже выставленные ранее активные (Listed) ордера продолжат исполняться до завершения или отмены игроком.',
+    infoNoteText: 'Форма Фаустуса не записывает файл курсов. Для исполнения выставленных ордеров Listed нужна доступная таблица лиги с действующими ценами. При просрочке торги приостанавливаются.',
     allowlistTitle: 'Редактор белого списка (CurrencyExchange.dat)',
     allowlistSub: 'Выберите, какие предметы разрешено покупать и чем можно расплачиваться.',
     modeWant: 'Разрешённые предметы (Want / общий)',
@@ -66,7 +66,7 @@ const FAUSTUS_I18N = {
   },
   en: {
     title: 'Faustus Currency Exchange (SSF)',
-    sub: 'Strict tradeable allowlist ("unconfigured items cannot be bought"), gold fee multiplier, order slots, and limits without touching the shared rates file.',
+    sub: 'This form changes Faustus settings only. Price tables are published separately under Rates.',
     save: 'Save Exchange',
     reset: 'Reset Exchange',
     resetConfirm: 'Reset Faustus Currency Exchange rules back to stock (off)?',
@@ -75,7 +75,7 @@ const FAUSTUS_I18N = {
     statusOff: 'Stock (off)',
     statusClosed: 'SSF: trading closed (0 items)',
     statusStrict: n => `SSF allowlist: ${n} items`,
-    statusOpen: 'Active (all pairs open)',
+    statusOpen: 'No SSF list restrictions',
     enabled: 'Enable Faustus Exchange rules',
     enabledHlp: 'When disabled, the mod is completely transparent: 0 packet overhead, stock fees and slots.',
     strictAllowlist: 'Strict allowlist ("unconfigured items cannot be bought")',
@@ -104,7 +104,7 @@ const FAUSTUS_I18N = {
     maxPerDay: 'Max orders per day per account (0 = unlimited)',
     maxPerDayHlp: 'Counted per UTC day (up to 500). Tracked in memory without creating config revisions.',
     infoNoteTitle: 'Compatibility & existing orders:',
-    infoNoteText: 'Balance Studio does NOT overwrite data/currency-exchange-rates.json and stays compatible with external economy mods. Previously placed Listed orders will continue settling until completed or cancelled.',
+    infoNoteText: 'The Faustus form leaves the rate file unchanged. Listed orders require an available, valid rate table for the league. Expired rates pause trading.',
     allowlistTitle: 'Allowlist Editor (CurrencyExchange.dat)',
     allowlistSub: 'Choose which items may be traded and optionally restrict which currencies may be used as payment.',
     modeWant: 'Allowed items (Want / general)',
@@ -136,9 +136,49 @@ function FT() {
 
 let faustusLoaded = false;
 let faustusLoading = false;
+let faustusLoadSignal;
 let faustusConfig = null;
 let faustusMarket = null;
 let fxProcessScope = null;
+let faustusPending = false;
+let faustusCheck = 0;
+let faustusDirty = false;
+
+function warnFaustusExit(event) {
+  event.preventDefault();
+  event.returnValue = '';
+}
+
+function markFaustusDraft(changed) {
+  if (changed !== faustusDirty) {
+    faustusDirty = changed;
+    if (changed) window.addEventListener('beforeunload', warnFaustusExit);
+    else window.removeEventListener('beforeunload', warnFaustusExit);
+  }
+  const hint = $('faustusDraft');
+  if (hint) {
+    hint.hidden = !changed;
+    hint.textContent = lang === 'ru' ? 'Черновик ещё не применён' : 'Draft not yet applied';
+  }
+}
+
+function restoreFaustusForm() {
+  if (!faustusConfig || faustusPending) return;
+  fillFaustusForm(faustusConfig);
+  renderFaustusItems();
+  studioNav.baseline('faustus', collectFaustusForm);
+}
+
+async function refreshFaustusMarket() {
+  if (!faustusLoaded || faustusPending || faustusLoading) return;
+  const serial = ++faustusCheck;
+  const res = await apiRequest('/api/faustus/catalog?view=market', { cache: 'no-store', silentError: true });
+  if (serial !== faustusCheck) return;
+  faustusMarket = res.ok ? res.data.activeMarket : null;
+  if (res.ok) fxProcessScope = res.data.processScope;
+  renderFaustusMarket();
+  updateFaustusStatusBadge();
+}
 
 function renderFaustusMarket() {
   $('fxProcessScope').textContent = 'ExchangeOptions · ' + (fxProcessScope?.[lang] ||
@@ -148,7 +188,9 @@ function renderFaustusMarket() {
   const t = FT(), live = faustusMarket;
   el.textContent = live ? [t.activeMarket, t.patientRange + ' ' + live.patientRange,
     t.patientSpeed + ' ×' + live.patientSpeed, t.catchUpHours + ' ' + live.catchUpHours,
-    t.maxRateAgeDays + ' ' + live.maxRateAgeDays].join(' · ') : '';
+    t.maxRateAgeDays + ' ' + live.maxRateAgeDays, t.goldFee + ' ×' + live.goldFee].join(' · ') : '';
+  markFaustusDraft(faustusDirty);
+  bsMarketStatus.render($('faustusMarketStatus'), live?.market, lang);
 }
 
 let faustusItems = [];
@@ -258,6 +300,14 @@ function updateFaustusStatusBadge() {
     badge.classList.add('ok');
     badge.textContent = t.statusOpen;
   }
+  const market = faustusMarket?.market;
+  if (enabled && (!market || market.status === 'unknown' || market.status === 'stale' || market.bindings?.some(b => !b.available))) {
+    badge.classList.remove('ok');
+    badge.classList.add('warn');
+    badge.textContent += market?.status === 'stale'
+      ? (lang === 'ru' ? ' · Курсы устарели' : ' · Rates expired')
+      : (lang === 'ru' ? ' · Проверьте рынок' : ' · Check availability');
+  }
 }
 
 function renderFaustusCategorySelect() {
@@ -291,6 +341,7 @@ function renderFaustusPresets() {
       updateFaustusModeLabels();
       updateFaustusStatusBadge();
       renderFaustusItems();
+      studioNav.refresh('faustus');
       const label = lang === 'ru' ? preset.nameRu : preset.nameEn;
       toast(FT().presetApplied(label), 'info');
     };
@@ -435,12 +486,15 @@ function renderFaustusItems() {
 }
 
 async function loadFaustusExchange() {
+  if (faustusPending) return;
+  ++faustusCheck;
   const current = faustusReq.begin();
   faustusLoading = true;
-  const sig = typeof bsView === 'function' ? bsView('gamba') : undefined;
-  const res = await apiRequest('/api/faustus/catalog', sig ? { signal: sig } : undefined, current);
+  faustusLoadSignal = studioSignal;
+  const res = await apiRequest('/api/faustus/catalog', { signal: faustusLoadSignal }, current);
+  if (!current()) return;
   faustusLoading = false;
-  if (!current() || !res.ok) return;
+  if (!res.ok) return;
   const data = res.data || {};
   fxProcessScope = data.processScope;
   faustusMarket = data.activeMarket || null;
@@ -451,56 +505,55 @@ async function loadFaustusExchange() {
   faustusLoaded = true;
   renderFaustusCategorySelect();
   renderFaustusPresets();
-  fillFaustusForm(faustusConfig);
-  renderFaustusItems();
+  restoreFaustusForm();
   if (typeof BSUI !== 'undefined' && typeof BSUI.consumeFocusField === 'function') {
     BSUI.consumeFocusField($('gambaSubFaustus') || document);
   }
 }
 
 function ensureFaustusExchangeLoaded() {
-  if (!faustusLoaded && !faustusLoading) loadFaustusExchange();
+  if (!faustusLoaded && (!faustusLoading || faustusLoadSignal?.aborted)) loadFaustusExchange();
+  else if (faustusLoaded) refreshFaustusMarket();
 }
 
-async function saveFaustusExchange() {
-  const fields = $('gambaSubFaustus').querySelectorAll('input[type="number"]');
-  if (typeof validNumbers === 'function' && !validNumbers(fields)) return;
-
-  const payload = collectFaustusForm();
-  const btn = $('btnSaveFaustus');
-  if (btn) btn.disabled = true;
-  let res;
+async function writeFaustus(reset) {
+  if (!faustusLoaded || faustusPending) return false;
+  faustusPending = true;
+  ++faustusCheck;
+  const panel = $('gambaSubFaustus');
+  const buttons = [$('btnSaveFaustus'), $('btnResetFaustus')];
   try {
-    res = await apiRequest('/api/faustus/save', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+    if (reset && !(await bsConfirm(FT().resetConfirm))) return false;
+    if (!reset && typeof validNumbers === 'function' && !validNumbers(panel.querySelectorAll('input[type="number"]'))) return false;
+    const payload = collectFaustusForm();
+    for (const button of buttons) button.disabled = true;
+    panel.inert = true;
+    const res = await apiRequest('/api/faustus/' + (reset ? 'reset' : 'save'), reset ? { method: 'POST' } : {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
     });
+    if (!res.ok) return false;
+    faustusMarket = res.data.activeMarket || null;
+    faustusConfig = res.data.config || (reset ? {} : payload);
+    fillFaustusForm(faustusConfig);
+    renderFaustusItems();
+    studioNav.baseline('faustus', collectFaustusForm);
+    if (typeof refreshStudioChanges === 'function') refreshStudioChanges();
+    toast(reset ? FT().resetToast : FT().savedToast);
+    return true;
   } finally {
-    if (btn) btn.disabled = false;
+    faustusPending = false;
+    panel.inert = false;
+    for (const button of buttons) button.disabled = false;
   }
-  if (!res.ok) return;
-  faustusMarket = res.data?.activeMarket || null;
-  faustusConfig = res.data?.config || payload;
-  fillFaustusForm(faustusConfig);
-  renderFaustusItems();
-  if (typeof refreshStudioChanges === 'function') refreshStudioChanges();
-  toast(FT().savedToast);
 }
 
-async function resetFaustusExchange() {
-  if (!(await bsConfirm(FT().resetConfirm))) return;
-  const res = await apiRequest('/api/faustus/reset', { method: 'POST' });
-  if (!res.ok) return;
-  faustusMarket = res.data?.activeMarket || null;
-  faustusConfig = res.data?.config || {};
-  fillFaustusForm(faustusConfig);
-  renderFaustusItems();
-  if (typeof refreshStudioChanges === 'function') refreshStudioChanges();
-  toast(FT().resetToast);
-}
-
+function saveFaustusExchange() { return writeFaustus(false); }
+function resetFaustusExchange() { return writeFaustus(true); }
 function wireFaustusExchangeEvents() {
+  studioNav.register('faustus', { save: saveFaustusExchange, discard: restoreFaustusForm, onDirty: markFaustusDraft });
+  window.addEventListener('focus', () => {
+    if (studioNav.currentView() === 'faustus') refreshFaustusMarket();
+  });
   const bind = (id, ev, fn) => { const el = $(id); if (el) el[ev] = fn; };
   bind('btnSaveFaustus', 'onclick', saveFaustusExchange);
   bind('btnResetFaustus', 'onclick', resetFaustusExchange);
@@ -547,5 +600,6 @@ function wireFaustusExchangeEvents() {
     updateFaustusModeLabels();
     updateFaustusStatusBadge();
     renderFaustusItems();
+    studioNav.refresh('faustus');
   });
 }

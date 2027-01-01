@@ -21,7 +21,7 @@ const QOL_CONV_I18N = {
     counter: 'Счётчик убийств на картах',
     large: 'Большая панель счётчика',
     allowCounter: 'Разрешить /killcounter on|off',
-    counterHint: 'Меняется только панель на карте. Устройство в убежище сохраняет свой вид.',
+    counterHint: "Панель личная. Команда меняет её для персонажа на картах и в их копиях Миража. Вид устройства в убежище сохраняется.",
     pageTitle: 'Качество жизни (QoL)',
     pageSub: 'Удобство игры, автофункции, полные стаки при дропе, очистка лута и умное опознавание.',
     quickJumpLbl: 'Быстрый переход:',
@@ -85,7 +85,7 @@ const QOL_CONV_I18N = {
     counter: 'Kill counter on maps',
     large: 'Large counter panel',
     allowCounter: 'Allow /killcounter on|off',
-    counterHint: 'Only the map display changes. Your hideout device keeps its appearance.',
+    counterHint: "The panel is per character. This command applies on maps and their Mirage copies. Your hideout device keeps its appearance.",
     pageTitle: 'Quality of Life (QoL)',
     pageSub: 'Gameplay convenience, automation, full stack drops, loot cleanup, and smart identification.',
     quickJumpLbl: 'Jump to:',
@@ -217,7 +217,9 @@ function qolSyncLootSectionsBaseline() {
 }
 
 async function loadQolConvenience() {
+  const acceptLoad = studioSaves.read('btnSaveQolConv');
   const r = await apiRequest('/api/qol/config', { cache: 'no-store' });
+  if (!acceptLoad()) return false;
   if (!r || !r.ok) return;
   qolConvenienceState = r.data;
   qolGemCapsDraft = { ...((r.data && r.data.config && r.data.config.autoLevelDefaultCaps) || {}) };
@@ -508,7 +510,11 @@ function applyLangQolConvenience() {
 
 function setQolConvenienceVisible() {}
 
-async function saveQolConvenience(opts = null) {
+function saveQolConvenience(opts = null) {
+  return studioSaves.run('btnSaveQolConv', 'qolConvenienceCard', () => submitQolConvenience(opts));
+}
+
+async function submitQolConvenience(opts) {
   const delayInp = $('qolAutoLevelDelay');
   if (delayInp && typeof validNumbers === 'function' && !validNumbers([delayInp])) return false;
   const payload = collectQolConveniencePayload();
@@ -519,10 +525,7 @@ async function saveQolConvenience(opts = null) {
     headers,
     body: JSON.stringify(payload),
   });
-  if (!r || !r.ok) {
-    toast(qolT().toastErr);
-    return false;
-  }
+  if (!r || !r.ok) return false;
   qolConvenienceState = r.data;
   qolGemCapsDraft = { ...((r.data && r.data.config && r.data.config.autoLevelDefaultCaps) || {}) };
   qolConvenienceLoaded = true;

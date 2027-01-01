@@ -2744,6 +2744,7 @@
             </div>
             <div id="lblFaustusSub" class="gamba-card-sub"></div>
                   <div id="fxProcessScope" class="warn-banner"></div>
+                  <div class="field-hint" id="faustusMarketStatus"></div>
           </div>
           <div class="faustus-actions">
             <button type="button" class="btn-sm primary" id="btnSaveFaustus"></button>
@@ -2828,6 +2829,8 @@
           </div>
         </div>
         <div class="field-hint" id="faustusActiveMarket"></div>
+                <span class="badge warn" id="faustusDraft" hidden></span>
+
 
         <div id="faustusInfoBanner" class="faustus-info-banner">
           <strong id="lblFaustusInfoTitle"></strong>
@@ -3548,6 +3551,16 @@
           </div>
 
           <div class="cf-divider"></div>
+          <span id="cfPreviewError" role="status" class="cf-item-meta"></span>
+          <details class="bs-adv-details" id="cfCurrencyDetails">
+            <summary class="cf-sub-head bs-adv-summary"><span data-cf-i18n="currencyPrices"></span></summary>
+            <div class="cf-tiers-wrap">
+              <table class="tbl cf-table">
+                <thead><tr><th data-cf-i18n="kpiCurrencyTotal"></th><th class="cf-num" data-cf-i18n="thBaseGold"></th><th class="cf-num" data-cf-i18n="thEffGold"></th></tr></thead>
+                <tbody id="cfCurrencyPrices"></tbody>
+              </table>
+            </div>
+          </details>
           <details class="bs-adv-details" id="cfTiersDetails">
             <summary class="cf-sub-head bs-adv-summary"><span data-cf-i18n="tiersTitle"></span></summary>
             <p class="bs-page-sub" data-cf-i18n="tiersHint"></p>
@@ -6562,6 +6575,7 @@
 <script src="/js/tab-exciting.js"></script>
 <script src="/js/tab-loot-generator.js"></script>
 <script src="/js/tab-gamba.js"></script>
+<script src="/js/market-status.js"></script>
 <script src="/js/faustus-exchange.js"></script>
 <script src="/js/cosmetics-ru.js"></script>
 <script src="/js/tab-builder.js"></script>

@@ -121,6 +121,10 @@ public sealed partial class MonsterDifficultyEngine : IDisposable
     readonly Action<string> _log;
     readonly ConditionalWeakTable<GameArea, AreaScanState> _areaStates = new();
     readonly ConditionalWeakTable<SpawnedMonster, MonsterAppliedState> _monsterStates = new();
+    internal double? AppliedLifeRatio(SpawnedMonster monster) =>
+        _monsterStates.TryGetValue(monster, out var applied) && applied.HasAppliedLife &&
+        applied.OriginalMax > 0 && applied.AppliedMaxLife == monster.MaxLife
+            ? (double)monster.MaxLife / applied.OriginalMax : null;
     readonly object _bossLookupLock = new();
     Dictionary<string, HashSet<string>>? _worldAreaBosses;
     Dictionary<ushort, int>? _worldAreaLevels;

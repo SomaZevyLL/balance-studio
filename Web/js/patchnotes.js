@@ -617,6 +617,7 @@ const patchNotes = (() => {
         </div>
         ${workspaceHtml}`;
 
+      if (!snapshot && guest) request.onDocument?.(root, doc);
       const expWrap = page.querySelector('.pn-export-wrap');
       const expBtn = page.querySelector('[data-export-toggle]');
       const expMenu = page.querySelector('.pn-export-menu');
@@ -676,7 +677,7 @@ const patchNotes = (() => {
       if (doc.sections.length === 0) return;
 
       let activeKind = '';
-      let queryText = '';
+      let queryText = guest && !snapshot ? (request.initialSearch || '') : '';
       const index = indexDocument(doc);
       let sectionObserver, searchTimer, previousQuery, searchMatched, kindDefs;
       const expand = new WeakMap();
@@ -687,6 +688,7 @@ const patchNotes = (() => {
       }, { once: true });
 
       const searchEl = page.querySelector('[data-pn-search]');
+      searchEl.value = queryText;
       const kindsHost = page.querySelector('[data-pn-kinds]');
       const statusHost = page.querySelector('[data-pn-status]');
       const matchEl = page.querySelector('[data-pn-match]');

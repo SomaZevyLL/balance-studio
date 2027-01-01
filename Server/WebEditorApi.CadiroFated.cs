@@ -7,18 +7,14 @@ public sealed partial class WebEditorServer
     CadiroFatedCatalogBridge EffectiveCadiroFatedCatalog =>
         _cadiroFatedCatalog ??= new CadiroFatedCatalogBridge(_lootCatalog);
 
-    object BuildCadiroFatedConfigPayload()
+    object BuildCadiroFatedConfigPayload(CadiroFatedConfig? draft = null)
     {
-        var cfg = _state.Current.EffectiveCadiroFated;
+        var cfg = draft ?? _state.Current.EffectiveCadiroFated;
         var catalog = EffectiveCadiroFatedCatalog;
         var tierCounts = catalog.RegularTierCounts();
 
-        bool hasActiveFated = catalog.HasAnyActiveFated(cfg);
-        bool hasActiveRegular = catalog.HasAnyActiveRegularTier(cfg);
-        bool hasActiveCurrency = catalog.CurrencyOffers.Count > 0;
-
-        var (fatedPct, regularPct, currencyPct) = CadiroFatedConfig.ComputeCategoryChances(
-            cfg, hasActiveFated, hasActiveRegular, hasActiveCurrency);
+        var pool = catalog.OfferPool(cfg);
+        var (fatedPct, regularPct, currencyPct) = pool.Percent();
         var tierChances = CadiroFatedConfig.ComputeTierChances(cfg, tierCounts);
 
         double totalFatedWeight = 0.0;
@@ -38,7 +34,7 @@ public sealed partial class WebEditorServer
             var ov = catalog.TryGetOverride(cfg, e);
             double effWeight = effectiveWeights[i];
             if (effWeight > 0.0) enabledFatedCount++;
-            double effChancePct = totalFatedWeight > 0.0 && effWeight > 0.0
+            double effChancePct = pool.Fated > 0 && totalFatedWeight > 0.0 && effWeight > 0.0
                 ? Math.Round(effWeight / totalFatedWeight * 100.0, 2)
                 : 0.0;
             int baseGold = catalog.EffectiveFatedBasePrice(cfg, e);
@@ -58,7 +54,7 @@ public sealed partial class WebEditorServer
                 OverrideGoldPrice = ov?.GoldPrice,
                 BaseGoldPrice = baseGold,
                 EffectiveGoldPrice = effGold,
-                Enabled = effWeight > 0.0,
+                Enabled = pool.Fated > 0 && effWeight > 0.0,
             });
         }
 
@@ -66,7 +62,7 @@ public sealed partial class WebEditorServer
         {
             Tier = t,
             Weight = cfg.GetTierWeight(t),
-            ChancePct = tierChances.GetValueOrDefault(t, 0.0),
+            ChancePct = pool.Regular > 0 ? tierChances.GetValueOrDefault(t, 0.0) : 0,
             BaseGoldPrice = cfg.GetTierGoldPrice(t),
             EffectiveGoldPrice = cfg.ApplyPriceMultiplier(cfg.GetTierGoldPrice(t)),
             PoolCount = tierCounts.GetValueOrDefault(t, 0),
@@ -83,11 +79,18 @@ public sealed partial class WebEditorServer
                 CurrencyPct = currencyPct,
             },
             Tiers = tiers,
+            MaxGoldPrice = CadiroFatedConfig.MaxGoldPrice,
+            CurrencyOffers = catalog.CurrencyOffers.Select(c => new
+            {
+                c.Id, c.Name, c.StackSize, c.DefaultGoldPrice,
+                EffectiveGoldPrice = cfg.ApplyPriceMultiplier(c.DefaultGoldPrice),
+            }).ToArray(),
             FatedItems = fatedItems,
             Catalog = new
             {
                 FatedTotalCount = catalog.FatedUniques.Count,
-                FatedEnabledCount = enabledFatedCount,
+                FatedWeightedCount = enabledFatedCount,
+                FatedEnabledCount = pool.Fated > 0 ? enabledFatedCount : 0,
                 RegularUniqueCount = tierCounts.Values.Sum(),
                 CurrencyOfferCount = catalog.CurrencyOffers.Count,
                 GuardVarietyCount = catalog.GuardMonsterIds.Count,
@@ -106,7 +109,7 @@ public sealed partial class WebEditorServer
             return true;
         }
 
-        if (method == "POST" && path == "/api/restored/cadiro-fated/config")
+        if (method == "POST" && path is "/api/restored/cadiro-fated/config" or "/api/restored/cadiro-fated/preview")
         {
             CadiroFatedConfig? req;
             try
@@ -121,6 +124,11 @@ public sealed partial class WebEditorServer
             if (req is null)
             {
                 await WriteJsonAsync(ctx, 400, new { Ok = false, Error = "Invalid payload" }).ConfigureAwait(false);
+                return true;
+            }
+            if (path == "/api/restored/cadiro-fated/preview")
+            {
+                await WriteJsonAsync(ctx, 200, BuildCadiroFatedConfigPayload(CadiroFatedConfig.Normalize(req)));
                 return true;
             }
             _state.SetCadiroFatedConfig(req);

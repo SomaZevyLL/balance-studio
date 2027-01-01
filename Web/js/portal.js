@@ -1101,7 +1101,10 @@
       }
       return;
     }
-    if (!changed && !opts.force) return;
+    if (!changed && !opts.force) {
+      if (activeTab === 'patchnotes') checkChangesVersion();
+      return;
+    }
     renderContent(!!opts.renew);
   }
 
@@ -1143,12 +1146,71 @@
     });
   }
 
+  let versionProbe = 0;
+  const changesSearch = { patchnotes: '', rules: '' };
+  function currentChangesPane() {
+    if (activeTab !== 'patchnotes' || (activePortalSub && activePortalSub !== 'rules')) return null;
+    return activePortalSub === 'rules' ? changesCache.rulesPane : changesCache.pnPane;
+  }
+
+  async function checkChangesVersion() {
+    const pane = currentChangesPane();
+    if (!pane?.isConnected || document.visibilityState === 'hidden') return;
+    const id = ++versionProbe;
+    const signal = changesCache.controller.signal;
+    const res = await viewRequest('patchnotes', signal)('/api/portal/patchnotes?lang=' + lang + '&format=version' +
+      (activePortalSub === 'rules' ? '&market=1' : ''), { cache: 'no-store' });
+    if (id !== versionProbe || signal.aborted || pane !== currentChangesPane() || !pane.isConnected) return;
+    const status = pane.querySelector('[data-revision-status]');
+    if (!res.ok || !res.data?.snapshotId) {
+      if (status) status.textContent = tr('Не удалось проверить актуальность. Показан предыдущий снимок.', 'Could not check for updates. Showing the previous snapshot.');
+      return;
+    }
+    if (pane.getAttribute('data-snapshot') !== res.data.snapshotId) {
+      const input = pane.querySelector('input[type="search"]');
+      const restore = input && document.activeElement === input;
+      const start = input?.selectionStart, end = input?.selectionEnd;
+      await mountCachedChangesView(true);
+      if (restore && id === versionProbe) {
+        const next = currentChangesPane()?.querySelector('input[type="search"]');
+        next?.focus({ preventScroll: true });
+        next?.setSelectionRange(start, end);
+      }
+    } else {
+      if (status) status.textContent = snapshotLabel(res.data);
+      if (res.data.market) bsMarketStatus.render(pane.querySelector('[data-rules-market]'), res.data.market, lang);
+    }
+  }
+
+  function snapshotLabel(doc) {
+    const stamp = new Date(doc.builtAt);
+    return tr('Снимок', 'Snapshot') + ' · v' + doc.revision + (Number.isFinite(stamp.getTime())
+      ? ' · ' + stamp.toLocaleString(lang === 'ru' ? 'ru-RU' : 'en-GB') : '');
+  }
+
+  function markChangesPane(pane, doc) {
+    if (!doc?.snapshotId) return;
+    pane.setAttribute('data-snapshot', doc.snapshotId);
+    let stamp = pane.querySelector('[data-revision-status]');
+    if (!stamp) {
+      stamp = document.createElement('output');
+      stamp.className = 'df-sub';
+      stamp.setAttribute('data-revision-status', '');
+      pane.prepend(stamp);
+    }
+    stamp.textContent = snapshotLabel(doc);
+  }
+
+  window.addEventListener('focus', checkChangesVersion);
+  document.addEventListener('visibilitychange', checkChangesVersion);
   function mountCachedChangesView(renew = false) {
     const rev = data?.revision ?? data?.generatedAt ?? data?.counts?.total ?? 0;
     const targetKey = `${lang}:${rev}:${changesCacheGen}`;
     const wantRules = activePortalSub === 'rules';
 
     if (renew || !changesCache.shell || changesCache.key !== targetKey) {
+      changesSearch.patchnotes = changesCache.pnPane?.querySelector('[data-pn-search]')?.value ?? changesSearch.patchnotes;
+      changesSearch.rules = changesCache.rulesPane?.querySelector('#v1402Query')?.value ?? changesSearch.rules;
       invalidateChangesCache();
       const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : { signal: { aborted: false, addEventListener() {}, removeEventListener() {} }, abort() {} };
       const shell = document.createElement('div');
@@ -1188,19 +1250,21 @@
         const rulesEntry = getPortalSubView('patchnotes', 'rules');
         if (rulesEntry) {
           const req = viewRequest('patchnotes/rules', cacheSig);
-          return rulesEntry.render(changesCache.rulesPane, { lang, request: req, signal: cacheSig, esc, tr, showToast });
+          return rulesEntry.render(changesCache.rulesPane, { lang, request: req, signal: cacheSig,
+            query: changesSearch.rules, esc, tr, showToast });
         }
       }
-      return;
+      return checkChangesVersion();
     }
 
     if (!changesCache.pnMounted) {
       changesCache.pnMounted = true;
       const pnReq = viewRequest('patchnotes', cacheSig);
+      pnReq.initialSearch = changesSearch.patchnotes;
+      pnReq.onDocument = markChangesPane;
       pnReq.refresh = () => {
         if (cacheSig.aborted) return;
         for (const [k, entry] of cache) if (entry.tab === 'patchnotes') cache.delete(k);
-        invalidateChangesCache();
         renderContent(true);
       };
       const links = [[data.counts?.ladderEnabled === false ? 'challenges' : 'ladder',
@@ -1208,11 +1272,12 @@
       return patchNotes.mount(changesCache.pnPane, lang, true, showToast, pnReq, null, cacheSig,
         links.map(([tab, label]) => ({ label, open: () => selectPortalTab(tab) })));
     }
+    return checkChangesVersion();
   }
   function viewRequest(tab, signal) {
     async function request(url, options = {}) {
       const read = (options.method || 'GET').toUpperCase() === 'GET';
-      const cacheable = read && !url.startsWith('/api/trees/') && !url.startsWith('/api/filter/') && !url.startsWith('/api/portal/ladder') && !url.startsWith('/api/portal/drop-feed') && !url.startsWith('/api/portal/deaths') && !url.startsWith('/api/portal/v14/');
+      const cacheable = read && !url.startsWith('/api/core-status/mods') && !url.startsWith('/api/portal/patchnotes') && !url.startsWith('/api/trees/') && !url.startsWith('/api/filter/') && !url.startsWith('/api/portal/ladder') && !url.startsWith('/api/portal/drop-feed') && !url.startsWith('/api/portal/deaths') && !url.startsWith('/api/portal/v14/');
       async function load() {
         try {
           const collection = url.startsWith('/api/portal/cosmetics/tracker?view=collection');
@@ -2712,7 +2777,9 @@
     countOut.className = 'badge ok';
     countOut.setAttribute('aria-live', 'polite');
     metaBar.append(mainTag, secondTag, countOut);
-    titleWrap.append(title, metaBar);
+    const marketBox = document.createElement('div');
+    marketBox.setAttribute('data-rules-market', '');
+    titleWrap.append(title, metaBar, marketBox);
 
     const tools = document.createElement('div');
     tools.className = 'v14-tools';
@@ -2740,7 +2807,8 @@
     card.append(hdr, stateBox);
     body.replaceChildren(card);
 
-    let currentQuery = '';
+    searchInput.value = ctx.query || '';
+    let currentQuery = searchInput.value.trim().slice(0, 80);
     let currentPage = 1;
     let reqGen = 0;
     let searchTimer = null;
@@ -2890,6 +2958,8 @@
         return;
       }
       paintRows(res.data);
+      if (res.data.market) bsMarketStatus.render(marketBox, res.data.market, ctx.lang);
+      markChangesPane(body, res.data);
     }
 
     searchInput.oninput = () => {

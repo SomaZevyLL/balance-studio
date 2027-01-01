@@ -181,7 +181,7 @@ public sealed partial class WebEditorServer
 
         if (method == "GET" && path == "/api/portal/deaths")
         {
-            await WriteJsonAsync(ctx, 200, BuildPortalDeathsPayload(ctx)).ConfigureAwait(false);
+            await WriteDeathsAsync(ctx, true).ConfigureAwait(false);
             return true;
         }
 

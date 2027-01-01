@@ -99,7 +99,25 @@ async function main() {
           assert.ok(result.skills.includes(lang === 'ru' ? 'Рассекающий удар Экзарха' : 'Exarch Cleave Slash'));
           if (lang === 'en') assert.equal(result.cyrillic, false);
           assert.deepEqual(result.overflow, []);
-          if (!live && width === 1366) {
+          if (!live) {
+          const pageIds = () => evaluate("Array.from(document.querySelectorAll('.dr-card-head'),e=>e.dataset.drToggle||e.dataset.drpToggle)");
+          const first = await pageIds();
+          assert.equal(first.length, 12);
+          const navigate = async (button, size) => {
+            await evaluate("document.querySelector('.dr-pager button:" + button + "-child').click();" +
+              "document.dispatchEvent(new Event('visibilitychange'))");
+            for (let n = 0; n < 80 && (await pageIds()).length !== size; n++) await wait(75);
+            assert.equal((await pageIds()).length, size);
+          };
+          await navigate('last', guest ? 4 : 5);
+          const second = await pageIds();
+          assert(second.every(id => id && !first.includes(id)));
+          assert(await evaluate("document.querySelector('.dr-pager button:last-child').disabled"));
+          await navigate('first', 12);
+          assert.deepEqual(await pageIds(), first);
+          assert(await evaluate("document.querySelector('.dr-pager button:first-child').disabled"));
+        }
+        if (!live && width === 1366) {
             const previous = await evaluate('performance.timeOrigin');
             await send('Page.reload', { ignoreCache: true });
             for (let i = 0; i < 150; i++) {

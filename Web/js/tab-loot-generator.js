@@ -12,7 +12,7 @@ const lootGenerator = (() => {
     playerQuantity: ['IIQ игрока, %', 'Player IIQ, %'], playerRarity: ['IIR игрока, %', 'Player IIR, %'],
     affixes: ['Аффиксы редкого', 'Rare affixes'], seed: ['Зерно (seed)', 'Seed'], random: ['Случайное', 'Random'],
     options: ['Зона и опасный мод', 'Area and dangerous mod'],
-    areaId: ['ID зоны для кампании и карт гадания', 'Area ID for acts and divination cards'],
+    areaId: ['ID зоны для кампании, карт гадания и Nightmare', 'Area ID for acts, cards and Nightmare'],
     danger: ['ID или название мода монстра', 'Monster mod ID or name'],
     normalHint: ['Тир 0 без ID зоны или с ID акта включает правила кампании. Уровень персонажа влияет на штраф валюты и карт гадания.', 'Tier 0 uses campaign rules with no area ID or an act area ID. Character level affects currency and divination card penalties.'],
     bossHint: ['Профиль босса сочетается с профилем уникальных монстров. Выбор таблицы добавляет особые награды босса.', 'The boss profile stacks with the unique monster profile. A selected table adds boss-specific rewards.'],
@@ -20,9 +20,12 @@ const lootGenerator = (() => {
     empty: ['Здесь появятся результаты серии', 'Your simulation results will appear here'],
     emptyHelp: ['Выберите источник и запустите серию. С тем же зерном можно сравнить два набора весов.', 'Choose a source and run the simulation. Reuse the seed to compare two sets of weights.'],
     model: ['Что учитывает расчёт', 'What the simulation includes'],
-    included: ['Один игрок, лига Standard. Сервер использует игровые таблицы предметов, карт и золота, профили лута, бонусы за аффиксы и правила умного лута. У Мейвен и боссов карт учитываются настройки Awakened-гемов.', 'Solo Standard. The server uses item, map and gold tables, loot profiles, affix bonuses and smart loot rules. Maven and map bosses also use Awakened gem settings.'],
+    included: ['До выдачи на землю · один игрок в Standard. Учтены игровые таблицы, веса, профили и аффиксы, золото, Awakened, Affliction, Synthesis и обработка Exciting (Well Rolled, спецмоды, имплиситы, усиление и дополнительные расколы).', 'Before ground delivery · solo Standard. Includes game tables, weights, profiles and affixes, gold, Awakened, Affliction, Synthesis and Exciting item effects (Well Rolled, special mods, implicits, Empowered and extra fractures).'],
     outside: ['Без группы, Атласа игрока, первого убийства, квестов и сторонних событий. У ларца 5 базовых ячеек без модов. Для сосуда Ваал показана обычная часть награды без особых фрагментов, камней и смены свойств при осквернении.', 'Excludes party, personal Atlas, first-kill, quest and external event rewards. The general strongbox has 5 base slots and no mods. The Vaal Vessel shows its regular pool without special fragments, gems or corruption rerolls.'],
-    draftScope: ['Черновики включают выпадение пробуждённых камней, реликвии Affliction, множители, профили, веса валюты, карт гадания, скарабеев и уникальных предметов по источникам, необычный и умный лут. Идолы, Synthesis и кампания используют сохранённые настройки. При тире выше 0 учитываются идолы Атласа, кроме вершинных и убер-боссов.', 'Drafts include Awakened gem drops, Affliction Relics, multipliers, profiles, currency, card, scarab and source-specific unique weights, exciting and smart loot. Idols, Synthesis and campaign bonuses use saved settings. Map tiers above 0 include Atlas idols except for pinnacle and Uber bosses.'],
+    draftScope: ['Черновики действуют для Awakened, Affliction, профилей и весов лута, эффектов Exciting. Кампания, Synthesis и Идолы берутся из сохранения. Тир > 0 моделирует карту Атласа, кроме вершинных и убер-боссов. Идолы учитывают уровень зоны и точный ID Nightmare, например MapWorldsSanctuary. Вне карт нужен минимум ниже 68 и снятое ограничение Nightmare.', 'Drafts cover Awakened, Affliction, loot profiles and weights, and Exciting item effects. Campaign, Synthesis and Idols use saved rules. Tier > 0 models an Atlas map except for pinnacle and Uber bosses. Idols check area level and exact Nightmare ID, e.g. MapWorldsSanctuary. Outside maps the minimum must be below 68 with Nightmare restriction off.'],
+    stage: ['До выдачи на землю', 'Before ground delivery'],
+    omitted: ['Без Affix Tier Window, Perfect Rolls, гнёзд и связей при выпадении, Stacked, Full Stack, подавления, автоопознания, фильтра и подбора. Числа и свойства могут измениться.', 'Excludes Affix Tier Window, Perfect Rolls, drop sockets and links, Stacked, Full Stack, suppression, auto-identify, filters and pickup. Counts and properties may change.'],
+    ineligible: ['источник не подходит или отключено', 'source ineligible or disabled'],
     run: ['Запустить серию', 'Run simulation'], running: ['Считаю…', 'Simulating…'],
     active: ['Сохранённые настройки', 'Saved settings'], draft: ['С черновиками', 'With drafts'],
     stale: ['Параметры изменены · повторите серию', 'Settings changed · run again'],
@@ -37,7 +40,7 @@ const lootGenerator = (() => {
     external: ['afflictionrelics активен, встроенные настройки не применяются', 'afflictionrelics active, built-in settings ignored'],
     idol: ['Идолы', 'Idols'], equipment: ['Снаряжение', 'Equipment'], flask: ['Флаконы', 'Flasks'], gem: ['Гемы', 'Gems'],
     Normal: ['Обычный', 'Normal'], Magic: ['Магический', 'Magic'], Rare: ['Редкий', 'Rare'], Unique: ['Уникальный', 'Unique'],
-    corrupted: ['Осквернено', 'Corrupted'], smart: ['Умный лут', 'Smart loot'], off: ['выкл.', 'off'],
+    corrupted: ['Осквернено', 'Corrupted'], smart: ['Масштаб Exciting', 'Exciting scale'], off: ['выкл.', 'off'],
     reuse: ['Повторить с зерном', 'Reuse seed'], series: ['Серия', 'Series'], drops: ['Добыча', 'Drops'],
     range: ['Строки', 'Rows'], filter: ['Фильтр добычи', 'Loot filter'], penalty: ['Валюта и карты гадания', 'Currency and cards'],
     invalidDraft: ['Проверьте числа в черновиках лута, пробуждённых камней и Affliction.', 'Check the numeric fields in your loot, Awakened and Affliction drafts.'],
@@ -83,7 +86,7 @@ const lootGenerator = (() => {
     $('simSearch').setAttribute('aria-label', t('search'));
     $('simFilter').setAttribute('aria-label', t('filter'));
     const example = lang === 'ru' ? 'Например, ' : 'e.g. ';
-    $('simAreaId').placeholder = example + 'MapWorldsBeach';
+    $('simAreaId').placeholder = example + 'MapWorldsSanctuary';
     $('simDanger').placeholder = example + 'MonsterEssence';
     update();
     render();
@@ -196,10 +199,10 @@ const lootGenerator = (() => {
       '<div class="sim-metric"><span>' + esc(t(key)) + '</span><strong>' + esc(value) + '</strong></div>').join('');
     $('simUseSeed').textContent = t('reuse') + ' ' + seed;
     $('simSeries').textContent = [
-      tr(sources[result.source]), t(draft ? 'draft' : 'active'), 'IIQ ×' + fmt(e.quantity), 'IIR +' + fmt(e.iir) + '% ×' + fmt(e.rarity),
+      t('stage'), tr(sources[result.source]), t(draft ? 'draft' : 'active'), 'IIQ ×' + fmt(e.quantity), 'IIR +' + fmt(e.iir) + '% ×' + fmt(e.rarity),
       t('smart') + (e.smartEnabled ? ' ×' + fmt(e.smart) : ' ' + t('off')),
-      e.penalty !== 1 && t('penalty') + ' ×' + fmt(e.penalty), t('card') + ' ' + s.cards, t('scarab') + ' ' + s.scarabs, t('map') + ' ' + s.maps, t('gem') + ' ' + s.gems, t('idol') + ' ' + s.idols,
-      t('charm') + ' ' + s.charms, t('twwt') + ' ' + s.twwt, result.afflictionExternal && t('external')
+      e.penalty !== 1 && t('penalty') + ' ×' + fmt(e.penalty), t('card') + ' ' + s.cards, t('scarab') + ' ' + s.scarabs, t('map') + ' ' + s.maps, t('gem') + ' ' + s.gems, t('idol') + ' ' + s.idols + (e.idolEligible ? '' : ' (' + t('ineligible') + ')'),
+      t('charm') + ' ' + s.charms, t('twwt') + ' ' + s.twwt, result.afflictionExternal && t('external'), t('omitted')
     ].filter(Boolean).join('  ·  ');
     renderRows();
   }

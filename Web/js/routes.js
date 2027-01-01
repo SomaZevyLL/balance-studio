@@ -157,7 +157,7 @@ const studioRoutes = (() => {
   const pathFor = view => {
     const entry = typeof BS14 !== 'undefined' && BS14.byId(view);
     if (entry) return entry.tab + '/' + entry.key;
-    return ({ awakened: 'gems/awakened', exciting: 'loot/exciting', filter: 'loot/filter',
+    return ({ faustus: 'gamba/faustus', awakened: 'gems/awakened', exciting: 'loot/exciting', filter: 'loot/filter',
       lootgenerator: 'loot/lootgenerator', affliction: 'idols/affliction', cadiro: 'idols/cadiro',
       mirage: 'idols/mirage', laborb: 'idols/laborb', paragon: 'idols/paragon', qol: 'campaign/qol', campaign: 'campaign/campaign' })[view] || view;
   };

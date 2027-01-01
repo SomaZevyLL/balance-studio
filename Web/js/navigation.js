@@ -39,7 +39,8 @@ const studioNav = (() => {
       const v14 = BS14.current();
       if (v14) return v14;
     }
-    return typeof adminView !== 'undefined' && adminView || active()?.dataset.tab;
+    const view = typeof adminView !== 'undefined' && adminView || active()?.dataset.tab;
+    return view === 'gamba' && typeof gambaSubTab !== 'undefined' && gambaSubTab === 'faustus' ? 'faustus' : view;
   };
   const v14ChildrenOf = page => (page && typeof BS14 !== 'undefined' && typeof BS14.forTab === 'function')
     ? BS14.forTab(page).map(e => e.id)
@@ -196,7 +197,6 @@ const studioNav = (() => {
     if (!bar) return;
     const view = currentView();
     if (!view || (typeof BS14 !== 'undefined' && typeof BS14.byId === 'function' && BS14.byId(view)?.readOnly) ||
-        (view === 'gamba' && gambaSubTab === 'faustus') ||
         (view === 'challenges' && typeof chSubTab === 'string' && !['ladder', 'builder', 'milestones', 'dropfeed', 'deathrecap'].includes(chSubTab))) {
       setUnsavedBarHidden(bar, true);
       return;
@@ -332,6 +332,7 @@ const studioNav = (() => {
     const path = studioRoutes.pathFor(tab);
     const page = studioRoutes.page(path);
     const changed = dirty(tab);
+    handlers.get(tab)?.onDirty?.(changed);
     if (changed) drafts.add(path);
     else drafts.delete(path);
     const button = tabs().find(b => b.dataset.tab === page);
@@ -475,6 +476,7 @@ const studioNav = (() => {
 
   async function confirmPreset(scope, combined = false) {
     const affected = scope === 'all' ? [...saved.keys(), 'challenges']
+      : scope === 'gamba' ? ['gamba', 'faustus', ...v14ChildrenOf('gamba')]
       : scope === 'gems' ? ['gems', 'awakened', ...v14ChildrenOf('gems')]
       : scope === 'loot' ? ['loot', 'qol', ...v14ChildrenOf('loot')]
       : (scope === 'fastcampaign' || scope === 'skipcampaign') ? ['campaign', ...v14ChildrenOf('campaign')]

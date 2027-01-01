@@ -229,6 +229,18 @@ public sealed class RevisionHistoryService
             if (pets.PickupDelaySeconds > 0) total++;
             if (pets.NoPetAura == true) total++;
             total += pets.ItemRules.Count;
+            // Count customized active profiles once each, even if several pickup rules changed.
+            if (pets.NoPet != PetAutoLootConfig.DefaultNoPet()) total++;
+            if (pets.ProgressionMode == "free")
+            {
+                if (pets.FreeMode != PetAutoLootConfig.DefaultFreeMode()) total++;
+            }
+            else
+            {
+                var defaults = PetAutoLootConfig.DefaultProfiles();
+                for (int i = 0; i < Math.Min(pets.Profiles.Count, defaults.Count); ++i)
+                    if (pets.Profiles[i] != defaults[i]) total++;
+            }
         }
         if (snap.HasAnyCraftingOverrides)
         {

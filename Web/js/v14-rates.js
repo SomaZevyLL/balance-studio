@@ -17,10 +17,11 @@
     return d.toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
   }
 
-  function load(page = 1, league = data?.league) {
+  function load(page = 1, league = data?.league, gameLeague = '') {
     error = false;
     const params = new URLSearchParams({ page, q: query });
     if (league) params.set('league', league);
+    else if (gameLeague) params.set('gameLeague', gameLeague);
     read.get('rates?' + params, next => {
       if (edits.size && data?.stamp !== next.stamp) {
         error = true;
@@ -107,7 +108,12 @@
     // Card 1: Draft header, league selector, source timestamp/stamp, and separate Faustus fee notice.
     const topCard = node('div', null, null, 'bsu-rates-section');
     const league = node('select');
-    for (const name of data.leagues || []) option(league, name, name);
+    league.id = 'v1444Table';
+    for (const [index, name] of (data.leagues || []).entries()) {
+      const unused = data.market?.unusedTables?.includes(name);
+      const display = data.market ? bsMarketStatus.label(name, lang, 'Table #' + (index + 1)) : name;
+      option(league, display + (unused ? tr(' · без привязки', ' · unused') : ''), name);
+    }
     league.value = data.league || '';
     league.disabled = edits.size > 0 || !!restore;
     league.onchange = () => { invalidate(); load(1, league.value); };
@@ -138,7 +144,23 @@
       load();
     });
 
-    topCard.append(tools(label(tr('Лига', 'League'), league), stampInfo,
+    if (data.market) {
+      const info = node('div', null, 'v1444Market');
+      bsMarketStatus.render(info, data.market, lang, data.league);
+      topCard.append(info);
+      if (data.market.bindings?.length) {
+        const game = node('select', null, 'v1444GameLeague');
+        option(game, tr('Перейти к таблице лиги…', 'Go to a league’s table…'), '');
+        for (const [i, b] of data.market.bindings.entries()) {
+          const name = bsMarketStatus.label(b.league, lang, 'League #' + (i + 1));
+          option(game, name + ' → ' + bsMarketStatus.label(b.table, lang, '—'), b.league);
+        }
+        game.disabled = league.disabled;
+        game.onchange = () => { if (game.value) { invalidate(); load(1, null, game.value); } };
+        topCard.append(tools(label(tr('Игровая лига', 'Game league'), game)));
+      }
+    }
+    topCard.append(tools(label(tr('Таблица цен', 'Rate table'), league), stampInfo,
       node('span', status, 'v1444Status', data.status === 'stale' ? 'badge warn' : 'badge'), editBadge, discardBtn));
     if (data.status === 'stale') topCard.append(statePanel('warn',
       tr('Срок действия курсов истёк', 'Rates have expired'),
@@ -290,7 +312,14 @@
     key: 'rates',
     title: { ru: 'Публикация курсов', en: 'Publish rates' },
     mount(panel) { root = node('div'); panel.append(root); },
-    enter() { active = true; paint(); if (!edits.size) load(); },
+    enter() {
+      active = true;
+      paint();
+      if (edits.size) return;
+      const fromLeague = new URLSearchParams(globalThis.location?.search || '').get('gameLeague');
+      if (fromLeague) load(1, null, fromLeague);
+      else load();
+    },
     localize: paint,
     leave() { active = false; read.cancel(); invalidate(); }
   });

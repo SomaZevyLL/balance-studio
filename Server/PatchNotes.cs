@@ -23,7 +23,7 @@ internal sealed record PatchEntry(
 internal sealed record PatchSection(string Id, string Title, string Symbol, List<PatchEntry> Entries);
 internal sealed record AdminChangeItem(string Tab, string View, string Subtab, string TargetKey, string Title, string Detail, string Kind);
 
-internal sealed class PatchNotes(bool ru, string league, long revision, string webRoot, string questStatus = "requested")
+internal sealed class PatchNotes(bool ru, string league, long revision, string webRoot, string questStatus = "requested", CadiroFatedCatalogBridge? cadiro = null)
 {
     internal static string EnglishLabel(string? text, string fallback) =>
         !string.IsNullOrWhiteSpace(text) && !text.Any(c => c is >= (char)0x400 and <= (char)0x52f)
@@ -32,6 +32,9 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
     public string Title => $"{league} · {L("Патчноут", "Patch Notes")} v{revision}";
     public string League => league;
     public long Revision => revision;
+    internal string SnapshotId { get; private set; } = "";
+    internal DateTimeOffset BuiltAt { get; private set; }
+    internal WebEditorServer.CachedJson? PageJson, CopyJson;
     internal string QuestStatus => questStatus;
     public List<PatchSection> Sections { get; } = [];
     public Dictionary<string, string> Icons { get; } = new();
@@ -99,6 +102,9 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
     void BuildInternal(BalanceSnapshot s, AccessConfig access, GemCatalogBridge? gems,
         UniqueCatalogBridge? uniques, LootCatalogBridge? loot, IdolCatalogBridge? idols, List<AdminChangeItem>? adminItems)
     {
+        SnapshotId = Guid.NewGuid().ToString("N");
+        BuiltAt = DateTimeOffset.UtcNow;
+        PageJson = CopyJson = null;
         Sections.Clear();
         Icons.Clear();
         void AddAdmin(string tab, string view, string subtab, string targetKey, string title, string detail, string kind)
@@ -528,8 +534,9 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         if (s.EffectiveCadiroFated is { CadiroEnabled: true } cf)
         {
             string cfEntity = L("Cadiro Perandus", "Cadiro Perandus");
-            var (fatedPct, regularPct, currencyPct) = CadiroFatedConfig.ComputeCategoryChances(
-                cf, hasActiveFated: true, hasActiveRegular: true, hasActiveCurrency: true);
+            var cadiroStock = cadiro ?? new CadiroFatedCatalogBridge(loot);
+            var pool = cadiroStock.OfferPool(cf);
+            var (fatedPct, regularPct, currencyPct) = pool.Percent();
             var summaryParts = new List<string>(8)
             {
                 L($"шанс в картах: {Number(cf.MapSpawnChancePct)}%", $"map spawn chance: {Number(cf.MapSpawnChancePct)}%"),
@@ -552,7 +559,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                     $"Fated Uniques {Number(fatedPct)}% · Regular Uniques {Number(regularPct)}% · Currency {Number(currencyPct)}%")
                 : L($"Обычные уники {Number(regularPct)}% · Валюта {Number(currencyPct)}% (Fated выкл.)",
                     $"Regular Uniques {Number(regularPct)}% · Currency {Number(currencyPct)}% (Fated off)");
-            string poolLbl = L("Ассортимент предложений", "Offer pool breakdown");
+            string poolLbl = L("Доли при первом выборе категории", "Initial category chances");
             Sections[^1].Entries.Add(new(poolLbl, "—", poolAfter, "neutral", null, cfEntity));
             AddAdmin("idols", "cadiro", "", "cfFatedEnabled", $"{cfEntity} · {poolLbl}", poolAfter, "neutral");
 
@@ -560,7 +567,8 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             {
                 int disabledFated = cf.FatedItemOverrides.Values.Count(r => r.Weight <= 0.0);
                 int customFated = cf.FatedItemOverrides.Count;
-                string fatedAfter = customFated > 0
+                string fatedAfter = pool.Fated <= 0 ? L("Нет доступных предложений Fated", "No eligible Fated offers")
+                    : customFated > 0
                     ? L($"строго через Cadiro · переопределений: {customFated} (выкл.: {disabledFated})",
                         $"Cadiro-only · custom overrides: {customFated} (disabled: {disabledFated})")
                     : L("строго через Cadiro · все активны с базовыми весами и ценами в золоте",
@@ -574,6 +582,9 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         if (s.EffectiveMirageRestored is { Enabled: true } mr)
         {
             string mrEntity = L("Мираж (Faridun)", "Mirage (Faridun)");
+            var wishSource = MirageRestoredEngine.GetActiveWishCatalog(mr);
+            int wishPool = wishSource.Count(w => MirageRestoredEngine.AllowedWish(mr, w, 0));
+            int byLevel = wishSource.Count(w => MirageRestoredEngine.AllowedWish(mr, w, mr.MinAreaLevel));
             string spawnChanceText = mr.GuaranteeOnMaps
                 ? L("100% (гарантия)", "100% (guaranteed)")
                 : $"{Number(mr.BaseChancePct)}%";
@@ -581,7 +592,8 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             {
                 L($"шанс на картах: {spawnChanceText}", $"map spawn chance: {spawnChanceText}"),
                 L($"мин. ур.: {mr.MinAreaLevel}", $"min level: {mr.MinAreaLevel}"),
-                L($"желаний: {mr.WishChoicesCount}", $"wishes: {mr.WishChoicesCount}"),
+                L($"вариантов до {mr.WishChoicesCount}, разрешено {wishPool}, на уровне {mr.MinAreaLevel} доступно {byLevel}",
+                    $"up to {mr.WishChoicesCount} choices, {wishPool} allowed, {byLevel} eligible at level {mr.MinAreaLevel}"),
                 mr.EnableExtendedWishes
                     ? L($"Желания 2.0 ({MirageRestoredEngine.ExtendedWishCatalog.Count} желаний)", $"Wishes 2.0 ({MirageRestoredEngine.ExtendedWishCatalog.Count} wishes)")
                     : L($"базовый пул желаний ({MirageRestoredEngine.ClassicWishCatalog.Count})", $"classic wish pool ({MirageRestoredEngine.ClassicWishCatalog.Count})"),
@@ -1236,12 +1248,28 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             if (s.Cosmetics.Drops.Enabled)
                 Compare(defCosm.Drops, s.Cosmetics.Drops, L("Косметика · 1 бросок по лучшему шансу, вес источника 1/N, первые питомцы отдельно", "Cosmetics · 1 best-chance roll, source weight 1/N, separate first-pet boost"));
             if (s.Cosmetics.CharacterModel.Enabled)
-                Compare(defCosm.CharacterModel, s.Cosmetics.CharacterModel, L("Модель персонажа", "Character model"));
+                Compare(defCosm.CharacterModel, s.Cosmetics.CharacterModel, L("Модель персонажа", "Character model"),
+                    originSub: "cosmetics:model");
             if (s.Cosmetics.Pets is { Enabled: true } pets)
             {
-                Compare(defCosm.Pets with { NoPetAura = false }, pets with { ItemRules = new() },
-                    L("Питомцы и автосбор", "Pets & Auto-Loot"));
-                Compare(0, pets.ItemRules.Count, L("Автосбор · число правил", "Auto-loot · item rule count"));
+                const string owner = "cosmetics:pets";
+                var stockPet = defCosm.Pets with { NoPetAura = false };
+                Compare(stockPet, pets with { ItemRules = new(), NoPet = stockPet.NoPet,
+                    FreeMode = stockPet.FreeMode, Profiles = stockPet.Profiles }, L("Питомцы и автосбор", "Pets & Auto-Loot"),
+                    originSub: owner);
+                Compare(0, pets.ItemRules.Count, L("Автосбор · число правил", "Auto-loot · item rule count"),
+                    originSub: owner, navTarget: "ItemRules");
+                Compare(stockPet.NoPet, pets.NoPet, L("Питомцы · NoPet", "Pets · NoPet"), originSub: owner, navTarget: "NoPet");
+                string inactive = L(" (неактивен)", " (inactive)");
+                bool free = pets.ProgressionMode == "free";
+                Compare(stockPet.FreeMode, pets.FreeMode, L("Питомцы · Free", "Pets · Free") + (free ? "" : inactive),
+                    originSub: owner, navTarget: "FreeMode");
+                for (int i = 0; i < Math.Min(stockPet.Profiles.Count, pets.Profiles.Count); ++i)
+                {
+                    string tier = $"T{i}";
+                    Compare(stockPet.Profiles[i], pets.Profiles[i], L("Питомцы · ", "Pets · ") + tier + (free ? inactive : ""),
+                        originSub: owner, navTarget: tier);
+                }
             }
         }
         if (s.Challenges.Enabled)
@@ -1440,7 +1468,15 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             var drParts = new List<string>(5);
             string winFmt = deathRecap.WindowSeconds.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
             drParts.Add(L($"окно {winFmt} с", $"window {winFmt}s"));
-            if (deathRecap.ShowOnPortal) drParts.Add(L("портал", "portal"));
+            drParts.Add(L("сумма за всё наблюдаемое окно, до 64 строк деталей",
+                "totals cover the observed window, up to 64 detail rows"));
+            if (deathRecap.ShowOnPortal)
+                drParts.Add(deathRecap.PortalDetail switch
+                {
+                    "summary" => L("на портале только сводка", "portal summary only"),
+                    "full" => L("на портале полный разбор", "full recap on portal"),
+                    _ => L("на портале боевые данные", "combat details on portal"),
+                });
             if (deathRecap.MaskAccountNames) drParts.Add(L("маскировка аккаунтов", "masked accounts"));
             if (deathRecap.MaskCharacterNames) drParts.Add(L("маскировка персонажей", "masked characters"));
             drParts.Add(L($"история до {deathRecap.MaxHistoryEntries}", $"history up to {deathRecap.MaxHistoryEntries}"));
@@ -1514,9 +1550,10 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         }
         Sections.RemoveAll(g => g.Entries.Count == 0);
 
-        void Compare(object baseline, object value, string prefix = "", string? art = null) =>
+        void Compare(object baseline, object value, string prefix = "", string? art = null,
+            string originSub = "", string navTarget = "") =>
             Walk(JsonSerializer.SerializeToElement(baseline, Options), JsonSerializer.SerializeToElement(value, Options), value is string or bool or int ? prefix : "", "", art,
-                value is string or bool or int ? "" : prefix);
+                value is string or bool or int ? "" : prefix, navTarget: navTarget, originSub: originSub);
 
         void Walk(JsonElement a, JsonElement b, string label, string field, string? art, string entity = "", PatchSection? target = null, string navTarget = "", string originSub = "")
         {
@@ -1596,6 +1633,8 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                     else if (current.Id == "loot" && key == "FullStackDrops")
                         nextOriginSub = "loot:fullstack";
                     var nextTarget = !string.IsNullOrEmpty(navTarget) ? navTarget : key;
+                    if (navTarget.Length > 0 && (current.Id == "exciting" || originSub == "cosmetics:pets"))
+                        nextTarget = navTarget + "." + key;
                     if (current.Id == "affliction" && key.Contains("twwt", StringComparison.OrdinalIgnoreCase))
                         icon = IconCatalog.ForUnique(AfflictionEngine.TwwtName, AfflictionEngine.TwwtBase);
                     if (current.Id == "affliction" && key.Contains("Charm", StringComparison.Ordinal))
@@ -1791,7 +1830,13 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                     return ("loot", "loot", "categories");
                 return ("loot", "loot", "monsters");
             }
-            if (sectionId == "exciting") return ("loot", "exciting", "wellrolled");
+            if (sectionId == "exciting") return ("loot", "exciting", key.Split('.')[0] switch
+            {
+                "SpecialMods" => "special",
+                "Implicits" or "Empowered" or "ExtraFractured" or "Presentation" => "exciting",
+                "Scaling" => "scaling",
+                _ => "wellrolled",
+            });
             if (sectionId == "gamba")
             {
                 if (key == "PriceByCharacterLevel") return ("gamba", "gamba", "");
@@ -1806,7 +1851,12 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                     return ("gamba", "gamba", "voidborn");
                 return ("gamba", "gamba", "chance");
             }
-            if (sectionId == "cosmetics") return ("cosmetics", "cosmetics", "drops");
+            if (sectionId == "cosmetics") return ("cosmetics", "cosmetics", originSub switch
+            {
+                "cosmetics:pets" => "pets",
+                "cosmetics:model" => "collection",
+                _ => "drops",
+            });
             if (sectionId == "crafting")
             {
                 string hint = $"{entity} {label} {key}";
@@ -1983,7 +2033,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         if (key == "QuestGemsAllClasses") return L("Квестовые камни для всех классов", "Quest gems for all classes");
         if (key == "UnlockThirdRingSlot") return L("Третий слот кольца", "Third ring slot");
         if (key == "AutoRescueRing3OnDisable") return L("Автовозврат третьего кольца", "Automatic third ring return");
-        if (key == "UniversalMapKillCounter") return L("Счётчик убийств на картах", "Map kill counter");
+        if (key == "UniversalMapKillCounter") return L("Персональный счётчик на картах и в их копиях Миража", "Personal counter on maps and their Mirage copies");
         if (key == "LargeMapKillCounter") return L("Большая панель счётчика", "Large counter panel");
         if (key == "AllowKillCounterCommand") return L("Личная настройка /killcounter", "Personal /killcounter setting");
         if (key == "DefaultModel") return L("Модель по умолчанию", "Default model");
@@ -2420,7 +2470,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
 
     internal PatchNotes ExportCopy()
     {
-        var copy = new PatchNotes(ru, league, revision, webRoot, questStatus);
+        var copy = new PatchNotes(ru, league, revision, webRoot, questStatus, cadiro);
         copy.Sections.AddRange(Sections);
         copy.LoadIcons();
         return copy;
@@ -2531,7 +2581,7 @@ public sealed partial class WebEditorServer
     Task WriteAdminChangesAsync(StudioHttpContext ctx, bool ru)
     {
         var access = _access.Current;
-        var notes = new PatchNotes(ru, ru && !string.IsNullOrWhiteSpace(access.PortalTitle) ? access.PortalTitle : PatchNotes.EnglishLabel(access.PortalTitle, "LocalExile"), _state.Version, _webRoot, QuestStatus(_state.Current.Difficulty));
+        var notes = new PatchNotes(ru, ru && !string.IsNullOrWhiteSpace(access.PortalTitle) ? access.PortalTitle : PatchNotes.EnglishLabel(access.PortalTitle, "LocalExile"), _state.Version, _webRoot, QuestStatus(_state.Current.Difficulty), _state.Current.EffectiveCadiroFated.CadiroEnabled ? EffectiveCadiroFatedCatalog : null);
         var payload = notes.BuildAdminChanges(_state.Current, access, _catalog, _uniqueCatalog, _lootCatalog, _idolCatalog);
         return WriteJsonAsync(ctx, 200, payload);
     }
@@ -2550,25 +2600,48 @@ public sealed partial class WebEditorServer
             if (patchCache.TryGetValue(ru, out var hit) && hit.Notes.QuestStatus == currentQuest && ReferenceEquals(state, hit.State)
                 && ReferenceEquals(access, hit.Access) && hit.External == external && hit.Notes.Revision == revision)
                 return hit.Notes;
-            var notes = new PatchNotes(ru, ru && !string.IsNullOrWhiteSpace(access.PortalTitle) ? access.PortalTitle : PatchNotes.EnglishLabel(access.PortalTitle, "LocalExile"), revision, _webRoot, currentQuest);
+            var notes = new PatchNotes(ru, ru && !string.IsNullOrWhiteSpace(access.PortalTitle) ? access.PortalTitle : PatchNotes.EnglishLabel(access.PortalTitle, "LocalExile"), revision, _webRoot, currentQuest, state.EffectiveCadiroFated.CadiroEnabled ? EffectiveCadiroFatedCatalog : null);
             notes.Build(state, access, _catalog, _uniqueCatalog, _lootCatalog, _idolCatalog);
             patchCache[ru] = (state, access, external, notes);
             return notes;
         }
     }
 
-    Task WritePatchNotesAsync(StudioHttpContext ctx, bool ru) => SendNotesAsync(ctx, OnlineNotes(ru));
+    Task WritePatchNotesAsync(StudioHttpContext ctx, bool ru)
+    {
+        var notes = OnlineNotes(ru);
+        if (ctx.Request.QueryString["format"] == "version")
+            return WriteJsonAsync(ctx, 200, new { Ok = true, notes.SnapshotId, notes.Revision, notes.BuiltAt,
+                Market = ctx.Request.QueryString["market"] == "1" ? MarketStatus() : null });
+        return SendNotesAsync(ctx, notes);
+    }
+
+    internal static CachedJson NotesJson(PatchNotes notes, bool copy = false)
+    {
+        // OnlineNotes replaces the document for a new revision, language, portal
+        // policy, external provider or effective quest overlay.
+        lock (notes)
+        {
+            if (copy) return notes.CopyJson ??= new(JsonSerializer.SerializeToUtf8Bytes(
+                new { Ok = true, notes.Text, notes.Markdown }, JsonOptions));
+            return notes.PageJson ??= new(JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                Ok = true, notes.Title, notes.League, notes.Revision, notes.SnapshotId,
+                notes.BuiltAt, notes.Empty, notes.Sections,
+            }, JsonOptions));
+        }
+    }
 
     internal static Task SendNotesAsync(StudioHttpContext ctx, PatchNotes notes)
     {
         var format = ctx.Request.QueryString["format"];
-        if (format == "copy") return WriteJsonAsync(ctx, 200, new { notes.Text, notes.Markdown });
+        if (format == "copy") return NotesJson(notes, copy: true).Send(ctx);
         if (format is "md" or "html")
         {
             ctx.Response.Headers["Content-Disposition"] = $"attachment; filename=\"patchnotes.{format}\"";
             return WriteResponseAsync(ctx, 200, format == "md" ? "text/markdown; charset=utf-8" : "text/html; charset=utf-8",
                 format == "md" ? notes.Markdown : notes.ExportCopy().Html());
         }
-        return WriteJsonAsync(ctx, 200, new { notes.Title, notes.League, notes.Revision, notes.Empty, notes.Sections });
+        return NotesJson(notes).Send(ctx);
     }
 }

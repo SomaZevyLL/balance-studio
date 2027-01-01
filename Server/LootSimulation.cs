@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using GameServer.Core;
 using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
@@ -157,6 +158,12 @@ internal sealed class LootSimulation(LootBalanceHooks hooks, LootCatalogBridge c
         string? area = string.IsNullOrWhiteSpace(req.AreaId) ? null : req.AreaId.Trim();
         int level = req.AreaLevel;
         int tier = req.MapTier;
+        // Model a solo Atlas run. Only catalogue area IDs qualify as Nightmare.
+        var run = tier > 0 && !pinnacle
+            ? new MapDevice.Run("Preview", new MapDevice.MapArea(0, area ?? "", "", tier)
+                { Level = level, IsMapArea = true }, MapMods.None) { Atlas = true }
+            : null;
+        bool idolEligible = !chest && idols.CanDropInContext(snapshot.Idols, run, level);
         int seed = req.Seed ?? Random.Shared.Next();
         var rng = new Random(seed);
         var ctx = strongbox ? DropContext.Strongbox(area, leagueId: league.Id)
@@ -253,7 +260,7 @@ internal sealed class LootSimulation(LootBalanceHooks hooks, LootCatalogBridge c
             {
                 var item = d.Item;
                 string effects = item.Synthesised ? "Synthesis" : "";
-                if (smart.AnyActive)
+                if (smart.HasItemEffects)
                 {
                     var outcome = _smart.ProcessItem(catalogs, item, smart, smartFactor, rng, null);
                     item = outcome.Item;
@@ -275,7 +282,8 @@ internal sealed class LootSimulation(LootBalanceHooks hooks, LootCatalogBridge c
             Effective = new
             {
                 Quantity = quantity * chestFactor * (chest ? actsQuantity : 1), Rarity = rarity, Iir = iir,
-                Smart = smartFactor, SmartEnabled = smart.AnyActive, Danger = danger, Maps = mapFactor,
+                IdolEligible = idolEligible, Nightmare = idols.IsNightmareRun(run), Stage = "beforeGround",
+                Smart = smartFactor, SmartEnabled = smart.HasItemEffects, Danger = danger, Maps = mapFactor,
                 Cards = weights.Cards, Scarabs = weights.Scarabs, Gold = chest ? gold : gold * goldQuantity * loot.MonsterQuantityFactor,
                 RollBudget = plan, cfg.Global.MaxGoldPerKill, cfg.Global.GoldUsesGlobalQuantity,
                 IndependentMultipliers = ind,
@@ -309,12 +317,12 @@ internal sealed class LootSimulation(LootBalanceHooks hooks, LootCatalogBridge c
             }
             // The idol hook runs before monster IIQ/IIR and campaign bonuses. A tiered
             // map is the simulator's Atlas context, separate from pinnacle encounters.
-            if (tier > 0 && !pinnacle)
+            if (idolEligible)
             {
                 int count = IdolSystemService.RollCount(snapshot.Idols, source.Rarity, 1, rng);
                 int ilvl = IdolSystemService.DropLevel(level, source.Rarity);
                 for (int i = 0; i < count; i++)
-                    if (idols.RollDroppedIdol(ilvl, 1, snapshot.Idols, rng) is { } idol
+                    if (idols.RollDroppedIdol(ilvl, 1, snapshot.Idols, rng, areaLevel: level) is { } idol
                         && catalogs.Items.ByHash(idol.TypeHash) is { } type)
                         batch.Add(new(idol, type));
             }

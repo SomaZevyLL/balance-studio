@@ -6,6 +6,68 @@ public sealed partial class WebEditorServer
 {
     readonly SemaphoreSlim _simulationGate = new(1, 1);
 
+    sealed record LootBatch(LootBalanceConfig? Config, LootItemWeightRequest[]? Items,
+        LootUniqueWeightRequest[]? Uniques, BossRequest[]? Bosses, string? LootStamp, string? CommitId);
+    sealed record LootReceipt(string Stamp, string Id);
+    volatile LootReceipt? _lastLootReceipt;
+
+    // A QoL edit lives in this same file but is owned by another form. It neither
+    // invalidates an open Loot draft nor gets replaced when this form is saved.
+    static string LootStamp(LootBalanceConfig cfg)
+    {
+        var data = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            cfg.Global, cfg.Categories, cfg.IndependentMultipliers, cfg.MonsterProfiles,
+            cfg.RareAffixScaling, cfg.Chests, cfg.TierBoosts, cfg.TierPicks, cfg.ItemWeights, cfg.UniqueWeights, cfg.BossTables,
+        }, JsonOptions);
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(data));
+    }
+
+    static bool ValidLootFactor(double? number) => number is null or >= 0 and <= 1_000_000;
+
+    string? MergeLootBatch(LootBatch batch, LootBalanceConfig current, out LootBalanceConfig merged)
+    {
+        merged = current;
+        if (batch is not { Config.Global.InRange: true, CommitId.Length: > 0 and <= 64,
+                Items: not null, Uniques: not null, Bosses: not null }) return "range";
+        if (batch.LootStamp != LootStamp(current)) return "conflict";
+        var items = new Dictionary<string, double>(current.ItemWeights, StringComparer.Ordinal);
+        var uniques = new Dictionary<string, UniqueSourceWeights>(current.UniqueWeights, StringComparer.OrdinalIgnoreCase);
+        var bosses = new Dictionary<string, BossTableRule>(current.BossTables);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var edit in batch.Items)
+        {
+            if (edit == null || string.IsNullOrWhiteSpace(edit.Id) || !ValidLootFactor(edit.Factor)
+                || _lootCatalog.ItemById(edit.Id) is not { } entry || !seen.Add(entry.Id)) return "invalid_weight";
+            if (edit.Factor is double factor) items[entry.Id] = factor;
+            else items.Remove(entry.Id);
+        }
+        seen.Clear();
+        foreach (var edit in batch.Uniques)
+        {
+            if (edit == null || string.IsNullOrWhiteSpace(edit.Key) || _lootCatalog.UniqueByKey(edit.Key) is not { } entry
+                || !seen.Add(entry.Key)) return "invalid_weight";
+            if (edit.Weights is not { } w) { uniques.Remove(entry.Key); continue; }
+            if (w.MonsterRarity is not ("any" or "rare_up" or "unique_boss" or "boss")
+                || !ValidLootFactor(w.GlobalFactor) || !ValidLootFactor(w.MonsterKillFactor)
+                || !ValidLootFactor(w.StrongboxFactor) || !ValidLootFactor(w.ContainerFactor)) return "invalid_weight";
+            uniques[entry.Key] = w;
+        }
+        seen.Clear();
+        foreach (var edit in batch.Bosses)
+        {
+            if (!TryBossRule(edit, out var key, out var rule) || !seen.Add(key)
+                || rule.PityDryKillsThreshold is < 1 or > 500) return "invalid_boss";
+            bosses[key] = rule;
+        }
+        merged = batch.Config with
+        {
+            ItemWeights = items, UniqueWeights = uniques, BossTables = bosses,
+            FullStackDrops = current.FullStackDrops, AntiClutter = current.AntiClutter, SmartIdentify = current.SmartIdentify,
+        };
+        return null;
+    }
+
     async Task SimulateLootAsync(StudioHttpContext ctx)
     {
         LootSimulationRequest? request;
@@ -46,10 +108,13 @@ public sealed partial class WebEditorServer
         if (method == "GET" && path == "/api/loot/config")
         {
             var cfg = _state.Current.Loot;
+            string stamp = LootStamp(cfg);
+            var receipt = _lastLootReceipt;
             await WriteJsonAsync(ctx, 200, new
             {
                 Ok = true,
                 Version = _state.Version,
+                LootStamp = stamp, CommitId = receipt?.Stamp == stamp ? receipt.Id : null,
                 ProfileKeys = LootBalanceConfig.ProfileKeys,
                 GlobalLimits = GlobalLootMultipliers.Limits,
                 ProcessScope = ProcessSettingsScope.Labels(),
@@ -74,28 +139,48 @@ public sealed partial class WebEditorServer
 
         if (method == "POST" && path == "/api/loot/save")
         {
-            var req = await ReadJsonAsync<LootBalanceConfig>(ctx).ConfigureAwait(false);
-            if (req is null || req.Global is { InRange: false })
+            bool grouped = ctx.Request.Headers["X-BS-Loot-Batch"] == "1";
+            var batch = grouped ? await ReadJsonAsync<LootBatch>(ctx).ConfigureAwait(false) : null;
+            var req = grouped ? batch?.Config : await ReadJsonAsync<LootBalanceConfig>(ctx).ConfigureAwait(false);
+            if (req is null || req.Global is not { InRange: true })
             {
-                await WriteJsonAsync(ctx, 400, new { Error = "Invalid payload" }).ConfigureAwait(false);
+                await WriteJsonAsync(ctx, 400, new { Ok = false, Code = "range" }).ConfigureAwait(false);
                 return true;
             }
+            string? error = null;
+            LootBalanceConfig applied;
+            long version;
+            string stamp;
             lock (_state.SaveLock)
             {
                 var current = _state.Current.Loot;
-                _state.SetLootConfig(req with
+                if (batch is not null)
                 {
-                    FullStackDrops = current.FullStackDrops, AntiClutter = current.AntiClutter,
-                    SmartIdentify = current.SmartIdentify,
-                }, keepIndividualWeights: true);
+                    error = MergeLootBatch(batch, current, out var merged);
+                    if (error == null) _state.SetLootConfig(merged);
+                }
+                else
+                    _state.SetLootConfig(req with
+                    {
+                        FullStackDrops = current.FullStackDrops, AntiClutter = current.AntiClutter,
+                        SmartIdentify = current.SmartIdentify,
+                    }, keepIndividualWeights: true);
+                applied = _state.Current.Loot;
+                version = _state.Version;
+                stamp = LootStamp(applied);
+                if (error == null) _lastLootReceipt = batch is null ? null : new(stamp, batch.CommitId!);
+            }
+            if (error != null)
+            {
+                await WriteJsonAsync(ctx, error == "conflict" ? 409 : 400, new { Ok = false, Code = error }).ConfigureAwait(false);
+                return true;
             }
             _uniqueHooks.SyncAll();
             _lootHooks.SyncSourceOverlays();
             await WriteJsonAsync(ctx, 200, new
             {
                 Ok = true,
-                Version = _state.Version,
-                Config = _state.Current.Loot,
+                Version = version, Config = applied, LootStamp = stamp, CommitId = batch?.CommitId,
             }).ConfigureAwait(false);
             return true;
         }
@@ -109,7 +194,7 @@ public sealed partial class WebEditorServer
             {
                 Ok = true,
                 Version = _state.Version,
-                Config = _state.Current.Loot,
+                Config = _state.Current.Loot, LootStamp = LootStamp(_state.Current.Loot),
             }).ConfigureAwait(false);
             return true;
         }
@@ -442,6 +527,7 @@ public sealed partial class WebEditorServer
             {
                 Ok = true,
                 Version = _state.Version,
+                LootStamp = LootStamp(cfg),
                 Id = entry.Id,
                 Factor = hasOv ? f : 1.0,
                 Modified = hasOv,
@@ -466,6 +552,7 @@ public sealed partial class WebEditorServer
             {
                 Ok = true,
                 Version = _state.Version,
+                LootStamp = LootStamp(cfg),
                 Key = entry.Key,
                 Modified = saved is not null && !saved.IsEmpty,
                 Weights = saved ?? new UniqueSourceWeights(),
@@ -507,6 +594,7 @@ public sealed partial class WebEditorServer
             {
                 Ok = true,
                 Version = _state.Version,
+                LootStamp = LootStamp(cfg),
                 Key = entry.Key,
                 Modified = saved is not null && !saved.IsEmpty,
                 Weights = saved ?? new UniqueSourceWeights(),

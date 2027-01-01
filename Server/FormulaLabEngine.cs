@@ -1136,7 +1136,7 @@ public sealed class FormulaLabEngine : IDisposable
             ["wave13_ultimatum_ruin_damage"] = new("diagnostic", "reserve", "Урон разрушения в Ультиматуме", "Ultimatum ruin damage"),
         };
 
-    // Exact DOM input/control anchors for all 136 editable formulas so "Open field" jumps and pulses directly.
+    // Exact DOM input/control anchors for editable formulas so "Open field" jumps and pulses directly.
     static readonly IReadOnlyDictionary<string, string> EditableFieldAnchors =
         new Dictionary<string, string>(StringComparer.Ordinal)
         {

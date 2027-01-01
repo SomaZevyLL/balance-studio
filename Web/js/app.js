@@ -930,6 +930,7 @@ function bsIco(art, kind = 'item', cls = '') {
 function apiErrorMessage(status, body) {
   const messagesByCode = {
     conflict: ['Данные изменились или ресурс занят. Обновите данные и повторите действие.', 'Data changed or the resource is busy. Refresh and try again.'],
+    loot_conflict: ['Настройки лута изменились. Черновики сохранены. Отмените правки лута или обновите страницу.', 'Loot settings changed. Drafts kept. Discard loot edits or reload the page.'],
     range: ['Проверьте допустимые значения.', 'Check the allowed values.'],
     forbidden: ['Нет доступа. Проверьте права и привязку к персонажу.', 'Access denied. Check permissions and character verification.'],
     missing: ['Данные недоступны. Обновите список.', 'Data unavailable. Refresh the list.'],
@@ -1028,6 +1029,41 @@ async function prepareV14Save(url, options) {
   return options;
 }
 
+// Button, unsaved bar and mirror all share the same pending operation.
+// A late GET from before a save must not replace its confirmed baseline.
+const studioSaves = (() => {
+  const pending = new Set();
+  const versions = new Map();
+  const bump = key => {
+    const next = (versions.get(key) || 0) + 1;
+    versions.set(key, next);
+    return next;
+  };
+  function read(key) {
+    if (pending.has(key)) return () => false;
+    const token = bump(key);
+    return () => token === versions.get(key);
+  }
+  async function run(key, areaId, operation) {
+    if (pending.has(key)) return false;
+    const control = $(key), area = $(areaId);
+    const disabled = !!control?.disabled, inert = !!area?.inert;
+    pending.add(key);
+    bump(key);
+    try {
+      if (control) control.disabled = true;
+      const result = operation();
+      if (area) area.inert = true;
+      return await result;
+    } finally {
+      pending.delete(key);
+      if (control) control.disabled = disabled;
+      if (area) area.inert = inert;
+    }
+  }
+  return { run, read, busy: key => pending.has(key) };
+})();
+
 async function apiRequest(url, options, isCurrent = () => true) {
   // Header, authentication and initial gem data belong to the whole studio.
   const sectionPath = url.split('?')[0];
@@ -1064,7 +1100,7 @@ async function apiRequest(url, options, isCurrent = () => true) {
     }
     const isPost = String(fetchOpts?.method || 'GET').toUpperCase() === 'POST';
     const skip = !url || url.startsWith('/api/changes') || url.startsWith('/api/console') || url.startsWith('/api/auth')
-      || url.startsWith('/api/filter/') || url.startsWith('/api/builder') || url.startsWith('/api/loot/simulate') || url === '/api/loot/smartid/simulate' || url.startsWith('/api/access/stash/') || url.startsWith('/api/gamba/simulate') || url.startsWith('/api/gem/preview')
+      || url.startsWith('/api/filter/') || url.startsWith('/api/builder') || url === '/api/restored/cadiro-fated/preview' || url.startsWith('/api/loot/simulate') || url === '/api/loot/smartid/simulate' || url.startsWith('/api/access/stash/') || url.startsWith('/api/gamba/simulate') || url.startsWith('/api/gem/preview')
       || url.startsWith('/api/trees/format') || (url.startsWith('/api/trees/') && fetchOpts?.signal);
     if (isPost && !skip) scheduleChangesRefresh();
     else if (studioChangesState === null && url === '/api/gems') scheduleChangesRefresh();
@@ -1554,7 +1590,12 @@ async function navigateToChange(item) {
   const switchOpts = item.tab === 'campaign' && targetView === 'campaign'
     ? { campaignSub: item.subtab || 'campaign' }
     : {};
-  switchTab(item.tab, item.view || undefined, switchOpts);
+  if (item.tab === 'access') {
+    openAdminRoute(item.subtab && item.subtab !== 'firewall' ? 'access/' + item.subtab : 'access');
+  } else {
+    switchTab(item.tab, item.view || undefined, switchOpts);
+  }
+  const activeRoute = adminRouteGeneration;
   const signal = studioSignal;
   const waits = [loadingViews.get(targetView), loadingViews.get(item.tab)];
   if (targetView === 'qol') waits.push(loadingViews.get('loot'));
@@ -1562,7 +1603,7 @@ async function navigateToChange(item) {
   await Promise.all(waits.filter(Boolean));
   await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
 
-  if (signal.aborted) return;
+  if (signal.aborted || activeRoute !== adminRouteGeneration) return;
   if (item.tab === 'gems' && targetView === 'gems' && item.targetKey) {
     if (typeof selectGem === 'function') await selectGem(item.targetKey);
     highlightTargetElement($('gemEditorCard'));
@@ -1629,7 +1670,7 @@ async function navigateToChange(item) {
   if (item.tab === 'loot' && targetView === 'exciting') {
     if (item.subtab && typeof switchExcSub === 'function') switchExcSub(item.subtab);
     await new Promise(r => requestAnimationFrame(r));
-    highlightTargetElement($('panelExciting').querySelector('.is-modified, .modified-row, .card'));
+    if (!signal.aborted) focusExcitingChange(item.targetKey);
     return;
   }
   if (item.tab === 'gamba') {
@@ -1643,7 +1684,7 @@ async function navigateToChange(item) {
   if (item.tab === 'cosmetics') {
     if (item.subtab && typeof switchCosmSubtab === 'function') switchCosmSubtab(item.subtab);
     await new Promise(r => requestAnimationFrame(r));
-    highlightTargetElement($('panelCosmetics').querySelector('.is-modified, .card'));
+    if (!signal.aborted) focusCosmeticChange(item.subtab, item.targetKey);
     return;
   }
   if (item.tab === 'crafting') {
@@ -1772,9 +1813,8 @@ async function navigateToChange(item) {
     return;
   }
   if (item.tab === 'access') {
-    if (item.subtab && typeof switchAccessSub === 'function') switchAccessSub(item.subtab);
-    await new Promise(r => requestAnimationFrame(r));
-    highlightTargetElement($('panelAccess').querySelector('.is-modified, .card'));
+    const shown = $('panelAccess').querySelector('.bs-page[id^="aSub"]:not(.hidden)');
+    highlightTargetElement(shown?.querySelector('.is-modified, .card') || shown);
   }
 }
 
@@ -1836,6 +1876,31 @@ function closeAllPresetPopovers(exceptEl = null) {
     wrap.querySelector('[data-preset-toggle]')?.setAttribute('aria-expanded', 'false');
   });
 }
+
+function fitPresetPopover(wrap) {
+  const pop = wrap?.querySelector('[data-preset-menu]');
+  if (!pop || pop.classList.contains('hidden') || !pop.getBoundingClientRect) return;
+  const trigger = wrap.getBoundingClientRect();
+  const edge = 10;
+  const width = document.documentElement.clientWidth;
+  const height = document.documentElement.clientHeight;
+  pop.style.maxHeight = '';
+  const rect = pop.getBoundingClientRect();
+  const candidate = trigger.left < width / 2 ? trigger.left : trigger.right - rect.width;
+  const left = Math.max(edge, Math.min(width - rect.width - edge, candidate));
+  pop.style.left = (left - trigger.left) + 'px';
+  pop.style.right = 'auto';
+  const below = height - trigger.bottom - edge - 6;
+  const above = trigger.top - edge - 6;
+  const openUp = rect.height > below && above > below;
+  pop.style.top = openUp ? 'auto' : 'calc(100% + 6px)';
+  pop.style.bottom = openUp ? 'calc(100% + 6px)' : 'auto';
+  pop.style.maxHeight = Math.max(0, openUp ? above : below) + 'px';
+}
+
+window.addEventListener('resize', () => {
+  document.querySelectorAll('.preset-bar.preset-pop-wrap.is-open').forEach(fitPresetPopover);
+});
 
 function renderPresetBar(scope, containerId, stackedModal = false) {
   const t = T();
@@ -1912,7 +1977,9 @@ function renderPresetBar(scope, containerId, stackedModal = false) {
       el.classList.toggle('is-open', opening);
       pop.classList.toggle('hidden', !opening);
       toggleBtn.setAttribute('aria-expanded', opening ? 'true' : 'false');
+      if (opening) fitPresetPopover(el);
     };
+    if (wasOpen) fitPresetPopover(el);
   }
 
   const select = el.querySelector('[data-psel]');
@@ -1952,35 +2019,54 @@ async function saveNewPresetPrompt(scope) {
   const modal = $('presetModal');
   closeAllPresetPopovers();
   $('presetModalTitle').textContent = t.pSaveAs;
-  $('presetModalBody').innerHTML = `
-    <form class="u-col u-gap-10" data-preset-save-form>
-      <p class="u-muted u-sm">${esc(t.pPromptName.split('\n')[0])}</p>
-      <label class="u-col u-gap-4">${esc(t.pNameLabel)}
-        <input type="text" name="presetName" autocomplete="off" required>
-      </label>
-      <div class="u-row u-gap-6"><button type="submit" class="btn primary">${esc(t.pSaveAs)}</button></div>
-    </form>`;
-  const form = modal.querySelector('[data-preset-save-form]');
-  const input = form.elements.presetName;
-  const submit = form.querySelector('button[type="submit"]');
+  const form = document.createElement('form');
+  form.className = 'u-col u-gap-10';
+  form.dataset.presetSaveForm = '';
+  const help = document.createElement('p');
+  help.className = 'u-muted u-sm';
+  help.textContent = t.pPromptName.split('\n')[0];
+  const label = document.createElement('label');
+  label.className = 'u-col u-gap-4';
+  label.textContent = t.pNameLabel;
+  const input = document.createElement('input');
+  input.name = 'presetName';
+  input.pattern = '.*\\S.*';
+  input.title = t.pNameLabel;
+  input.type = 'text';
+  input.autocomplete = 'off';
+  input.required = true;
+  label.append(input);
+  const actions = document.createElement('div');
+  actions.className = 'u-row u-gap-6';
+  const submit = document.createElement('button');
+  submit.type = 'submit';
+  submit.className = 'btn primary';
+  submit.textContent = t.pSaveAs;
+  actions.append(submit);
+  form.append(help, label, actions);
+  $('presetModalBody').replaceChildren(form);
   form.onsubmit = async e => {
     e.preventDefault();
     const name = input.value.trim();
     if (!name || submit.disabled) return;
     submit.disabled = true;
-    const data = await postPreset('save', { scope, name });
-    submit.disabled = false;
-    if (!data) return;
-    selectedPresetByScope[scope] = data.preset?.id || '';
-    await loadPresetsForScope(scope);
-    if (form.isConnected && !modal.classList.contains('hidden')) {
-      if (scope === 'all') renderLeagueProfilesModal();
-      else closePresetModal();
+    try {
+      const data = await postPreset('save', { scope, name });
+      if (!data) return;
+      selectedPresetByScope[scope] = data.preset?.id || '';
+      await loadPresetsForScope(scope);
+      if (form.isConnected && !modal.classList.contains('hidden')) {
+        if (scope === 'all') renderLeagueProfilesModal();
+        else closePresetModal();
+      }
+      toast(T().pToastSaved(name));
+    } finally {
+      submit.disabled = false;
     }
-    toast(T().pToastSaved(name));
   };
-  modal.classList.remove('hidden');
-  if (input.isConnected) input.focus();
+  const trigger = document.querySelector('[data-preset-toggle="' + CSS.escape(scope) + '"]');
+  if (!modal.open && trigger) trigger.focus({ preventScroll: true });
+  showPresetModalDialog('input[name=presetName]');
 }
 
 async function overwriteSelectedPreset(scope) {
@@ -2084,7 +2170,11 @@ function showPresetModalDialog(focusSelector) {
   }
   dlg.classList.remove('hidden');
   if (typeof dlg.showModal === 'function' && !dlg.open) {
-    try { dlg.showModal(); } catch {}
+    try { dlg.showModal(); } catch {
+      closePresetModal();
+      toast(T().presetError, 'err');
+      return;
+    }
   }
   const target = (focusSelector && dlg.querySelector(focusSelector))
     || dlg.querySelector('#lpNewName, #presetImportJson, button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled)')
@@ -2318,8 +2408,7 @@ function renderLeagueProfilesModal() {
   if ($('btnLpJumpHistory')) {
     $('btnLpJumpHistory').onclick = () => {
       closePresetModal();
-      switchTab('access');
-      if (typeof switchAccessSub === 'function') switchAccessSub('firewall');
+      openAdminRoute('access/history');
       requestAnimationFrame(() => {
         const rev = $('aRevisionsCard');
         if (rev) {
@@ -2523,7 +2612,9 @@ function restoreAdminSubtabs(route, skipLoad = false) {
   }
   if (needs('gamba') && typeof switchGambaSubTab === 'function') {
     const val = pick(explicitFor('gamba'), getSaved('gamba'), s => !!document.querySelector(`[data-gsub="${CSS.escape(s)}"]`), 'chance');
-    switchGambaSubTab(val, { ...optsFor('gamba'), skipLoad: skipLoad || target.tab !== 'gamba' || !!target.v14 || (typeof BS14 !== 'undefined' && !!BS14.currentEntry?.()) });
+    // Faustus refresh must use the new view signal, which is set in switchTab below.
+    switchGambaSubTab(val, { persist: false, skipLoad: skipLoad || val === 'faustus' ||
+      (typeof BS14 !== 'undefined' && !!BS14.currentEntry?.()) });
   }
   if (needs('cosmetics') && typeof switchCosmSubtab === 'function') {
     const val = pick(explicitFor('cosmetics'), getSaved('cosmetics'), s => !!document.querySelector(`#panelCosmetics [data-csub="${CSS.escape(s)}"]`), 'drops');
@@ -2919,7 +3010,9 @@ function syncClientTooltipNotice(activeTab) {
   }
 }
 
+let adminRouteGeneration = 0;
 function switchTab(tab, requestedView, opts = {}) {
+  adminRouteGeneration++;
   closeAllPresetPopovers();
   if (tab === 'campaign' && requestedView === 'paragon') {
     tab = 'idols';
@@ -3064,7 +3157,7 @@ function switchTab(tab, requestedView, opts = {}) {
   }
   if (tab === 'gamba') {
     if (!gambaLoaded) loadView(tab, loadGamba);
-    else if (prevV14) {
+    else if (prevV14 || gambaSubTab === 'faustus') {
       if (gambaSubTab === 'faustus') {
         if (typeof ensureFaustusExchangeLoaded === 'function') ensureFaustusExchangeLoaded();
       } else if (typeof loadGambaCatalog === 'function') {
@@ -3306,7 +3399,8 @@ function initApp() {
       if (!$('bsConfirmDialog')?.open) closePresetModal();
     });
     $('presetModal').addEventListener('close', () => {
-      if (!$('presetModal').classList.contains('hidden')) closePresetModal();
+      // A queued close event from the previous dialog can arrive after a quick reopen.
+    if (!$('presetModal').open && !$('presetModal').classList.contains('hidden')) closePresetModal();
     });
 
     wireGemsEvents();

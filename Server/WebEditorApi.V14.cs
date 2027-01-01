@@ -266,6 +266,7 @@ public sealed partial class WebEditorServer
     internal object BuildPortalV14RulesPayload(StudioHttpContext ctx)
     {
         bool ru = !string.Equals(ctx.Request.QueryString["lang"], "en", StringComparison.OrdinalIgnoreCase);
+        var document = OnlineNotes(ru);
         var (query, requestedPage, pageSize) = ParseV14Pagination(ctx);
         bool allowPlayerPub = IsPlayerPublicationEnabled();
 
@@ -319,6 +320,7 @@ public sealed partial class WebEditorServer
             return new
             {
                 Ok = true,
+                document.SnapshotId, document.Revision, document.BuiltAt, Market = MarketStatus(),
                 Rows = Array.Empty<object>(),
                 Page = 1,
                 Total = 0,
@@ -360,6 +362,7 @@ public sealed partial class WebEditorServer
         return new
         {
             Ok = true,
+            document.SnapshotId, document.Revision, document.BuiltAt, Market = MarketStatus(),
             Rows = rows,
             Page = page,
             Total = total,

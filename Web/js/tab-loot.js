@@ -8,6 +8,22 @@ function renderLootProcessScope() {
     : 'System weights for currency, gems, flasks and equipment · ') + scope;
 }
 let lootConfig = null;
+let lootStamp = '';
+let lootNeedsRead = false;
+
+function updateLootStamp(data) {
+  if (data?.lootStamp) lootStamp = data.lootStamp;
+}
+function postLootPart(path, payload) {
+  return studioSaves.run('btnSaveLoot', 'panelLoot', async () => {
+    const headers = { 'Content-Type': 'application/json' };
+    if (lootLoaded && lootStamp) headers['X-BS-Loot-Stamp'] = lootStamp;
+    const result = await apiRequest(path, { method: 'POST', headers, body: JSON.stringify(payload) });
+    if (result.ok) updateLootStamp(result.data);
+    else if (!result.status || result.status === 409 || result.status >= 500) lootNeedsRead = true;
+    return result;
+  });
+}
 let lootGlobalLimits = {factor: 1000, randomMin: 32, randomMax: 1024, goldMax: 5000000, randomDefault: 256, goldDefault: 50000};
 let lootProfileKeys = [
   'normal', 'magic', 'rare', 'unique',
@@ -885,10 +901,14 @@ function applyLangLoot() {
 }
 
 async function loadLoot() {
+  const acceptLoad = studioSaves.read('btnSaveLoot');
   const res = await apiRequest('/api/loot/config');
+  if (!acceptLoad()) return false;
   if (!res.ok) return;
   const data = res.data;
   lootConfig = data.config || {};
+  updateLootStamp(data);
+  lootNeedsRead = false;
   if (data.globalLimits) lootGlobalLimits = data.globalLimits;
   lootProcessScope = data.processScope;
   renderLootProcessScope();
@@ -2725,10 +2745,7 @@ function renderLootCatalogList() {
 async function saveLootItemWeight(id, factor) {
   if (!Number.isFinite(factor) || factor < 0 || factor > 1000000) return;
   const submitted = lootItemDrafts.get(id);
-  const res = await apiRequest('/api/loot/item/save', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id, factor })
-  });
+  const res = await postLootPart('/api/loot/item/save', { id, factor });
   if (res.ok) {
     if (lootItemDrafts.get(id) === submitted) lootItemDrafts.delete(id);
     studioNav.refresh('loot');
@@ -2767,10 +2784,7 @@ async function saveLootUniqueRow(key, reset = false) {
   if (!reset && !validNumbers(inputs, true, () => true)) return;
   const submitted = lootUniqueDrafts.get(key);
   const weights = reset ? null : readUniqueRowWeights(key);
-  const res = await apiRequest('/api/loot/unique/save', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ key, weights })
-  });
+  const res = await postLootPart('/api/loot/unique/save', { key, weights });
   if (res.ok) {
     if (lootUniqueDrafts.get(key) === submitted) lootUniqueDrafts.delete(key);
     studioNav.refresh('loot');
@@ -2818,7 +2832,11 @@ function commitLootSectionBaseline(sectionKey, payloadSent, serverSaved, applyFn
   }
 }
 
-async function saveLootFullStackSection(opts = null) {
+function saveLootFullStackSection(opts = null) {
+  return studioSaves.run('btnSaveFullStack', 'lootFullStackCard', () => submitLootFullStackSection(opts));
+}
+
+async function submitLootFullStackSection(opts) {
   const fields = $('lootFsGrid').querySelectorAll('input[type="number"]:not([hidden])');
   if (!validNumbers(fields)) return false;
   const payload = collectFullStackConfig();
@@ -2834,7 +2852,11 @@ async function saveLootFullStackSection(opts = null) {
   return true;
 }
 
-async function saveLootAntiClutterSection(opts = null) {
+function saveLootAntiClutterSection(opts = null) {
+  return studioSaves.run('btnSaveAntiClutter', 'lootAntiClutterCard', () => submitLootAntiClutterSection(opts));
+}
+
+async function submitLootAntiClutterSection(opts) {
   const fields = $('lootAntiClutterCard').querySelectorAll('input[type="number"]');
   if (!validNumbers(fields)) return false;
   const payload = collectAntiClutterConfig();
@@ -2853,7 +2875,11 @@ async function saveLootAntiClutterSection(opts = null) {
   return true;
 }
 
-async function saveLootSmartIdSection(opts = null) {
+function saveLootSmartIdSection(opts = null) {
+  return studioSaves.run('btnSaveSmartId', 'lootSiPanel', () => submitLootSmartIdSection(opts));
+}
+
+async function submitLootSmartIdSection(opts) {
   const fields = $('lootSiPanel').querySelectorAll('input[type="number"]');
   if (!validNumbers(fields)) return false;
   const payload = collectSmartIdentifyConfig();
@@ -3065,7 +3091,11 @@ function wireLootEvents() {
     return Number.isFinite(n) && n >= 0 && n <= 1000000 ? n : NaN;
   }
 
-  async function saveLoot() {
+  function saveLoot() {
+    return studioSaves.run('btnSaveLoot', 'panelLoot', () => submitLoot());
+  }
+
+  async function submitLoot() {
     const fields = document.querySelectorAll('#lootSubMonsters input[type="number"]:not(#lDangerMult):not([hidden]), #lootSubCategories input[type="number"]:not([hidden])');
     if (!validNumbers(fields)) return;
 
@@ -3104,42 +3134,64 @@ function wireLootEvents() {
       }]);
     }
 
-    if (bossEditor.dirty && !await bossEditor.saveDrafts()) return;
+    const bossBatch = bossEditor.prepareBatch();
+    if (!bossBatch || !lootLoaded || !lootStamp) return false;
+    const commitId = globalThis.crypto?.randomUUID?.() || (Date.now() + '-' + Math.random());
     const payload = collectLootConfig();
     const res = await apiRequest('/api/loot/save', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-BS-Loot-Batch': '1' },
+      body: JSON.stringify({
+        config: payload, lootStamp, commitId, bosses: bossBatch.bosses,
+        items: pendingItems.map(([id, , factor]) => ({ id, factor })),
+        uniques: pendingUniques.map(([key, , weights]) => ({ key, weights })),
+      }),
+      silentError: true
     });
-    if (!res.ok) return;
-
-    for (const [id, draft, factor] of pendingItems) {
-      const ir = await apiRequest('/api/loot/item/save', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, factor })
-      });
-      if (!ir.ok) return;
-      if (lootItemDrafts.get(id) === draft) lootItemDrafts.delete(id);
+    let data = res.data;
+    if (!res.ok) {
+      // A dropped response may hide an already committed write. Only this
+      // operation's receipt is allowed to clear the submitted drafts.
+      if (!res.status || res.status >= 500 || res.status === 200) {
+        lootNeedsRead = true;
+        const check = await apiRequest('/api/loot/config', { cache: 'no-store', sectionProbe: true, silentError: true });
+        if (check.ok && check.data.commitId === commitId) data = check.data;
+      }
+      if (data?.commitId !== commitId) {
+        if (res.status === 409) lootNeedsRead = true;
+        const conflict = lang === 'ru' ? 'Лут изменился. Черновик сохранён. Отмена перечитает настройки сервера.'
+          : 'Loot changed. Draft kept. Discard to reload the server settings.';
+        toast(res.status === 409 ? conflict : (res.message || apiErrorMessage(res.status || 0)), 'err');
+        return false;
+      }
     }
-
-    for (const [key, draft, weights] of pendingUniques) {
-      const ur = await apiRequest('/api/loot/unique/save', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ key, weights })
-      });
-      if (!ur.ok) return;
-      if (lootUniqueDrafts.get(key) === draft) lootUniqueDrafts.delete(key);
+    if (!data?.config || data.commitId !== commitId) {
+      lootNeedsRead = true;
+      toast(apiErrorMessage(0), 'err');
+      return false;
     }
-
-    const data = res.data;
-    lootConfig = data.config || payload;
+    updateLootStamp(data);
+    lootNeedsRead = false;
+    for (const [id, draft] of pendingItems) if (lootItemDrafts.get(id) === draft) lootItemDrafts.delete(id);
+    for (const [key, draft] of pendingUniques) if (lootUniqueDrafts.get(key) === draft) lootUniqueDrafts.delete(key);
+    const bossRefresh = bossBatch.commit();
+    lootConfig = data.config;
     fillLootBalanceInputs(lootConfig);
     studioNav.baseline('loot');
-    await Promise.all([fetchLootCatalog(), fetchTierPreview()]);
+    await Promise.all([fetchLootCatalog(), fetchTierPreview(), bossRefresh]);
     toast(T().lToastSaved);
+    return true;
   }
 
   async function discardLoot() {
-    if (!lootConfig) return;
+    if (!lootConfig || studioSaves.busy('btnSaveLoot')) return;
+    if (lootNeedsRead) {
+      const current = await apiRequest('/api/loot/config', { cache: 'no-store' });
+      if (!current.ok) return;
+      lootConfig = current.data.config;
+      updateLootStamp(current.data);
+      lootNeedsRead = false;
+      if (lootActiveSub === 'bosses') await bossEditor.load();
+    }
     bossEditor.discard();
     lootItemDrafts.clear();
     lootUniqueDrafts.clear();
@@ -3152,12 +3204,13 @@ function wireLootEvents() {
 
   $('btnResetLoot').onclick = async () => {
     if (!(await bsConfirm(lang === 'ru' ? 'Сбросить все настройки лута в ваниль?' : 'Reset all loot settings to vanilla?'))) return;
-    const res = await apiRequest('/api/loot/reset', { method: 'POST' });
+    const res = await postLootPart('/api/loot/reset');
     if (res.ok) {
       const data = res.data;
       bossEditor.discard();
       lootItemDrafts.clear();
       lootUniqueDrafts.clear();
+      lootNeedsRead = false;
       lootConfig = data.config || {};
       fillLootInputs(lootConfig);
       studioNav.baseline('loot');

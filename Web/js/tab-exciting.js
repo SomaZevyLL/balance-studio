@@ -338,7 +338,9 @@ function syncExcitingDisabledStates() {
 }
 
 async function loadExciting() {
+  const acceptLoad = studioSaves.read('btnSaveExc');
   const res = await apiRequest('/api/exciting/config');
+  if (!acceptLoad()) return false;
   if (!res.ok) return;
   const data = res.data;
   excitingConfig = data.config || {};
@@ -883,6 +885,41 @@ function collectExcitingConfig() {
   };
 }
 
+function focusExcitingChange(target) {
+  const [group, key, field] = String(target || '').split('.');
+  const suffix = {
+    RerollCount: 'Rerolls', CutBottomTiersPct: 'CutPct', MinItemLevel: 'MinIlvl',
+    ApplyEquipment: 'Equip', ApplyJewels: 'Jewels', ApplyFlasks: 'Flasks', ApplyMagic: 'Magic', ApplyRare: 'Rare',
+    ApplyToDrops: 'Drops', ApplyToCrafting: 'Crafting', ApplyToGamble: 'Gamble', ApplyToGroundDrops: 'Drops',
+    ApplyToCurrencyCrafting: 'Currency', ApplyToCraftingBench: 'Bench', PerfectExplicitMods: 'Explicit',
+    PerfectImplicitMods: 'Implicit', PerfectUniqueRolls: 'Unique', MaxBaseDefencePercentile: 'Defence',
+    ChanceOne: 'C1', ChanceTwo: 'C2', ChanceThree: 'C3', RarityWeights: 'RarWeights',
+    ChanceOneIn: 'Chance', AllowMagic: 'Magic', AllowRare: 'Rare', AllowUnique: 'Unique', InfluencedMods: 'Influenced',
+    MinPct: 'Min', MaxPct: 'Max', MarkSynthesised: 'MarkSynth', AnnounceChat: 'AnnounceChat',
+    RareAffixBonusPct: 'AffixPct', ScaleWellRolledWithDifficulty: 'WrScale', ChestMultiplier: 'Chest',
+    StrongboxMultiplier: 'Strongbox', LeagueDropMultiplier: 'League',
+  };
+  const [cardId, prefix] = ({
+    WellRolled: ['excCardWr', 'eWr'], AffixTierWindow: ['excCardTierWindow', 'eTw'],
+    PerfectRolls: ['excCardPerfect', 'ePr'], Implicits: ['excCardImp', 'eImp'],
+    Empowered: ['excCardEmp', 'eEmp'], ExtraFractured: ['excCardExp', 'eExp'],
+    Presentation: ['excCardPres', 'e'], Scaling: ['excSubScaling', 'eSc'],
+    SpecialMods: ['excSpecialGrid', 'eSpec_']
+  })[group] || ['excCardWr', 'eWr'];
+  let card = $(cardId);
+  let control = key ? $(prefix + (suffix[key] || key)) : null;
+  if (group === 'SpecialMods' && key) {
+    card = card?.querySelector('[data-spec-card="' + CSS.escape(key.toLowerCase()) + '"]') || card;
+    control = [...(card?.querySelectorAll('[data-sf]') || [])].find(e => e.dataset.sf.toLowerCase() === field?.toLowerCase());
+  }
+  if (group === 'Scaling' && key === 'MonsterMultipliers') control = $('eScM_' + field);
+  if (control?.getClientRects().length) {
+    control.focus({ preventScroll: true });
+    card = control.closest('.card') || control;
+  }
+  highlightTargetElement(card);
+}
+
 function switchExcSub(sub, resetScroll = false, opts = {}) {
   const valid = document.querySelector(`[data-esub="${CSS.escape(String(sub || ''))}"]`) ? sub : 'wellrolled';
   if (opts.persist !== false && typeof bsStorage !== 'undefined') bsStorage.setSubtab('bs_admin_subtabs', 'exciting', valid);
@@ -1023,7 +1060,11 @@ function wireExcitingEvents() {
   });
 }
 
-async function saveExciting() {
+function saveExciting() {
+  return studioSaves.run('btnSaveExc', 'panelExciting', () => submitExciting());
+}
+
+async function submitExciting() {
   if (!validNumbers($('panelExciting').querySelectorAll('input[type="number"]'))) return;
   const payload = collectExcitingConfig();
   const res = await apiRequest('/api/exciting/save', {

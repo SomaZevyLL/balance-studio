@@ -5,6 +5,7 @@ let deathRecapState = null;       // { config, stats, recapVersion }
 let deathRecapEntries = [];       // DeathRecapEntry[]
 let deathRecapLeagues = [];       // string[]
 let deathRecapTotalCount = 0;
+let deathRecapPage = { path: [''], next: null, matches: 0 };
 let deathRecapDirty = false;
 let deathRecapLastVersion = 0;
 let deathRecapFilterLeague = '';
@@ -15,6 +16,7 @@ let deathRecapSearchTimer = null;
 let deathRecapVisBound = false;
 const drConfigRequest = latestRequest();
 const drEntriesRequest = latestRequest();
+let drEntriesPending = false;
 
 const DEATH_RECAP_I18N = {
   ru: {
@@ -31,10 +33,10 @@ const DEATH_RECAP_I18N = {
     showOnPortal: 'Показывать вкладку «Разбор смертей» на гостевом портале 7076',
     maskAccounts: 'Скрывать имена аккаунтов на портале 7076',
     maskChars: 'Маскировать имена персонажей на портале 7076 (приватный режим)',
-    windowSec: 'Окно таймлайна до смерти, сек (3–30)',
+    windowSec: 'Окно суммы урона, 3–30 с · в ленте до 64 событий',
     maxHistory: 'Лимит записей в журнале (50–500)',
     kpiStored: 'В журнале',
-    kpiHardcore: 'Hardcore',
+    kpiHardcore: 'Hardcore на странице',
     kpiPortal: 'Портал 7076',
     kpiWindow: 'Окно',
     on: 'Вкл.',
@@ -108,10 +110,10 @@ const DEATH_RECAP_I18N = {
     showOnPortal: 'Show Death Recap tab on guest portal 7076',
     maskAccounts: 'Mask account names on guest portal 7076',
     maskChars: 'Mask character names on guest portal 7076 (private mode)',
-    windowSec: 'Timeline window before death, sec (3-30)',
+    windowSec: 'Damage window, 3–30 s · up to 64 events in the timeline',
     maxHistory: 'Max stored death entries (50-500)',
     kpiStored: 'Stored Deaths',
-    kpiHardcore: 'Hardcore',
+    kpiHardcore: 'Hardcore on page',
     kpiPortal: 'Portal 7076',
     kpiWindow: 'Window',
     on: 'On',
@@ -253,17 +255,28 @@ async function loadDeathRecapAdmin() {
   }
 }
 
-async function loadDeathRecapEntries(incremental) {
-  const params = new URLSearchParams();
+async function loadDeathRecapEntries(incremental, path = incremental ? deathRecapPage.path : ['']) {
+  const params = new URLSearchParams({ limit: '12' });
+  if (path.at(-1)) params.set('cursor', path.at(-1));
   if (incremental && deathRecapLastVersion > 0)
     params.set('sinceVersion', String(deathRecapLastVersion));
   if (deathRecapFilterLeague) params.set('league', deathRecapFilterLeague);
   if (deathRecapFilterQuery.trim()) params.set('q', deathRecapFilterQuery.trim());
 
   const qs = params.toString();
-  const r = await apiRequest('/api/death-recap/entries' + (qs ? '?' + qs : ''), { cache: 'no-store' }, drEntriesRequest.begin());
-  if (!r || !r.ok || !r.data) {
-    if (!incremental && r && !r.aborted && r.status !== 0 && isDeathRecapAdminActive()) bsToast(drT().loadError, 'error');
+  // A timer or visibility change must never supersede a manual transition to an older page.
+  if (incremental && drEntriesPending) return;
+  const current = drEntriesRequest.begin();
+  drEntriesPending = true;
+  let r;
+  try {
+    r = await apiRequest('/api/death-recap/entries' + (qs ? '?' + qs : ''), { cache: 'no-store', silentError: true }, current);
+  } finally {
+    if (current()) drEntriesPending = false;
+  }
+  if (!current()) return;
+  if (!r?.ok || !r.data) {
+    if (!incremental && r?.status != null && isDeathRecapAdminActive()) bsToast(drT().loadError, 'error');
     return;
   }
 
@@ -272,7 +285,8 @@ async function loadDeathRecapEntries(incremental) {
     deathRecapTotalCount = r.data.totalCount;
 
   if (r.data.changed === false) return;
-
+  if (r.data.cursorExpired && path.length > 1) return loadDeathRecapEntries(false);
+  deathRecapPage = { path, next: r.data.nextCursor, matches: r.data.matchCount };
   deathRecapEntries = Array.isArray(r.data.entries) ? r.data.entries : [];
   if (Array.isArray(r.data.leagues))
     deathRecapLeagues = r.data.leagues;
@@ -314,7 +328,7 @@ function updateDeathRecapListDom() {
   if (host) {
     const message = !cfg.enabled && !deathRecapTotalCount ? t.emptyOff
       : deathRecapFilterLeague || deathRecapFilterQuery.trim() ? t.emptyFiltered : t.emptyNone;
-    host.replaceChildren(deathRecapEntries.length
+    host.replaceChildren(deathRecapView.pager(lang, deathRecapPage, loadDeathRecapEntries), deathRecapEntries.length
       ? deathRecapView.list(deathRecapEntries, deathRecapExpandedIds, lang, t, formatDeathRecapTime)
       : deathRecapView.node('div', 'dr-empty', message));
   }
@@ -374,8 +388,8 @@ function renderDeathRecapAdmin() {
       toggle(t.maskAccounts, cfg.maskAccountNames, { id: 'drMaskAccounts' }),
       toggle(t.maskChars, cfg.maskCharacterNames, { id: 'drMaskChars' })),
     div('df-params-row',
-      field(t.windowSec, node('input', 'input-sm', null, { id: 'drWindowSec', type: 'number', min: 3, max: 30, step: 0.5, value: cfg.windowSeconds })),
-      field(t.maxHistory, node('input', 'input-sm', null, { id: 'drMaxHistory', type: 'number', min: 50, max: 500, step: 10, value: cfg.maxHistoryEntries })),
+      field(t.windowSec, node('input', 'input-sm', null, { id: 'drWindowSec', type: 'number', min: 3, max: 30, step: 0.1, value: cfg.windowSeconds })),
+      field(t.maxHistory, node('input', 'input-sm', null, { id: 'drMaxHistory', type: 'number', min: 50, max: 500, step: 1, value: cfg.maxHistoryEntries })),
       field(t.portalDetail, level)), chat);
   settings.id = 'deathRecapPanel';
   const log = div('card dr-log-card',
@@ -644,8 +658,11 @@ async function clearDeathRecapLog() {
     bsToast(t.toastErr(t.requestError), 'error');
     return;
   }
+  drEntriesRequest.cancel();
+  drEntriesPending = false;
   deathRecapEntries = [];
   deathRecapTotalCount = 0;
+  deathRecapPage = { path: [''], next: null, matches: 0 };
   deathRecapExpandedIds.clear();
   deathRecapLastVersion = Number(r.data.version || 0);
   bsToast(t.toastCleared, 'ok');

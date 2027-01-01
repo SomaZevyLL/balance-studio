@@ -4,7 +4,7 @@ const V14_FORMULAS_I18N = {
   ru: {
     btn: 'Каталог формул',
     title: 'Каталог формул',
-    desc: 'Реестр формул сервера: 136 параметров редактируются в своих разделах, 33 доступны как расчётные калькуляторы, остальные 418 — в диагностике ядра.',
+    desc: 'Откройте параметр в его разделе, проверьте расчёт в калькуляторе или посмотрите диагностику ядра.',
     main: 'Категория',
     second: 'Режим',
     more: 'Источники и обозначения',
@@ -106,7 +106,7 @@ const V14_FORMULAS_I18N = {
   en: {
     btn: 'Formula catalog',
     title: 'Formula catalog',
-    desc: 'Server formula registry: 136 parameters are editable in their tabs, 33 work as live calculators/references, and 418 live in core diagnostics.',
+    desc: 'Open a setting in its tab, check a calculation or view core diagnostics.',
     main: 'Category',
     second: 'Mode',
     more: 'Sources and legend',

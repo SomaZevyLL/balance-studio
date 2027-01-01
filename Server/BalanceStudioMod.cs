@@ -458,6 +458,8 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _mirageRestored = new MirageRestoredEngine(state, mod.Log);
         mod.Lifetime.Own(_mirageRestored);
         _mirageRestored.Register(id);
+        _deathRecap.Mirage = _mirageRestored;
+        _deathRecap.Difficulty = _monsterDifficultyEngine;
         // Last Balance Studio DropRoll observer, after campaign, moderation and encounter additions.
         _lootHooks.RegisterLimits(id);
 

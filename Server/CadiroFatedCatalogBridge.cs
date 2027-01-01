@@ -253,6 +253,12 @@ public sealed class CadiroFatedCatalogBridge
         return Math.Clamp(p, FatedItemRule.MinGoldPrice, FatedItemRule.MaxGoldPrice);
     }
 
+    // Initial category draw. Later draws reject keys already sold in this stock.
+    internal CadiroFatedConfig.OfferWeights OfferPool(CadiroFatedConfig cfg) =>
+        !cfg.CadiroEnabled || cfg.MapSpawnChancePct <= 0 ? default :
+        CadiroFatedConfig.Weights(cfg, cfg.FatedUniquesEnabled && HasAnyActiveFated(cfg),
+            HasAnyActiveRegularTier(cfg), _currencies.Count > 0);
+
     public bool HasAnyActiveFated(CadiroFatedConfig cfg)
     {
         for (int i = 0; i < _fated.Count; i++)

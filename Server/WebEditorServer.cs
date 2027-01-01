@@ -687,7 +687,7 @@ public sealed partial class WebEditorServer : IDisposable
             {
                 if (await TryServeStaticAsync(ctx, "/portal.html").ConfigureAwait(false)) return;
             }
-            else if (path is "/js/labyrinth.js" or "/labyrinth.css" or "/filter.css" or "/js/filter.js" or "/patchnotes.css" or "/styles.css" or "/themes.css" or "/js/character-stats.js" or "/js/patchnotes.js" or "/trees.css" or "/js/trees-canvas.js" or "/js/portal.js" or "/js/tab-core.js" or "/js/cosmetics-ru.js" or "/js/ui-polish.js" or "/js/theme-manager.js" or "/js/drop-feed-view.js" or "/js/drop-feed-portal.js" or "/js/death-recap-view.js" or "/js/death-recap-portal.js")
+            else if (path is "/js/labyrinth.js" or "/labyrinth.css" or "/filter.css" or "/js/filter.js" or "/patchnotes.css" or "/styles.css" or "/themes.css" or "/js/character-stats.js" or "/js/patchnotes.js" or "/trees.css" or "/js/trees-canvas.js" or "/js/portal.js" or "/js/market-status.js" or "/js/tab-core.js" or "/js/cosmetics-ru.js" or "/js/ui-polish.js" or "/js/theme-manager.js" or "/js/drop-feed-view.js" or "/js/drop-feed-portal.js" or "/js/death-recap-view.js" or "/js/death-recap-portal.js")
             {
                 if (await TryServeStaticAsync(ctx, path).ConfigureAwait(false)) return;
             }
@@ -781,7 +781,7 @@ public sealed partial class WebEditorServer : IDisposable
             }
             else if (path == "/api/portal/deaths")
             {
-                await WriteJsonAsync(ctx, 200, BuildPortalDeathsPayload(ctx)).ConfigureAwait(false);
+                await WriteDeathsAsync(ctx, true).ConfigureAwait(false);
                 return;
             }
             else if (path == "/api/faustus/catalog")
@@ -982,6 +982,14 @@ public sealed partial class WebEditorServer : IDisposable
         if (await TryHandleCadiroFatedApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (await TryHandleMirageRestoredApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (await TryHandleIdolsApiAsync(ctx, method, path).ConfigureAwait(false)) return;
+        // These writers share the batch baseline and are serialized by _mutationGate.
+        if (method == "POST" && path is ("/api/loot/item/save" or "/api/loot/unique/save" or "/api/loot/unique/apply-global"
+            or "/api/loot/bosses/save" or "/api/loot/bosses/reset" or "/api/loot/reset")
+            && ctx.Request.Headers["X-BS-Loot-Stamp"] is { Length: > 0 } stamp && stamp != LootStamp(_state.Current.Loot))
+        {
+            await WriteJsonAsync(ctx, 409, new { Ok = false, Code = "loot_conflict" });
+            return;
+        }
         if (path.StartsWith("/api/loot/bosses/", StringComparison.Ordinal)) { await BossLootApi(ctx, method, path); return; }
         if (await TryHandleLootApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (path == "/api/filter/export-local") { await FilterApi(ctx, allowLocalExport: true); return; }
@@ -1206,7 +1214,20 @@ public sealed partial class WebEditorServer : IDisposable
     static Task WriteResponseAsync(StudioHttpContext ctx, int status, string contentType, string body) =>
         WriteResponseAsync(ctx, status, contentType, Encoding.UTF8.GetBytes(body));
 
-    internal static async Task WriteResponseAsync(StudioHttpContext ctx, int status, string contentType, byte[] bytes)
+    internal sealed class CachedJson(byte[] body)
+    {
+        internal byte[] Body => body;
+        readonly Lazy<byte[]> _gzip = new(() =>
+        {
+            using var stream = new MemoryStream();
+            using (var zip = new GZipStream(stream, CompressionLevel.Fastest, true)) zip.Write(body);
+            return stream.ToArray();
+        });
+        internal byte[] Gzip => _gzip.Value;
+        internal Task Send(StudioHttpContext ctx) => WriteResponseAsync(ctx, 200, "application/json; charset=utf-8", Body, this);
+    }
+
+    internal static async Task WriteResponseAsync(StudioHttpContext ctx, int status, string contentType, byte[] bytes, CachedJson? cached = null)
     {
         BeforeSendResponse.Value?.Invoke(status);
         var response = ctx.Response;
@@ -1222,6 +1243,15 @@ public sealed partial class WebEditorServer : IDisposable
                     v.Split(';')[0].Trim().Equals("gzip", StringComparison.OrdinalIgnoreCase)), out var gzip)
                 && (gzip.Quality ?? 1) > 0)
             {
+                if (cached is not null)
+                {
+                    var compressed = cached.Gzip;
+                    response.Headers["Content-Encoding"] = "gzip";
+                    response.ContentLength64 = compressed.Length;
+                    await response.OutputStream.WriteAsync(compressed).ConfigureAwait(false);
+                    response.Close();
+                    return;
+                }
                 using var buffer = new MemoryStream();
                 using (var compressor = new GZipStream(buffer, CompressionLevel.Fastest, true))
                     compressor.Write(bytes);

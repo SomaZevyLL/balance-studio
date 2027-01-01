@@ -108,6 +108,7 @@
       showOnPortal: true,
       leagues: [],
       entries: [],
+      page: { path: [''], next: null, matches: 0 },
       expanded: new Set(),
       autoExpandedFirst: false,
       loaded: false,
@@ -120,22 +121,23 @@
     const btnRef = node('button', 'btn sm', d.refresh, { type: 'button' });
     const countEl = span('badge', '');
     const liveEl = span('badge ok df-live-badge', d.liveBadge);
+    const errorEl = node('output', 'studio-notice warning', d.loadErr, { hidden: true });
     const bodyEl = div('', node('div', 'portal-empty', d.loading));
     for (const [key, el] of Object.entries({ league: lgSel, char: charInp, search: srchInp,
       refresh: btnRef, count: countEl, live: liveEl, body: bodyEl })) el.setAttribute('data-drp-' + key, '');
     const header = div('df-head', div('', node('h2', 'df-portal-title', d.title), node('div', 'df-sub', d.sub)),
-      div('df-head-actions', liveEl, countEl, btnRef));
+      div('df-head-actions', errorEl, liveEl, countEl, btnRef));
     host.replaceChildren(div('bs-page portal-deathrecap', div('card dr-portal-card', header,
       div('df-toolbar', lgSel, charInp, srchInp), bodyEl)));
 
     let pollTimer = null;
     let searchTimer = null;
-    let inFlight = false;
+    let requestNumber = 0, busy = false;
 
     function renderBody() {
       const visibleOnPortal = state.enabled && state.showOnPortal;
       liveEl.classList.toggle('hidden', !visibleOnPortal);
-      countEl.textContent = visibleOnPortal ? d.totalLbl(state.entries.length) : '';
+      countEl.textContent = visibleOnPortal ? d.totalLbl(state.entries.length + ' / ' + state.page.matches) : '';
       countEl.classList.toggle('hidden', !visibleOnPortal || !state.loaded);
 
       deathRecapView.leagues(lgSel, state.leagues, d.allLeagues, state.league);
@@ -150,14 +152,17 @@
         state.autoExpandedFirst = true;
         state.expanded.add(state.entries[0].id);
       }
-      bodyEl.replaceChildren(deathRecapView.list(state.entries, state.expanded, lang, d, formatRelativeTime, true));
+      bodyEl.replaceChildren(deathRecapView.pager(lang, state.page, fetchDeaths),
+        deathRecapView.list(state.entries, state.expanded, lang, d, formatRelativeTime, true));
     }
 
-    async function fetchDeaths(incremental) {
-      if (signal.aborted || inFlight) return;
-      inFlight = true;
+    async function fetchDeaths(incremental, path = incremental ? state.page.path : ['']) {
+      if (signal.aborted || (incremental && busy)) return;
+      const sequence = ++requestNumber;
+      busy = true;
       try {
-        const params = new URLSearchParams();
+        const params = new URLSearchParams({ limit: '12' });
+        if (path.at(-1)) params.set('cursor', path.at(-1));
         if (incremental && state.lastVersion > 0)
           params.set('sinceVersion', String(state.lastVersion));
         if (state.league) params.set('league', state.league);
@@ -165,26 +170,33 @@
         if (state.query.trim()) params.set('q', state.query.trim());
         const qs = params.toString();
         const res = await request('/api/portal/deaths' + (qs ? '?' + qs : ''));
-        if (signal.aborted) return;
+        if (signal.aborted || sequence !== requestNumber) return;
         if (!res || !res.ok || !res.data || res.data.ok !== true) {
-          if (!state.loaded) {
+          if (state.loaded) {
+            errorEl.hidden = false;
+            liveEl.hidden = true;
+          } else {
             state.error = true;
             state.loaded = true;
             renderBody();
           }
           return;
         }
+        errorEl.hidden = true;
+        liveEl.hidden = false;
         state.error = false;
         state.loaded = true;
         state.enabled = res.data.enabled !== false;
         state.showOnPortal = res.data.showOnPortal !== false;
         state.lastVersion = Number(res.data.version || state.lastVersion || 1);
         if (res.data.changed === false) return;
+        if (res.data.cursorExpired && path.length > 1) return fetchDeaths(false);
+        state.page = { path, next: res.data.nextCursor, matches: res.data.matchCount || 0 };
         state.entries = Array.isArray(res.data.entries) ? res.data.entries : [];
         if (Array.isArray(res.data.leagues)) state.leagues = res.data.leagues;
         renderBody();
       } finally {
-        inFlight = false;
+        if (sequence === requestNumber) busy = false;
       }
     }
 

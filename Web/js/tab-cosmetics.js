@@ -803,6 +803,41 @@ function parseTierNum(raw) {
   return null;
 }
 
+function focusCosmeticChange(section, target) {
+  if (section === 'collection') return highlightTargetElement($('cModelCard'));
+  if (section !== 'pets') return highlightTargetElement($('cosmSubDrops').querySelector('.is-modified, .card'));
+  const [group, key, child] = String(target || '').split('.');
+  const fields = {
+    Enabled: 'cPetsEnabled', PickupDelaySeconds: 'cPickupDelay', ProgressionMode: 'cProgMode', PickupMode: 'cPickupMode',
+    ParallelDualPets: 'cParallelDual', ThematicBonusEnabled: 'cThematicOn', ThematicRangeBonusPct: 'cThemRangePct',
+    ThematicSpeedBonusPct: 'cThemSpeedPct', IgnoreScrollsByDefault: 'cIgnoreScrolls', AllowPlayerInstantToggle: 'cAllowPlayerInstant',
+    AutoDepositEnabled: 'cAutoDepEnabled', AutoDepositFallback: 'cAutoDepFallback', AutoDepositAllowInSsf: 'cAutoDepAllowSsf',
+    AutoDepositNormalTabFallback: 'cAutoDepNormalTab', AutoDepositRequirePlayerOptIn: 'cAutoDepRequireOptIn',
+    NoPetAura: 'cNoPetInstant', ItemRules: 'cPetRules'
+  };
+  let field = $(fields[group] || 'cPetsEnabled');
+  const camel = value => value ? value[0].toLowerCase() + value.slice(1) : '';
+  if (/^T[0-6]$/.test(group)) {
+    const inputs = [...document.querySelectorAll('#cTiersBody [data-tier="' + group[1] + '"]')];
+    field = inputs.find(e => {
+      const d = e.dataset;
+      if (key === 'AutoDeposit') return child === 'Enabled' ? d.adEn != null : d.adCat === camel(child);
+      if (key === 'MinPrice') return d.petMinPrice != null;
+      return d.tfield === camel(key) || d.tcat === camel(key);
+    }) || inputs[0];
+  } else if (group === 'NoPet' || group === 'FreeMode') {
+    const free = group === 'FreeMode';
+    const suffix = { Range: 'Range', SpeedMultiplier: 'Speed', AllowInstant: 'Instant' }[key];
+    if (suffix) field = $((free ? 'cFree' : 'cNoPet') + suffix);
+    else if (key === 'AutoDeposit') field = child === 'Enabled' ? $('cFreeAutoDepOn')
+      : document.querySelector('[data-freeadcat="' + CSS.escape(camel(child)) + '"]');
+    else field = document.querySelector('[data-' + (free ? 'freecat' : 'nopetcat') + '="' + CSS.escape(camel(key)) + '"]');
+  }
+  if (!field?.getClientRects().length) field = $('cProgMode');
+  field.focus({ preventScroll: true });
+  highlightTargetElement(field.closest('tr, .field, label') || field);
+}
+
 function switchCosmSubtab(sub, opts = {}) {
   const valid = document.querySelector(`#panelCosmetics [data-csub="${CSS.escape(String(sub || ''))}"]`) ? sub : 'drops';
   cosmCurrentSub = valid;
@@ -2641,4 +2676,5 @@ window.loadCosmetics = loadCosmetics;
 window.applyLangCosmetics = applyLangCosmetics;
 window.wireCosmeticsEvents = wireCosmeticsEvents;
 window.switchCosmSubtab = switchCosmSubtab;
+window.focusCosmeticChange = focusCosmeticChange;
 })();

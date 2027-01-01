@@ -76,7 +76,7 @@ internal static class StudioChecks
             File.ReadAllText(PlayerTelemetryService.TelemetryFilePath) == "{", "Preserve corrupt files");
     }
 
-    static System.Net.HttpListener StartStatsListener(out string url)
+    static System.Net.HttpListener StartStatsListener(out string url, bool pair = false)
     {
         for (int attempt = 0; ; attempt++)
         {
@@ -86,11 +86,13 @@ internal static class StudioChecks
                 probe.Start();
                 port = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
             }
+            if (pair && port == 65535) continue;
             url = $"http://localhost:{port}/";
             var listener = new System.Net.HttpListener();
             try
             {
                 listener.Prefixes.Add(url);
+                if (pair) listener.Prefixes.Add($"http://localhost:{port + 1}/");
                 listener.Start();
                 return listener;
             }
@@ -2790,13 +2792,22 @@ internal static class StudioChecks
                 || Directory.Exists(sandboxMods) && new DirectoryInfo(sandboxMods).LinkTarget != null)
                 throw new InvalidOperationException("Unsafe test data directory");
             Console.WriteLine($"[sandbox] Test config directory {sandboxMods}");
-            if (args is [_, "--forest"])
+            if (args is [_, "--forest" or "--qol-browser"])
             {
                 Environment.SetEnvironmentVariable("Game_SQL_DIR", Path.Combine(args[0], "sql"));
                 GameServer.Core.ClientTables.LoadAll();
                 Program.Stats = new();
                 GameTables.Isolated(() => GameData.Open("data/world.db"));
                 WorldLoader.Load();
+                // The production Mirage endpoint touches Game. Its static fields must first run
+                // after WorldLoader, in the same fresh runtime used for the native checks.
+                if (args[1] == "--qol-browser")
+                {
+                    QolChecks(args[0], new UniqueCatalogBridge(StatDescriptionFormatter.Load())).GetAwaiter().GetResult();
+                    GameData.Close();
+                    Console.WriteLine($"[OK] {_count} isolated QoL and browser checks passed.");
+                    return 0;
+                }
                 System.Reflection.Assembly.LoadFrom(Path.Combine(args[0], "Modules/Core/Content/Wildwood/bin/wildwood.dll"));
                 var devices = MapDevice.Load("data", row => (uint)(row + 1));
                 int ordinary = 0, excluded = 0;
@@ -6169,7 +6180,6 @@ internal static class StudioChecks
         Check(personalText.Contains("currency:1 (manual)\nHide") && personalText.Contains(" Temp"),"Personal settings");
         Check(LootFilterCatalog.Prepare(Rows(),new(){Balance=false}).All(r=>!r.Changed),"Ignore balance");
         using var listener = StartStatsListener(out string url);
-        int port = new Uri(url).Port;
         using var http=new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler{UseProxy=false}){Timeout=TimeSpan.FromSeconds(8)};
         foreach(var op in new[]{"save","reset","install","export-local","generate","simulate","patch"})
         {
@@ -6200,7 +6210,7 @@ internal static class StudioChecks
             && WebEditorServer.IsSafeExportFileName("My Filter - 3.29.filter"),
             "IsSafeExportFileName accepts safe .filter names");
         if(Environment.GetEnvironmentVariable("BS_FILTER_BROWSER")=="1")
-            await BrowserCheck(web,port,Rows(),Sample);
+            await BrowserCheck(web,Rows(),Sample);
     }
 
     static void FilterWave1Checks(HashSet<string> validBases, LootCatalogBridge loot, GemCatalogBridge gems, CosmeticsDropsEngine mtx, BalanceStudioState state)
@@ -6495,13 +6505,13 @@ internal static class StudioChecks
         Console.WriteLine($"[OK] {_count - before} FilterWave1 checks passed.");
     }
 
-    static async Task BrowserCheck(string web,int port,List<FilterRow> initial,Func<FilterRequest,Task<List<FilterDrop>>> sample)
+    static async Task BrowserCheck(string web,List<FilterRow> initial,Func<FilterRequest,Task<List<FilterDrop>>> sample)
     {
-        using var server=new System.Net.HttpListener();
-        foreach(int p in new[]{port+1,port+2})server.Prefixes.Add($"http://localhost:{p}/");
-        server.Start();
+        // Bind both fresh listeners together. The HTTP client above may already be using a neighbouring port.
+        using var server = StartStatsListener(out string root, pair: true);
+        int port = new Uri(root).Port;
         using var process=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("node"){
-            ArgumentList={Path.Combine(web,"../Tools/verify-filter-browser.js"),(port+1).ToString()},UseShellExecute=false
+            ArgumentList={Path.Combine(web,"../Tools/verify-filter-browser.js"),port.ToString()},UseShellExecute=false
         })!;
         var current = initial;
         var exit=process.WaitForExitAsync();
@@ -6510,7 +6520,7 @@ internal static class StudioChecks
             var pending=server.GetContextAsync();
             if(await Task.WhenAny(pending,exit)==exit)break;
             var ctx=await pending;
-            bool guest=ctx.Request.Url!.Port==port+2;
+            bool guest=ctx.Request.Url!.Port==port+1;
             string path=ctx.Request.Url.AbsolutePath;
             if (path == "/fixture/weights")
             {
@@ -7257,7 +7267,23 @@ internal static class StudioChecks
         await CheckWeakUniquesPreset(root, unique);
         await CheckTcpFallbackAsync(root, unique);
         ChestSubcategoriesChecks(root, unique);
-        await QolChecks(root, unique);
+        if (Environment.GetEnvironmentVariable("BS_P6_BROWSER") == "1")
+        {
+            // Preserve fixture order. The following gem preset checks need the neutral state left by QoL.
+            using var browser = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("dotnet")
+            {
+                ArgumentList = { typeof(StudioChecks).Assembly.Location, root, "--qol-browser" },
+                UseShellExecute = false, CreateNoWindow = true,
+                RedirectStandardOutput = true, RedirectStandardError = true
+            })!;
+            var output = browser.StandardOutput.ReadToEndAsync();
+            var errors = browser.StandardError.ReadToEndAsync();
+            await browser.WaitForExitAsync();
+            Console.Write(await output);
+            Console.Write(await errors);
+            Check(browser.ExitCode == 0, "QoL checks on a freshly initialized Game runtime");
+        }
+        else await QolChecks(root, unique);
         await CheckWeakGemsPreset(root, unique);
         CheckLootFilterBaseTypes(root, unique);
         await CheckVaalGemCorruption();
@@ -10265,11 +10291,14 @@ internal static class StudioChecks
         await service.OnPlayerDied(p, 0);
         await service.OnPlayerDeath(new PlayerDiedContext(p, 0, 1, false, 0));
         var e = service.QueryAdmin().Entries[0];
-        Check(e.KillingBlow is { SourceKind: "untracked", Damage: 3537 } && e.TotalDamageTaken == 923
-            && e.Breakdown.Total == 923 && e.Timeline[^1] is { Kind: "untracked", Taken: null, Incoming: null },
+        // The first four ticks (3+4+4+4) are outside an eight-second window.
+        long expected = standalone ? 923 : 908;
+        Check(e.WindowSeconds == (standalone ? 9 : 8) && e.Timeline[0].Damage == (standalone ? 57 : 42)
+            && e.KillingBlow is { SourceKind: "untracked", Damage: 3537 } && e.TotalDamageTaken == expected
+            && e.Breakdown.Total == expected && e.Timeline[^1] is { Kind: "untracked", Taken: null, Incoming: null },
             "Cage missing hit is not the 18 damage DoT");
         Check(e.Timeline.Count == 18 && e.Timeline[0].DotRunLength == 17 && e.Timeline[^2].Damage == 18
-            && e.Timeline.Take(17).Sum(t => t.Ticks) == 247, $"Cage DoT grouping ({e.Timeline.Count}, {e.Timeline[0].DotRunLength}, {e.Timeline[^2].Damage})");
+            && e.Timeline.Take(17).Sum(t => t.Ticks) == (standalone ? 247 : 243), $"Cage DoT grouping ({e.Timeline.Count}, {e.Timeline[0].DotRunLength}, {e.Timeline[^2].Damage})");
         Check(e.Defences.Armour == 16230 && e.Effects!.Count >= 2 && e.ActiveDebuffs.Count > 0,
             $"Cage live effects after clear ({e.Effects?.Count}, {e.ActiveDebuffs.Count})");
         if (!standalone)
@@ -10359,6 +10388,146 @@ internal static class StudioChecks
             && historical.MapMods is ["Monsters Additional Number Of Projectiles +2"]
             && cleanedHist.KillingBlow.SkillName == "Benevolence Boss Tentacle Wave",
             "P2A.1/P4 refresh existing P2A records, clean monster skill prefixes/typos and filter hidden map stats");
+    }
+
+    // Use the public projection on the same history for the old response shape and the bounded endpoint.
+    static async Task P62cDeathPageBudget(WebEditorServer server, DeathRecapService svc, BalanceStudioState state, Player player)
+    {
+        const int count = 200, limit = 12;
+        var cfg = state.Current.EffectiveDeathRecap;
+        try
+        {
+            svc.ApplyConfig(cfg with { PortalDetail = "combat", MaxHistoryEntries = count, ChatEnabled = false });
+            var killer = new SpawnedMonster("Recap guard", new GameServer.Core.World.PlayerWalk(10, 10, 2), 10, 2, 50000)
+                { ObjectId = 4812, Level = 83 };
+            var packet = GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Physical, 100, 100);
+            var hit = new MonsterHitTaken(player, killer.ObjectId, killer, packet, packet, 100, false, 0);
+            var death = new PlayerDiedContext(player, 0, 1, false, 0);
+            for (int n = 0; n < count; n++)
+            {
+                player.PlayerLife = 6400;
+                for (int i = 0; i < 64; i++)
+                {
+                    player.PlayerLife -= 100;
+                    svc.OnMonsterHitTaken(hit with { Now = 300 + n * 4 + i * .04 });
+                }
+                await svc.OnPlayerDeath(death);
+            }
+            var full = svc.QueryPortal();
+            Check(full.Entries.Count == count && full.Entries.All(r => r.Timeline?.Count == 64 && r.TotalDamageTaken == 6400),
+                "P6.2c DeathRecap dense 200 x 64 fixture");
+            var all = JsonSerializer.SerializeToUtf8Bytes(full, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+            WebEditorServer.CachedJson Page() => server.DeathPage(true, 0, "", "", "", "", limit);
+            var one = Page();
+            var gz = one.Gzip;
+            using var doc = JsonDocument.Parse(one.Body);
+            Check(doc.RootElement.GetProperty("matchCount").GetInt32() == count
+                && doc.RootElement.GetProperty("entries").GetArrayLength() == limit && 10L * one.Body.Length < all.Length
+                && gz.Length < one.Body.Length, "P6.2c dense response limited before serialization");
+            bool reused = true;
+            const int reads = 1000;
+            long started = System.Diagnostics.Stopwatch.GetTimestamp();
+            long bytes = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < reads; i++)
+            {
+                var page = Page();
+                reused &= ReferenceEquals(page, one) && ReferenceEquals(page.Gzip, gz);
+            }
+            bytes = GC.GetAllocatedBytesForCurrentThread() - bytes;
+            double ms = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            Check(reused && bytes < one.Body.Length, "P6.2c hot DeathRecap pages reuse both byte arrays");
+            Console.WriteLine($"[P6.2c] DeathRecap 200x64 full={all.Length} page12={one.Body.Length} gzip={gz.Length}, {reads} cache hits {ms:F3} ms {bytes} B.");
+        }
+        finally { svc.ApplyConfig(cfg); }
+    }
+
+    static async Task P62cDeathWindow(DeathRecapService svc, BalanceStudioState state, Player player,
+        SpawnedMonster monster, MonsterHitTaken sample, PlayerDiedContext death)
+    {
+        var cfg = state.Current.EffectiveDeathRecap;
+        var mirCfg = state.Current.EffectiveMirageRestored;
+        using var mir = new MirageRestoredEngine(state, _ => { });
+        try
+        {
+            svc.ApplyConfig(cfg with { PortalDetail = "combat", WindowSeconds = 8, ShowOnPortal = true });
+            svc.Mirage = mir;
+            state.SetMirageRestoredConfig(mirCfg with { Enabled = true, RewardMultiplier = 2 });
+            var run = mir.BindOrCreateMirageRun(player, player.Instance!);
+            run.Wish = MirageRestoredEngine.WishCatalog.Single(w => w.Id == "MapModWishAtlasPacks");
+            var wish = run.Wish.Id;
+            run.ActiveSigil = MirageDjinnSigil.Ruzhan;
+            run.EffectiveSigil = MirageRestoredEngine.ResolveEffectiveSigil(run.Wish, run.ActiveSigil);
+            monster.SetTemporaryStats(MonsterDifficultyEngine.TempStatsKey, new Dictionary<uint, int>
+                { [Stat.DamagePlusPct] = 125, [Stat.AttackAndCastSpeedPlusPct] = 37 });
+            var packet = GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Physical, 100, 100);
+            foreach (int count in new[] { 64, 65 })
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    player.PlayerLife = i == count - 1 ? 0u : (uint)(100 * (count - 1 - i));
+                    svc.OnMonsterHitTaken(sample with
+                    {
+                        Now = (count == 64 ? 355 : 365) + i * .04, Incoming = packet, Taken = packet, Damage = 100,
+                    });
+                }
+                await svc.OnPlayerDeath(death);
+                var edge = svc.QueryAdmin().Entries[0];
+                Check(edge.Timeline.Count == 64 && edge.TotalDamageTaken == 100L * count
+                    && edge.Truncated == (count > 64) && edge.EvictedEvents == count - 64
+                    && edge.DetailSeconds == 2.52 && edge.ObservedSeconds == (count == 64 ? 2.52 : 2.56),
+                    $"P6.2c detail boundary at {count} events");
+            }
+            player.PlayerLife = 12000;
+            svc.OnMonsterHitTaken(sample with { Now = 390 });
+            for (int i = 0; i < 100; i++)
+            {
+                if (i == 99) player.PlayerLife = 0;
+                svc.OnMonsterHitTaken(sample with { Now = 400 + i * .04, Incoming = packet, Taken = packet, Damage = 100 });
+            }
+            await svc.OnPlayerDeath(death);
+            run.Wish = null;
+            state.SetMirageRestoredConfig(mirCfg);
+            var e = svc.QueryAdmin().Entries[0];
+            Check(e is { TotalDamageTaken: 10000, Breakdown.Physical: 10000, Timeline.Count: 64, Truncated: true,
+                      EvictedEvents: 36, ObservedSeconds: 3.96, DetailSeconds: 2.52, KillingBlow.Damage: 100 }
+                && e.Timeline.Sum(t => t.Damage) == 6400, "P6.2c totals cover 100 hits despite 64 detail slots");
+            Check(e.IsMirage == true && e.WishId == wish && e.Modifiers is { Reward: 2, Sigil: "Ruzhan", SigilEffect: 1,
+                DamagePlusPct: 125, AttackCastSpeedPct: 37 } && svc.QueryPortal().Entries[0].Modifiers == e.Modifiers,
+                "P6.2c immutable Mirage and applied difficulty at death");
+            svc.ApplyConfig(cfg with { PortalDetail = "summary", ShowOnPortal = true });
+            Check(svc.QueryPortal().Entries[0] is { IsMirage: true, WishId: null, Modifiers: null, Truncated: null },
+                "P6.2c summary hides combat fields");
+
+            const int huge = 1_200_000_000;
+            var heavy = GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Physical, huge, huge);
+            var unmitigated = GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Physical, 2_000_000_000, 2_000_000_000);
+            for (int i = 0; i < 2; i++)
+            {
+                player.PlayerLife = i == 0 ? 1_200_000_000u : 0u;
+                svc.OnMonsterHitTaken(sample with { Now = 450, Incoming = unmitigated, Taken = heavy, Damage = huge });
+            }
+            await svc.OnPlayerDeath(death);
+            Check(svc.QueryAdmin().Entries[0] is { TotalDamageTaken: 2400000000L, Breakdown.Physical: 2400000000L,
+                Breakdown.Total: 2400000000L, Truncated: false, Timeline.Count: 2 } hitWindow
+                && hitWindow.Timeline.All(t => t is { Incoming: 2000000000L, Taken: 1200000000L, Damage: 1200000000L }),
+                "P6.2c partially mitigated hits aggregate beyond Int32");
+            player.PlayerLife = 2_300_000_000;
+            for (int i = 0; i < 2; i++)
+                svc.OnPlayerDamageOverTime(player, GameServer.Core.World.DamageType.Fire, huge, 500.01);
+            player.PlayerLife = 0;
+            await svc.OnPlayerDeath(death);
+            e = svc.QueryAdmin().Entries[0];
+            Check(e is { TotalDamageTaken: 2400000000L, Breakdown.Fire: 2400000000L, KillingBlow.Damage: 2400000000L,
+                Timeline: [{ Ticks: 2, Taken: 2400000000L, Damage: 2400000000L }], Truncated: false }
+                && DeathRecapService.FormatPersonalChatSummary(e, 0, "en").Contains("2400000000"),
+                "P6.2c DoT lethal frame, grouped DoT and chat over Int32");
+        }
+        finally
+        {
+            svc.Mirage = null;
+            state.SetMirageRestoredConfig(mirCfg);
+            svc.ApplyConfig(cfg);
+        }
     }
 
     static async Task DeathRecapChecks(string repoRoot)
@@ -10817,6 +10986,18 @@ internal static class StudioChecks
                 for (int i = 0; i < 55; i++)
                     await svc.OnPlayerDeath(new PlayerDiedContext(player, 0, i + 3, false, 0));
                 Check(svc.QueryAdmin().Entries.Count == 50, "Ring log enforces MaxHistoryEntries=50");
+            await P62cDeathWindow(svc, state, player, monster, sampleHit, deathCtx);
+            var head = svc.QueryAdmin(limit: 10);
+            Check(head is { MatchCount: 50, CursorExpired: false, Entries.Count: 10 } && head.NextCursor == head.Entries[^1].Id,
+                "P6.2c death first page");
+            var older = svc.QueryAdmin(cursor: head.NextCursor, limit: 11);
+            Check(older.Entries.Count == 11 && older.Entries[0].Id == svc.QueryAdmin().Entries[10].Id
+                && svc.QueryAdmin(cursor: "expired").CursorExpired && svc.QueryPortal(cursor: "expired").Entries.Count == 0,
+                "P6.2c cursor page bounds & eviction");
+            var guest = svc.QueryPortal(limit: 5);
+            Check(guest.Entries.Count == 5 && guest.NextCursor != null
+                && svc.QueryPortal(cursor: guest.NextCursor, limit: 5).Entries[0].Id == svc.QueryPortal().Entries[5].Id,
+                "P6.2c guest cursor applies to visible matches only");
 
                 svc.FlushIfDirty();
                 Check(File.Exists(tempHistoryPath), "DeathRecap history file persisted atomically to disk");
@@ -10825,6 +11006,9 @@ internal static class StudioChecks
                 {
                     Check(reloaded.QueryAdmin().Entries.Count == 50 && reloaded.Version == savedVer,
                         "Reloaded DeathRecapService restores persisted entries and version");
+                Check(reloaded.QueryAdmin().Entries[0] is { TotalDamageTaken: 2400000000L, Breakdown.Fire: 2400000000L }
+                    && reloaded.QueryAdmin().Entries[2] is { Truncated: true, EvictedEvents: 36, IsMirage: true },
+                    "P6.2c 64-bit totals & coverage survive restart");
                 }
 
                 long clearedVer = svc.Clear();
@@ -13024,6 +13208,167 @@ internal static class StudioChecks
             && JsonSerializer.Serialize(access.GetAuditLog()).Contains("stash:organise"), "One-step snapshot cleanup and admin audit log");
     }
 
+    static BalanceSnapshot P62cChangedProfiles(BalanceSnapshot state)
+    {
+        var pets = new CosmeticsPetsConfig().Pets;
+        var profiles = pets.Profiles.ToList();
+        profiles[0] = profiles[0] with { Range = 85 };
+        profiles[6] = profiles[6] with { Range = 25 };
+        var exciting = new ExcitingBalanceConfig();
+        return state with
+        {
+            Cosmetics = state.Cosmetics with { Pets = pets with
+            {
+                Enabled = true, NoPet = pets.NoPet with { Range = 23 }, Profiles = profiles,
+            } },
+            Exciting = exciting with
+            {
+                SpecialMods = exciting.SpecialMods with { Fractured = exciting.SpecialMods.Fractured with { Enabled = true } },
+                Implicits = exciting.Implicits with { Enabled = true },
+                Empowered = exciting.Empowered with { Enabled = true },
+                ExtraFractured = exciting.ExtraFractured with { Enabled = true },
+                PerfectRolls = exciting.PerfectRolls with { Enabled = true },
+            },
+            CadiroFated = new CadiroFatedConfig
+            {
+                CadiroEnabled = true, CategoryWeightRegularUnique = 45, CategoryWeightCurrency = 45,
+                TierWeights = CadiroFatedConfig.ValidTiers.ToDictionary(t => t, t => 0d),
+            }
+        };
+    }
+
+    static void P62cPreviews(string root, BalanceSnapshot state, LootCatalogBridge loot, LootBalanceHooks hooks,
+        GemCatalogBridge gems, IdolSystemService idols, SynthesisEngine synth, AccessConfig access)
+    {
+        var changed = P62cChangedProfiles(state);
+        var web = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var catalog = new CadiroFatedCatalogBridge(loot);
+        var cf = changed.EffectiveCadiroFated;
+        var stockPets = changed.Cosmetics.Pets with { Profiles = PetAutoLootConfig.DefaultProfiles(), NoPet = PetAutoLootConfig.DefaultNoPet() };
+        Check(RevisionHistoryService.CountActiveEdits(changed) == 3 + RevisionHistoryService.CountActiveEdits(
+            changed with { Cosmetics = changed.Cosmetics with { Pets = stockPets } }), "Three distinct edited pet profiles in history");
+        Check(catalog.OfferPool(cf).Percent() == (0, 0, 100) && catalog.OfferPool(cf with { CadiroEnabled = false }) == default
+            && catalog.OfferPool(cf with { CategoryWeightCurrency = 0 }) == default, "Cadiro excludes all zero tiers, empty and disabled pools");
+        foreach (bool ru in new[] { true, false })
+        {
+            var notes = new PatchNotes(ru, "Test", 1, Path.Combine(root, "Mods/Binaries/balance-studio/Web"), cadiro: catalog);
+            var changes = JsonSerializer.SerializeToElement(notes.BuildAdminChanges(changed, access, loot: loot), web);
+            var items = changes.GetProperty("groups").EnumerateArray().SelectMany(g => g.GetProperty("items").EnumerateArray()).ToArray();
+            var entries = notes.Sections.Single(s => s.Id == "cosmetics").Entries;
+            foreach (string key in new[] { "NoPet", "T0", "T6" })
+                Check(entries.Any(e => e.Entity?.Contains(key) == true && !string.IsNullOrWhiteSpace(e.Label))
+                    && items.Any(i => i.GetProperty("subtab").GetString() == "pets" && i.GetProperty("targetKey").GetString() == key + ".Range"),
+                    $"Named pet profile and admin route {key}, ru={ru}");
+            Check(entries.All(e => !string.IsNullOrWhiteSpace(e.Label)), "No empty pet labels");
+            Check(notes.Sections.Single(s => s.Id == "cadiro").Entries.Any(e => e.After.Contains(ru ? "Валюта 100%" : "Currency 100%")),
+                "Cadiro PatchNotes agree with effective eligible categories");
+            foreach (var (key, tab) in new[] { ("SpecialMods.Fractured", "special"), ("Implicits", "exciting"),
+                ("Empowered", "exciting"), ("ExtraFractured", "exciting"), ("PerfectRolls", "wellrolled") })
+                Check(items.Any(i => i.GetProperty("view").GetString() == "exciting" && i.GetProperty("subtab").GetString() == tab
+                    && i.GetProperty("targetKey").GetString() == key + ".Enabled"), $"Exciting admin link {key}, ru={ru}");
+        }
+        var simulator = new LootSimulation(hooks, loot, gems, idols, synth);
+        int Count(string id, int tier, int level, int min, bool nightmare, bool eligible)
+        {
+            var request = new LootSimulationRequest { Source = "map_boss", AreaId = id, AreaLevel = level,
+                MapTier = tier, Rolls = 100, Seed = 522002 };
+            var snap = state with
+            {
+                Idols = new IdolBalanceConfig { Enabled = true, DropRate = 1, MinDropAreaLevel = min, DropOnlyInNightmareMaps = nightmare },
+                Loot = new(), Exciting = new() { PerfectRolls = new() { Enabled = true } },
+            };
+            var result = JsonSerializer.SerializeToElement(simulator.Run(request, snap, 1), web);
+            Check(result.GetProperty("ok").GetBoolean(), $"Simulation {id}, tier={tier} level={level}");
+            var effective = result.GetProperty("effective");
+            Check(effective.GetProperty("idolEligible").GetBoolean() == eligible
+                && effective.GetProperty("stage").GetString() == "beforeGround" && !effective.GetProperty("smartEnabled").GetBoolean(),
+                $"Actual Idol context and no false Perfect-only Exciting flag for {id}/{level}");
+            return result.GetProperty("summary").GetProperty("idols").GetInt32();
+        }
+        for (int level = 82; level <= 84; level++)
+        {
+            Check(Count("MapWorldsCitySquare", 16, level, 84, true, false) == 0, "No Nightmare idols in City Square");
+            Check(Count("MapWorldsSanctuary", 17, level, 84, true, level == 84) == (level == 84 ? 100 : 0),
+                "Sanctuary uses area level, independent of +2 item level");
+        }
+        Check(Count("1_1_1", 0, 45, 45, false, true) == 100 && Count("1_1_1", 0, 44, 45, false, false) == 0,
+            "Optional campaign idols use the same area threshold as gameplay");
+        Console.WriteLine("[OK] Idol simulations x800, Cadiro eligibility, bilingual pet labels and exact Exciting targets.");
+    }
+
+    static async Task P62cLootBatch(HttpClient http, int port, BalanceStudioState state, LootCatalogBridge catalog, WebEditorServer server)
+    {
+        string url = $"http://127.0.0.2:{port}/api/loot/";
+        var web = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var before = state.Current.Loot;
+        long version = state.Version;
+        string id = catalog.Items.First().Id;
+        string unique = catalog.Uniques.First().Key;
+        var boss = BossLootCatalogBridge.Current.Bosses.Values.First(b => b.Pools(false).Length > 0);
+        var row = boss.Pools(false).SelectMany(p => p.Rows).First();
+        double weight = row.Weight == 0.25 ? 0.33 : 0.25;
+        string commitId = Guid.NewGuid().ToString("N");
+        int revisions = server.Revisions.ListSummaries().Count;
+        var first = JsonSerializer.Deserialize<JsonElement>(await http.GetStringAsync(url + "config"));
+        string stamp = first.GetProperty("lootStamp").GetString()!;
+        async Task<JsonElement> Send(int status, string? bad = null)
+        {
+            var draft = new
+            {
+                config = before with
+                {
+                    Global = before.Global with { Quantity = 3.25 },
+                    FullStackDrops = before.FullStackDrops with { Enabled = !before.FullStackDrops.Enabled },
+                },
+                items = new[] { new { id, factor = bad == "item" ? -1 : 7.75 } },
+                uniques = new[] { new { key = bad == "unique" ? "not-in-catalog" : unique, weights = new UniqueSourceWeights { GlobalFactor = 6.5 } } },
+                bosses = new[] { new { boss.BossKey, isUber = false,
+                    rule = new BossTableRule { ItemWeightOverrides = new() { [bad == "boss" ? "not-a-row" : row.RowKey] = weight } } } },
+                lootStamp = stamp,
+                commitId,
+            };
+            using var req = new HttpRequestMessage(HttpMethod.Post, url + "save");
+            req.Headers.Add("X-BS-Loot-Batch", "1");
+            req.Content = new StringContent(JsonSerializer.Serialize(draft, web), System.Text.Encoding.UTF8, "application/json");
+            using var res = await http.SendAsync(req);
+            var answer = await res.Content.ReadAsStringAsync();
+            Check((int)res.StatusCode == status, $"Loot batch {bad ?? "commit"} status {res.StatusCode} / {status} {answer[..Math.Min(answer.Length, 96)]}");
+            return JsonSerializer.Deserialize<JsonElement>(answer);
+        }
+
+        foreach (string invalid in new[] { "boss", "item", "unique" })
+        {
+            await Send(400, invalid);
+            Check(ReferenceEquals(state.Current.Loot, before) && state.Version == version && server.Revisions.ListSummaries().Count == revisions,
+                "Reject all four sections before the first write when " + invalid + " is invalid");
+        }
+        var result = await Send(200);
+        var applied = state.Current.Loot;
+        Check(applied.Global.Quantity == 3.25 && applied.ItemWeights[id] == 7.75 && applied.UniqueWeights[unique].GlobalFactor == 6.5
+            && applied.BossTables[BossTableRule.Key(boss.BossKey, false)].ItemWeightOverrides[row.RowKey] == weight
+            && applied.FullStackDrops.Enabled == before.FullStackDrops.Enabled && version + 1 == state.Version
+            && server.Revisions.ListSummaries().Count == revisions + 1, "Single atomic loot revision with independent QoL preserved");
+        var confirmed = JsonSerializer.Deserialize<JsonElement>(await http.GetStringAsync(url + "config"));
+        Check(confirmed.GetProperty("commitId").GetString() == commitId && confirmed.GetProperty("lootStamp").GetString() != stamp
+            && confirmed.GetProperty("lootStamp").GetString() == result.GetProperty("lootStamp").GetString(),
+            "Lost response can be confirmed with the receipt and new stamp");
+        await Send(409);
+        Check(ReferenceEquals(state.Current.Loot, applied) && version + 1 == state.Version
+            && server.Revisions.ListSummaries().Count == revisions + 1, "Stale loot baseline cannot overwrite another writer");
+        foreach (var action in new[] { "item/save", "unique/save", "unique/apply-global", "bosses/save", "bosses/reset", "reset" })
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, url + action);
+            req.Headers.Add("X-BS-Loot-Stamp", stamp);
+            req.Content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json");
+            using var res = await http.SendAsync(req);
+            Check((int)res.StatusCode == 409 && ReferenceEquals(state.Current.Loot, applied)
+                && version + 1 == state.Version && server.Revisions.ListSummaries().Count == revisions + 1,
+                "P6.2c single actions must not silently advance a stale batch stamp " + action);
+        }
+        state.SetLootConfig(before);
+        Console.WriteLine("[OK] Loot batch atomicity, four sections, QoL isolation, receipt and stale stamp.");
+    }
+
     static async Task QolChecks(string root, UniqueCatalogBridge unique)
     {
         string mod = Path.Combine(root, "Mods/Binaries/balance-studio");
@@ -13412,6 +13757,8 @@ internal static class StudioChecks
         qolMapOrbs.Register(qolV14);
         using var qolRecipes = new RecipesEngine(Console.WriteLine);
         qolRecipes.Register(qolV14);
+        if (Environment.GetEnvironmentVariable("BS_P6_BROWSER") == "1")
+            System.Reflection.Assembly.LoadFrom(Path.Combine(root, "Modules/Core/Content/Settlers/bin/settlers.dll"));
         using var qolRecombinator = new RecombinatorPreview(unique.Formatter, Console.WriteLine);
         qolRecombinator.Register(qolV14);
         // The QoL host loads world data without booting Game. Use the real map catalog from that data.
@@ -13450,6 +13797,8 @@ internal static class StudioChecks
         using var p6Craft = p6Catalog is null ? null : new CraftingPoolsEngine(qolState, p6Catalog, Console.WriteLine);
         using var p6Vaal = p6Catalog is null ? null : new VaalCorruptionEngine(qolState, p6Catalog, Console.WriteLine);
         using var p6Synth = p6Catalog is null ? null : new SynthesisEngine(qolState, p6Catalog, Console.WriteLine);
+        if (p6Synth != null)
+            P62cPreviews(root, qolState.Current, qolLootCatalog, qolLootHooks, qolGemCatalog, p6IdolSystem, p6Synth, qolAccess.Current);
         object? QolArg(System.Reflection.ParameterInfo p) => p.Name switch
         {
             "port" => qPort,
@@ -13561,6 +13910,11 @@ internal static class StudioChecks
             Console.WriteLine("[OK] Both production listeners, byte ceiling, public calculation and guest write rejection.");
             if (p6Browser)
             {
+                using var catalog = await live.GetAsync(adminUrl + "restored/mirage/config");
+                var jsonCatalog = JsonSerializer.Deserialize<JsonElement>(await catalog.Content.ReadAsStringAsync());
+                Check(catalog.IsSuccessStatusCode && jsonCatalog.GetProperty("wishes").GetArrayLength() == 49,
+                    $"P6.2c Mirage catalog HTTP {catalog.StatusCode} " +
+                    (jsonCatalog.TryGetProperty("error", out var problem) ? problem.ToString() : ""));
                 using var chromeChecks = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("node")
                 {
                     ArgumentList = { Path.Combine(mod, "Tools/verify-p6-browser.js"), adminPort.ToString(), guestPort.ToString() },
@@ -13577,6 +13931,16 @@ internal static class StudioChecks
                 Console.Write(await browserOut);
                 Console.Write(await browserError);
                 Check(chromeChecks.ExitCode == 0, "P6 Chrome verification on temporary production listeners");
+                // These clicks create real revisions. Keep them separate from the following empty-history fixture.
+                var sandbox = new DirectoryInfo(Environment.CurrentDirectory);
+                string history = Path.GetFullPath(listeners.Revisions.HistoryDirectory);
+                string browserHistory = Path.Combine(sandbox.FullName, "p6-browser-history");
+                if (!sandbox.Name.StartsWith("balance-studio-verify-", StringComparison.Ordinal)
+                    || history != Path.Combine(sandbox.FullName, "data", "mods", "balance-studio-history")
+                    || (File.GetAttributes(history) & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidOperationException("Unexpected temporary browser fixture");
+                Check(listeners.Revisions.ListSummaries().Count > 1, "Chrome made real changes on the isolated listener");
+                Directory.Move(history, browserHistory);
             }
         }
 
@@ -14062,6 +14426,7 @@ internal static class StudioChecks
                     && !qolState.Current.EffectiveConvenience.AutoLevelGems,
                     "Restore baseline reverts both batched saves cleanly");
             }
+            await P62cLootBatch(http, qPort, qolState, qolLootCatalog, qolServer);
             foreach (string section in new[] { "fullstack", "anticlutter", "smartid" })
                 foreach (string action in new[] { "save", "reset" })
                 {
@@ -14495,9 +14860,10 @@ internal static class StudioChecks
                     && drSum.GetProperty("showOnPortal").GetBoolean(),
                     "Guest /api/portal/summary includes deathRecap summary when enabled");
             }
+            Player drVisPlayer;
             {
                 var drLayout = new AreaLayout(1, "MapWorldsStrand", 50, 50, 1, 1, (_, _) => true, []);
-                var drVisPlayer = new Player(drLayout, 1, 1) { Instance = new() };
+                drVisPlayer = new Player(drLayout, 1, 1) { Instance = new() };
                 drVisPlayer.Character.Account = "PublicDrAcc";
                 drVisPlayer.Character.Name = "PublicSlayer";
                 drVisPlayer.Character.League = "Standard";
@@ -14517,6 +14883,31 @@ internal static class StudioChecks
                     && arr.Length == 2
                     && arr.Count(e => e.GetProperty("shadowBanned").GetBoolean()) == 1,
                     "Admin GET /api/death-recap/entries returns ok:true with both entries and shadowBanned flag");
+            }
+            var firstPage = qolServer.DeathPage(false, 0, "", "", "", "", 1);
+            using (var parsed = JsonDocument.Parse(firstPage.Body))
+            {
+                string cursor = parsed.RootElement.GetProperty("nextCursor").GetString()!;
+                var secondPage = qolServer.DeathPage(false, 0, "", "", "", cursor, 1);
+                var visible = qolServer.DeathPage(true, 0, "", "", "", "", 1);
+                Check(ReferenceEquals(firstPage, qolServer.DeathPage(false, 0, "", "", "", "", 1))
+                    && ReferenceEquals(firstPage.Gzip, firstPage.Gzip) && !ReferenceEquals(firstPage, secondPage)
+                    && !ReferenceEquals(visible, firstPage) && !ReferenceEquals(visible, qolServer.DeathPage(true, 0, "", "", "miss", "", 1))
+                    && !System.Text.Encoding.UTF8.GetString(visible.Body).Contains("ShadowSlayer"),
+                    "P6.2c byte cache by cursor, filters, role and gzip");
+                using var second = JsonDocument.Parse(await http.GetStringAsync(
+                    $"http://127.0.0.2:{qPort}/api/death-recap/entries?limit=1&cursor={cursor}"));
+                Check(second.RootElement.GetProperty("entries")[0].GetProperty("character").GetString() == "PublicSlayer"
+                    && second.RootElement.GetProperty("nextCursor").ValueKind == JsonValueKind.Null
+                    && second.RootElement.GetProperty("matchCount").GetInt32() == 2, "P6.2c HTTP page 2");
+                qolDeathRecap.BumpVersion();
+                Check(!ReferenceEquals(visible, qolServer.DeathPage(true, 0, "", "", "", "", 1)),
+                    "P6.2c moderation invalidates response bytes");
+                var notes = WebEditorServer.NotesJson(qolServer.OnlineNotes(true));
+                Check(ReferenceEquals(notes, WebEditorServer.NotesJson(qolServer.OnlineNotes(true)))
+                    && !ReferenceEquals(notes, WebEditorServer.NotesJson(qolServer.OnlineNotes(false)))
+                    && !ReferenceEquals(notes, WebEditorServer.NotesJson(qolServer.OnlineNotes(true), true)),
+                    "P6.2c patch byte cache by revision, language, format");
             }
             long portalDrVersion;
             using (var guestDrDoc = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.2:{qPort + 1}/api/portal/deaths")))
@@ -14557,10 +14948,24 @@ internal static class StudioChecks
                 "Guest POST /api/death-recap/reset must return 403");
             if (recapBrowser)
             {
-                qolDeathRecap.ApplyConfig(qolState.Current.EffectiveDeathRecap with { PortalDetail = "full" });
+                qolDeathRecap.ApplyConfig(qolState.Current.EffectiveDeathRecap with { PortalDetail = "full", WindowSeconds = 9 });
+                for (int n = 0; n < 12; n++)
+                    await qolDeathRecap.OnPlayerDeath(new PlayerDiedContext(drVisPlayer, 0, 1, false, 0));
                 await CageRecapCheck(qolDeathRecap, standalone: true);
                 await RecordExarchCheck(qolDeathRecap);
                 await TempleGuardCheck(qolDeathRecap);
+                foreach (bool guest in new[] { false, true })
+                {
+                    string path = guest ? $"http://127.0.0.2:{qPort+1}/api/portal/deaths" : $"http://127.0.0.2:{qPort}/api/death-recap/entries";
+                    var page = JsonSerializer.Deserialize<JsonElement>(await http.GetStringAsync(path));
+                    var missing = JsonSerializer.Deserialize<JsonElement>(await http.GetStringAsync(path + "?cursor=missing&limit=200"));
+                    var first = page.GetProperty("entries").EnumerateArray().Select(x => x.GetProperty("id").GetString()).ToList();
+                    var more = JsonSerializer.Deserialize<JsonElement>(await http.GetStringAsync(path + "?cursor=" + page.GetProperty("nextCursor").GetString()));
+                    var second = more.GetProperty("entries").EnumerateArray().Select(x => x.GetProperty("id").GetString()).ToList();
+                    Check(first.Count == 12 && second.Count == (guest ? 4 : 5) && !second.Intersect(first).Any()
+                        && missing.GetProperty("cursorExpired").GetBoolean() && missing.GetProperty("limit").GetInt32() == 50,
+                        "P6.2c default pages, no duplicates, masking before paging and invalid cursor");
+                }
                 using var proc = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("node")
                 {
                     ArgumentList = { Path.Combine(mod, "Tools/verify-death-recap-browser.js") },
@@ -14570,7 +14975,8 @@ internal static class StudioChecks
                 var browserErrors = proc.StandardError.ReadToEndAsync();
                 await proc.WaitForExitAsync();
                 Check(proc.ExitCode == 0, $"P2A Chrome admin + portal: {await browserOutput} {await browserErrors}");
-                Console.WriteLine("[OK] P2A.2 Chrome admin + portal passed (Cage, Temple Guard, Exarch).");
+                Console.WriteLine("[OK] P2A.2 Chrome admin + portal passed (Cage, Temple Guard, Exarch, pagination).");
+                await P62cDeathPageBudget(qolServer, qolDeathRecap, qolState, drVisPlayer);
             }
             using (var drClearResp = await http.PostAsync($"http://127.0.0.2:{qPort}/api/death-recap/clear",
                 new System.Net.Http.StringContent("{}", System.Text.Encoding.UTF8, "application/json")))
@@ -16592,7 +16998,14 @@ internal static class StudioChecks
             Check(fPctOff == 0.0 && Math.Abs(rPctOff - 50.0) < 0.01 && Math.Abs(cPctOff - 50.0) < 0.01,
                 "When FatedUniquesEnabled=false, Fated chance is 0% and weights redistribute cleanly");
 
-            var rollRng = new Random(8801);
+            var justCurrency = cadiroOnlyCfg with { PriceMultiplier = 20,
+            TierWeights = CadiroFatedConfig.ValidTiers.ToDictionary(t => t, t => 0d) };
+        var currencyOffers = engine.GenerateOffers(justCurrency, 83, Program.Items, uniqueCatalog, new Random(8800));
+        Check(currencyOffers.Count == 3 && currencyOffers.All(o => o.Category == CadiroOfferCategory.Currency
+                && o.GoldPrice == justCurrency.ApplyPriceMultiplier(catalog.CurrencyOffers.Single(c => "currency:" + c.Id == o.UniqueKey).DefaultGoldPrice))
+            && justCurrency.ApplyPriceMultiplier(4_500_000) == 50_000_000 && justCurrency.ApplyPriceMultiplier(50_000_000) == 50_000_000,
+            "Cadiro generated prices and disabled regular tiers match the shared preview");
+        var rollRng = new Random(8801);
             for (int i = 0; i < 30; i++)
             {
                 var offers = engine.GenerateOffers(cadiroOnlyCfg, 83, Program.Items, uniqueCatalog, rollRng);
@@ -20444,19 +20857,17 @@ internal static class StudioChecks
         {
             ringEngine.Register(owner);
             visuals.Register(owner);
-            var req = new AreaStatsRequest(name, "Standard", 1, null);
             var map = new MapDevice.Run(name, new MapDevice.MapArea(1, "MapWorldsBeach", "Beach", 16) { IsMapArea = true }, MapMods.None)
                 { MapDeviceType = 9 };
-            var mapReq = req with { Map = map };
-            var areaStats = new Dictionary<uint, int> { [Stat.MapDeviceType] = 9 };
+            var areaStats = new Dictionary<uint, int> { [Stat.MapDeviceType] = 9, [Stat.MapTier] = 16 };
             Check(!neutral.AnyActive && neutral.AutoRescueRing3OnDisable && !new CharacterModelConfig().Enabled
                 && !GameEvents.Stats.For(p).Contains(ThirdRingSlotEngine.Grant)
-                && !GameHooks.AreaStatsComposed.For(p).Contains(visuals.Compose)
+                && !GameEvents.PlayerEntered.For(p).Contains(visuals.OnCounterEntered)
                 && !GameEvents.PlayerVisualClassRow.For(p).Contains(visuals.VisualClass),
                 "P6.2a neutral subscription set");
-            for (int i = 0; i < 128; i++) { visuals.Compose(mapReq, areaStats); _ = visuals.VisualClass(p, 4); }
+            for (int i = 0; i < 128; i++) { _ = visuals.OnCounterEntered(p); _ = visuals.VisualClass(p, 4); }
             long alloc = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 10000; i++) { visuals.Compose(mapReq, areaStats); _ = visuals.VisualClass(p, 4); }
+            for (int i = 0; i < 10000; i++) { _ = visuals.OnCounterEntered(p); _ = visuals.VisualClass(p, 4); }
             Check(GC.GetAllocatedBytesForCurrentThread() == alloc && areaStats[Stat.MapDeviceType] == 9, "Disabled visual rules: zero allocations");
             var cfg = neutral with { UnlockThirdRingSlot = true, UniversalMapKillCounter = true };
             state.SetConvenienceConfig(cfg);
@@ -20482,19 +20893,48 @@ internal static class StudioChecks
                     await commands.RunAsync("/model reset") && visuals.ModelStatus(p) == (0, 5) &&
                     p.Character.ClassRow == originalClass, "P6.2c S41 local model, opt-out and reset report external resolved row");
             }
-            visuals.Compose(req, areaStats);
-            Check(areaStats[Stat.MapDeviceType] == 9, "Counter never changes a town or hideout");
-            visuals.Compose(mapReq, areaStats);
-            Check(areaStats[Stat.MapDeviceType] == 56, "Small native map counter");
-            state.SetConvenienceConfig(cfg with { LargeMapKillCounter = true });
-            visuals.Compose(mapReq, areaStats);
-            Check(areaStats[Stat.MapDeviceType] == 57 && map.MapDeviceType == 9, "Large map counter preserves original device");
-            areaStats[Stat.MapDeviceType] = 9;
+            Check(GameEvents.PlayerEntered.For(p).Contains(visuals.OnCounterEntered)
+                && visuals.CounterPacket(p) is null, "P6.2c personal counter subscribes only while active");
+            var shared = p.Instance!;
+            shared.OpenedWith(map);
+            shared.AreaStats(() => areaStats);
+            Player Enter(InstanceState instance, string character)
+            {
+                var joined = new Player(layout, 2, 3) { Instance = instance, LeagueModule = league };
+                Program.DriveByServer(joined, "options-" + character, new ServerDriven(EarnsProgress: true));
+                joined.Character.Id = Guid.NewGuid();
+                joined.Character.Name = character;
+                joined.Character.Account = p.Character.Account;
+                joined.Connection.PlayerSent = true;
+                return joined;
+            }
+            var peer = Enter(shared, "Peer" + name);
+            CharacterSaves.Write(peer.Character.Name!, new CharacterSaves.Save([]));
+            Check(visuals.CounterPacket(p) is null, "P6.2c no update before PlayerSent");
+            p.Connection.PlayerSent = peer.Connection.PlayerSent = true;
+            bool HasDevice(Player who, int value) => visuals.CounterPacket(who) is { } bytes
+                && bytes.SequenceEqual(InstanceProtocol.AreaStatUpdate((ushort)Stat.MapDeviceType, value));
+            Check(HasDevice(p, 56) && HasDevice(peer, 56), "Small native map counter");
             Check(await commands.RunAsync("/killcounter off"), "Counter opt-out command registered");
-            visuals.Compose(mapReq, areaStats);
-            Check(areaStats[Stat.MapDeviceType] == 9 && await commands.RunAsync("/killcounter on"), "Opt out leaves device unchanged");
-            visuals.Compose(mapReq, areaStats);
-            Check(areaStats[Stat.MapDeviceType] == 57, "Map counter re-enabled");
+            foreach (var first in new[] { p, peer, p })
+            {
+                var second = first == p ? peer : p;
+                await visuals.OnCounterEntered(first);
+                await visuals.OnCounterEntered(second);
+                Check(HasDevice(first, first == p ? 9 : 56) && HasDevice(second, second == p ? 9 : 56)
+                    && shared.KeptAreaStats![Stat.MapDeviceType] == 9, "P6.2c personal opt-out both join orders and re-entry");
+            }
+            state.SetConvenienceConfig(cfg with { LargeMapKillCounter = true });
+            Check(HasDevice(p, 9) && HasDevice(peer, 57) && map.MapDeviceType == 9, "Large map counter preserves original device");
+            var copy = new InstanceState();
+            Check(copy.CopyAreaFrom(shared, new Dictionary<uint, int> { [Stat.MapIsDjinnRecreatedArea] = 1 }),
+                "P6.2c map copy fixture");
+            Check(HasDevice(Enter(copy, name), 9) && HasDevice(Enter(copy, peer.Character.Name!), 57)
+                && copy.KeptAreaStats![Stat.MapDeviceType] == 9,
+                "P6.2c copied map inherits no personal counter");
+            Check(await commands.RunAsync("/killcounter on") && HasDevice(p, 57), "Map counter re-enabled");
+            Check(visuals.CounterPacket(Enter(new InstanceState(), name)) == null, "Counter never changes a campaign area");
+            p.Connection.PlayerSent = false;
             await ringEngine.OnEntered(p);
             var ring = ItemCatalog.Create(Program.Items.Find("Metadata/Items/Rings/Ring1")!) with { Note = "p6-return" };
             var inv = Game.ItemsOf(p);
@@ -20552,7 +20992,7 @@ internal static class StudioChecks
             visuals.Dispose();
             Check(!Commands().Usages.Any(u => u.Name is "model" or "killcounter" or "bs_unequip_ring3")
                 && !GameEvents.PlayerVisualClassRow.For(p).Contains(visuals.VisualClass)
-                && !GameHooks.AreaStatsComposed.For(p).Contains(visuals.Compose), "Player options release commands and events");
+                && !GameEvents.PlayerEntered.For(p).Contains(visuals.OnCounterEntered), "Player options release commands and events");
             QuestGemsChecks();
         }
         finally

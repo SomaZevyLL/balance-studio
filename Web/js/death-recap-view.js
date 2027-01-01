@@ -13,6 +13,10 @@ const DR_VIEW_I18N = {
     seconds: ' с', fatal: 'Финал', total: 'Всего', window: 'За окно', missing: 'Это значение не было записано.',
     stone: 'Stone — эффект стойки песка (Flesh and Stone / sand_armour).',
     stonePill: 'Stone (Стойка песка)',
+    newer: 'Новее', older: 'Старее', page: 'Страница', matches: 'Найдено',
+    detailSpan: 'Лента', observed: 'От первого события', evicted: 'Вытеснено из ленты',
+    unknownSpan: 'В этой записи полнота окна неизвестна.', copy: 'Мираж', wish: 'Желание',
+    sigil: 'Сигил', reward: 'Награды', monsterHp: 'HP врага', damage: 'Увеличение урона', speed: 'Скорость атак и чар',
     mixed: 'За окно суммируются потери HP/ES от ударов и урон DoT после защит.',
     legacy: 'В старой записи нет разбивки по этапам. Сохранённый урон мог включать блок и поглощение.',
     saved: 'Записано', block: 'Блок', crit: 'Крит', self: 'Самоурон', reflectBadge: 'Отражение', mechanic: 'Механика', mana: 'Мана', life: 'Здоровье',
@@ -36,6 +40,10 @@ const DR_VIEW_I18N = {
     seconds: 's', fatal: 'Final', total: 'Total', window: 'Window', missing: 'This value was not recorded.',
     stone: 'Stone is a Sand Stance defensive effect (Flesh and Stone / sand_armour).',
     stonePill: 'Stone (Sand Stance)',
+    newer: 'Newer', older: 'Older', page: 'Page', matches: 'Matches',
+    detailSpan: 'Timeline', observed: 'Since first event', evicted: 'Rows evicted from timeline',
+    unknownSpan: 'Window coverage is unknown for this entry.', copy: 'Mirage', wish: 'Wish',
+    sigil: 'Sigil', reward: 'Rewards', monsterHp: 'Monster HP', damage: 'Increased damage', speed: 'Attack and cast speed',
     mixed: 'Window damage includes HP/ES lost to hits and DoT after mitigation.',
     legacy: 'This older record lacks damage stages. Recorded damage may include blocked and absorbed amounts.',
     saved: 'Recorded', block: 'Block', crit: 'Crit', self: 'Self', reflectBadge: 'Reflect', mechanic: 'Mechanic', mana: 'Mana', life: 'Life',
@@ -66,6 +74,23 @@ const deathRecapView = (() => {
   function leagues(select, values, title, current) {
     select.replaceChildren(...['', ...values].map(value => node('option', '', value || title, { value })));
     select.value = current;
+  }
+
+  function pager(lang, page, load) {
+    const d = DR_VIEW_I18N[lang];
+    const bar = div('df-toolbar dr-pager');
+    if (!page.next && page.path.length < 2) return document.createDocumentFragment();
+    const prev = node('button', 'btn sm', d.newer, { type: 'button', disabled: page.path.length < 2 });
+    const next = node('button', 'btn sm', d.older, { type: 'button', disabled: !page.next });
+    const go = async path => {
+      prev.disabled = next.disabled = true;
+      try { await load(false, path); }
+      finally { prev.disabled = page.path.length < 2; next.disabled = !page.next; }
+    };
+    prev.onclick = () => go(page.path.slice(0, -1));
+    next.onclick = () => go(page.path.concat(page.next));
+    bar.append(prev, span('dr-muted', d.page + ' ' + page.path.length + ' · ' + d.matches + ' ' + page.matches), next);
+    return bar;
   }
 
   function list(entries, expanded, lang, t, time, guest = false) {
@@ -258,8 +283,23 @@ const deathRecapView = (() => {
       const legacy = e.timeline.some(v => v.kind !== 'self' && v.kind !== 'untracked' && v.taken == null);
       const out = div('dr-detail');
       if (e.breakdown?.total) out.append(breakdown(e.breakdown, legacy));
+      const coverage = e.observedSeconds == null ? d.unknownSpan : [
+        d.window + ' ' + num(e.windowSeconds) + d.seconds, d.observed + ' ' + num(e.observedSeconds) + d.seconds,
+        d.detailSpan + ' ' + num(e.detailSeconds) + d.seconds, d.evicted + ' ' + num(e.evictedEvents)
+      ].join(' · ');
+      const spanNote = node('div', e.truncated ? 'studio-notice warning' : 'dr-muted', coverage);
       const grid = div('dr-detail-grid', defences(e.defences));
       const context = div('dr-context');
+      const m = e.modifiers;
+      const factors = [];
+      if (e.wishId) factors.push(d.wish + ' ' + e.wishId);
+      if (m?.sigil) factors.push(d.sigil + ' ' + m.sigil + (m.effectiveSigil && m.sigil !== m.effectiveSigil ? ' → ' + m.effectiveSigil : '')
+        + (m.sigilEffect == null ? '' : ' ×' + num(m.sigilEffect)));
+      if (m?.reward != null) factors.push(d.reward + ' ×' + num(m.reward));
+      if (m?.monsterMaxLife != null) factors.push(d.monsterHp + ' ' + num(m.monsterMaxLife) + (m.monsterHp == null ? '' : ' ×' + num(m.monsterHp)));
+      if (m?.damagePlusPct != null) factors.push(d.damage + ' ' + pct(m.damagePlusPct));
+      if (m?.attackCastSpeedPct != null) factors.push(d.speed + ' ' + pct(m.attackCastSpeedPct));
+      if (factors.length) context.append(block(e.isMirage ? d.copy : d.last, pills(factors)));
       if (e.mapMods?.length) {
         const mods = e.mapMods
           .filter(mod => !/^(?:Hidden Monster |Monstrous Treasure No Monsters|Player Lose No Experience On Death|Extra Content Weighting)/i.test(String(mod || '')))
@@ -292,7 +332,7 @@ const deathRecapView = (() => {
       if (kb.mods?.length) context.append(block(d.affixes, pills(kb.mods)));
       if (kb.effects?.length) context.append(groups(d.buffs, kb.effects));
       if (context.childElementCount) grid.append(context);
-      out.append(e.timeline.length ? timeline(e.timeline, legacy, kb) : span('dr-muted', d.empty), grid);
+      out.append(e.timeline.length ? timeline(e.timeline, legacy, kb) : span('dr-muted', d.empty), spanNote, grid);
       return out;
     }
 
@@ -300,6 +340,8 @@ const deathRecapView = (() => {
     for (const e of entries) {
       const kb = e.killingBlow;
       const tags = span('dr-tags');
+      if (e.isMirage) tags.append(span('dr-tag', d.copy));
+      if (e.truncated) tags.append(span('dr-tag', d.evicted + ' ' + num(e.evictedEvents)));
       if (e.hardcore) tags.append(span('dr-tag dr-tag-hc', t.hcBadge));
       if (kb.crit) tags.append(span('dr-tag dr-tag-crit', d.crit));
       if (e.shadowBanned) tags.append(span('dr-tag dr-tag-shadow', t.shadowBannedBadge));
@@ -342,5 +384,5 @@ const deathRecapView = (() => {
     }
     return result;
   }
-  return { node, div, span, leagues, list };
+  return { node, div, span, leagues, list, pager };
 })();

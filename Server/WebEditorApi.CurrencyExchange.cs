@@ -8,6 +8,12 @@ public sealed partial class WebEditorServer
     CurrencyExchangeCatalogBridge EffectiveCurrencyExchangeCatalog =>
         _currencyExchangeCatalog ??= new CurrencyExchangeCatalogBridge();
 
+    RatesEngine.Availability MarketStatus()
+    {
+        var options = ExchangeRateStore.Options;
+        return _v14Engine?.Rates?.Market(options) ?? RatesEngine.Unknown(options);
+    }
+
     object ActiveMarket()
     {
         var market = ExchangeRateStore.Options;
@@ -39,7 +45,10 @@ public sealed partial class WebEditorServer
     {
         if (method == "GET" && path == "/api/faustus/catalog")
         {
-            await WriteJsonAsync(ctx, 200, BuildFaustusCatalogPayload()).ConfigureAwait(false);
+            object payload = ctx.Request.QueryString["view"] == "market"
+                ? new { Ok = true, ActiveMarket = ActiveMarket(), ProcessScope = ProcessSettingsScope.Labels() }
+                : BuildFaustusCatalogPayload();
+            await WriteJsonAsync(ctx, 200, payload).ConfigureAwait(false);
             return true;
         }
 

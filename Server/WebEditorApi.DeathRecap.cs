@@ -69,39 +69,7 @@ public sealed partial class WebEditorServer
 
         if (method == "GET" && path == "/api/death-recap/entries")
         {
-            var qs = ctx.Request.QueryString;
-            long? sinceVersion = long.TryParse(qs["sinceVersion"], out long sv) && sv > 0 ? sv : null;
-            string? league = qs["league"];
-            string? q = qs["q"];
-
-            var cfg = _state.Current.EffectiveDeathRecap;
-            var res = _deathRecap?.QueryAdmin(sinceVersion, league, q)
-                ?? new DeathRecapQueryResult<DeathRecapEntry>(1, true, [], 0, []);
-
-            if (!res.Changed)
-            {
-                await WriteJsonAsync(ctx, 200, new
-                {
-                    Ok = true,
-                    Enabled = cfg.Enabled,
-                    Version = res.Version,
-                    Changed = false,
-                    TotalCount = res.TotalCount,
-                    Entries = Array.Empty<DeathRecapEntry>(),
-                }).ConfigureAwait(false);
-                return true;
-            }
-
-            await WriteJsonAsync(ctx, 200, new
-            {
-                Ok = true,
-                Enabled = cfg.Enabled,
-                Version = res.Version,
-                Changed = true,
-                TotalCount = res.TotalCount,
-                Leagues = res.Leagues,
-                Entries = res.Entries,
-            }).ConfigureAwait(false);
+            await WriteDeathsAsync(ctx, false).ConfigureAwait(false);
             return true;
         }
 
@@ -137,57 +105,92 @@ public sealed partial class WebEditorServer
         };
     }
 
-    object BuildPortalDeathsPayload(StudioHttpContext ctx)
+    readonly record struct DeathPageKey(bool Portal, long Version, bool Unchanged,
+        DeathRecapConfig Policy, string League, string Character, string Search, string Cursor, int Limit);
+
+    readonly Dictionary<DeathPageKey, CachedJson> _deathPages = new();
+    long _pageVersion;
+    int _pageBytes;
+
+    Task WriteDeathsAsync(StudioHttpContext ctx, bool portal)
     {
-        var cfg = _state.Current.EffectiveDeathRecap;
-        long curVersion = _deathRecap?.Version ?? 1;
-        if (!cfg.Enabled || !cfg.ShowOnPortal)
-        {
-            return new
-            {
-                Ok = true,
-                Enabled = cfg.Enabled,
-                ShowOnPortal = cfg.ShowOnPortal,
-                Version = curVersion,
-                Changed = true,
-                TotalCount = 0,
-                Leagues = Array.Empty<string>(),
-                Entries = Array.Empty<PublicDeathRecapEntry>(),
-            };
-        }
-
         var qs = ctx.Request.QueryString;
-        long? sinceVersion = long.TryParse(qs["sinceVersion"], out long sv) && sv > 0 ? sv : null;
-        string? league = qs["league"];
-        string? character = qs["character"];
-        string? q = qs["q"];
+        long.TryParse(qs["sinceVersion"], out long since);
+        int limit = int.TryParse(qs["limit"], out int n) ? Math.Clamp(n, 1, 50) : 12;
+        return DeathPage(portal, since, qs["league"] ?? "", portal ? qs["character"] ?? "" : "",
+            qs["q"] ?? "", qs["cursor"] ?? "", limit).Send(ctx);
+    }
 
-        var res = _deathRecap?.QueryPortal(sinceVersion, league, character, q)
-            ?? new DeathRecapQueryResult<PublicDeathRecapEntry>(curVersion, true, [], 0, []);
-
-        if (!res.Changed)
+    internal CachedJson DeathPage(bool portal, long since, string league, string character,
+        string search, string cursor, int limit)
+    {
+        // No socket I/O or compression under this lock. Never share a page across
+        // visibility policies, filters, cursors, versions or UI roles.
+        lock (_deathPages)
         {
-            return new
+            for (int attempt = 0; ; attempt++)
             {
-                Ok = true,
-                Enabled = true,
-                ShowOnPortal = true,
-                Version = res.Version,
-                Changed = false,
-                Entries = Array.Empty<PublicDeathRecapEntry>(),
-            };
+                long version = _deathRecap?.Version ?? 1;
+                var cfg = _state.Current.EffectiveDeathRecap;
+                var key = new DeathPageKey(portal, version, since > 0 && since == version, cfg,
+                    league.Trim(), character.Trim(), search.Trim(), cursor.Trim(), Math.Clamp(limit, 1, 50));
+                if (_pageVersion != version)
+                {
+                    _deathPages.Clear();
+                    _pageVersion = version;
+                    _pageBytes = 0;
+                }
+                if (_deathPages.TryGetValue(key, out var cached)) return cached;
+                var result = SerializeDeathPage(key);
+                if ((_deathRecap?.Version ?? 1) != version || cfg != _state.Current.EffectiveDeathRecap)
+                {
+                    if (attempt < 2) continue;
+                    // A busy stream may advance while encoding. Never cache that snapshot.
+                    return SerializeDeathPage(key with { Version = _deathRecap?.Version ?? 1,
+                        Policy = _state.Current.EffectiveDeathRecap, Unchanged = false });
+                }
+                const int budget = 8 * 1024 * 1024;
+                if (_deathPages.Count >= 24 || _pageBytes + result.Body.Length > budget)
+                {
+                    _deathPages.Clear();
+                    _pageBytes = 0;
+                }
+                if (result.Body.Length <= budget)
+                {
+                    _deathPages[key] = result;
+                    _pageBytes += result.Body.Length;
+                }
+                return result;
+            }
         }
+    }
 
-        return new
+    CachedJson SerializeDeathPage(DeathPageKey key)
+    {
+        var cfg = key.Policy;
+        if (key.Portal && (!cfg.Enabled || !cfg.ShowOnPortal))
+            return new(JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                Ok = true, cfg.Enabled, cfg.ShowOnPortal, key.Version, Changed = true, TotalCount = 0,
+                MatchCount = 0, Leagues = Array.Empty<string>(), Entries = Array.Empty<PublicDeathRecapEntry>(),
+            }, JsonOptions));
+
+        if (key.Unchanged)
+            return new(JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                Ok = true, cfg.Enabled, cfg.ShowOnPortal, key.Version, Changed = false, Entries = Array.Empty<object>(),
+            }, JsonOptions));
+
+        CachedJson Encode<T>(DeathRecapQueryResult<T> res) => new(JsonSerializer.SerializeToUtf8Bytes(new
         {
-            Ok = true,
-            Enabled = true,
-            ShowOnPortal = true,
-            Version = res.Version,
-            Changed = true,
-            TotalCount = res.TotalCount,
-            Leagues = res.Leagues,
-            Entries = res.Entries,
-        };
+            Ok = true, cfg.Enabled, cfg.ShowOnPortal, res.Version, res.Changed, res.TotalCount,
+            res.MatchCount, res.Leagues, res.Entries, res.NextCursor, res.CursorExpired, key.Limit,
+        }, JsonOptions));
+
+        return key.Portal
+            ? Encode(_deathRecap?.QueryPortal(null, key.League, key.Character, key.Search, key.Cursor, key.Limit)
+                ?? new DeathRecapQueryResult<PublicDeathRecapEntry>(key.Version, true, [], 0, []))
+            : Encode(_deathRecap?.QueryAdmin(null, key.League, key.Search, key.Cursor, key.Limit)
+                ?? new DeathRecapQueryResult<DeathRecapEntry>(key.Version, true, [], 0, []));
     }
 }

@@ -697,9 +697,10 @@ const bossEditor = (() => {
       const body = { bossKey: selected.bossKey, isUber: uber, rule: draft };
       if (resetBoss && !await bsConfirm(dd.confirmResetBoss)) return;
       btn.disabled = true;
-      const res = await post(resetBoss ? 'reset' : 'save', body);
-      btn.disabled = false;
-      if (!res.ok) return;
+      try {
+        const res = await postLootPart(route + (resetBoss ? 'reset' : 'save'), body);
+        if (!res.ok) return;
+      } finally { btn.disabled = false; }
       if (drafts.get(id) === draft) drafts.delete(id);
       studioNav.refresh('loot');
       bsToast(resetBoss ? dd.toastReset : dd.toastSaved);
@@ -730,22 +731,27 @@ const bossEditor = (() => {
       if ((await post('pity/reset', all ? { all } : { key: rows[id].key })).ok && node.isConnected) await counters(node);
     };
   }
-  async function saveDrafts() {
-    if ([...drafts.values()].some(d => d.invalid)) {
+  function prepareBatch() {
+    const snapshot = [...drafts];
+    if (snapshot.some(([, d]) => d.invalid)) {
       bsToast(t().toastCheckValues, 'warn');
-      return false;
+      return null;
     }
-    for (const [id, draft] of [...drafts]) {
+    const bosses = snapshot.map(([id, rule]) => {
       const [bossKey, difficulty] = id.split('|');
-      if (!(await post('save', { bossKey, isUber: difficulty === 'uber', rule: draft })).ok) return false;
-      if (drafts.get(id) === draft) drafts.delete(id);
-    }
-    await load();
-    return true;
+      return { bossKey, isUber: difficulty === 'uber', rule };
+    });
+    return {
+      bosses,
+      commit() {
+        for (const [id, draft] of snapshot) if (drafts.get(id) === draft) drafts.delete(id);
+        if (snapshot.length) return load();
+      }
+    };
   }
   function discard() {
     drafts.clear();
     if (selected && active()) render();
   }
-  return { load, localize, badge, focus, saveDrafts, discard, get dirty() { return drafts.size; } };
+  return { load, localize, badge, focus, prepareBatch, discard, get dirty() { return drafts.size; } };
 })();

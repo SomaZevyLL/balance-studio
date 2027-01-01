@@ -10,6 +10,7 @@ const MIRAGE_I18N = {
     onGuaranteed: 'Включено (100% на картах)',
     saved: 'Настройки Миража сохранены!',
     resetOk: 'Настройки Миража сброшены в нейтральный старт.',
+    confirmRefresh: 'Загрузить сохранённый Мираж и заменить общий черновик в обеих вкладках?',
     confirmReset: 'Сбросить все настройки «Восстановленный Мираж (Faridun)» в значения по умолчанию и выключить модуль?',
     spawnCardTitle: 'Спавн на картах и Вход в Мираж',
     enabled: 'Восстановить энкаунтер Миража на картах',
@@ -73,6 +74,7 @@ const MIRAGE_I18N = {
     onGuaranteed: 'Enabled (100% on maps)',
     saved: 'Restored Mirage settings saved!',
     resetOk: 'Restored Mirage settings reset to neutral defaults.',
+    confirmRefresh: 'Reload saved Mirage settings and replace the shared draft on both tabs?',
     confirmReset: 'Reset all Restored Mirage (Faridun) settings to defaults and disable the module?',
     spawnCardTitle: 'Map Spawn & Mirage Entry',
     enabled: 'Restore Mirage encounter in Atlas maps',
@@ -160,6 +162,7 @@ let mirageLoaded = false;
 let mirageSaved = null;
 let mirageDraft = null;
 let mirageBusy = false;
+let mirageRequest = 0;
 let mirageWired = false;
 
 function mrT() {
@@ -328,7 +331,8 @@ function updateMiragePreview(d, payload) {
   const b = d.sigilWeightBonusPct / 100;
   const n = d.zarokhAnomaliesCount;
   const extra = n * Math.min(2, 1 + b);
-  const nearestEven = extra % 1 === 0.5 ? 2 * Math.round((extra - 0.5) / 2) : Math.round(extra);
+  const roundEven = v => v % 1 === 0.5 ? 2 * Math.round((v - 0.5) / 2) : Math.round(v);
+  const nearestEven = roundEven(extra);
   const total = Math.min(40, n + nearestEven);
   const fmt = v => Number(v.toFixed(4)).toLocaleString(ru ? 'ru-RU' : 'en-US', { maximumFractionDigits: 4 });
   const weight = fmt(1 + b), resonance = fmt(1 + b / 2), gold = fmt((1 + 5 * (1 + b)) * d.rewardMultiplier);
@@ -344,6 +348,12 @@ function updateMiragePreview(d, payload) {
     const why = reason(w) || (w.minAreaLevel > d.minAreaLevel ? 'L' + w.minAreaLevel + '+' : '');
     cell.textContent = [w.family, why || (ru ? 'Доступно от L' : 'Eligible at L') + d.minAreaLevel].join(' · ');
     cell.classList.toggle('muted', !!why);
+    const effect = rows[i].cells[3];
+    if (effect && w.id === 'MapModWishGoldFind') {
+      const points = roundEven(80 * (1 + b / 2));
+      effect.textContent = ru ? w.effectRu + ' При совпадении сигила +' + points + ' п.п.'
+        : w.effectEn + ' Matching sigil adds ' + points + ' pp in total.';
+    }
   });
 }
 function renderMirageCatalogTables(payload) {
@@ -402,11 +412,31 @@ function applyLangMirage() {
   updateMirageStatusBadge();
 }
 
+function acceptMirageWrite(data, ticket) {
+  const keep = ticket !== mirageRequest && mirageDraft;
+  mirageData = data;
+  mirageLoaded = true;
+  mirageSaved = normalizeMirageConfig(data.config);
+  mirageDraft = structuredClone(mirageSaved);
+  fillMirageForm(data);
+  if (typeof studioNav !== 'undefined') studioNav.baseline('mirage', readMirageConfig);
+  if (keep) {
+    mirageDraft = keep;
+    fillMirageForm({ ...data, config: keep });
+    if (typeof studioNav !== 'undefined') studioNav.refresh('mirage');
+  }
+}
+
 async function loadMirageRestored(force = false) {
-  if (mirageBusy && !force) return false;
-  const signal = typeof bsView === 'function' ? bsView('mirage') : null;
-  const res = await apiRequest('/api/restored/mirage/config', { signal });
-  if (!res.ok || !res.data?.ok) return false;
+  if (mirageBusy) return false;
+  if (!force && mirageLoaded && mirageDraft) {
+    fillMirageForm({ ...mirageData, config: mirageDraft });
+    applyLangMirage();
+    return true;
+  }
+  const ticket = ++mirageRequest;
+  const res = await apiRequest('/api/restored/mirage/config');
+  if (ticket !== mirageRequest || !res.ok || !res.data?.ok) return false;
   mirageData = res.data;
   mirageLoaded = true;
   const norm = normalizeMirageConfig(mirageData.config);
@@ -415,7 +445,6 @@ async function loadMirageRestored(force = false) {
   fillMirageForm(mirageData);
   applyLangMirage();
   if (typeof studioNav !== 'undefined') studioNav.baseline('mirage', readMirageConfig);
-  if (typeof loadPresetsForScope === 'function') loadPresetsForScope('mirage');
   if (typeof bsSync !== 'undefined') bsSync.notify('mirage', 'loaded', 'mirage');
   return true;
 }
@@ -424,6 +453,8 @@ async function saveMirageRestored(opts = {}) {
   if (mirageBusy) return { ok: false, error: 'busy' };
   const root = $('panelMirage');
   mirageBusy = true;
+  const ticket = ++mirageRequest;
+  updateMirageStatusBadge();
   if (root) root.inert = true;
   try {
     const payload = normalizeMirageConfig(opts.fromBatch && mirageDraft ? mirageDraft : readMirageConfig());
@@ -432,19 +463,15 @@ async function saveMirageRestored(opts = {}) {
     const res = await apiRequest('/api/restored/mirage/config', {
       method: 'POST',
       headers,
+      silentError: true,
       body: JSON.stringify(payload),
     });
     if (!res.ok || !res.data?.ok) {
-      if (!opts.silentToast) toast(res.data?.error || 'Save failed', 'err');
-      return { ok: false, error: res.data?.error || 'save_failed' };
+      const message = res.message || apiErrorMessage(res.status || 0);
+      if (!opts.silentToast) toast(message, 'err');
+      return { ok: false, error: message };
     }
-    mirageData = res.data;
-    mirageLoaded = true;
-    const norm = normalizeMirageConfig(mirageData.config);
-    mirageSaved = structuredClone(norm);
-    mirageDraft = structuredClone(norm);
-    fillMirageForm(mirageData);
-    if (typeof studioNav !== 'undefined') studioNav.baseline('mirage', readMirageConfig);
+    acceptMirageWrite(res.data, ticket);
     if (!opts.skipBadgeRefresh && typeof refreshStudioChanges === 'function') refreshStudioChanges();
     if (typeof bsSync !== 'undefined') bsSync.notify('mirage', 'saved', 'mirage');
     if (!opts.silentToast) toast(mrT().saved, 'ok');
@@ -458,6 +485,7 @@ async function saveMirageRestored(opts = {}) {
 
 async function discardMirageRestored() {
   if (!mirageSaved) return;
+  ++mirageRequest;
   mirageDraft = structuredClone(mirageSaved);
   fillMirageForm({ ...(mirageData || {}), config: mirageDraft });
   if (typeof studioNav !== 'undefined') studioNav.baseline('mirage', readMirageConfig);
@@ -467,22 +495,19 @@ async function discardMirageRestored() {
 async function resetMirageRestored() {
   if (mirageBusy) return;
   if (!(await bsConfirm(mrT().confirmReset))) return;
+  if (mirageBusy) return;
+  const ticket = ++mirageRequest;
   const root = $('panelMirage');
   mirageBusy = true;
   if (root) root.inert = true;
   try {
-    const res = await apiRequest('/api/restored/mirage/reset', { method: 'POST' });
+    updateMirageStatusBadge();
+    const res = await apiRequest('/api/restored/mirage/reset', { method: 'POST', silentError: true });
     if (!res.ok || !res.data?.ok) {
-      toast(res.data?.error || 'Reset failed', 'err');
+      toast(res.message || apiErrorMessage(res.status || 0), 'err');
       return;
     }
-    mirageData = res.data;
-    mirageLoaded = true;
-    const norm = normalizeMirageConfig(mirageData.config);
-    mirageSaved = structuredClone(norm);
-    mirageDraft = structuredClone(norm);
-    fillMirageForm(mirageData);
-    if (typeof studioNav !== 'undefined') studioNav.baseline('mirage', readMirageConfig);
+    acceptMirageWrite(res.data, ticket);
     if (typeof refreshStudioChanges === 'function') refreshStudioChanges();
     if (typeof bsSync !== 'undefined') bsSync.notify('mirage', 'saved', 'mirage');
     toast(mrT().resetOk, 'ok');
@@ -508,13 +533,18 @@ function wireMirageEvents() {
 
   $('mirageSave')?.addEventListener('click', () => saveMirageRestored());
   $('mirageReset')?.addEventListener('click', () => resetMirageRestored());
-  $('mirageRefresh')?.addEventListener('click', () => loadMirageRestored(true));
+  $('mirageRefresh')?.addEventListener('click', async () => {
+    if (mirageBusy || (mirageDirtyCount() && !(await bsConfirm(mrT().confirmRefresh)))) return;
+    if (await loadMirageRestored(true)) loadPresetsForScope('mirage');
+  });
   $('mirageOpenLeaguesHub')?.addEventListener('click', () => {
     if (typeof switchTab === 'function') switchTab('leagues');
     if (typeof openLeagueCard === 'function') openLeagueCard('faridun');
   });
 
   const onFieldMutated = () => {
+    if (!mirageLoaded || mirageBusy) return;
+    ++mirageRequest;
     syncMirageDraftFromDom();
     if (typeof studioNav !== 'undefined') studioNav.refresh('mirage');
     if (typeof bsSync !== 'undefined') bsSync.notify('mirage', 'draft', 'mirage');
@@ -531,6 +561,7 @@ if (typeof bsSync !== 'undefined') {
     getDraft: () => mirageDraft,
     getSaved: () => mirageSaved,
     applyExternal: () => {
+      ++mirageRequest;
       if ($('panelMirage') && mirageDraft) fillMirageForm({ ...(mirageData || {}), config: mirageDraft });
     },
     save: opts => saveMirageRestored(opts),

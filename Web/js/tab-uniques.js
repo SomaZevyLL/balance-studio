@@ -475,10 +475,7 @@ async function saveUniqueDrop(tier) {
   uniqueDropRequest.cancel();
   lockUniqueEditor(true);
   try {
-    const res = await apiRequest('/api/loot/unique/apply-global', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ key, tier, syncCards })
-    });
+    const res = await postLootPart('/api/loot/unique/apply-global', { key, tier, syncCards });
     if (!res.ok) return;
     data.drop = res.data.drop;
     if (currentUniqueState === data) renderUniqueDrop(data.drop);
