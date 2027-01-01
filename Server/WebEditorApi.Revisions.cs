@@ -69,6 +69,7 @@ public sealed partial class WebEditorServer
         ["/api/drop-feed/config"] = ("dropfeed", "save"),
         ["/api/drop-feed/reset"] = ("dropfeed", "reset"),
         ["/api/death-recap/config"] = ("deathrecap", "save"),
+        ["/api/admin/automation"] = ("automation", "save"),
         ["/api/death-recap/reset"] = ("deathrecap", "reset"),
         ["/api/challenges/save"] = ("challenges", "save"),
         ["/api/challenges/reset"] = ("challenges", "reset"),

@@ -1538,6 +1538,29 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                     L("Правила команд фаервола", "Firewall command rules"),
                     $"{access.FirewallMode}", "neutral");
         }
+        // These settings are private. The guest changelog uses Sections only.
+        if (adminItems != null && s.EffectiveAutomation is { ActiveCount: > 0 } automation)
+        {
+            var a = automation;
+            string on = L("Включено", "Enabled");
+            if (a.AutoFlask) AddAdmin("difficulty", "difficulty", "flasks", "bsAutoFlasks",
+                L("Автофлаконы", "AutoFlask"), L($"Жизнь {a.LifePercent}% · мана {a.ManaPercent}%",
+                $"Life {a.LifePercent}% · mana {a.ManaPercent}%"), "new");
+            if (a.NoLevelReq) AddAdmin("campaign", "qol", "", "bsAutoGround",
+                L("Экипировка без требования уровня", "Equipment level bypass"), on, "new");
+            if (a.UniqueTracker) AddAdmin("challenges", "challenges", "dropfeed", "bsAutoUniques",
+                L("Личная коллекция", "Private collection"), "/bs_uniques", "new");
+            if (a.PickupValue) AddAdmin("gamba", "gamba", "rates", "bsAutoPrices",
+                L("Цена при подборе", "Pickup value"), on, "new");
+            if (a.CurrencyBonus && a.CurrencyRate > 0) AddAdmin("loot", "loot", "", "bsAutoCurrency",
+                L("Дополнительная валюта", "Bonus currency"), $"{a.CurrencyId} ×{a.CurrencyRate:G}", "new");
+            if (a.CampaignMaps && a.MapChance > 0) AddAdmin("loot", "loot", "favoured", "bsAutoMaps",
+                L("Карты в актах 8–10", "Maps in Acts 8–10"), $"T1 · {a.MapChance:G}%", "new");
+            if (a.Magnet) AddAdmin("campaign", "qol", "", "bsAutoGround",
+                L("Магнит", "Magnet"), $"/bs_loot magnet · {a.Radius} / {a.Batch}", "new");
+            if (a.Merge) AddAdmin("campaign", "qol", "", "bsAutoGround",
+                L("Слияние на земле", "Ground merging"), $"/bs_loot merge · {a.Radius} / {a.Batch}", "new");
+        }
         var v14Entries = V14Registry.Shared.CollectPatchEntries(s.EffectiveV14, ru);
         if (v14Entries.Count > 0)
         {

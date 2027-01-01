@@ -2883,6 +2883,8 @@ internal static class StudioChecks
                 int beforeWave = _count;
                 WaveOne(args[0]);
                 Console.WriteLine($"[OK] {_count - beforeWave} Wave 1 checks passed.");
+                P64PersonalGround(new BalanceStudioState(Console.WriteLine));
+                Console.WriteLine("[OK] P6.4 private collection, ground quantities, allocation and pickup races.");
                 beforeWave = _count;
                 WaveTwo();
                 Console.WriteLine($"[OK] {_count - beforeWave} Wave 2 checks passed (plus ladder cache in SQLite suite).");
@@ -4661,6 +4663,93 @@ internal static class StudioChecks
         {
             state.SetLootConfig(savedLoot);
         }
+    }
+
+    static void P64PersonalGround(BalanceStudioState state)
+    {
+        const string owner = "p64-personal-ground";
+        var cells = UniqueStashLayout.Load("data").Cells;
+        var native = new UniqueTrackerEngine.Catalog(cells);
+        Check(native.Total > 0 && native.Total == cells.Where(c => c.Word != 0 && c.Visual != 0 && !string.IsNullOrWhiteSpace(c.Name))
+            .DistinctBy(c => (c.Word, c.Visual)).Select(c => (c.Category, c.X, c.Y)).Distinct().Count(),
+            "P6.4 native unique denominator comes from the runtime catalogue");
+        var catalog = new UniqueTrackerEngine.Catalog([
+            new("Original", 11, 3, 1, 1001, 1), new("Variant", 11, 3, 1, 1002, 2),
+            new("Other", 12, 3, 1, 1003, 3), new("Invalid", 12, 7, 2, 0, 4)]);
+        var unique = new Item(1, [], 1) { NameWords = [1001], Rarity = ItemRarity.Unique, Identified = false };
+        var variant = unique with { NameWords = [1002], VisualIdentity = 2, Identified = true };
+        Check(catalog.Total == 2 && catalog.Find(unique) is { } original && catalog.Find(variant) is { } alternate
+            && UniqueTrackerEngine.Position(original) == UniqueTrackerEngine.Position(alternate)
+            && catalog.Find(unique with { VisualIdentity = 2 }) is null,
+            "P6.4 unique progress requires word and visual, variants share one collection slot");
+        Check(!UniqueTrackerEngine.Message(true, unique, "Secret", 0).Contains("Secret")
+            && !UniqueTrackerEngine.Message(false, unique, "Secret", null).Contains("Secret")
+            && UniqueTrackerEngine.Message(true, variant, "Variant", null).Contains("unknown"),
+            "P6.4 private tracker masks unidentified names and marks missing stash data unknown");
+        var cursor = new UniqueTrackerEngine.Cursor();
+        Check(cursor.First(5, 0) && !cursor.First(5, 1) && new UniqueTrackerEngine.Cursor().First(5, 1)
+            && cursor.First(5, 300001), "P6.4 tracker per-viewer duplicate suppression and TTL");
+        var layout = new AreaLayout(1, "1_1_2", 100, 100, 10, 10, (_, _) => true, []);
+        var league = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+            new HashSet<string> { owner });
+        var player = new Player(layout, 1, 1) { Instance = new(), LeagueModule = league, PlayerLife = 100 };
+        var other = new Player(layout, 2, 2) { Instance = player.Instance, LeagueModule = league, PlayerLife = 100 };
+        var ground = player.Instance.Ground;
+        GroundToolsEngine.Source Put(Item item, bool shared = true)
+        {
+            var drop = new WorldItemObject(20, 20, item);
+            uint id = ground.Add(drop, player, shared, justDropped: false);
+            return GroundToolsEngine.Source.Snapshot(ground, id, drop);
+        }
+        var secret = Put(unique, false);
+        var publicDrop = Put(variant);
+        bool See(GroundToolsEngine.Source entry, Player viewer) =>
+            UniqueTrackerEngine.Visible(ground, entry.Id, entry.Drop, viewer);
+        Check(!See(secret, other) && See(secret, player) && See(publicDrop, player), "P6.4 private ground origin");
+        ground.Allocate(publicDrop.Id, GroundAllocation.For(other, 60000, 23));
+        Check(!See(publicDrop, player) && See(publicDrop, other) && !publicDrop.Current(ground, player)
+            && !publicDrop.Current(ground, other), "P6.4 changed party allocation invalidates stale candidates for either player");
+        var currency = new Item(17, [], 4) { StackSize = 4 };
+        var a = Put(currency);
+        var b = Put(currency with { StackSize = 5 });
+        var c = Put(currency with { StackSize = 8 });
+        int cap = GroundToolsEngine.MergeLimit(10, 0);
+        Check(cap == 9 && GroundToolsEngine.MergeLimit(10, -1) == 10 &&
+            GroundToolsEngine.Replace(ground, player, [a,b,c], cap, default, id => id != b.Id).Count == 0
+            && a.Current(ground, player) && b.Current(ground, player), "P6.4 publication recheck rejects a whole group");
+        var merged = GroundToolsEngine.Replace(ground, player, [a,b,c], cap, default, _ => true);
+        Check(merged.Count == 2 && merged.Sum(x => x.Drop.Item.StackSize) == 17 && merged.Max(x => x.Drop.Item.StackSize) == 9
+            && ground.WasTaken(a.Id) && ground.WasTaken(b.Id) && ground.WasTaken(c.Id),
+            "P6.4 on-ground merge preserves quantity and stays below the full-stack conversion threshold");
+        var d = Put(currency);
+        var e = Put(currency);
+        Check(PetAutoLootEngine.TakeAndSave(player, e.Id, e.Drop, () => new(1, 0, 0, currency)) != null
+            && GroundToolsEngine.Replace(ground, player, [d,e], cap, default, _ => true).Count == 0
+            && d.Current(ground, player) && ground.WasTaken(e.Id),
+            "P6.4 pet pickup wins, no partial merge or duplicated source");
+        var coins = Put(ItemCatalog.Create(Program.Items.ById(ItemDrops.GoldId)!) with { StackSize = 1234 });
+        var held = GroundAllocation.For(player, 30000, 11);
+        ground.Allocate(coins.Id, held);
+        coins = GroundToolsEngine.Source.Snapshot(ground, coins.Id, coins.Drop);
+        var moved = GroundToolsEngine.Replace(ground, player, [coins], 0, (10, 10), _ => true).Single();
+        Check(ground.Take(coins.Id, coins.Drop) is null && moved.Drop is { GridX: 10, GridY: 10 }
+            && ReferenceEquals(moved.Drop.Item, coins.Contents) && ground.AllocationOf(moved.Id) == held
+            && ground.All().Where(x => x.Item.Item.TypeHash == coins.Contents.TypeHash).Sum(x => x.Item.Item.StackSize) == 1234
+            && !AutomationConfig.Normalize(new() { DirectAutoGold = true }).DirectAutoGold,
+            "P6.4 stale manual pickup cannot duplicate moved gold, allocation retained and direct credit blocked");
+        ChatCommands Commands() => GameEvents.RunCommandsBuilding(player, new ChatCommands
+            { Send = (_, _) => Task.CompletedTask, Reply = _ => Task.CompletedTask });
+        using var tracker = new UniqueTrackerEngine(state, owner, Console.WriteLine);
+        using var tools = new GroundToolsEngine(state, owner, Console.WriteLine);
+        try
+        {
+            Check(Commands().Usages.Count(c => c.Name is "bs_uniques" or "bs_loot") == 2,
+                "P6.4 /bs_uniques and /bs_loot independently registered");
+            tracker.Dispose(); tracker.Dispose(); tools.Dispose(); tools.Dispose();
+            Check(!Commands().Usages.Any(c => c.Name is "bs_uniques" or "bs_loot"),
+                "P6.4 ground commands released exactly once");
+        }
+        finally { GameEventOwners.Release(owner, GameEventOwners.ModuleRank); }
     }
 
     static void P63LootAnalysis()
@@ -7451,6 +7540,7 @@ internal static class StudioChecks
 
             // 5) Runtime map drop pool (ItemDrops.Card + LootBalanceHooks)
             using var lootHooks = new LootBalanceHooks(state, loot, unique, Console.WriteLine);
+            BonusDropChecks(state, lootHooks);
             var source = new LootBalanceHooks.Source(MonsterRarity.Normal);
             var boostCfg = new LootBalanceConfig { ItemWeights = new() { [apo.Id] = 500_000 } };
             var boostW = new DropWeights();
@@ -13388,6 +13478,73 @@ internal static class StudioChecks
         Console.WriteLine("[OK] Idol simulations x800, Cadiro eligibility, bilingual pet labels and exact Exciting targets.");
     }
 
+    static async Task P64AutomationHttp(HttpClient http, int port, BalanceStudioState state, WebEditorServer server)
+    {
+        string endpoint = $"http://127.0.0.2:{port}/api/admin/automation";
+        var version = state.Version;
+        var history = server.Revisions;
+        var before = state.Current;
+        var backup = history.CaptureFilesInMemory();
+        var neutral = AutomationConfig.Default;
+        Check(before.EffectiveAutomation == neutral && AutomationConfig.Normalize(null) == neutral
+            && JsonSerializer.Deserialize<AutomationConfig>("{}") == neutral
+            && AutomationConfig.Normalize(neutral with { Radius = 0, Batch = 80, DirectAutoGold = true,
+                NoAttrReq = true, CurrencyRate = double.NaN, MapChance = double.PositiveInfinity,
+                CurrencyBonus = true, CurrencyId = null! }) is
+                { Batch: 64, Radius: 1, ActiveCount: 0, CurrencyBonus: false, CurrencyRate: 0, MapChance: 0,
+                  NoAttrReq: false, DirectAutoGold: false }, "P6.4 safe defaults, bounds and blocked operations");
+        var on = new AutomationConfig { AutoFlask = true, NoLevelReq = true, UniqueTracker = true, PickupValue = true,
+            CurrencyBonus = true, CurrencyRate = 1.25, CampaignMaps = true, MapChance = 25, Magnet = true, Merge = true };
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        async Task Send(AutomationConfig config, long expectedVersion, int status)
+        {
+            using var message = new HttpRequestMessage(HttpMethod.Post, endpoint);
+            message.Headers.Add("X-BS-Automation", "1");
+            message.Content = new StringContent(JsonSerializer.Serialize(new { version = expectedVersion, config }, options),
+                System.Text.Encoding.UTF8, "application/json");
+            using var result = await http.SendAsync(message);
+            Check((int)result.StatusCode == status, $"Automation expected {status}, got {result.StatusCode}");
+        }
+        using var initial = JsonDocument.Parse(await http.GetStringAsync(endpoint));
+        Check(initial.RootElement.GetProperty("ok").GetBoolean() && !initial.RootElement.GetProperty("directAutoGoldAvailable").GetBoolean()
+            && !initial.RootElement.GetProperty("noAttrReqAvailable").GetBoolean(), "P6.4 unavailable switches are explicit");
+        await Send(on with { DirectAutoGold = true }, version, 422);
+        await Send(on with { NoAttrReq = true }, version, 422);
+        await Send(on with { Batch = 65 }, version, 422);
+        await Send(on, version, 200);
+        await Send(neutral, version, 409);
+        var after = state.Current;
+        Check(after.EffectiveAutomation == on && new BalanceStudioState(_ => {}).Current.EffectiveAutomation == on
+            && RevisionHistoryService.CountActiveEdits(after) == RevisionHistoryService.CountActiveEdits(before) + 8,
+            "P6.4 all independent operations survive reload, stale edits rejected");
+        var report = ModCompatibilityRegistry.Evaluate(["qolhub", "qol", "uniquetracker", "currencyloot", "mapdrop", "loottools"],
+            StudioSubsystemState.FromSnapshot(after));
+        Check(report.Detected.Count(f => f.SubsystemActive) == 6, "P6.4 detects duplicate providers");
+        foreach (bool ru in new[] { false, true })
+        {
+            var notes = new PatchNotes(ru, "Test", 1, "");
+            string details = JsonSerializer.Serialize(notes.BuildAdminChanges(after, new AccessConfig()));
+            Check(details.Contains("bsAutoFlasks") && details.Contains("bsAutoMaps") && details.Contains("bsAutoUniques")
+                && (ru || !System.Text.RegularExpressions.Regex.IsMatch(details, @"\\u04[\da-fA-F]{2}")),
+                "P6.4 admin notes have localized links");
+            notes.Build(after, new AccessConfig());
+            Check(!JsonSerializer.Serialize(notes.Sections).Contains("bs_uniques"), "Private controls stay out of guest notes");
+        }
+        var saved = history.ListSummaries()[0];
+        Check(saved.Section == "automation" && history.TryLoadRevision(saved.Id, out _, out _), "P6.4 revision recorded");
+        var currentFiles = history.CaptureFilesInMemory();
+        var legacy = new Dictionary<string,string?>(backup);
+        legacy.Remove("automation");
+        history.RestoreFilesToDisk(new() { SchemaVersion = 2, Files = legacy }, balanceOnly: true);
+        Check(state.Current.EffectiveAutomation == on, "Schema 2 preserves later automation settings");
+        await Send(neutral, state.Version, 200);
+        history.RestoreFilesToDisk(new() { SchemaVersion = 3, Files = currentFiles }, balanceOnly: true);
+        Check(state.Current.EffectiveAutomation == on, "P6.4 revision restores active switches");
+        history.RestoreFilesToDisk(new() { SchemaVersion = 3, Files = backup }, balanceOnly: true);
+        Check(state.Current.EffectiveAutomation == neutral, "P6.4 restored neutral");
+        Console.WriteLine("[OK] P6.4 automation HTTP, conflicts, private notes, schema 2 and 3 restores.");
+    }
+
     static async Task P63LootAnalysisHttp(HttpClient http, int port, BalanceStudioState state, WebEditorServer server)
     {
         long version = state.Version, overlays = DropDataProvider.Default.Overlays.Revision;
@@ -13989,7 +14146,7 @@ internal static class StudioChecks
             Check((int)forbidden.StatusCode == 403, "Guest listener refuses writes");
             long analysisBaseline = qolState.Version;
             foreach (string route in new[] { "admin/ops", "admin/ops/start", "admin/ops/stop",
-                "loot/analysis/explain", "loot/analysis/shares", "v14/trade" })
+                "loot/analysis/explain", "loot/analysis/shares", "v14/trade", "admin/automation" })
             {
                 using var read = await live.GetAsync(guestUrl + route);
                 using var write = await live.PostAsync(guestUrl + route, new StringContent("{}"));
@@ -14608,6 +14765,7 @@ internal static class StudioChecks
                     "Restore baseline reverts both batched saves cleanly");
             }
             await P63LootAnalysisHttp(http, qPort, qolState, qolServer);
+            await P64AutomationHttp(http, qPort, qolState, qolServer);
             await P62cLootBatch(http, qPort, qolState, qolLootCatalog, qolServer);
             foreach (string section in new[] { "fullstack", "anticlutter", "smartid" })
                 foreach (string action in new[] { "save", "reset" })
@@ -21058,6 +21216,7 @@ internal static class StudioChecks
             Check(active.Ring3 && active.KillCounter && active.CharacterModel && cfg.ActiveCount == 2 && Game.Ring3Enabled(p),
                 "Active ring, counter and model registered");
             Check(GameEvents.RunStats(p).GetValueOrDefault(Stat.EnableRingSlot3) == 1, "One third-ring grant");
+            await P64FlasksAndGear(state, p, owner);
             Check(!PlayerVisualRules.SafeHub(p) && visuals.VisualClass(p, 4) == 0
                 && PlayerVisualRules.ParseModel("Templar") == 6 && PlayerVisualRules.ParseModel("Ведьма") == 1
                 && PlayerVisualRules.ParseModel("7") is null && PlayerVisualRules.ParseModel("-1") is null
@@ -25853,7 +26012,9 @@ internal static class StudioChecks
                         ownerId: "v14-sched-reload",
                         rootDir: schedRoot,
                         utcNow: () => fakeUtc,
-                        tickInterval: TimeSpan.FromMilliseconds(50),
+                        // This fixture advances its clock explicitly. A concurrent timer could
+                        // refill the freed slot between Directory.Delete and GetStatus.
+                        tickInterval: TimeSpan.FromHours(1),
                         subscribeSaveFlush: true))
                     {
                         reloaded.Start();
@@ -32488,6 +32649,101 @@ internal static class StudioChecks
         }
     }
 
+    sealed class BonusRandom(double sample) : Random
+    {
+        internal int Calls;
+        public override double NextDouble() { Calls++; return sample; }
+    }
+
+    static void BonusDropChecks(BalanceStudioState state, LootBalanceHooks loot)
+    {
+        var off = AutomationConfig.Default;
+        var currency = off with { CurrencyBonus = true, CurrencyRate = 2 };
+        var map = off with { CampaignMaps = true, MapChance = 100 };
+        var chat = off with { PickupValue = true, English = true };
+        var both = currency with { CampaignMaps = true, MapChance = 100 };
+        var baseType = Program.Items.ById(currency.CurrencyId)!;
+        var limits = new BonusDropsEngine.CurrencyLimits(new
+        {
+            CurrencyWeights = new System.Collections.Hashtable
+            {
+                [baseType.Id] = new { Enabled = true, Weight = 1d, DropLevel = 74 },
+                ["blocked"] = new { Enabled = false, Weight = 1d, DropLevel = 1 }
+            },
+            RewardPoolsOrEmpty = new System.Collections.Hashtable
+            {
+                ["ruthless_currency_weights"] = new[] { new { Enabled = true, Weight = 0d, EntryId = baseType.Id } }
+            }
+        });
+        Check(!limits.Allows(baseType, 73, false) && limits.Allows(baseType, 74, false)
+            && !limits.Allows(baseType with { DropLevel = 75 }, 74, false)
+            && !limits.Allows(baseType with { Id = "blocked" }, 75, false) && !limits.Allows(baseType, 75, true),
+            "P6.4-32 base and currency table floors, disabled rows and HardMode exclusions");
+        var player = new Player(new AreaLayout(1, "2_10_1", 50, 50, 1, 1, (_, _) => true, []), 2, 2)
+            { Instance = new(), LeagueModule = LeagueRuntime.Standard };
+        var monster = new MonsterInfo("m", "m", 75, MonsterRarity.Rare, 0, 0);
+        DropRoll Kill(int level = 75, string league = "Standard") => new(player, monster with { Level = level })
+        {
+            Context = DropContext.MonsterKill(monster.Rarity, areaId: player.Layout.Id, leagueId: league)
+        };
+        var kill = Kill();
+        var rng = new BonusRandom(0.25);
+        Check(!BonusDropsEngine.Eligible(kill, off) && !BonusDropsEngine.Eligible(kill, chat) &&
+            !BonusDropsEngine.Eligible(Kill(75, "Other"), both) && BonusDropsEngine.Eligible(kill, currency) &&
+            BonusDropsEngine.Eligible(kill, map) && BonusDropsEngine.Roll(0, 5, rng) == 0 &&
+            BonusDropsEngine.Roll(3, 5, rng) == 3 && rng.Calls == 0 &&
+            BonusDropsEngine.Roll(2.3, 5, rng) == 3 && BonusDropsEngine.Roll(2.2, 5, rng) == 2 && rng.Calls == 2,
+            "P6.4-32 three independent switches, league binding and one fractional trial");
+        Check(BonusDropsEngine.Currency(baseType) && !BonusDropsEngine.Currency(Program.Items.ById(ItemDrops.GoldId)) &&
+            !BonusDropsEngine.Currency(baseType with { Components = [] }) &&
+            !BonusDropsEngine.Currency(baseType with { Quest = new QuestItemFlags(null,null,null,null,null,null,null,null) }),
+            "P6.4-32 supported stackable currency only, no gold, quest or unsupported items");
+        var quotes = new RatesEngine.QuoteBook("fresh", "Standard", 1800000000,
+            new() { [baseType.Id] = new(1, 1) });
+        Check(BonusDropsEngine.PickupMessage(currency, baseType, 3, quotes) == null &&
+            BonusDropsEngine.PickupMessage(chat, baseType, 0, quotes) == null &&
+            BonusDropsEngine.PickupMessage(chat, baseType, 3, new("stale", "Standard", 0, null)) == null &&
+            BonusDropsEngine.PickupMessage(chat, baseType, 3, quotes)?.Contains("3 chaos") == true,
+            "P6.4-32 personal pickup value uses accepted quantity and fresh rates only");
+
+        var atlas = new AtlasCatalog(Program.Items);
+        var t1 = Program.Items.ByHash(atlas.KeyOfTier(1)!.Value)!;
+        var rules = new LootBalanceConfig();
+        var drops = new List<ItemDrops.Drop>();
+        void Apply(AutomationConfig cfg, DropRoll? roll = null, LootBalanceConfig? custom = null) =>
+            BonusDropsEngine.Apply(roll ?? kill, drops, cfg, custom ?? rules, loot, true, atlas, rng);
+        Apply(chat);
+        Apply(both, Kill(0));
+        Apply(both, custom: rules with { ItemWeights = new() { [baseType.Id] = 0, [t1.Id] = 0 } });
+        var cancel = Kill();
+        cancel.Cancel = true;
+        Apply(both, cancel);
+        var blocked = Kill();
+        blocked.MapRelated = 0;
+        blocked.Weights.Currency = 0;
+        Apply(both, blocked);
+        Check(drops.Count == 0, "P6.4-32 cancel, level, map weight and item/category blocks");
+        Apply(currency);
+        var full = new FullStackDropsConfig { Enabled = true, Currency = new() { ChancePct = 100, Mode = FullStackDropsConfig.ModeFull } };
+        Check(drops.Count == 2 && drops.All(d => d.Type.Id == baseType.Id && d.Item.StackSize == 1) &&
+            FullStackDropsEngine.ComputeStack(baseType, drops[0].Item.StackSize, full, new Random(1)) == baseType.MaxStack,
+            "P6.4-32 plain Items-only rewards leave FullStack to the ground preparation hook");
+        Apply(map);
+        Apply(both);
+        Check(drops.Count == 3 && drops[2].Type.Hash == t1.Hash &&
+            NaturalMapTierDropsEngine.ApplyNaturalTierPromotion(drops, MonsterRarity.Rare, 0, atlas, Program.Items, rng) == 0 &&
+            BonusDropsEngine.LateCampaign("2_8_1") && BonusDropsEngine.LateCampaign("2_9_2") &&
+            !BonusDropsEngine.LateCampaign("2_7_1") && !BonusDropsEngine.LateCampaign("MapWorldsBeach"),
+            "P6.4-32 one extra campaign T1, no repeat award, separate from natural Atlas promotion");
+        drops.Clear();
+        Apply(both, custom: rules with { Global = new() { MaxRandomDropsPerKill = 1 } });
+        Check(drops.Count == 1, "P6.4-32 shared kill budget never replaces prior rewards");
+        using var rates = new RatesEngine();
+        using var engine = new BonusDropsEngine(state, "studio-checks.bonus", _ => { }, rates, loot);
+        engine.Dispose();
+        engine.Dispose();
+    }
+
     static void TradeBatchChecks()
     {
         const string divine = GameServer.Core.Trade.ExchangeRates.Divine;
@@ -38024,6 +38280,127 @@ internal static class StudioChecks
         {
             if (Interlocked.Exchange(ref _disposed, 1) == 0)
                 onDispose();
+        }
+    }
+
+    static async Task P64FlasksAndGear(BalanceStudioState state, Player ringOwner, string owner)
+    {
+        var before = state.Current.EffectiveAutomation;
+        var original = Item.LevelRequirementOf;
+        var p = new Player(new AreaLayout(1, "1_1_2", 50, 50, 1, 1, (_, _) => true, []), 2, 2)
+            { Instance = new(), LeagueModule = ringOwner.LeagueModule };
+        Program.DriveByServer(p, "p64-flasks", new ServerDriven(EarnsProgress: true));
+        p.Character.Name = "Flask" + Guid.NewGuid().ToString("N")[..8];
+        p.Character.Account = p.Character.Name;
+        p.Character.League = "Standard";
+        p.Pools = p.Pools with { Life = 1000, Mana = 1000 };
+        p.PlayerLife = 60;
+        ChatCommands Commands() => GameEvents.RunCommandsBuilding(p, new ChatCommands
+        {
+            Send = (_, _) => Task.CompletedTask,
+            Reply = _ => Task.CompletedTask
+        });
+        try
+        {
+            state.SetAutomationConfig(new());
+            Func<Item, int> previous = static _ => 77;
+            Item.LevelRequirementOf = previous;
+            var hands = GameEvents.ResolveEquipmentHandRules(p);
+            long attribute = GameEvents.RequirementAttribute.Revision, stats = GameEvents.Stats.Revision;
+            using var gear = new EquipmentRequirementsEngine(state, owner, Console.WriteLine);
+            using var engine = new AutoFlaskEngine(state, owner, Console.WriteLine);
+            for (int i = 0; i < 64; i++) _ = engine.Tick(p, .2);
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 10000; i++) _ = engine.Tick(p, .2);
+            Check(GC.GetAllocatedBytesForCurrentThread() == start && ReferenceEquals(previous, Item.LevelRequirementOf),
+                "P6.4 neutral flask tick zero allocations, no equipment wrapper");
+            var config = state.SetAutomationConfig(new() { AutoFlask = true, NoLevelReq = true, NoAttrReq = true });
+            Check(!config.NoAttrReq && GameEvents.RequirementAttribute.Revision == attribute && GameEvents.Stats.Revision == stats
+                && GameEvents.ResolveEquipmentHandRules(p) == hands && Game.Ring3Enabled(ringOwner)
+                && GameEvents.RunStats(ringOwner).GetValueOrDefault(Stat.EnableRingSlot3) == 1,
+                "P6.4 global attributes blocked, no gem hooks, hand or third-ring changes");
+
+            var catalog = Game.ItemsFor(p);
+            Item Make(string cls)
+            {
+                var type = catalog.All.First(t => t.Class == cls && t.Supported && t.Quest is null);
+                return new(type.Hash, type.Components, 0);
+            }
+            var sword = Make("One Hand Sword");
+            var ring = Make("Ring");
+            var gemType = catalog.All.First(t => t.Components.Contains("SkillGem"));
+            var gem = new Item(gemType.Hash, gemType.Components, 0);
+            var current = Item.LevelRequirementOf!;
+            Check(current(ring) == 0 && current(sword) == 0 && current(gem) == 77 && current(Make("Jewel")) == 77
+                && current(Make("StackableCurrency")) == 77 && current(ring with { MercenaryLocked = true }) == 77
+                && current(ring with { HeaderFlags = Item.TradeLockedHeaderFlag }) == 77 && current(ring with { RequiredLevel = 42 }) == 77,
+                "P6.4 level chain only for eligible equipment, never gems, jewels, explicit requirements or locked items");
+            var inv = new PlayerInventories();
+            var weapon = inv.Add(PlayerInventories.Weapon1, 0, 0, sword);
+            var equipped = inv.Add(PlayerInventories.Ring3, 0, 0, ring);
+            inv.SwapWeaponSets();
+            state.SetAutomationConfig(config with { NoLevelReq = false });
+            Check(ReferenceEquals(Item.LevelRequirementOf, previous) && current(sword) == 77
+                && inv.Items(PlayerInventories.Weapon2).Single() == weapon && inv.Items(PlayerInventories.Ring3).Single() == equipped,
+                "P6.4 disabling restores previous delegate and leaves both swapped weapon and Ring3 in place");
+            state.SetAutomationConfig(config);
+            var pass = Item.LevelRequirementOf!;
+            Func<Item, int> foreign = item => pass(item) + 1;
+            Item.LevelRequirementOf = foreign;
+            gear.Dispose();
+            gear.Dispose();
+            Check(ReferenceEquals(Item.LevelRequirementOf, foreign) && foreign(ring) == 78,
+                "P6.4 unload preserves later delegate and retires the captured wrapper");
+
+            p.QualifiedItemLifeReservationPercent = 90;
+            uint cap = Game.LifeCap(p);
+            Check(cap == 100 && !AutoFlaskEngine.Below(p.PlayerLife, cap, 50) && AutoFlaskEngine.Below(49, cap, 50)
+                && !AutoFlaskEngine.Below(0, 0, 100) && !AutoFlaskEngine.Below(1, 100, 0),
+                "P6.4 90% reservation, zero available pool and zero threshold");
+            var hybrid = new Flasks.Flask(100, 100, 4, 5, 40);
+            p.FlaskEffects.Start(new Flasks.Effect(0, 1, 1, 10, 20, 0, 4));
+            Check(AutoFlaskEngine.RecoveryPriority(hybrid, true, true, p.FlaskEffects.CategoriesAt(1)) == 0
+                && AutoFlaskEngine.RecoveryPriority(hybrid, true, false, (true, false, true)) == 0
+                && AutoFlaskEngine.RecoveryPriority(hybrid, false, true, default) > 0,
+                "P6.4 hybrid recovery respects manual effects in either active category");
+            var util = catalog.All.First(t => catalog.UtilityFlaskOf(t) is not null);
+            var tincture = catalog.All.First(t => catalog.TinctureOf(t) is not null);
+            var magic = new InventoryItem(123, 0, 0, new Item(util.Hash, util.Components, 0) { Rarity = ItemRarity.Magic });
+            var recovery = new InventoryItem(124, 4, 0, Make("HybridFlask"));
+            var mix = catalog.ByHash(recovery.Item.TypeHash)!;
+            var tinctureSlot = new InventoryItem(125, 1, 0, new Item(tincture.Hash, tincture.Components, 0));
+            Check(!AutoFlaskEngine.Allowed(p, magic, util, null, key => key == Game.MagebloodLeftmostStat ? 2 : 0)
+                && !AutoFlaskEngine.Allowed(p, tinctureSlot, tincture, null, _ => 0)
+                && !AutoFlaskEngine.Allowed(p, recovery, mix, hybrid, key => key == Stat.CannotUseFlaskInFifthSlot ? 1 : 0)
+                && !AutoFlaskEngine.Allowed(p, recovery, mix, hybrid, key => key == Stat.CannotUseLifeFlasks ? 1 : 0)
+                && !AutoFlaskEngine.Allowed(p, recovery, mix, hybrid, key => key == Stat.CannotUseManaFlasks ? 1 : 0)
+                && !AutoFlaskEngine.Allowed(p, recovery, mix, hybrid, key => key == Stat.CannotBeAffectedByFlasks ? 1 : 0)
+                && !AutoFlaskEngine.Allowed(p, magic with { Item = magic.Item with { Rarity = ItemRarity.Normal } }, util,
+                    null, key => key == Stat.DisableUtilityFlasks ? 1 : 0),
+                "P6.4 Mageblood, tincture, slot lock, utility and both hybrid restrictions");
+            var watch = new AutoFlaskEngine.Watch();
+            Check(watch.Enter(1) && !watch.Enter(2), "P6.4 single in-flight flask attempt");
+            watch.Exit();
+            watch.Record(recovery, 1, false);
+            Check(!watch.Enter(1.1) && !watch.Ready(recovery, 1.2) && watch.Ready(recovery, 3)
+                && watch.Ready(recovery with { Id = 200 }, 1.2), "P6.4 repeated tick and refused flask cooldown");
+            Check(watch.Enter(4) && !watch.Retire() && !watch.Enter(5) && watch.Exit() && !watch.Enter(6),
+                "P6.4 leaving waits for the single admitted flask use before retiring its gate");
+            p.Clock.Stop();
+            Check(!AutoFlaskEngine.InCombatArea(p) && engine.Tick(p, 1).IsCompletedSuccessfully, "P6.4 paused player skipped");
+            p.Clock.Start();
+            double now = Game.AreaTime(p);
+            p.EntryProtection.StartResurrect(now, p.Walk.Position(now), 1, false, false);
+            Check(!AutoFlaskEngine.InCombatArea(p), "P6.4 grace period skipped");
+            Check(await Commands().RunAsync("/bs_autoflask off"), "P6.4 private flask command registered");
+            engine.Dispose();
+            engine.Dispose();
+            Check(!await Commands().RunAsync("/bs_autoflask"), "P6.4 flask command removed at unload");
+        }
+        finally
+        {
+            Item.LevelRequirementOf = original;
+            state.SetAutomationConfig(before);
         }
     }
 

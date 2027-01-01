@@ -640,6 +640,12 @@ function checkPrivateRecapCard() {
 
 async function checkAnalysisViews({ js, until, shot, label, lang, width }) {
   const views = [
+    ['combat/flasks', '#bsAutoFlasks', 'autoFlask'],
+    ['qol/qol', '#bsAutoGround', 'magnet'],
+    ['players/dropfeed', '#bsAutoUniques', 'uniqueTracker'],
+    ['economy/rates', '#bsAutoPrices', 'pickupValue'],
+    ['loot/categories', '#bsAutoCurrency', 'currencyBonus'],
+    ['loot/favoured', '#bsAutoMaps', 'campaignMaps'],
     ['players/deaths', '#chContent .dr-settings-card'],
     ['loot/filter', '#panelLootFilter .lf-explain'],
     ['loot/lootgenerator', '#currencyShares'],
@@ -647,11 +653,24 @@ async function checkAnalysisViews({ js, until, shot, label, lang, width }) {
     ['server/compatibility', '#panelCore .bs-ops']
   ];
   const q = JSON.stringify;
-  for (const [route, selector] of views) {
+  for (const [route, selector, option] of views) {
     const target = 'document.querySelector(' + q(selector) + ')';
     await js('location.hash=' + q('#' + route));
     assert(await until(target + '?.getClientRects().length && ' + target + '.textContent.trim().length', 12000),
       label + ' ' + route + ' did not render ' + selector);
+    if (option) {
+      await js(target + '.querySelector("summary,.bs-auto-title button").click()');
+      const input = target + '.querySelector(' + q('[data-setting="' + option + '"]') + ')';
+      assert(await until(input + '?.getClientRects().length'), label + ' load ' + route);
+      assert(await js('!' + input + '.checked && !' + input + '.disabled'), label + ' neutral switch ' + option);
+      if (option === 'magnet') {
+        assert(await js('["noAttrReq","directAutoGold"].every(k=>document.querySelector("[data-setting="+k+"]").disabled)'),
+          label + ' blocked attributes and DirectAutoGold');
+      }
+      await js(input + '.click()');
+      assert(await js(input + '.checked'), label + ' local draft ' + option);
+      await js(input + '.click()');
+    }
     if (route === 'loot/filter') {
       await js(target + '.click()');
       assert(await until("!!document.querySelector('#panelLootFilter .lf-body textarea')"), label + ' filter input');
@@ -687,6 +706,9 @@ async function checkAnalysisViews({ js, until, shot, label, lang, width }) {
       assert(status.w <= width + 1 && status.left >= -1 && status.right <= width + 1 && status.theme === theme
         && !(lang === 'en' && status.ru), label + ' ' + route + ' ' + JSON.stringify(status));
       if (theme === 'slate' && lang === 'ru' && width === 1366) await shot('analysis-' + route.replaceAll('/', '-'));
+    }
+    if (option) {
+      await js(target + '.querySelector("summary,.bs-auto-title button").click()');
     }
   }
 }
@@ -897,6 +919,7 @@ async function main() {
     console.log('[OK] P6.2c preset round trips including menus at 1610x970, Mirage draft and outage, Cadiro, Recombinator focus, Faustus, duplicate clicks, receipt, Q=101, change links, portal revision and search.');
     console.log('[OK] P6.2d sidebar, themes, keyboard search, draft comparison, Ctrl+S, Loot batch diff, portal layouts, local sprites, favourites, history and offline requests.');
     console.log('[OK] P6.3 analysis panels, Live Ops start/stop, RU/EN, obsidian/slate/parchment/default, 1366x768/1920x1080.');
+    console.log('[OK] P6.4 six automation panels, neutral switches and blocked operations, RU/EN, obsidian/slate/parchment/default, 1366x768/1920x1080.');
     console.log('[OK] P6 Headless Chrome ' + examined + ' admin views + 8 guest views, RU/EN, default/newyear-2027, 1366x768/1920x1080.');
   } finally {
     if (ws && ws.readyState === WebSocket.OPEN) {

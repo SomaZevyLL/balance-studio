@@ -2661,7 +2661,10 @@ function restoreAdminSubtabs(route, skipLoad = false) {
   if (needs('challenges') && typeof switchChallengesSub === 'function') {
     const normChSub = s => s === 'deaths' ? 'deathrecap' : s;
     const val = pick(normChSub(explicitFor('challenges')), normChSub(getSaved('challenges')), s => !!document.querySelector(`#panelChallenges [data-sub="${CSS.escape(s)}"]`), 'ladder');
-    switchChallengesSub(val, optsFor('challenges'));
+    // switchTab mounts the two logs after it installs the new request signal.
+    // Starting either load here would bind it to the editor we are leaving.
+    switchChallengesSub(val, ['deathrecap', 'dropfeed'].includes(val)
+      ? { persist: false, skipLoad: true } : optsFor('challenges'));
   }
   if (needs('access') && typeof switchAccessSub === 'function') {
     const val = pick(explicitFor('access'), getSaved('access'), s => s === 'history' || !!document.querySelector(`[data-asub="${CSS.escape(s)}"]`), 'firewall');
@@ -3293,6 +3296,7 @@ function localizePanel(id, render) {
 function applyLang() {
   document.documentElement.lang = lang;
   window.lootCurrencyShares?.(lang);
+  window.bsAutomation?.(lang);
   const t = T();
   if (adminRouteActivated && studioNav.currentView() === 'filter') {
     studioSignal = bsView('filter', true);

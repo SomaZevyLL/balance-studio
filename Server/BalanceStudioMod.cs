@@ -399,6 +399,11 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _naturalMapTierDrops = new NaturalMapTierDropsEngine(state, mod.Log);
         mod.Lifetime.Own(_naturalMapTierDrops);
         _naturalMapTierDrops.Register(id);
+        mod.Lifetime.Own(new AutoFlaskEngine(state, id, mod.Log));
+        mod.Lifetime.Own(new EquipmentRequirementsEngine(state, id, mod.Log));
+        mod.Lifetime.Own(new UniqueTrackerEngine(state, id, mod.Log));
+        mod.Lifetime.Own(new GroundToolsEngine(state, id, mod.Log));
+        mod.Lifetime.Own(new BonusDropsEngine(state, id, mod.Log, _v14Engine.Rates, _lootHooks));
         _convenience = new ConvenienceService(state, mod.Log, _autoLevelGems);
         mod.Lifetime.Own(_convenience);
         _convenience.Register(id, access);

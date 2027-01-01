@@ -173,6 +173,7 @@ const studioNav = (() => {
 
   function dirtyCount(tab) {
     let count = ownDirtyCount(tab);
+    if (globalThis.bsAutomation?.draft(tab)) count++;
     for (const domain of extraLinkedDomains(tab)) {
       count += bsSync.dirtyCount(domain);
     }
@@ -198,7 +199,8 @@ const studioNav = (() => {
     const bar = $('bsUnsavedBar');
     if (!bar) return;
     const view = currentView();
-    if (!view || (typeof BS14 !== 'undefined' && typeof BS14.byId === 'function' && BS14.byId(view)?.readOnly) ||
+    const automation = globalThis.bsAutomation?.draft(view);
+    if (!view || (!automation && typeof BS14 !== 'undefined' && typeof BS14.byId === 'function' && BS14.byId(view)?.readOnly) ||
         (view === 'challenges' && typeof chSubTab === 'string' && !['ladder', 'builder', 'milestones', 'dropfeed', 'deathrecap'].includes(chSubTab))) {
       setUnsavedBarHidden(bar, true);
       globalThis.bsAdmin?.sync(view, 0);
@@ -208,7 +210,7 @@ const studioNav = (() => {
     const count = isDirtyHere ? Math.max(1, dirtyCount(view)) : 0;
     setUnsavedBarHidden(bar, count === 0);
     $('bsUnsavedCount').textContent = String(count);
-    globalThis.bsAdmin?.sync(view, count, handlers.get(view)?.footer?.(), busy);
+    globalThis.bsAdmin?.sync(view, count, automation ? { busy: automation.saving } : handlers.get(view)?.footer?.(), busy);
   }
 
   function setBarBusy(flag) {
@@ -242,6 +244,11 @@ const studioNav = (() => {
     if (!view || busy) return;
     setBarBusy(true);
     try {
+      const automation = globalThis.bsAutomation?.draft(view);
+      if (automation) {
+        automation.discard();
+        if (!dirtyCount(view)) return;
+      }
       const reg = handlers.get(view);
       const linked = linkedSaveDomains(view);
       if (linked.length) {
@@ -301,6 +308,11 @@ const studioNav = (() => {
     if (!view || busy) return;
     setBarBusy(true);
     try {
+      const automation = globalThis.bsAutomation?.draft(view);
+      if (automation) {
+        await automation.save();
+        if (automation.dirty || !dirtyCount(view)) return;
+      }
       const reg = handlers.get(view);
       const linked = linkedSaveDomains(view);
       if (linked.length) {
@@ -350,6 +362,7 @@ const studioNav = (() => {
   }
 
   function dirty(tab) {
+    if (globalThis.bsAutomation?.draft(tab)) return true;
     if (ownDirty(tab)) return true;
     return extraLinkedDomains(tab).some(d => bsSync.isDirty(d));
   }

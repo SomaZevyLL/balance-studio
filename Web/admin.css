@@ -1031,6 +1031,48 @@ html[data-surface="admin"] dialog.modal-backdrop { width: 100%; height: 100dvh; 
 .bs-ops summary[data-profiling="true"]::after { content: " ●"; color: var(--good); }
 .bs-ops-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
 .bs-ops small, .bs-ops-actions span { color: var(--muted); }
+
+.bs-automation {
+  margin-block: 10px;
+  border: 1px solid var(--edge);
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+  color: var(--text);
+}
+.bs-automation:has(+ .v14-card[hidden]),
+#bsAutoUniques:not(:has(+ #chContent[data-section="dropfeed"])) { display: none; }
+.bs-automation .bs-auto-title {
+  padding: 12px 16px;
+  color: var(--accent);
+  font-weight: 600;
+}
+.bs-automation summary { cursor: pointer; }
+.bs-automation div.bs-auto-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.bs-automation[open] summary { border-bottom: 1px solid var(--edge); }
+.bs-auto-body { padding: 12px 16px; }
+.bs-auto-body p { margin: 0 0 10px; line-height: 1.45; }
+.bs-auto-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(275px, 100%), 1fr));
+  align-items: stretch;
+  gap: 8px;
+}
+.bs-auto-field {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+.bs-auto-field span { flex: 1 1 130px; }
+.bs-auto-field input[type="number"] { width: 90px; }
+.bs-auto-field input[type="text"] { min-width: 0; width: 100%; }
+.bs-auto-field small { flex-basis: 100%; color: var(--muted); }
+.bs-auto-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.bs-auto-warning:not(:empty) { display: block; color: var(--danger); margin-bottom: 10px; }
+.bs-auto-status { color: var(--muted); }
 .bs-ops-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));

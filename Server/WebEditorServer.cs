@@ -977,6 +977,7 @@ public sealed partial class WebEditorServer : IDisposable
             return;
         }
         if (await TryHandleLiveOpsAsync(ctx, method, path)) return;
+        if (await TryHandleAutomationAsync(ctx, method, path)) return;
         if (await TryHandleLootAnalysisAsync(ctx, method, path)) return;
         if (await TryHandleAccessAdminApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (await TryHandleRevisionsApiAsync(ctx, method, path).ConfigureAwait(false)) return;

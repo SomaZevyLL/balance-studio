@@ -47,7 +47,7 @@ internal static class CurrencyShares
 
     // The script host has no reference to Storage. Inspect only the published data
     // snapshot, the same boundary as LootCatalogBridge.CurrencyPool.
-    static Dictionary<string, double> RuthlessScales(object data)
+    internal static Dictionary<string, double> RuthlessScales(object data)
     {
         var scale = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
         if (data.GetType().GetProperty("RewardPoolsOrEmpty")?.GetValue(data) is not IDictionary pools)

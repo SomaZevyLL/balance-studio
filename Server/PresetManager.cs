@@ -29,6 +29,7 @@ public sealed record PresetPayload
     public ChatHubConfig? ChatHub { get; init; }
     public DropFeedConfig? DropFeed { get; init; }
     public DeathRecapConfig? DeathRecap { get; init; }
+    public AutomationConfig? Automation { get; init; }
     public CurrencyExchangeConfig? CurrencyExchange { get; init; }
     public LabEnchantOrbConfig? LabEnchantOrb { get; init; }
     public CadiroFatedConfig? CadiroFated { get; init; }
@@ -347,6 +348,8 @@ public sealed class PresetManager
                 candidate.SetDropFeedConfig(data.DropFeed);
             if (data.DeathRecap is not null)
                 candidate.SetDeathRecapConfig(data.DeathRecap);
+            if (data.Automation is not null)
+                candidate.SetAutomationConfig(data.Automation);
             if (data.V14 is { Sections.Count: > 0 })
                 candidate.MergeV14Sections(data.V14.Sections);
 
@@ -391,6 +394,7 @@ public sealed class PresetManager
             ChatHub = snap.EffectiveChatHub,
             DropFeed = snap.EffectiveDropFeed,
             DeathRecap = snap.EffectiveDeathRecap,
+            Automation = snap.EffectiveAutomation,
             CurrencyExchange = snap.EffectiveCurrencyExchange,
             LabEnchantOrb = snap.EffectiveLabEnchantOrb,
             CadiroFated = snap.EffectiveCadiroFated,

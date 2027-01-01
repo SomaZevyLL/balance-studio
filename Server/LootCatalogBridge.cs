@@ -46,6 +46,14 @@ public sealed partial class LootCatalogBridge
 
     // GameServer.Storage isn't a reference of the script host. The published rows are
     // exposed by the Gateway, so read their public fields once when the catalog is built.
+    internal static (double Weight, int Level) CurrencyRow(object data)
+    {
+        var type = data.GetType();
+        return type.GetProperty("Enabled")?.GetValue(data) is true
+            && type.GetProperty("Weight")?.GetValue(data) is double weight && weight > 0
+            && type.GetProperty("DropLevel")?.GetValue(data) is int level ? (weight, level) : default;
+    }
+
     internal static Dictionary<string, (double Weight, int Level)> CurrencyPool(
         System.Collections.IDictionary? rows, Func<string, bool> supported)
     {
@@ -54,11 +62,8 @@ public sealed partial class LootCatalogBridge
             foreach (System.Collections.DictionaryEntry row in rows)
             {
                 if (row.Key is not string id || row.Value is not { } data || !supported(id)) continue;
-                var type = data.GetType();
-                if (type.GetProperty("Enabled")?.GetValue(data) is true
-                    && type.GetProperty("Weight")?.GetValue(data) is double weight && weight > 0
-                    && type.GetProperty("DropLevel")?.GetValue(data) is int level)
-                    result[id] = (weight, level);
+                var entry = CurrencyRow(data);
+                if (entry.Weight > 0) result[id] = entry;
             }
         // Match ItemDrops: use the compiled weights only if no usable published row exists.
         if (result.Count == 0)

@@ -32,7 +32,7 @@ public sealed record ConfigRevisionRecord
 /// </summary>
 public sealed class RevisionHistoryService
 {
-    const int CurrentSchema = 2;
+    const int CurrentSchema = 3;
     public const int MaxRevisions = 20;
     public static readonly string DefaultHistoryDir = Path.Combine("data", "mods", "balance-studio-history");
 
@@ -59,6 +59,7 @@ public sealed class RevisionHistoryService
         ("chathub", BalanceStudioState.ChatHubFilePath),
         ("dropfeed", BalanceStudioState.DropFeedConfigFilePath),
         ("deathrecap", BalanceStudioState.DeathRecapConfigFilePath),
+        ("automation", BalanceStudioState.AutomationFilePath),
         ("faustus", BalanceStudioState.CurrencyExchangeFilePath),
         ("laborb", BalanceStudioState.LabEnchantOrbFilePath),
         ("cadiro", BalanceStudioState.CadiroFatedFilePath),
@@ -281,6 +282,7 @@ public sealed class RevisionHistoryService
         // Pro details and /recap share the recorder switch. Simulations, trade reads
         // and the transient opcode observer never modify a saved revision.
         if (snap.EffectiveDeathRecap.Enabled) total++;
+        total += snap.EffectiveAutomation.ActiveCount;
         if (snap.EffectiveCurrencyExchange.Enabled) total++;
         if (snap.EffectiveLabEnchantOrb.Enabled) total++;
         if (snap.EffectiveCadiroFated.CadiroEnabled)
@@ -454,7 +456,8 @@ public sealed class RevisionHistoryService
     {
         if (record.SchemaVersion is < 0 or > CurrentSchema || record.Files is not { Count: > 0 }
             || !ManagedFiles.Any(f => record.Files.ContainsKey(f.Key))
-            || (record.SchemaVersion == CurrentSchema && ManagedFiles.Any(f => !record.Files.ContainsKey(f.Key))))
+            || (record.SchemaVersion >= 2 && ManagedFiles.Any(f =>
+                (f.Key != "automation" || record.SchemaVersion >= 3) && !record.Files.ContainsKey(f.Key))))
             throw new InvalidDataException("Invalid or incomplete revision.");
     }
 
@@ -493,6 +496,9 @@ public sealed class RevisionHistoryService
                 {
                     using var doc = JsonDocument.Parse(value, new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
                     if (doc.RootElement.ValueKind != JsonValueKind.Object) throw new JsonException();
+                    if (key == "automation")
+                        value = JsonSerializer.Serialize(AutomationConfig.Normalize(
+                            JsonSerializer.Deserialize<AutomationConfig>(value, JsonOptions)), JsonOptions);
                     if (key == "cosmetics")
                     {
                         var parsed = JsonSerializer.Deserialize<CosmeticsPetsConfig>(value, JsonOptions);

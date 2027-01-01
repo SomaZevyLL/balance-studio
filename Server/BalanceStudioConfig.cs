@@ -222,8 +222,10 @@ public sealed record BalanceSnapshot(
     LabEnchantOrbConfig? LabEnchantOrb = null,
     CadiroFatedConfig? CadiroFated = null,
     V14Config? V14 = null,
-    MirageRestoredConfig? MirageRestored = null)
+    MirageRestoredConfig? MirageRestored = null,
+    [property: JsonIgnore] AutomationConfig? Automation = null)
 {
+    [JsonIgnore] public AutomationConfig EffectiveAutomation => Automation ?? AutomationConfig.Default;
     [JsonIgnore] public BreachTreeConfig EffectiveBreachTree => Trees?.Breach ?? new();
     [JsonIgnore] public PassiveTreesConfig EffectiveTrees => Trees ?? new();
     public ConvenienceConfig EffectiveConvenience => Convenience ?? new ConvenienceConfig();
@@ -260,7 +262,7 @@ public sealed record BalanceSnapshot(
     public bool HasAnyV14Overrides => V14Registry.Shared.CountActiveSections(EffectiveV14) > 0;
 }
 
-public sealed class BalanceStudioState
+public sealed partial class BalanceStudioState
 {
     internal readonly record struct DryRunRow(DateTime Utc, string Base, int Level, int Strictness,
         bool Weights, string Action, string Rule, string Reason);
@@ -347,7 +349,7 @@ public sealed class BalanceStudioState
         var challenges = LoadChallenges();
         var ladder = LoadLadder();
         var skipCampaign = LoadSkipCampaign();
-        _snapshot = new BalanceSnapshot(gems, awakened, uniques, idols, loot, exciting, gamba, cosmetics, crafting, leagues, difficulty, challenges, ladder, skipCampaign, LoadFastCampaign(), LoadAffliction(), LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed(), LoadDeathRecap(), LoadCurrencyExchange(), LoadLabEnchantOrb(), LoadCadiroFated(), SnapshotV14(LoadV14()), LoadMirageRestored());
+        _snapshot = new BalanceSnapshot(gems, awakened, uniques, idols, loot, exciting, gamba, cosmetics, crafting, leagues, difficulty, challenges, ladder, skipCampaign, LoadFastCampaign(), LoadAffliction(), LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed(), LoadDeathRecap(), LoadCurrencyExchange(), LoadLabEnchantOrb(), LoadCadiroFated(), SnapshotV14(LoadV14()), LoadMirageRestored(), LoadAutomation());
     }
 
     public BalanceSnapshot Current => Volatile.Read(ref _snapshot);
@@ -3760,6 +3762,7 @@ public sealed class BalanceStudioState
                 [ChatHubFilePath] = JsonSerializer.Serialize(next.EffectiveChatHub, JsonOptions),
                 [DropFeedConfigFilePath] = JsonSerializer.Serialize(next.EffectiveDropFeed, JsonOptions),
                 [DeathRecapConfigFilePath] = JsonSerializer.Serialize(next.EffectiveDeathRecap, JsonOptions),
+                [AutomationFilePath] = JsonSerializer.Serialize(next.EffectiveAutomation, JsonOptions),
                 [CurrencyExchangeFilePath] = JsonSerializer.Serialize(next.EffectiveCurrencyExchange, JsonOptions),
                 [LabEnchantOrbFilePath] = JsonSerializer.Serialize(next.EffectiveLabEnchantOrb, JsonOptions),
                 [CadiroFatedFilePath] = JsonSerializer.Serialize(next.EffectiveCadiroFated, JsonOptions),
@@ -3802,7 +3805,7 @@ public sealed class BalanceStudioState
             LoadSkipCampaign(),
             LoadFastCampaign(),
             LoadAffliction(),
-            LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed(), LoadDeathRecap(), LoadCurrencyExchange(), LoadLabEnchantOrb(), LoadCadiroFated(), SnapshotV14(LoadV14()), LoadMirageRestored());
+            LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed(), LoadDeathRecap(), LoadCurrencyExchange(), LoadLabEnchantOrb(), LoadCadiroFated(), SnapshotV14(LoadV14()), LoadMirageRestored(), LoadAutomation());
         Volatile.Write(ref _snapshot, next);
         Interlocked.Increment(ref _version);
     }
@@ -3856,6 +3859,7 @@ public sealed class BalanceStudioState
         if (Has(ChatHubFilePath)) ChatHubChanged?.Invoke();
         if (Has(DropFeedConfigFilePath)) DropFeedChanged?.Invoke();
         if (Has(DeathRecapConfigFilePath)) DeathRecapChanged?.Invoke();
+        if (Has(AutomationFilePath)) AutomationChanged?.Invoke();
         if (Has(CurrencyExchangeFilePath)) CurrencyExchangeChanged?.Invoke();
         if (Has(LadderFilePath)) LadderChanged?.Invoke();
         if (Has(V14FilePath)) V14Changed?.Invoke();

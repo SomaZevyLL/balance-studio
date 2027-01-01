@@ -30,7 +30,7 @@ public sealed partial class WebEditorServer
         {
             var subsystems = snapshotProvider is null
                 ? new StudioSubsystemState(false, false, false, false, false, false, false, false, false, false)
-                : StudioSubsystemState.FromSnapshot(snapshotProvider());
+                : StudioSubsystemState.FromSnapshot(snapshotProvider()) with { Automation = null };
             var read = readProvider?.Invoke() ?? ModCompatibilityRegistry.Capture(new([], null, false),
                 loadedModsProvider ?? (static () => []));
             var report = ModCompatibilityRegistry.Evaluate(read.Ids, subsystems) with
