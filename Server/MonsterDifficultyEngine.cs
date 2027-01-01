@@ -14,7 +14,7 @@ namespace BalanceStudio;
 /// - Confirmed league-mechanic overrides (verified against LocalExile e7fd7541c)
 /// - Pack density & extra modifiers + player penalties + Tab map overlay
 /// </summary>
-public sealed class MonsterDifficultyEngine : IDisposable
+public sealed partial class MonsterDifficultyEngine : IDisposable
 {
     public const string TempStatsKey = "bs_difficulty";
     const string SystemName = "bs-monster-balance";
@@ -83,7 +83,6 @@ public sealed class MonsterDifficultyEngine : IDisposable
 
     sealed class AreaScanState
     {
-        public int LastMonstersVersion = -1;
         public MonsterDifficultyConfig? LastConfig;
         public InstanceState? Instance;
         public bool Applied;
@@ -91,7 +90,10 @@ public sealed class MonsterDifficultyEngine : IDisposable
         public bool IsUberArea;
         public DifficultyLeagueDetector.AreaLeagueCache LeagueCache = null!;
         public double LastDynamicLeagueCheckTime = -1;
-        public bool HasLifeScaledMonsters;
+        public ulong ActiveMask;
+        public double LastSweep = -1;
+        public System.Collections.Concurrent.ConcurrentDictionary<SpawnedMonster, byte>? Marked;
+        public readonly List<SpawnedMonster> Changed = [];
     }
 
     internal sealed class MonsterAppliedState
@@ -99,8 +101,15 @@ public sealed class MonsterDifficultyEngine : IDisposable
         public MonsterDifficultyConfig? Config;
         public ulong LeagueMask;
         public byte LastLevel;
+        public MonsterModEffects? ObservedEffects;
         public double AppliedHpFactor = 1.0;
         public uint OriginalMax, AppliedMaxLife, LastMax, LastLife;
+        public uint BaseMaxLife;
+        public long Generation;
+        public LifeInputs OriginInputs, PreviousInputs;
+        public double PreCap;
+        public int HpLimit = int.MaxValue;
+        public bool Saturated;
         public bool HasAppliedLife;
         public double HealthFraction;
         public int MovementPct;
@@ -162,6 +171,7 @@ public sealed class MonsterDifficultyEngine : IDisposable
     {
         if (Volatile.Read(ref _disposed) != 0) return;
         var cfg = _state.Current.Difficulty.Monsters;
+        Volatile.Write(ref _sample, null);
         if (!cfg.Enabled)
         {
             _settingsCoordinator.ClearLayer("difficulty");
@@ -215,6 +225,13 @@ public sealed class MonsterDifficultyEngine : IDisposable
             };
             _areaStates.Add(area, scan);
             var guard = new HookGuard("difficulty.AreaPhase.Stats", _log);
+            if (area.Systems.All.Any(x => x.Phase == AreaPhase.Stats && x.Name == "stats")
+                && MarkedField?.GetValue(area.Monsters) is System.Collections.Concurrent.ConcurrentDictionary<SpawnedMonster, byte> marks)
+            {
+                scan.Marked = marks;
+                area.Systems.Add(SystemName + ".capture", AreaPhase.Stats,
+                    guard.Wrap<GameArea>(a => CaptureChanges(a, scan)), order: -1, source: this);
+            }
             area.Systems.Add(SystemName, AreaPhase.Stats, guard.Wrap<GameArea>(a => TickAreaMonsters(a, scan)), order: 15, source: this);
         }
     }
@@ -320,114 +337,109 @@ public sealed class MonsterDifficultyEngine : IDisposable
     {
         if (Volatile.Read(ref _disposed) != 0) return;
         var cfg = _state.Current.Difficulty.Monsters;
-        int monstersVer = area.MonstersVersion;
-        bool active = cfg.AnyActive;
+        bool reconfigure = !ReferenceEquals(scan.LastConfig, cfg);
+        bool active = reconfigure ? cfg.AnyActive : scan.Applied;
+        if (!active && !scan.Applied) { scan.LastConfig = cfg; return; }
         var instance = scan.Instance;
-
-        ulong activeLeagueMask = active ? DifficultyLeagueDetector.ActiveMaskOf(cfg) : 0;
+        if (reconfigure) scan.ActiveMask = active ? DifficultyLeagueDetector.ActiveMaskOf(cfg) : 0;
+        ulong activeLeagueMask = scan.ActiveMask;
         bool csChanged = activeLeagueMask != 0 && scan.LeagueCache.RefreshContentState(instance, activeLeagueMask);
         bool dynamicDue = activeLeagueMask != 0
             && DifficultyLeagueDetector.NeedsDynamicCheck(activeLeagueMask)
             && (scan.LastDynamicLeagueCheckTime < 0 || area.Time - scan.LastDynamicLeagueCheckTime >= 0.25 || area.Time < scan.LastDynamicLeagueCheckTime);
-
-        if (scan.LastMonstersVersion == monstersVer && ReferenceEquals(scan.LastConfig, cfg) && !csChanged && !dynamicDue)
+        bool periodic = area.Time < scan.LastSweep || area.Time - scan.LastSweep >= 0.5;
+        // MonsterTable.Join marks every new target. Despawning alone needs no scan.
+        bool full = reconfigure || csChanged || dynamicDue || periodic || scan.Marked is null;
+        scan.LastConfig = cfg;
+        if (dynamicDue) scan.LastDynamicLeagueCheckTime = area.Time;
+        scan.Applied = active;
+        if (full)
         {
-            if (active && scan.HasLifeScaledMonsters)
-                ReapplyDriftedMaxLife(area, instance);
+            scan.LastSweep = area.Time;
+            foreach (var (id, m) in area.Monsters) ApplyOne(area, scan, cfg, id, m, false);
+        }
+        else
+        {
+            foreach (var m in scan.Changed)
+                if (ReferenceEquals(area.Monsters.GetValueOrDefault(m.ObjectId), m))
+                    ApplyOne(area, scan, cfg, m.ObjectId, m, true);
+        }
+        scan.Changed.Clear();
+    }
+
+    void ApplyOne(GameArea area, AreaScanState scan, MonsterDifficultyConfig cfg, uint id,
+        SpawnedMonster m, bool marked)
+    {
+        var instance = scan.Instance;
+        ulong activeLeagueMask = scan.ActiveMask;
+        if (!scan.Applied) { RevertMonster(area, instance, id, m); return; }
+        if (m.Dead || m.Life == 0 || !m.OriginallyHostile || m.AlliedMinion || m.AlliedFighter || m.IsAlliedCompanion)
+            return;
+        ulong leagueMask = activeLeagueMask == 0 ? 0 :
+            DifficultyLeagueDetector.EvaluateMask(area, instance, scan.LeagueCache, id, m, activeLeagueMask);
+        var applied = _monsterStates.GetValue(m, static _ => new MonsterAppliedState());
+        bool rebuilt = marked || !ReferenceEquals(m.Effects, applied.ObservedEffects);
+        bool lifeDrifted = applied.HasAppliedLife && (m.MaxLife != applied.AppliedMaxLife
+            || (rebuilt || applied.Saturated) && LifeInputs.Read(m) != applied.PreviousInputs);
+        if (ReferenceEquals(applied.Config, cfg) && applied.LeagueMask == leagueMask && applied.LastLevel == m.Level
+            && !lifeDrifted && !(rebuilt && cfg.MaxDpsMultiplier > 0))
+        {
+            if (rebuilt) applied.ObservedEffects = m.Effects;
             return;
         }
 
-        scan.LastMonstersVersion = monstersVer;
-        scan.LastConfig = cfg;
-        if (dynamicDue) scan.LastDynamicLeagueCheckTime = area.Time;
-        if (!active && !scan.Applied) return;
-        scan.Applied = active;
-        bool anyLifeScaled = false;
+        var role = m.Rarity == MonsterRarity.Unique ? LootBalanceHooks.MirageBoss(m.Variety?.Id ?? "", instance) : null;
+        bool isUber = role is null ? IsUberMonster(m, scan) : role == "pinnacle_boss" && m.Level >= 85;
+        string category = role is null ? ClassifyMonster(m, scan, isUber) : isUber ? "uber_boss" : role;
+        var bossOv = ResolveBossOverride(cfg, m, isUber);
+        int areaLevel = Math.Clamp((int)m.Level, 1, 100);
+        var resolved = ComputeEffectiveStats(cfg, category, areaLevel, bossOv, leagueMask);
 
-        foreach (var (id, m) in area.Monsters)
+        int beforeMovePct = m.Effects.MovementPct;
+        var tempStats = new Dictionary<uint, int>();
+        if (resolved.DamagePlusPct != 0) tempStats[Stat.DamagePlusPct] = resolved.DamagePlusPct;
+        if (resolved.AttackCastSpeedPct != 0) tempStats[Stat.AttackAndCastSpeedPlusPct] = resolved.AttackCastSpeedPct;
+        // MonsterModEffects.MovementPct reads BaseMovementVelocityPlusPct.
+        // The game combines it with slow, freeze and other temporary modifiers.
+        if (resolved.MoveSpeedPct != 0) tempStats[Stat.BaseMovementVelocityPlusPct] = resolved.MoveSpeedPct;
+        if (resolved.AllEleResPct != 0) tempStats[Stat.BaseResistAllElementsPct] = resolved.AllEleResPct;
+        if (resolved.ChaosResPct != 0) tempStats[Stat.BaseChaosDamageResistancePct] = resolved.ChaosResPct;
+        if (resolved.CritChancePct != 0) tempStats[Stat.CriticalStrikeChancePlusPct] = resolved.CritChancePct;
+        if (resolved.CritMultiPct != 0) tempStats[Stat.BaseCriticalStrikeMultiplierPlus] = resolved.CritMultiPct;
+        if (resolved.PhysAsExtraFirePct != 0) tempStats[Stat.PhysicalDamagePctToAddAsFire] = resolved.PhysAsExtraFirePct;
+        if (resolved.PhysAsExtraColdPct != 0) tempStats[Stat.PhysicalDamagePctToAddAsCold] = resolved.PhysAsExtraColdPct;
+        if (resolved.PhysAsExtraLightningPct != 0) tempStats[Stat.PhysicalDamagePctToAddAsLightning] = resolved.PhysAsExtraLightningPct;
+        if (resolved.PhysAsExtraChaosPct != 0) tempStats[Stat.PhysicalDamagePctToAddAsChaos] = resolved.PhysAsExtraChaosPct;
+
+        int limit = cfg.LimitHp ? cfg.MaxMonsterHp : int.MaxValue;
+        bool probe = cfg.MaxDpsMultiplier > 0 || LatestSample is null
+            || Environment.TickCount64 - _lastSample >= 1000 || m.MaxLife * resolved.HpFactor > limit;
+        MonsterModEffects? baseline = null;
+        if (probe)
         {
-            if (m.Dead || m.Life == 0 || !m.OriginallyHostile || m.AlliedMinion || m.AlliedFighter || m.IsAlliedCompanion)
-                continue;
-
-            if (!active)
-            {
-                RevertMonster(area, instance, id, m);
-                continue;
-            }
-
-            ulong leagueMask = activeLeagueMask != 0
-                ? DifficultyLeagueDetector.EvaluateMask(area, instance, scan.LeagueCache, id, m, activeLeagueMask)
-                : 0;
-
-            var applied = _monsterStates.GetValue(m, static _ => new MonsterAppliedState());
-            bool lifeDrifted = applied.HasAppliedLife && m.MaxLife != applied.AppliedMaxLife;
-            if (ReferenceEquals(applied.Config, cfg) && applied.LeagueMask == leagueMask && applied.LastLevel == m.Level && !lifeDrifted)
-            {
-                if (Math.Abs(applied.AppliedHpFactor - 1.0) > 1e-6) anyLifeScaled = true;
-                continue;
-            }
-
-            bool isUber = IsUberMonster(m, scan);
-            string category = ClassifyMonster(m, scan, isUber);
-            var bossOv = ResolveBossOverride(cfg, m, isUber);
-            int areaLevel = Math.Clamp((int)m.Level, 1, 100);
-            var resolved = ComputeEffectiveStats(cfg, category, areaLevel, bossOv, leagueMask);
-
-            int beforeMovePct = m.Effects.MovementPct;
-            var tempStats = new Dictionary<uint, int>();
-            if (resolved.DamagePlusPct != 0) tempStats[Stat.DamagePlusPct] = resolved.DamagePlusPct;
-            if (resolved.AttackCastSpeedPct != 0) tempStats[Stat.AttackAndCastSpeedPlusPct] = resolved.AttackCastSpeedPct;
-            // MonsterModEffects.MovementPct reads BaseMovementVelocityPlusPct.
-            // The game combines it with slow, freeze and other temporary modifiers.
-            if (resolved.MoveSpeedPct != 0) tempStats[Stat.BaseMovementVelocityPlusPct] = resolved.MoveSpeedPct;
-            if (resolved.AllEleResPct != 0) tempStats[Stat.BaseResistAllElementsPct] = resolved.AllEleResPct;
-            if (resolved.ChaosResPct != 0) tempStats[Stat.BaseChaosDamageResistancePct] = resolved.ChaosResPct;
-            if (resolved.CritChancePct != 0) tempStats[Stat.CriticalStrikeChancePlusPct] = resolved.CritChancePct;
-            if (resolved.CritMultiPct != 0) tempStats[Stat.BaseCriticalStrikeMultiplierPlus] = resolved.CritMultiPct;
-            if (resolved.PhysAsExtraFirePct != 0) tempStats[Stat.PhysicalDamagePctToAddAsFire] = resolved.PhysAsExtraFirePct;
-            if (resolved.PhysAsExtraColdPct != 0) tempStats[Stat.PhysicalDamagePctToAddAsCold] = resolved.PhysAsExtraColdPct;
-            if (resolved.PhysAsExtraLightningPct != 0) tempStats[Stat.PhysicalDamagePctToAddAsLightning] = resolved.PhysAsExtraLightningPct;
-            if (resolved.PhysAsExtraChaosPct != 0) tempStats[Stat.PhysicalDamagePctToAddAsChaos] = resolved.PhysAsExtraChaosPct;
-
-            if (tempStats.Count > 0)
-            {
+            baseline = m.Effects;
+            if (applied.HasTempStats && m.TemporaryStats.TryGetValue(TempStatsKey, out var old))
+                baseline = baseline.Combine(old.ToDictionary(k => k.Key, k => -k.Value));
+        }
+        bool limited = cfg.MaxDpsMultiplier > 0 && LimitDps(baseline!, m.Level, tempStats, cfg.MaxDpsMultiplier);
+        if (tempStats.Count > 0)
+        {
+            if (!m.TemporaryStats.TryGetValue(TempStatsKey, out var previous)
+                || previous.Count != tempStats.Count || tempStats.Any(k => previous.GetValueOrDefault(k.Key) != k.Value))
                 m.SetTemporaryStats(TempStatsKey, tempStats);
-                applied.HasTempStats = true;
-            }
-            else if (applied.HasTempStats)
-            {
-                m.RemoveTemporaryStats(TempStatsKey);
-                applied.HasTempStats = false;
-            }
-
-            SyncMonster(area, instance, id, m, applied, resolved.HpFactor, resolved.MoveSpeedPct, beforeMovePct);
-            if (Math.Abs(applied.AppliedHpFactor - 1.0) > 1e-6) anyLifeScaled = true;
-            applied.Config = cfg;
-            applied.LeagueMask = leagueMask;
-            applied.LastLevel = m.Level;
+            applied.HasTempStats = true;
         }
-        scan.HasLifeScaledMonsters = active && anyLifeScaled;
-    }
-
-    void ReapplyDriftedMaxLife(GameArea area, InstanceState? instance)
-    {
-        foreach (var (id, m) in area.Monsters)
+        else if (applied.HasTempStats)
         {
-            if (m.Dead || m.Life == 0) continue;
-            if (!_monsterStates.TryGetValue(m, out var applied) || !applied.HasAppliedLife) continue;
-            if (m.MaxLife == applied.AppliedMaxLife) continue;
-            if (Math.Abs(applied.AppliedHpFactor - 1.0) <= 1e-6)
-            {
-                applied.OriginalMax = applied.AppliedMaxLife = applied.LastMax = Math.Max(1u, m.MaxLife);
-                applied.LastLife = m.Life;
-                continue;
-            }
-            ScaleLife(m, applied, applied.AppliedHpFactor);
-            area.Life.Set(id, AreaLife.LifePool, m.Life);
-            area.Stats.Set(id, Stat.MaximumLife, (int)Math.Min(int.MaxValue, m.MaxLife));
-            _syncShield(area, id, m);
-            SyncMonsterOriginLocked(instance, id, m);
+            m.RemoveTemporaryStats(TempStatsKey);
+            applied.HasTempStats = false;
         }
+        SyncMonster(area, instance, id, m, applied, resolved.HpFactor, resolved.MoveSpeedPct, beforeMovePct, limit, lifeDrifted);
+        Sample(m, applied, baseline, tempStats, limited);
+        applied.Config = cfg;
+        applied.LeagueMask = leagueMask;
+        applied.LastLevel = m.Level;
+        applied.ObservedEffects = m.Effects;
     }
 
     static BossDifficultyOverride? ResolveBossOverride(MonsterDifficultyConfig cfg, SpawnedMonster m, bool isUber)
@@ -461,23 +473,6 @@ public sealed class MonsterDifficultyEngine : IDisposable
         _monsterStates.Remove(m);
     }
 
-    internal static void ScaleLife(SpawnedMonster m, MonsterAppliedState applied, double factor)
-    {
-        // Track the exact MaxLife we wrote (AppliedMaxLife). If core (e.g. UnionOfSouls) overwrote MaxLife
-        // externally with a new unscaled maximum, treat m.MaxLife directly as the fresh unscaled base
-        // rather than dividing by AppliedHpFactor (which would push HP below vanilla).
-        uint before = Math.Max(1, m.MaxLife);
-        if (!applied.HasAppliedLife || before != applied.AppliedMaxLife)
-            applied.OriginalMax = before;
-        if (!applied.HasAppliedLife || before != applied.AppliedMaxLife || m.Life != applied.LastLife)
-            applied.HealthFraction = (double)m.Life / before;
-        uint max = factor == 1 ? applied.OriginalMax
-            : (uint)Math.Clamp(Math.Round(applied.OriginalMax * factor), 1, int.MaxValue);
-        applied.AppliedHpFactor = factor;
-        applied.AppliedMaxLife = applied.LastMax = m.MaxLife = max;
-        applied.LastLife = m.Life = (uint)Math.Clamp(Math.Round(applied.HealthFraction * max), 1, max);
-        applied.HasAppliedLife = true;
-    }
 
     static void SyncShield(GameArea area, uint id, SpawnedMonster m)
     {
@@ -488,14 +483,14 @@ public sealed class MonsterDifficultyEngine : IDisposable
     }
 
     void SyncMonster(GameArea area, InstanceState? instance, uint id, SpawnedMonster m,
-        MonsterAppliedState applied, double hpFactor, int movementPct, int beforeMovePct)
+        MonsterAppliedState applied, double hpFactor, int movementPct, int beforeMovePct, int limit = int.MaxValue, bool drifted = false)
     {
-        bool hp = Math.Abs(hpFactor - applied.AppliedHpFactor) > 1e-6
+        bool hp = drifted || (applied.HasAppliedLife && applied.HpLimit != limit) || Math.Abs(hpFactor - applied.AppliedHpFactor) > 1e-6
             || (applied.HasAppliedLife && m.MaxLife != applied.AppliedMaxLife);
         bool speed = movementPct != applied.MovementPct;
         if (hp)
         {
-            ScaleLife(m, applied, hpFactor);
+            ScaleLife(m, applied, hpFactor, limit);
             area.Life.Set(id, AreaLife.LifePool, m.Life);
             area.Stats.Set(id, Stat.MaximumLife, (int)Math.Min(int.MaxValue, m.MaxLife));
             _syncShield(area, id, m);

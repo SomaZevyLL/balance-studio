@@ -8,8 +8,6 @@ public sealed class ExcitingHooks : IDisposable
     readonly BalanceStudioState _state;
     readonly ExcitingEngine _engine;
     readonly Action<string> _log;
-    readonly ConditionalWeakTable<Item, object> _processed = new();
-    static readonly object Marker = new();
     readonly ConditionalWeakTable<Player, ForcedExciting> _forced = new();
 
     public ExcitingHooks(BalanceStudioState state, Action<string> log)
@@ -19,14 +17,12 @@ public sealed class ExcitingHooks : IDisposable
         _log = log;
     }
 
-    SynthesisEngine? _synthesis;
     readonly List<IDisposable> _subs = [];
     int _disposed;
 
-    public void Register(string ownerId, SynthesisEngine? synthesis = null)
+    public void Register(string ownerId)
     {
         if (Volatile.Read(ref _disposed) != 0) return;
-        _synthesis = synthesis;
         _subs.Add(GameEvents.Drops.Add(ownerId, OnDrops));
         _subs.Add(GameEvents.ChestDrops.Add(ownerId, OnChestDrops));
         _subs.Add(GameEvents.GroundItemPreparing.Add(ownerId, OnGroundItemPreparing));
@@ -38,7 +34,7 @@ public sealed class ExcitingHooks : IDisposable
     }
 
     /// <summary>Marks an item as already processed so ExcitingEngine skips it (e.g. replaced Voidborn foil uniques).</summary>
-    public void MarkProcessed(Item item) => _processed.AddOrUpdate(item, Marker);
+    public void MarkProcessed(Item item) => _state.DropPipeline.Get(item, OriginalDrop.Ground).Enter(DropStage.Exciting);
 
     // 1) Monster kills — full SpawnedMonster context via DropRoll.AddTransform
     internal void OnDrops(DropRoll roll)
@@ -60,7 +56,7 @@ public sealed class ExcitingHooks : IDisposable
             for (int i = 0; i < drops.Count; i++)
             {
                 var d = drops[i];
-                var updated = TryProcess(player, d.Item, cfg, mult, rng);
+                var updated = TryProcess(player, d.Item, cfg, mult, rng, OriginalDrop.Monster);
                 if (!ReferenceEquals(updated, d.Item))
                     drops[i] = d with { Item = updated };
             }
@@ -73,12 +69,13 @@ public sealed class ExcitingHooks : IDisposable
         var cfg = _state.Current.Exciting;
         if (!cfg.HasItemEffects && !_forced.TryGetValue(player, out _)) return;
 
-        double mult = ChestMultiplier(cfg.Scaling, kind);
+        var source = ItemDropPipeline.Chest(kind, id);
+        double mult = source == OriginalDrop.Strongbox ? cfg.Scaling.StrongboxMultiplier : cfg.Scaling.ChestMultiplier;
         var rng = Game.AreaRng(player);
         for (int i = 0; i < drops.Count; i++)
         {
             var d = drops[i];
-            var updated = TryProcess(player, d.Item, cfg, mult, rng);
+            var updated = TryProcess(player, d.Item, cfg, mult, rng, source);
             if (!ReferenceEquals(updated, d.Item))
                 drops[i] = d with { Item = updated };
         }
@@ -89,23 +86,21 @@ public sealed class ExcitingHooks : IDisposable
     {
         var cfg = _state.Current.Exciting;
         if (!cfg.HasItemEffects && !_forced.TryGetValue(player, out _)) return item;
-        if (_processed.TryGetValue(item, out _)) return item;
 
+        if (_state.DropPipeline.Done(item, DropStage.Exciting)) return item;
         return TryProcess(player, item, cfg, cfg.Scaling.LeagueDropMultiplier, Game.AreaRng(player));
     }
 
-    Item TryProcess(Player player, Item item, ExcitingBalanceConfig cfg, double mult, Random rng)
+    Item TryProcess(Player player, Item item, ExcitingBalanceConfig cfg, double mult, Random rng, OriginalDrop source = OriginalDrop.Ground)
     {
-        if (_processed.TryGetValue(item, out _)) return item;
-        _processed.AddOrUpdate(item, Marker);
+        if (!_state.DropPipeline.Get(item, source).Enter(DropStage.Exciting)) return item;
 
         _forced.TryGetValue(player, out var forced);
         var (changed, effects, isExciting) = _engine.ProcessItem(ExcitingCatalogs.For(player), item, cfg, mult, rng, forced);
         if (ReferenceEquals(changed, item)) return item;
 
-        _processed.AddOrUpdate(changed, Marker);
+        _state.DropPipeline.Transfer(item, changed);
         // A changed record is still the same drop. Do not roll Synthesis again on landing.
-        if (_state.Current.Crafting.Synthesis.Enabled) _synthesis?.MarkProcessed(changed);
         if (forced is not null)
         {
             lock (_forced)
@@ -214,7 +209,6 @@ public sealed class ExcitingHooks : IDisposable
         foreach (var sub in _subs) { try { sub.Dispose(); } catch { } }
         _subs.Clear();
         _engine.ClearCaches();
-        _processed.Clear();
         _forced.Clear();
     }
 }

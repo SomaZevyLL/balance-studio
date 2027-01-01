@@ -1913,6 +1913,7 @@ const leaguesHubMirrors = (() => {
           ${chk('cadiroEnabled', ct.cadiroEnabled || 'Enable Cadiro Perandus')}
           ${chk('fatedUniquesEnabled', ct.fatedEnabled || 'Enable Fated Uniques')}
           ${chk('spawnGuards', ct.spawnGuards || 'Spawn Perandus guards')}
+        ${chk('allowSecondCadiroInMirage', ct.allowSecondCadiroInMirage)}
         </div>
         <div class="lg-mirror-warn${(d.fatedUniquesEnabled && !d.cadiroEnabled) ? '' : ' hidden'}" data-lg-cadiro-warn="1">
           <span>${esc(ht.cadiroFatedWarn)}</span>
@@ -2090,6 +2091,7 @@ const leaguesHubMirrors = (() => {
         mkChk('guaranteeOnMaps', mt.guaranteeOnMaps || '100% guarantee on maps'),
         mkChk('enableExtendedWishes', mt.enableExtendedWishes || 'Wishes 2.0 (49 canonical wishes)'),
         mkChk('enableSpecialEncounters', mt.enableSpecialEncounters || 'Special encounters (Nameless Seer & Reflecting Mist)'),
+        mkChk('allowEncounterOnlyJewels', mt.allowEncounterOnlyJewels),
         mkChk('enableFaridunDaemon', mt.enableFaridunDaemon || 'Astral Daemon map boss'),
         mkChk('enableWishCoins', mt.enableWishCoins || 'Enable 5 CurrencyWish* coins')
       );

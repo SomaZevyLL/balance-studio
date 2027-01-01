@@ -17,20 +17,21 @@ const MIRAGE_I18N = {
     baseChancePct: 'Шанс появления на картах Атласа, %',
     minAreaLevel: 'Мин. уровень карты (1–100)',
     guaranteeOnMaps: '100% гарантия появления на обычных картах (для быстрого теста/фарма)',
-    wishChoicesCount: 'Количество желаний в пуле (в нативном окне всегда 3 карточки)',
+    wishChoicesCount: "Число вариантов (1–5). При 1–2 выбор в чате, при 3–5 окно показывает первые три. Все доступны по /bs_mirage N.",
     astralChainCount: 'Астральных цепей внутри Миража (1–3)',
     zarokhAnomaliesCount: 'Аномалий Зароха в Мираже (0–30)',
     zarokhCacheChancePct: 'Шанс тайника Джинна с аномалии Зароха, %',
     enableExtendedWishes: 'Желания 2.0: расширенный пул (49 каноничных желаний вместо 15 базовых)',
-    sigilWeightBonusPct: 'Бонус веса и эффекта активного сигила Джинна (0–300%)',
+    sigilWeightBonusPct: "Бонус веса при совпадении сигилов, % (эффект получает половину)",
     enableSpecialEncounters: 'Спец-энкаунтеры желаний: Nameless Seer и Reflecting Mist',
-    ridanBossChancePct: 'Шанс минибосса Ridan на финальной цепи (0–100%)',
-    enableFaridunDaemon: 'Усиливать босса Миража Астральным демоном (MapEnableFaridunDaemon)',
+    allowEncounterOnlyJewels: 'Разрешить самоцветы из особых встреч для Eminence и Trinkets (обход ограничения источника)',
+    ridanBossChancePct: "Шанс обычного Ridan на последней цепи, % (Rust гарантирует усиленного)",
+    enableFaridunDaemon: "Астральный демон у штатного босса карты (без усиления Ridan)",
     applyFaridunLeagueVariants: 'Применять PR #2440 вариации лиг Фаридун внутри копии Миража',
     rewardsCardTitle: 'Награды, The Black Barya (Saresh) и Монеты желаний',
-    rewardsCardHint: 'Настройки дропа внутри Миража (цепи, тайники, боссы, 10 уников Afarud/Maraketh) и обработчик 5 монет CurrencyWish*.',
-    blackBaryaChance: 'Шанс дропа The Black Barya (ключ Saresh), %',
-    rewardMultiplier: 'Общий множитель наград и тайников Миража (×)',
+    rewardsCardHint: "В тайниках R меняет число попыток. Ключи и награды желаний исключены из копирования. До 64 дополнительных записей на тайник и 256 на встречу, затем слияние совместимой обычной валюты.",
+    blackBaryaChance: "The Black Barya, базовый шанс за босса и главный тайник, %",
+    rewardMultiplier: "R — попытки тайников, отдельные шансы или размеры наград, ×",
     wishCoinsMult: 'Множитель дропа 5 монет CurrencyWish* (×)',
     djinnVaalMult: 'Множитель дропа Djinn-Touched Vaal Orb (×)',
     harvestSeedMult: 'Множитель дропа Crystallised Rancour (×)',
@@ -38,17 +39,17 @@ const MIRAGE_I18N = {
     afarudUniqueMult: 'Множитель дропа 10 уников Afarud / Maraketh (×)',
     enableWishCoins: 'Включить обработчик 5 монет CurrencyWish* (ПКМ → ЛКМ)',
     minGemLevelForWishCoin: 'Мин. уровень активного камня для монет поддержки (1–20)',
-    kpiWishes: 'Желаний в пуле',
+    kpiWishes: "Каталог / разрешено / на мин. уровне",
     kpiPairs: 'Пар Afarud ↔ Maraketh',
     kpiAstrolabes: 'Астролябий',
     kpiBarya: 'Ключ Saresh',
     availYes: 'Готов',
     availNo: 'Нет в каталоге',
     infoTitle: 'Как работает восстановленный энкаунтер (честная заметка)',
-    infoLine1: 'Освобождение, Желания 2.0 и 3 сигила Джиннов: убейте стражей Rotheld Warden вокруг «Free the Djinn», чтобы освободить Варашту и открыть 3-карточное окно FaridunChoicesWindow (0x02c9 + OpenUi 102). Полный пул включает 49 каноничных желаний по 3 сигилам (Келари — +500% золота с аномалий и Coin of Skill, Навира — монстры аномалий минимум Магические и Coin of Knowledge, Ружан — +100% аномалий и Coin of Power).',
-    infoLine2: 'Внутри Миража: нативное окружение FaridunLeagueMirage (1382), входной shockwave, Астральные цепи с 3 якорями, 3 лучами ServerBeamEffect, физическим сдвигом (PullChain) и финалом MIRAGE COMPLETE (op 2); аномалии Зароха пробуждаются при приближении (~25 кл.), а бафы желаний (Adrenaline, Onslaught, Proliferation, Divine/Echoing Shrine, Oasis, Explode-on-kill) работают в реальном времени.',
-    infoLine3: 'Спец-энкаунтеры и Ridan: желание Nameless Seer призывает Безымянного Провидца с 1 бесплатным уником (атомарно через Saves.Atomically, со сбросом под ноги при полном инвентаре), желание Reflecting Mist — нативный Отражающий Туман v0.11.0 (ItemRolls.ReflectHalf / Reflective Mist), а на финальной цепи появляется усиленный минибосс Ridan с повышенным дропом Restored Maraketh уников и монет Skill / Restoration / Desecration.',
-    infoLine4: 'Навигация и лут-цикл: внутри Миража выдаётся нативный скилл возврата (36692), открыта миникарта, отключены глубины Бездны, активен прок Essence of Desolation, а ключ The Black Barya открывает Saresh командой /saresh (/barya) у Машины картоходца.',
+    infoLine1: "После убийства стражей Варашта предлагает доступные желания. Сигил желания заменяет сигил встречи, если он указан. При совпадении меняется вес и усиливаются масштабируемые эффекты.",
+    infoLine2: "Цепь с тремя якорями открывает тайник. На последней цепи бонус желания получает только первый из трёх тайников. Отдельные тайники могут появиться у аномалий.",
+    infoLine3: "Nameless Seer дарит один уникальный предмет. Reflecting Mist даёт выбор отражения или сферу. При отказе размещения награда сохраняется за персонажем. Только Rust гарантирует усиленного Ridan.",
+    infoLine4: "Для возврата используйте навык возврата или /bs_mirage leave. The Black Barya открывает Saresh через /saresh. Запреты выпадения и доступность предметов действуют после генерации.",
     wishesTitle: 'Каталог Желаний 2.0 Варашты (49 каноничных желаний и 3 сигила)',
     thWishName: 'Желание',
     thWishSigil: 'Сигил Джинна',
@@ -79,20 +80,21 @@ const MIRAGE_I18N = {
     baseChancePct: 'Atlas map spawn chance, %',
     minAreaLevel: 'Min map area level (1-100)',
     guaranteeOnMaps: '100% guarantee on regular Atlas maps (fast testing / farming)',
-    wishChoicesCount: 'Wish pool roll count (native UI always shows 3 cards)',
+    wishChoicesCount: "Wishes offered (1–5). Use chat for 1–2. For 3–5 the window shows the first three. All choices are available via /bs_mirage N.",
     astralChainCount: 'Astral Chains inside Mirage (1-3)',
     zarokhAnomaliesCount: 'Zarokh Anomalies in Mirage (0-30)',
     zarokhCacheChancePct: 'Zarokh Anomaly Djinn Cache chance, %',
     enableExtendedWishes: 'Wishes 2.0: full canonical pool (49 wishes instead of 15 classic)',
-    sigilWeightBonusPct: 'Active Djinn Sigil roll weight & effect bonus (0-300%)',
+    sigilWeightBonusPct: "Matching sigil weight bonus, % (half for scalable effects)",
     enableSpecialEncounters: 'Wish special encounters: Nameless Seer & Reflecting Mist',
-    ridanBossChancePct: 'Miniboss Ridan spawn chance on final chain (0-100%)',
-    enableFaridunDaemon: 'Empower Mirage map boss with Astral Daemon (MapEnableFaridunDaemon)',
+    allowEncounterOnlyJewels: 'Allow encounter-only Jewels for Eminence and Trinkets (overrides source restriction)',
+    ridanBossChancePct: "Normal Ridan chance on last chain, % (Rust guarantees empowered Ridan)",
+    enableFaridunDaemon: "Astral Daemon on the authored map boss (does not empower Ridan)",
     applyFaridunLeagueVariants: 'Apply PR #2440 Faridun league variants inside recreated Mirage',
     rewardsCardTitle: 'Rewards, The Black Barya (Saresh) & Wish Coins',
-    rewardsCardHint: 'Drop tuning inside Mirage (chains, caches, bosses, 10 Afarud/Maraketh uniques) and CurrencyUse handler for the 5 CurrencyWish* coins.',
-    blackBaryaChance: 'The Black Barya (Saresh key) drop chance, %',
-    rewardMultiplier: 'Mirage caches & reward multiplier (x)',
+    rewardsCardHint: "R scales cache attempts. Keys and wish rewards are excluded from copying. Up to 64 extra entries per cache and 256 per encounter, then compatible ordinary currency is merged.",
+    blackBaryaChance: "The Black Barya, base chance per eligible boss and main cache, %",
+    rewardMultiplier: "R — cache attempts, individual chances or reward amounts, ×",
     wishCoinsMult: '5 CurrencyWish* coins drop multiplier (x)',
     djinnVaalMult: 'Djinn-Touched Vaal Orb drop multiplier (x)',
     harvestSeedMult: 'Crystallised Rancour drop multiplier (x)',
@@ -100,17 +102,17 @@ const MIRAGE_I18N = {
     afarudUniqueMult: '10 Afarud / Maraketh uniques drop multiplier (x)',
     enableWishCoins: 'Enable 5 CurrencyWish* coin handler (right-click -> left-click)',
     minGemLevelForWishCoin: 'Min active Skill Gem level for Support Wish Coins (1-20)',
-    kpiWishes: 'Curated Wishes',
+    kpiWishes: "Catalog / enabled pool / at min level",
     kpiPairs: 'Afarud <-> Maraketh Pairs',
     kpiAstrolabes: 'Astrolabes',
     kpiBarya: 'Saresh Key',
     availYes: 'Ready',
     availNo: 'Missing',
     infoTitle: 'How the restored encounter works (honest notes)',
-    infoLine1: 'Release, Wishes 2.0 & 3 Djinn Sigils: slay the Rotheld Wardens around Free the Djinn to free Varashta and open the 3-card FaridunChoicesWindow (0x02c9 + OpenUi 102). The extended pool spans 49 canonical wishes across 3 Sigils (Kelari: +500% Anomaly Gold & Coin of Skill, Navira: Anomaly monsters at least Magic & Coin of Knowledge, Ruzhan: +100% Anomalies & Coin of Power).',
-    infoLine2: 'Inside Mirage: native FaridunLeagueMirage environment (1382), entrance shockwave, Astral Chains with 3 anchors, 3 ServerBeamEffect beams, PullChain shift, and MIRAGE COMPLETE (op 2); Zarokh anomalies wake by proximity (~25 cells), while wish buffs (Adrenaline, Onslaught, Proliferation, Divine/Echoing Shrine, Oasis ground, Explode-on-kill) run live.',
-    infoLine3: 'Special Encounters & Ridan: Wish for Providence spawns the Nameless Seer offering 1 free Unique (atomic via Saves.Atomically with full-inventory ground drop fallback), Wish for Reflection spawns a native v0.11.0 Reflecting Mist (ItemRolls.ReflectHalf / Reflective Mist), and the final chain spawns miniboss Ridan with boosted Restored Maraketh uniques and Skill / Restoration / Desecration coins.',
-    infoLine4: 'Navigation & Loot Loop: Mirage grants the native Return skill (36692), reveals the minimap, disables Abyss Depths, enables Essence of Desolation procs, and opens Saresh via /saresh (/barya) with The Black Barya at the Map Device.',
+    infoLine1: "After the guards die, Varashta offers eligible wishes. A wish sigil overrides the encounter sigil when present. A match increases weight and scales supported effects.",
+    infoLine2: "A chain with three anchors opens a cache. Only the first of three caches on the last chain receives the wish bonus. Anomalies may spawn separate caches.",
+    infoLine3: "Nameless Seer gives one Unique. Reflecting Mist offers a reflection or currency. A failed placement reserves the reward for the character. Only Rust guarantees empowered Ridan.",
+    infoLine4: "Return via the granted skill or /bs_mirage leave. Use The Black Barya with /saresh. Drop restrictions and item availability apply after generation.",
     wishesTitle: 'Varashta Wishes 2.0 Catalog (49 Canonical Wishes & 3 Sigils)',
     thWishName: 'Wish',
     thWishSigil: 'Djinn Sigil',
@@ -149,6 +151,7 @@ const MIRAGE_DEFAULTS = {
   enableExtendedWishes: true,
   sigilWeightBonusPct: 50,
   enableSpecialEncounters: true,
+  allowEncounterOnlyJewels: false,
   ridanBossChancePct: 100,
 };
 
@@ -193,6 +196,7 @@ function normalizeMirageConfig(raw) {
     enableExtendedWishes: src.enableExtendedWishes !== undefined ? !!src.enableExtendedWishes : MIRAGE_DEFAULTS.enableExtendedWishes,
     sigilWeightBonusPct: mrClamp(src.sigilWeightBonusPct, MIRAGE_DEFAULTS.sigilWeightBonusPct, 0, 300),
     enableSpecialEncounters: src.enableSpecialEncounters !== undefined ? !!src.enableSpecialEncounters : MIRAGE_DEFAULTS.enableSpecialEncounters,
+    allowEncounterOnlyJewels: src.allowEncounterOnlyJewels === true,
     ridanBossChancePct: mrClamp(src.ridanBossChancePct, MIRAGE_DEFAULTS.ridanBossChancePct, 0, 100),
   };
 }
@@ -223,6 +227,7 @@ function readMirageConfig() {
     enableExtendedWishes: !!$('mirageEnableExtendedWishes')?.checked,
     sigilWeightBonusPct: $('mirageSigilWeightBonusPct')?.value,
     enableSpecialEncounters: !!$('mirageEnableSpecialEncounters')?.checked,
+    allowEncounterOnlyJewels: !!$('mirageEncounterJewels')?.checked,
     ridanBossChancePct: $('mirageRidanBossChancePct')?.value,
   });
 }
@@ -252,6 +257,7 @@ function countMirageActive() {
   if (!!d.enableExtendedWishes !== MIRAGE_DEFAULTS.enableExtendedWishes) n++;
   if (Math.abs(Number(d.sigilWeightBonusPct) - MIRAGE_DEFAULTS.sigilWeightBonusPct) > 1e-6) n++;
   if (!!d.enableSpecialEncounters !== MIRAGE_DEFAULTS.enableSpecialEncounters) n++;
+  if (d.allowEncounterOnlyJewels) n++;
   if (Math.abs(Number(d.ridanBossChancePct) - MIRAGE_DEFAULTS.ridanBossChancePct) > 1e-6) n++;
   return n;
 }
@@ -268,13 +274,7 @@ function updateMirageStatusBadge() {
   const nonDefault = JSON.stringify(d) !== JSON.stringify(MIRAGE_DEFAULTS);
   if ($('mirageSave')) $('mirageSave').disabled = !mirageLoaded || !dirty || mirageBusy;
   if ($('mirageReset')) $('mirageReset').disabled = !mirageLoaded || !nonDefault || mirageBusy;
-  if ($('mrKpiWishes') && mirageData) {
-    const cat = mirageData.catalog || {};
-    const activeWishes = d.enableExtendedWishes
-      ? (cat.extendedWishPoolCount ?? mirageData.wishes?.length ?? 0)
-      : (cat.classicWishPoolCount ?? 15);
-    $('mrKpiWishes').textContent = String(activeWishes);
-  }
+  if ($('mrKpiWishes') && mirageData) updateMiragePreview(d, mirageData);
 
   const chanceInput = $('mirageBaseChancePct');
   if (chanceInput) chanceInput.disabled = !!d.guaranteeOnMaps;
@@ -306,20 +306,49 @@ function fillMirageForm(payload) {
   if ($('mirageEnableExtendedWishes')) $('mirageEnableExtendedWishes').checked = cfg.enableExtendedWishes;
   if ($('mirageSigilWeightBonusPct')) $('mirageSigilWeightBonusPct').value = String(cfg.sigilWeightBonusPct);
   if ($('mirageEnableSpecialEncounters')) $('mirageEnableSpecialEncounters').checked = cfg.enableSpecialEncounters;
+  if ($('mirageEncounterJewels')) $('mirageEncounterJewels').checked = cfg.allowEncounterOnlyJewels;
   if ($('mirageRidanBossChancePct')) $('mirageRidanBossChancePct').value = String(cfg.ridanBossChancePct);
 
   renderMirageCatalogTables(payload || mirageData);
   updateMirageStatusBadge();
 }
 
+function updateMiragePreview(d, payload) {
+  const ru = lang === 'ru';
+  const all = payload?.wishes || [];
+  const reason = w => {
+    if (!w.eligibleRow) return ru ? 'Нет строки или веса' : 'Missing row or weight';
+    if (!d.enableExtendedWishes && !w.isClassicCore) return ru ? 'Расширенный пул выключен' : 'Extended pool off';
+    if (!d.enableSpecialEncounters && w.isSpecial) return ru ? 'Спецвстречи выключены' : 'Special encounters off';
+    return '';
+  };
+  const pool = all.filter(w => !reason(w));
+  const active = pool.filter(w => w.minAreaLevel <= d.minAreaLevel);
+  if ($('mrKpiWishes')) $('mrKpiWishes').textContent = [all.length, pool.length, active.length].join(' / ');
+  const b = d.sigilWeightBonusPct / 100;
+  const n = d.zarokhAnomaliesCount;
+  const extra = n * Math.min(2, 1 + b);
+  const nearestEven = extra % 1 === 0.5 ? 2 * Math.round((extra - 0.5) / 2) : Math.round(extra);
+  const total = Math.min(40, n + nearestEven);
+  const fmt = v => Number(v.toFixed(4)).toLocaleString(ru ? 'ru-RU' : 'en-US', { maximumFractionDigits: 4 });
+  const weight = fmt(1 + b), resonance = fmt(1 + b / 2), gold = fmt((1 + 5 * (1 + b)) * d.rewardMultiplier);
+  const base = fmt(d.blackBaryaDropChancePct), minor = fmt(0.35 * d.blackBaryaDropChancePct);
+  if ($('mrBudgetPreview')) $('mrBudgetPreview').textContent = ru
+    ? `Вес ×${weight} · резонанс ×${resonance} · Келари, отдельный бросок золота ×${gold} с R · Ружан, ${n} → ${total} аномалий до прибавки желания (всего до 40). The Black Barya — первая подходящая смерть босса ${base}%, главный тайник ${base}%, остальные ${minor}% каждый. R на ключ не влияет.`
+    : `Weight ×${weight} · resonance ×${resonance} · Kelari separate Gold roll ×${gold} including R · Ruzhan ${n} → ${total} anomalies before wishes (40 total cap). The Black Barya — first eligible boss ${base}%, main cache ${base}%, other caches ${minor}% each. R does not affect keys.`;
+  const rows = $('mrWishesBody')?.rows;
+  if (!rows) return;
+  all.forEach((w, i) => {
+    const cell = rows[i]?.cells[2];
+    if (!cell) return;
+    const why = reason(w) || (w.minAreaLevel > d.minAreaLevel ? 'L' + w.minAreaLevel + '+' : '');
+    cell.textContent = [w.family, why || (ru ? 'Доступно от L' : 'Eligible at L') + d.minAreaLevel].join(' · ');
+    cell.classList.toggle('muted', !!why);
+  });
+}
 function renderMirageCatalogTables(payload) {
   const t = mrT();
   const cat = payload?.catalog || {};
-  const draftCfg = mirageDraft || payload?.config || MIRAGE_DEFAULTS;
-  const activeCount = draftCfg.enableExtendedWishes
-    ? (cat.extendedWishPoolCount ?? payload?.wishes?.length ?? 0)
-    : (cat.classicWishPoolCount ?? 15);
-  if ($('mrKpiWishes')) $('mrKpiWishes').textContent = String(activeCount);
   if ($('mrKpiPairs')) $('mrKpiPairs').textContent = String(cat.conversionPairCount ?? payload?.conversionPairs?.length ?? 0);
   if ($('mrKpiAstrolabes')) $('mrKpiAstrolabes').textContent = String(cat.astrolabeCount ?? 11);
   if ($('mrKpiBarya')) $('mrKpiBarya').textContent = cat.blackBaryaAvailable ? t.availYes : t.availNo;
@@ -338,7 +367,7 @@ function renderMirageCatalogTables(payload) {
       const tdFam = document.createElement('td');
       tdFam.textContent = w.family || '';
       const tdEff = document.createElement('td');
-      tdEff.textContent = lang === 'ru' ? (w.effectRu || w.effectEn) : (w.effectEn || w.effectRu);
+      tdEff.textContent = lang === 'ru' ? (w.effectRu || w.effectEn) : w.effectEn;
       tr.append(tdName, tdSigil, tdFam, tdEff);
       wishBody.appendChild(tr);
     }

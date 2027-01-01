@@ -13,6 +13,12 @@ const FILTER_RULE_TEXT = `Show
     PlayEffect Yellow
     MinimapIcon 0 Yellow Star`;
 
+function syncExcitingFilterRule() {
+  const enabled = $('eMarkSynth').checked;
+  $('eFilterRuleBox').value = enabled ? FILTER_RULE_TEXT : '';
+  $('btnCopyFilterRule').disabled = !enabled;
+}
+
 const EXC_UI_I18N = {
   ru: {
     wrScopeTitle: 'Область действия',
@@ -281,7 +287,7 @@ function applyLangExciting() {
   $('hlpEAnnounce').textContent = t.eAnnounceHlp;
   $('lblEFilterTitle').textContent = t.eFilterTitle;
   $('btnCopyFilterRule').textContent = t.eCopyFilter;
-  $('eFilterRuleBox').value = FILTER_RULE_TEXT;
+  syncExcitingFilterRule();
 
   // Sub 4: Scaling
   $('lblEScCalcTitle').textContent = t.eScCalcTitle;
@@ -404,6 +410,7 @@ function fillExcitingInputs(cfg) {
 
   const pres = cfg.presentation || {};
   $('eMarkSynth').checked = pres.markSynthesised !== false;
+  syncExcitingFilterRule();
   $('eAnnounceChat').checked = pres.announceChat !== false;
 
   const sc = cfg.scaling || {};
@@ -979,9 +986,17 @@ function wireExcitingEvents() {
     renderExcBlacklist();
   };
 
+  $('eMarkSynth').addEventListener('change', syncExcitingFilterRule);
   $('btnCopyFilterRule').onclick = async () => {
-    try { await navigator.clipboard.writeText(FILTER_RULE_TEXT); } catch {}
-    toast(T().eToastFilterCopied);
+    const box = $('eFilterRuleBox');
+    if (!box.value) return;
+    try {
+      await navigator.clipboard.writeText(box.value);
+      toast(T().eToastFilterCopied);
+    } catch {
+      box.select();
+      toast(lang === 'ru' ? 'Скопируйте выделенное правило вручную.' : 'Copy the selected rule manually.');
+    }
   };
 
   $('btnSaveExc').onclick = saveExciting;

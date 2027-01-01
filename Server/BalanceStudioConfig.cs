@@ -262,6 +262,8 @@ public sealed record BalanceSnapshot(
 
 public sealed class BalanceStudioState
 {
+    internal ItemDropPipeline DropPipeline { get; } = new();
+
     public static readonly string GemsFilePath = Path.Combine("data", "mods", "balance-studio-gems.json");
     public static readonly string AwakenedFilePath = Path.Combine("data", "mods", "balance-studio-awakened.json");
     public static readonly string UniquesFilePath = Path.Combine("data", "mods", "balance-studio-uniques.json");
@@ -2844,9 +2846,29 @@ public sealed class BalanceStudioState
             }
         }
 
+        // Migrate the old built-in red band (also saved with a UI suffix).
+        // Preserve explicitly configured higher bands and custom ranges.
+        for (int i = 0; i < cleanAreaRules.Count; ++i)
+        {
+            var band = cleanAreaRules[i];
+            if (band.MinLevel != 78 || band.MaxLevel != 83 ||
+                !(band.Id.Equals("red_maps", StringComparison.OrdinalIgnoreCase)
+                || band.Id.StartsWith("red_maps_", StringComparison.OrdinalIgnoreCase))) continue;
+            int end = cleanAreaRules.Where(x => x.MinLevel >= 84).Select(x => x.MinLevel - 1).DefaultIfEmpty(100).Min();
+            if (end > 83) cleanAreaRules[i] = band with
+            {
+                MaxLevel = end,
+                Label = band.Label.Replace("T11–T16", end == 100 ? "T11+" : $"L78–{end}"),
+            };
+        }
+
         var cleanMonsters = new MonsterDifficultyConfig
         {
             Enabled = mIn.Enabled,
+            LimitHp = mIn.LimitHp,
+            MaxMonsterHp = Math.Clamp(mIn.MaxMonsterHp, 1, int.MaxValue),
+            MaxDpsMultiplier = double.IsFinite(mIn.MaxDpsMultiplier) && mIn.MaxDpsMultiplier > 0
+                ? Math.Round(Math.Clamp(mIn.MaxDpsMultiplier, 1, 100), 2) : 0,
             GlobalHpMultiplier = Math.Round(Math.Clamp(rawGlobalHp, 0.2, 20.0), 2),
             GlobalDamageMultiplier = Math.Round(Math.Clamp(rawGlobalDmg, 0.2, 10.0), 2),
             GlobalSpeedPct = Math.Clamp(rawGlobalSpeed, -50, 100),

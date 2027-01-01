@@ -95,6 +95,9 @@ public sealed record CadiroFatedConfig
     public bool CadiroEnabled { get; init; } = false;
 
     [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public bool AllowSecondCadiroInMirage { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public double MapSpawnChancePct { get; init; } = 25.0;
 
     [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
@@ -147,6 +150,7 @@ public sealed record CadiroFatedConfig
     [JsonIgnore]
     public bool IsDefault =>
         !CadiroEnabled
+        && !AllowSecondCadiroInMirage
         && !FatedUniquesEnabled
         && Math.Abs(MapSpawnChancePct - 25.0) < 1e-6
         && OffersPerSpawn == 1
@@ -269,6 +273,7 @@ public sealed record CadiroFatedConfig
         return new CadiroFatedConfig
         {
             CadiroEnabled = cfg.CadiroEnabled,
+            AllowSecondCadiroInMirage = cfg.AllowSecondCadiroInMirage,
             MapSpawnChancePct = spawnChance,
             OffersPerSpawn = offers,
             SpawnGuards = cfg.SpawnGuards,

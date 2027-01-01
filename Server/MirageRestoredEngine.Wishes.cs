@@ -50,6 +50,11 @@ public sealed partial class MirageRestoredEngine
     public const string OasisGroundTypeName = "Oasis";
 
     public const uint OasisGroundOwnerId = 0x4F415349;
+
+    // The core can reject world admission without throwing, or fail while sending an already inserted patch.
+    static readonly Func<GameArea, IEnumerable<MonsterPlacedObjects.Ground>>? ReadOases =
+        typeof(Game).GetMethod("HostileGroundsIn", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static,
+            [typeof(GameArea)])?.CreateDelegate<Func<GameArea, IEnumerable<MonsterPlacedObjects.Ground>>>();
     public const double OasisGroundRadius = 12.0;
     public const int OasisPatchCount = 6;
     public const double WishBuffDurationSeconds = 6.0;
@@ -107,8 +112,8 @@ public sealed partial class MirageRestoredEngine
             CoinSkillGreenId,
             "Coin of Skill",
             "Монета Мастерства (Skill)",
-            "+500% Gold from Astral Anomalies & bonus Coin of Skill drops",
-            "+500% золота с Астральных аномалий и шанс дропа Coin of Skill"),
+            "Separate Gold attempt on anomaly kills, ×(1 + 5 × weight factor) × R, plus a Coin of Skill roll",
+            "Отдельный бросок золота с аномалий ×(1 + 5 × множитель веса) × R и шанс Coin of Skill"),
         new(
             MirageDjinnSigil.Navira,
             "navira",
@@ -129,8 +134,8 @@ public sealed partial class MirageRestoredEngine
             CoinPowerRedId,
             "Coin of Power",
             "Монета Силы (Power)",
-            "+100% Astral Anomalies in Mirage & bonus Coin of Power drops",
-            "+100% Астральных аномалий в Мираже и шанс дропа Coin of Power"),
+            "Extra anomalies equal to base count × weight factor (factor capped at 2, total capped at 40), plus a Coin of Power roll",
+            "Дополнительные аномалии равны базе × множитель веса (до ×2, всего до 40) и шанс Coin of Power"),
     ];
 
     // Full 49-wish canonical endgame catalog validated 1:1 against client.db FaridunWishes (rows 0..70, excluding *Low / duplicate High / CampaignWish* / HardMode*).
@@ -239,8 +244,8 @@ public sealed partial class MirageRestoredEngine
         new(
             "CacheWishUniqueMap", "JewelCache",
             "Wish for Strange Horizons", "Желание Странных Горизонтов",
-            "Breaking the Astral Chain spawns an Unusual Cartography Cache with a Unique Map",
-            "Разрушение Астральной цепи создаёт тайник с гарантированной Уникальной картой",
+            "First cache on the last chain tries a Unique Map, then a regular Map if unavailable. Drop restrictions apply.",
+            "Первый тайник последней цепи пытается выдать уникальную карту, при неудаче обычную. Действуют запреты дропа.",
             new Dictionary<uint, int> { [Stat.FaridunGrantUniqueMapOnBreakingChain] = 1 },
             "unique_map", null, MirageDjinnSigil.Kelari, false, "Varashta_Wish_Generic_Random", 0, 100, false),
         new(
@@ -262,8 +267,8 @@ public sealed partial class MirageRestoredEngine
         new(
             "MapModWishMoreMapDrops", "FaridunFullMap",
             "Wish for Horizons", "Желание Горизонтов",
-            "+100% more Map drops in Mirage & Cartography / Astrolabe cache",
-            "+100% больше выпадения карт в Мираже и тайник карт / Астролябии",
+            "For each Map or MapKey in monster loot, attempt an extra map (base 100%, before limits). Final Astrolabe cache.",
+            "За каждую Map или MapKey с монстра — попытка создать карту (базовый шанс 100%, до ограничений). В финале тайник с астролябией.",
             new Dictionary<uint, int> { [Stat.MapMapDropChancePlusPctFinalFromFaridunWish] = 100 },
             "astrolabe", null, MirageDjinnSigil.Navira, true, "Varashta_Wish_MoreMapDrops", 0, 100, true),
         new(
@@ -362,8 +367,8 @@ public sealed partial class MirageRestoredEngine
         new(
             "MapModWishGemToQualityGem", "FaridunFullMap",
             "Wish for Glittering", "Желание Сияния",
-            "Skill and Support Gems dropped in Mirage always roll 10-20% Quality",
-            "Камни умений и поддержки в Мираже всегда выпадают с качеством 10–20%",
+            "Skill and Support Gems from monsters with quality below 10% roll 10–20%. Higher values stay unchanged.",
+            "Камни умений и поддержки с монстров при качестве ниже 10% получают 10–20%. Остальные сохраняют качество.",
             new Dictionary<uint, int> { [Stat.MapActiveSkillToQualityActiveSkill] = 1, [Stat.MapSupportToQualitySupport] = 1 },
             "currency", null, MirageDjinnSigil.Ruzhan, false, "Varashta_Wish_Generic_Random", 0, 100, false),
         new(
@@ -376,8 +381,8 @@ public sealed partial class MirageRestoredEngine
         new(
             "MapModWishGoldFind", "FaridunFullMap",
             "Wish for Gold", "Желание Золота",
-            "+80% increased Gold found & boosted Fountain of Wealth",
-            "+80% больше золота и усиленный Фонтан Богатства",
+            "+80 percentage points to increased Gold from kills. The Fountain has a separate ×2 reward multiplier.",
+            "+80 п.п. к увеличению золота с убийств. Отдельно для фонтана действует ×2 к награде.",
             new Dictionary<uint, int> { [Stat.MapGoldFoundPlusPct] = 80 },
             "gold", null, MirageDjinnSigil.Ruzhan, true, "Varashta_Wish_GoldFind", 0, 100, true),
         new(
@@ -432,22 +437,22 @@ public sealed partial class MirageRestoredEngine
         new(
             "MapModWishScrollConversion", "FaridunFullMap",
             "Wish for Glyphs", "Желание Глифов",
-            "Scrolls of Wisdom and Portal Scrolls dropped in Mirage convert into regular Currency",
-            "Свитки мудрости и портала в Мираже конвертируются в полноценную валюту",
+            "Each merged stack of Wisdom or Portal Scrolls from monsters converts into one currency unit. Full Stack applies to the new type afterwards.",
+            "Одна объединённая стопка свитков мудрости или портала с монстра обменивается на единицу валюты. Затем Full Stack применяется к новому типу.",
             new Dictionary<uint, int> { [Stat.MapWisdomScrollsDropAsCurrencyInstead] = 1, [Stat.MapPortalScrollsDropAsCurrencyInstead] = 1 },
             "currency", null, MirageDjinnSigil.Ruzhan, false, "Varashta_Wish_Scrolls", 0, 100, false),
         new(
             "MapModWishJewelleryConversion", "FaridunFullMap",
             "Wish for Trinkets", "Желание Украшений",
-            "Rings, Amulets and Belts dropped in Mirage convert into Jewels / Abyss Jewels",
-            "Кольца, амулеты и пояса в Мираже конвертируются в самоцветы / самоцветы Бездны",
+            "Monster Rings, Amulets and Belts convert into Jewels or Abyss Jewels. Unique jewellery stays if no eligible Unique is rolled.",
+            "Кольца, амулеты и пояса с монстров превращаются в самоцветы, включая Бездну. При неудаче подбора уникального самоцвета исходный уник сохраняется.",
             new Dictionary<uint, int> { [Stat.MapJewelleryDropAsJewelsInstead] = 1 },
             "jewel_gold", null, MirageDjinnSigil.Ruzhan, false, "Varashta_Wish_RainJewels", 0, 100, false),
         new(
             "CacheWishUniqueJewel", "JewelCache",
             "Wish for Eminence", "Желание Величия",
-            "Breaking the Astral Chain spawns an Astral Eminent Cache with a guaranteed Unique Jewel",
-            "Разрушение Астральной цепи создаёт тайник с гарантированным Уникальным самоцветом",
+            "First cache on the last chain rolls an eligible Unique Jewel, with a Magic or Rare fallback. Drop restrictions apply.",
+            "Первый тайник последней цепи пытается выдать допустимый уникальный самоцвет. Запасной вариант — магический или редкий. Действуют запреты дропа.",
             new Dictionary<uint, int> { [Stat.FaridunGrantUniqueJewelOnBreakingChain] = 1 },
             "unique_jewel", null, MirageDjinnSigil.Ruzhan, false, "Varashta_Wish_DjinnsChestGold", 0, 100, true),
         new(
@@ -460,8 +465,8 @@ public sealed partial class MirageRestoredEngine
         new(
             "CacheWishCurrency", "JewelCache",
             "Wish for Fortune", "Желание Удачи",
-            "Breaking the Astral Chain spawns an Astral Currency Cache & bonus Djinn-Touched Vaal Orb roll",
-            "Разрушение цепи создаёт Астральный тайник валюты и бонусный шанс Djinn-Touched Vaal Orb",
+            "First cache on the last chain includes a supported Djinn-Touched Vaal Orb independently of the random channel, even at ×0.",
+            "Первый тайник последней цепи добавляет поддерживаемую Djinn-Touched Vaal Orb отдельно от случайного канала, даже при ×0.",
             new Dictionary<uint, int> { [Stat.FaridunGrantCacheCurrencyOnBreakingChain] = 1 },
             "vaal", DjinnVaalOrbId, MirageDjinnSigil.Ruzhan, false, "Varashta_Wish_Generic_Random", 0, 100, true),
         new(
@@ -531,17 +536,14 @@ public sealed partial class MirageRestoredEngine
                 continue;
             if (areaLevel > 0 && w.MinAreaLevel > areaLevel)
                 continue;
-            double weight = Math.Max(1.0, w.BaseWeight);
+            if (w.BaseWeight <= 0 || FaridunWishRowsCache.Value.Count != 0 && !TryGetFaridunWishRow(w.Id, out _)) continue;
+            double weight = w.BaseWeight;
             if (activeSigil != MirageDjinnSigil.None && w.Sigil == activeSigil)
                 weight *= sigilMult;
             eligible.Add((w, weight));
         }
 
-        if (eligible.Count == 0)
-        {
-            for (int i = 0; i < ClassicWishCatalog.Count; i++)
-                eligible.Add((ClassicWishCatalog[i], Math.Max(1.0, ClassicWishCatalog[i].BaseWeight)));
-        }
+        if (eligible.Count == 0) return [];
 
         int target = Math.Clamp(cfg.WishChoicesCount, MirageRestoredConfig.MinWishChoicesCount, Math.Min(MirageRestoredConfig.MaxWishChoicesCount, eligible.Count));
         var chosen = new List<MirageWishDefinition>(target);
@@ -702,29 +704,11 @@ public sealed partial class MirageRestoredEngine
         }
 
         // Wish for Oases (MapModWishOasisGround): rapid Life & Mana regeneration while standing on an Oasis patch
-        if (player.Instance is { } inst && _mirageRuns.TryGetValue(inst, out var run))
+        if (player.Instance is { } inst && TryBindSavedRun(inst, out var run))
         {
-            bool onOasis = false;
-            lock (run.Gate)
-            {
-                if (run.OasisPatches.Count > 0)
-                {
-                    var pos = player.Walk.Position(Game.AreaTime(player));
-                    double rSq = OasisGroundRadius * OasisGroundRadius;
-                    for (int i = 0; i < run.OasisPatches.Count; i++)
-                    {
-                        var p = run.OasisPatches[i];
-                        double dx = pos.X - p.X;
-                        double dy = pos.Y - p.Y;
-                        if (dx * dx + dy * dy <= rSq)
-                        {
-                            onOasis = true;
-                            break;
-                        }
-                    }
-                }
-            }
-            if (onOasis)
+            double now = Game.AreaTime(player);
+            var pos = player.Walk.Position(now);
+            if (NeedsOasisFallback(run, pos.X, pos.Y, now))
             {
                 int mag = Math.Max(10, mods.Get(Stat.MapGroundOasisBaseMagnitude));
                 int regenPerMinPct = mag * 60; // 10%/sec = 600%/min
@@ -803,30 +787,32 @@ public sealed partial class MirageRestoredEngine
                 placedSpots.Add((ox, oy));
                 oasisSpots.Add((ox, oy));
             }
-            lock (run.Gate)
+            lock (run.Gate) run.OasisPatches.Clear();
+            var groundStats = new Dictionary<uint, int>
             {
-                run.OasisPatches.Clear();
-                run.OasisPatches.AddRange(oasisSpots);
-            }
-            if (kind is not null && oasisSpots.Count > 0)
+                [Stat.LifeRegenerationRatePerMinutePct] = 600,
+                [Stat.ManaRegenerationRatePerMinutePct] = 600,
+            };
+            foreach (var spot in oasisSpots)
             {
-                var groundStats = new Dictionary<uint, int>
+                double until = Game.AreaTime(player) + 3600.0;
+                bool placed = false;
+                if (kind is not null)
                 {
-                    [Stat.LifeRegenerationRatePerMinutePct] = 600,
-                    [Stat.ManaRegenerationRatePerMinutePct] = 600,
-                };
-                for (int i = 0; i < oasisSpots.Count; i++)
-                {
+                    var groundArea = player.Area;
                     try
                     {
-                        await Game.PlaceHostileGround(player, OasisGroundOwnerId, kind, groundStats, oasisSpots[i], OasisGroundRadius, 3600.0);
+                        await Game.PlaceHostileGround(player, OasisGroundOwnerId, kind, groundStats, spot, OasisGroundRadius, 3600.0);
+                        placed = true;
                     }
                     catch (Exception ex)
                     {
-                        _log($"[mirage] Oasis ground skipped: {ex.Message}");
-                        break;
+                        _log($"[mirage] Oasis {spot}: {ex.Message}");
                     }
+                    if (ReadOases is not null) placed = ReadOases(groundArea).Any(g =>
+                        g.Owner == OasisGroundOwnerId && g.At == spot && g.Until > until - 3600.0);
                 }
+                lock (run.Gate) run.OasisPatches.Add(new(spot.X, spot.Y, placed, until));
             }
         }
 
@@ -866,14 +852,27 @@ public sealed partial class MirageRestoredEngine
         // 4. Wish for Titans (MapModWishStandaloneBosses): spawn 2 additional standalone Atlas Guardians / Bosses
         if (wish.ExtraStats.ContainsKey(Stat.MapMirageContainsAdditionalAtlasBosses))
         {
-            for (int i = 0; i < 2; i++)
+            bool spawn;
+            lock (run.Gate) { spawn = !run.TitansReserved && run.TitanIds.Count < 2; if (spawn) run.TitansReserved = true; }
+            if (spawn)
             {
-                var spot = PickMainMapSpot(player.Layout, area, placedSpots, rng, preferNearSpawn: false, reach: reach);
-                if (spot is not var (bx, by)) break;
-                placedSpots.Add((bx, by));
-                string bossId = PickSupportedVariety(StandaloneAtlasBossIds, rng);
-                if (!string.IsNullOrEmpty(bossId))
-                    await TrySpawnSingleMonsterAsync(player, bossId, level, MonsterRarity.Unique, bx, by, reach);
+                try
+                {
+                    for (int attempt = 0; attempt < 6; attempt++)
+                    {
+                        lock (run.Gate) if (run.TitanIds.Count >= 2) break;
+                        var spot = PickMainMapSpot(player.Layout, area, placedSpots, rng, preferNearSpawn: false, reach: reach);
+                        if (spot is not var (bx, by)) continue;
+                        placedSpots.Add((bx, by));
+                        string bossId = PickSupportedVariety(StandaloneAtlasBossIds, rng);
+                        if (string.IsNullOrEmpty(bossId)) break;
+                        uint id = await TrySpawnSingleMonsterAsync(player, bossId, level, MonsterRarity.Unique, bx, by, reach);
+                        if (id != 0) lock (run.Gate) { run.TitanIds.Add(id); SaveRun(run); }
+                    }
+                    if (run.TitanIds.Count < 2)
+                        await ReportBossFailure(player, "Titans", run.TitanIds.Count, 2);
+                }
+                finally { lock (run.Gate) run.TitansReserved = false; }
             }
         }
 
@@ -902,25 +901,30 @@ public sealed partial class MirageRestoredEngine
         if (run.Wish?.ExtraStats.ContainsKey(Stat.MapBossSpawnStandalonePinnacle) != true) return;
         lock (run.Gate)
         {
-            if (run.TerrorBossSpawned) return;
-            run.TerrorBossSpawned = true;
+            if (run.TerrorBossSpawned || run.TerrorReserved) return;
+            run.TerrorReserved = true;
         }
-
-        string pinnacleId = PickSupportedVariety(StandalonePinnacleBossIds, rng);
-        if (string.IsNullOrEmpty(pinnacleId)) return;
-
-        var arrival = ResolveArrivalCell(player.Layout);
-        var reach = ComputeReachable(player.Layout, arrival);
-        var pos = FindSpacedMainMapCell(player.Layout, chainX, chainY, minDist: 8, maxDist: 16, [(chainX, chainY)], minAvoidDist: 6, reach, rng.Next(360), minClearanceRadius: 2);
-        uint id = await TrySpawnSingleMonsterAsync(player, pinnacleId, level, MonsterRarity.Unique, pos.X, pos.Y, reach);
-        if (id != 0)
+        try
         {
-            string bossName = Game.Monsters?.Find(pinnacleId)?.Name ?? pinnacleId.Split('/')[^1];
-            _log($"[mirage] {player.Layout.Id}: Wish for Terror summoned {bossName} at ({pos.X},{pos.Y})");
-            await TellAsync(player, InGameText.L(
-                $"Желание Ужаса призвало пиннакл-босса: {bossName}!",
-                $"Wish for Terror summoned a Pinnacle Boss: {bossName}!"));
+            var reach = ComputeReachable(player.Layout, ResolveArrivalCell(player.Layout));
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                string pinnacleId = PickSupportedVariety(StandalonePinnacleBossIds, rng);
+                if (string.IsNullOrEmpty(pinnacleId)) break;
+                var pos = FindSpacedMainMapCell(player.Layout, chainX, chainY, 8, 16, [(chainX, chainY)], 6, reach, rng.Next(360), minClearanceRadius: 2);
+                uint id = await TrySpawnSingleMonsterAsync(player, pinnacleId, level, MonsterRarity.Unique, pos.X, pos.Y, reach);
+                if (id == 0) continue;
+                lock (run.Gate) { run.TerrorId = id; run.TerrorBossSpawned = true; SaveRun(run); }
+                string bossName = Game.Monsters?.Find(pinnacleId)?.Name ?? pinnacleId.Split('/')[^1];
+                _log($"[mirage] {player.Layout.Id}: Wish for Terror summoned {bossName} at ({pos.X},{pos.Y})");
+                await TellAsync(player, InGameText.L(
+                    $"Желание Ужаса призвало пиннакл-босса {bossName}!",
+                    $"Wish for Terror summoned a Pinnacle Boss, {bossName}!"));
+                return;
+            }
+            await ReportBossFailure(player, "Terror", 0, 1);
         }
+        finally { lock (run.Gate) run.TerrorReserved = false; }
     }
 
     async Task HandleWishOnMonsterKilledAsync(Player player, MirageRunState run, MonsterKill kill, MirageRestoredConfig cfg)
@@ -952,7 +956,7 @@ public sealed partial class MirageRestoredEngine
                     uint revivedId = await TrySpawnSingleMonsterAsync(player, kill.Monster.VarietyId, level, kill.Monster.Rarity, mx, my);
                     if (revivedId != 0)
                     {
-                        lock (run.Gate) run.RebornMonsterIds.Add(revivedId);
+                        RememberSpawn(run, revivedId, reborn: true);
                     }
                 }
             }
@@ -970,7 +974,7 @@ public sealed partial class MirageRestoredEngine
                 uint volId = await TrySpawnSingleMonsterAsync(player, GoldenVolatileMonsterId, level, MonsterRarity.Normal, mx, my);
                 if (volId != 0)
                 {
-                    lock (run.Gate) run.VolatileMonsterIds.Add(volId);
+                    RememberSpawn(run, volId, reborn: false);
                 }
             }
         }
@@ -979,20 +983,25 @@ public sealed partial class MirageRestoredEngine
     static bool IsMirageJewelCacheKind(string kind) =>
         kind is "jewel_bronze" or "jewel_silver" or "jewel_gold" or "unique_jewel";
 
-    static ItemDrops.Drop? TryRollJewelDrop(ItemCatalog items, ItemRolls? rolls, UniqueCatalog? uniques, byte areaLevel, bool forceUnique, bool preferRare, Random rng)
+    internal static ItemDrops.Drop? TryRollJewelDrop(ItemCatalog items, ItemRolls? rolls, UniqueCatalog? uniques,
+        byte areaLevel, bool forceUnique, bool preferRare, Random rng, ItemDrops? drops, DropContext? context,
+        bool allowEncounterOnly, bool preserveUnique = false)
     {
-        if (forceUnique && uniques is not null)
+        if (forceUnique && uniques is not null && drops is not null)
         {
-            var uniqueJewels = uniques.All
-                .Where(u => items.ById(u.BaseTypeId) is { Supported: true, Class: "Jewel" or "AbyssJewel" })
-                .ToArray();
-            if (uniqueJewels.Length > 0)
+            var pool = uniques.All.Where(u =>
+                items.ById(u.BaseTypeId) is { Supported: true, Class: "Jewel" or "AbyssJewel" } type
+                && ItemDrops.Droppable(type)
+                && (drops.IsDropEligibleUnique(u, areaLevel, context)
+                    || allowEncounterOnly && u.EncounterOnly && !u.Corrupted && type.DropLevel <= areaLevel)).ToArray();
+            for (int i = 0; i < 4 && pool.Length != 0; i++)
             {
-                var def = uniqueJewels[rng.Next(uniqueJewels.Length)];
+                if (drops.PickUnique(pool, rng, areaLevel, context) is not { } def) break;
                 if (items.ById(def.BaseTypeId) is { Supported: true } ubt && uniques.Create(def with { ItemLevel = areaLevel }, rng) is { } created)
                     return new ItemDrops.Drop(created with { Identified = false }, ubt);
             }
         }
+        if (forceUnique && preserveUnique) return null;
 
         var jewelBases = items.All
             .Where(t => t.Supported && t.Class is "Jewel" or "AbyssJewel" && ItemDrops.Droppable(t))
@@ -1104,15 +1113,17 @@ public sealed partial class MirageRestoredEngine
             {
                 if (itemDrops.CurrencyDrop(ilvl, rng, excludeScrolls: true) is { } cur)
                 {
-                    drops[i] = cur;
-                    d = cur;
+                    // Glyphs exchanges one already-stacked scroll entry for one currency unit.
+                    d = cur with { Item = cur.Item with { StackSize = 1 } };
+                    drops[i] = d;
                 }
             }
 
             if (convertJewellery && d.Type.Class is "Ring" or "Amulet" or "Belt")
             {
                 bool isUniq = d.Item.Rarity == ItemRarity.Unique;
-                if (TryRollJewelDrop(items, rolls, uniques, ilvl, forceUnique: isUniq, preferRare: d.Item.Rarity == ItemRarity.Rare, rng) is { } jewel)
+                if (TryRollJewelDrop(items, rolls, uniques, ilvl, forceUnique: isUniq, preferRare: d.Item.Rarity == ItemRarity.Rare, rng,
+                    itemDrops, roll.Context, cfg.AllowEncounterOnlyJewels, preserveUnique: true) is { } jewel)
                 {
                     drops[i] = jewel;
                     d = jewel;
@@ -1226,7 +1237,9 @@ public sealed partial class MirageRestoredEngine
                 bool preferRare = wish.BonusCacheKind is "jewel_silver" or "jewel_gold";
                 for (int i = 0; i < count; i++)
                 {
-                    if (TryRollJewelDrop(items, rolls, uniques, areaLevel, forceUnique: forceUnique && i == 0, preferRare: preferRare, rng) is { } jw)
+                    if (TryRollJewelDrop(items, rolls, uniques, areaLevel, forceUnique: forceUnique && i == 0, preferRare: preferRare, rng,
+                        itemDrops, DropContext.Container(areaId: player?.Layout.Id ?? "", leagueId: player?.LeagueModule?.Id ?? "Standard",
+                            hardMode: player?.LeagueModule?.HardMode ?? false), cfg.AllowEncounterOnlyJewels) is { } jw)
                         drops.Add(jw);
                 }
                 break;

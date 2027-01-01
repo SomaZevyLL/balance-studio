@@ -118,6 +118,9 @@ public sealed record MirageRestoredConfig
     public bool EnableSpecialEncounters { get; init; } = DefaultEnableSpecialEncounters;
 
     [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public bool AllowEncounterOnlyJewels { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public double RidanBossChancePct { get; init; } = DefaultRidanBossChancePct;
 
     [JsonIgnore]
@@ -146,6 +149,7 @@ public sealed record MirageRestoredConfig
         && Math.Abs(AfarudUniqueDropMultiplier - DefaultAfarudUniqueDropMultiplier) < 1e-6
         && EnableExtendedWishes == DefaultEnableExtendedWishes
         && Math.Abs(SigilWeightBonusPct - DefaultSigilWeightBonusPct) < 1e-6
+        && !AllowEncounterOnlyJewels
         && EnableSpecialEncounters == DefaultEnableSpecialEncounters
         && Math.Abs(RidanBossChancePct - DefaultRidanBossChancePct) < 1e-6;
 
@@ -181,6 +185,7 @@ public sealed record MirageRestoredConfig
             EnableExtendedWishes = cfg.EnableExtendedWishes,
             SigilWeightBonusPct = CleanDouble(cfg.SigilWeightBonusPct, DefaultSigilWeightBonusPct, MinSigilWeightBonusPct, MaxSigilWeightBonusPct),
             EnableSpecialEncounters = cfg.EnableSpecialEncounters,
+            AllowEncounterOnlyJewels = cfg.AllowEncounterOnlyJewels,
             RidanBossChancePct = CleanDouble(cfg.RidanBossChancePct, DefaultRidanBossChancePct, MinChancePct, MaxChancePct),
         };
     }

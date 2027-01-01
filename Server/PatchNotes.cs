@@ -533,6 +533,9 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             {
                 L($"шанс в картах: {Number(cf.MapSpawnChancePct)}%", $"map spawn chance: {Number(cf.MapSpawnChancePct)}%"),
                 L($"предложений: {cf.OffersPerSpawn}", $"offers: {cf.OffersPerSpawn}"),
+                cf.AllowSecondCadiroInMirage
+                    ? L("в Мираже возможен второй Cadiro с отдельным запасом", "Mirage can roll a second Cadiro with independent stock")
+                    : L("в Мираже общий запас Cadiro, сундуки на исходной карте", "Mirage shares Cadiro stock, chests stay on the source map"),
                 L($"цены в золоте: ×{Number(cf.PriceMultiplier)}", $"Gold prices: ×{Number(cf.PriceMultiplier)}"),
                 cf.SpawnGuards ? L("стража Перандуса: да", "Perandus guards: on") : L("стража Перандуса: нет", "Perandus guards: off"),
             };
@@ -581,14 +584,17 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                 mr.EnableExtendedWishes
                     ? L($"Желания 2.0 ({MirageRestoredEngine.ExtendedWishCatalog.Count} желаний)", $"Wishes 2.0 ({MirageRestoredEngine.ExtendedWishCatalog.Count} wishes)")
                     : L($"базовый пул желаний ({MirageRestoredEngine.ClassicWishCatalog.Count})", $"classic wish pool ({MirageRestoredEngine.ClassicWishCatalog.Count})"),
-                L($"бонус сигилов Джиннов: +{Number(mr.SigilWeightBonusPct)}%", $"Djinn sigil bonus: +{Number(mr.SigilWeightBonusPct)}%"),
+                L($"вес совпавшего сигила +{Number(mr.SigilWeightBonusPct)}% или ×{Number(1 + mr.SigilWeightBonusPct / 100)}, масштабируемые эффекты ×{Number(1 + mr.SigilWeightBonusPct / 200)}",
+                    $"matching sigil weight +{Number(mr.SigilWeightBonusPct)}% or ×{Number(1 + mr.SigilWeightBonusPct / 100)}, scalable effects ×{Number(1 + mr.SigilWeightBonusPct / 200)}"),
                 mr.EnableSpecialEncounters
                     ? L("спец-энкаунтеры (Nameless Seer / Reflecting Mist): да", "special encounters (Nameless Seer / Reflecting Mist): on")
                     : L("спец-энкаунтеры (Nameless Seer / Reflecting Mist): нет", "special encounters (Nameless Seer / Reflecting Mist): off"),
-                L($"минибосс Ridan на финальной цепи: {Number(mr.RidanBossChancePct)}%", $"Ridan miniboss on final chain: {Number(mr.RidanBossChancePct)}%"),
+                L($"обычный Ridan на последней цепи {Number(mr.RidanBossChancePct)}%, Rust гарантирует усиленного",
+                    $"normal Ridan on last chain {Number(mr.RidanBossChancePct)}%, Rust guarantees empowered Ridan"),
                 L($"цепей: {mr.AstralChainCount}", $"astral chains: {mr.AstralChainCount}"),
                 L($"аномалий Зароха: {mr.ZarokhAnomaliesCount} (тайник {Number(mr.ZarokhCacheChancePct)}%)", $"Zarokh anomalies: {mr.ZarokhAnomaliesCount} (cache {Number(mr.ZarokhCacheChancePct)}%)"),
-                mr.EnableFaridunDaemon ? L("астральный босс: да", "astral boss: on") : L("астральный босс: нет", "astral boss: off"),
+                mr.EnableFaridunDaemon ? L("демон штатного босса карты включён", "authored map boss daemon enabled")
+                    : L("демон штатного босса карты выключен", "authored map boss daemon disabled"),
                 mr.ApplyFaridunLeagueVariants ? L("вариации лиг Faridun: да", "Faridun league variants: on") : L("вариации лиг Faridun: нет", "Faridun league variants: off"),
             };
             string mrSpawnAfter = string.Join(" · ", spawnParts);
@@ -598,8 +604,12 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
 
             var rewardParts = new List<string>(7)
             {
-                L($"The Black Barya (Saresh, /saresh): {Number(mr.BlackBaryaDropChancePct)}%", $"The Black Barya (Saresh, /saresh): {Number(mr.BlackBaryaDropChancePct)}%"),
-                L($"награды: ×{Number(mr.RewardMultiplier)}", $"rewards: ×{Number(mr.RewardMultiplier)}"),
+                L($"The Black Barya (/saresh) — первый подходящий босс и главный тайник по {Number(mr.BlackBaryaDropChancePct)}%, прочие тайники по {Number(0.35 * mr.BlackBaryaDropChancePct)}%",
+                    $"The Black Barya (/saresh) — first eligible boss and main cache {Number(mr.BlackBaryaDropChancePct)}% each, other caches {Number(0.35 * mr.BlackBaryaDropChancePct)}% each"),
+                L($"попытки тайника ×{Number(mr.RewardMultiplier)}, до 64 дополнительных записей и до 256 за встречу, ключ от R не зависит",
+                    $"cache attempts ×{Number(mr.RewardMultiplier)}, up to 64 extra entries and 256 per encounter, R does not affect keys"),
+                mr.AllowEncounterOnlyJewels ? L("особые самоцветы встреч разрешены", "encounter-only jewels allowed")
+                    : L("только доступные самоцветы", "drop-eligible jewels only"),
                 L($"уники Afarud/Maraketh: ×{Number(mr.AfarudUniqueDropMultiplier)}", $"Afarud/Maraketh uniques: ×{Number(mr.AfarudUniqueDropMultiplier)}"),
                 L($"монеты желаний: ×{Number(mr.WishCoinsDropMultiplier)}", $"Wish Coins: ×{Number(mr.WishCoinsDropMultiplier)}"),
                 L($"Djinn Vaal Orb: ×{Number(mr.DjinnVaalOrbDropMultiplier)}", $"Djinn Vaal Orb: ×{Number(mr.DjinnVaalOrbDropMultiplier)}"),
@@ -2014,7 +2024,9 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             "Bench" => "Станок", "Pools" => "Пулы свойств", "Synthesis" => "Synthesis", "Vaal" => "Осквернение",
             "UnlockAllRecipes" => "Открыть все рецепты", "RollMultiplier" => "Множитель значений", "Values" => "Значения",
             "Drops" => "Выпадение", "Pets" => "Питомцы", "PickupMode" => "Режим подбора", "ProgressionMode" => "Развитие",
-            "GlobalHpMultiplier" => "Множитель здоровья", "GlobalDamageMultiplier" => "Множитель урона", "GlobalSpeedPct" => "Скорость (%)",
+            "LimitHp" => "Ограничение добавки к здоровью", "MaxMonsterHp" => "Верхний предел ХП",
+            "MaxDpsMultiplier" => "Предел модельного DPS (×, 0 выкл.)",
+            "GlobalHpMultiplier" => "Множитель здоровья", "GlobalDamageMultiplier" => "Фактор прибавки урона (×2 → +100 п.п.)", "GlobalSpeedPct" => "Скорость (%)",
             "GlobalCritChancePct" => "Глобальный шанс крита (%)", "GlobalCritMultiPct" => "Глобальный множитель крита (%)",
             "PlayerPenalties" => "Усложнения для игроков", "AllEleResPenaltyPct" => "Штраф к сопротивлениям стихиям (%)",
             "ChaosResPenaltyPct" => "Штраф к сопротивлению хаосу (%)", "DamageTakenPlusPct" => "Получаемый игроком урон (%)",
@@ -2228,7 +2240,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             "MapPackSizePlusPct" => "Размер групп на картах (%)",
             "MapRareExtraMods" => "Дополнительные свойства редких монстров",
             "MapRarePackChancePct" => "Редкие группы на картах (%)",
-            "MarkSynthesised" => "Отметка синтеза",
+            "MarkSynthesised" => "Правило фильтра для синтезированных вещей",
             "MaxManualSnapshots" => "Лимит ручных снимков",
             "MaxPct" => "Максимум (%)",
             "Metric" => "Показатель",

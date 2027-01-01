@@ -351,13 +351,13 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _scheduleEngine.Start(mod.Lifetime.Stopping);
         // Apply smart rolls once per final chest copy, after both quantity handlers.
         _synthEngine.Register(id);
-        _excitingHooks.Register(id, _synthEngine);
+        _excitingHooks.Register(id);
 
         _affixTierWindow = new AffixTierWindowEngine(state, mod.Log);
         mod.Lifetime.Own(_affixTierWindow);
         mod.Lifetime.Own(new BreachTreeEngine(state, id, _affixTierWindow, mod.Log));
         _affixTierWindow.Register(id);
-        _perfectRolls = new PerfectRollsEngine(state, _socketsEngine, _affixTierWindow, _excitingHooks, _synthEngine, mod.Log);
+        _perfectRolls = new PerfectRollsEngine(state, _socketsEngine, mod.Log);
         mod.Lifetime.Own(_perfectRolls);
         _perfectRolls.Register(id);
 

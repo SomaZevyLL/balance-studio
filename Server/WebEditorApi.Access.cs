@@ -1241,7 +1241,7 @@ public sealed partial class WebEditorServer
         {
             "# Balance Studio — Highlight Exciting / Special Drops",
         };
-        if (exc.Presentation.MarkSynthesised && (exc.Implicits.Enabled || exc.Empowered.Enabled || exc.ExtraFractured.Enabled))
+        if (exc.Presentation.MarkSynthesised)
         {
             lines.Add("Show");
             lines.Add("    SynthesisedItem True");

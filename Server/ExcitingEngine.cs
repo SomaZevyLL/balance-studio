@@ -21,7 +21,7 @@ public readonly record struct ExcitingCatalogs(ItemCatalog Items, ItemRolls Roll
         Game.UniquesFor(player), Game.DropsFor(player));
 }
 
-public sealed class ExcitingEngine
+public sealed partial class ExcitingEngine
 {
     static readonly string[] SlotWords =
     [
@@ -207,9 +207,6 @@ public sealed class ExcitingEngine
                 effects.Add(empLabel);
                 excitingHit = true;
             }
-
-            if (excitingHit && cfg.Presentation.MarkSynthesised)
-                now = now with { Synthesised = true };
         }
 
         if (!boundsChecked && !ReferenceEquals(now, item))
@@ -300,7 +297,7 @@ public sealed class ExcitingEngine
         return false;
     }
 
-    static Item ApplyWellRolled(ExcitingCatalogs catalogs, Item item, ItemCatalog.BaseType type, WellRolledConfig cfg, double diffMult, Random rng, bool forced)
+    Item ApplyWellRolled(ExcitingCatalogs catalogs, Item item, ItemCatalog.BaseType type, WellRolledConfig cfg, double diffMult, Random rng, bool forced)
     {
         if (!forced && diffMult < 1 && (diffMult <= 0 || rng.NextDouble() >= diffMult)) return item;
         var rolls = catalogs.Rolls;
@@ -333,35 +330,10 @@ public sealed class ExcitingEngine
         (int Prefix, int Suffix) maxAffixes = item.Rarity == ItemRarity.Rare ? rolls.RareMaxAffixes(item) : (1, 1);
 
         // Precompute family tier levels for scoring & tier-cutting
-        var allCandidates = rolls.AffixesToAdd(cleanBase, maxAffixes).Where(p => p.Weight > 0).ToList();
-        if (allCandidates.Count == 0) return item;
-
-        var familyMaxLevel = new Dictionary<int, int>();
-        var familyLevels = new Dictionary<int, List<int>>();
-        foreach (var (mod, _) in allCandidates)
-        {
-            int fam = mod.Families.Count > 0 ? mod.Families[0] : mod.Row;
-            if (!familyLevels.TryGetValue(fam, out var lvls))
-                familyLevels[fam] = lvls = [];
-            if (!lvls.Contains(mod.Level)) lvls.Add(mod.Level);
-            if (!familyMaxLevel.TryGetValue(fam, out int curMax) || mod.Level > curMax)
-                familyMaxLevel[fam] = mod.Level;
-        }
-
-        // Compute minimum allowed level per family when CutBottomTiersPct > 0
-        var familyMinAllowed = new Dictionary<int, int>();
-        if (cutPct > 0)
-        {
-            foreach (var (fam, lvls) in familyLevels)
-            {
-                if (lvls.Count < 2) continue;
-                lvls.Sort();
-                int drop = (int)Math.Floor(lvls.Count * (cutPct / 100.0));
-                drop = Math.Clamp(drop, 0, lvls.Count - 1); // safe fallback: always keep at least top tier
-                familyMinAllowed[fam] = lvls[drop];
-            }
-        }
-
+        var table = Levels(rolls, cleanBase, maxAffixes, cutPct, reserved, rolls.Pool(type, cleanBase));
+        if (table.Open.Count == 0) return item;
+        var familyMaxLevel = table.Highest;
+        var selection = new WellSelector(catalog, type, maxAffixes, table.Minimum);
         Item RollCandidate()
         {
             if (cutPct <= 0 && reserved == 0)
@@ -372,27 +344,14 @@ public sealed class ExcitingEngine
                 : (rng.Next(2) == 0 ? 1 : 2);
 
             var cur = cleanBase;
+            selection.Begin(cur);
             for (int step = reserved; step < targetCount; step++)
             {
-                var open = rolls.AffixesToAdd(cur, maxAffixes).Where(p => p.Weight > 0).ToList();
-                if (open.Count == 0) break;
-
-                var filtered = open.Where(p =>
-                {
-                    int fam = p.Mod.Families.Count > 0 ? p.Mod.Families[0] : p.Mod.Row;
-                    return !familyMinAllowed.TryGetValue(fam, out int minLvl) || p.Mod.Level >= minLvl;
-                }).ToList();
-
-                var pool = filtered.Count > 0 ? filtered : open;
-                int totalW = pool.Sum(p => p.Weight);
-                if (totalW <= 0) break;
-                int pick = rng.Next(totalW);
-                ModCatalog.Mod chosen = pool[^1].Mod;
-                foreach (var p in pool)
-                {
-                    if ((pick -= p.Weight) < 0) { chosen = p.Mod; break; }
-                }
-                cur = cur with { Mods = [.. cur.Mods, chosen.Roll(ModSection.Explicit, rng)] };
+                var chosen = selection.Next(rolls.Pool(type, cur), rng);
+                if (chosen is null) break;
+                var next = chosen.Roll(ModSection.Explicit, rng);
+                selection.Add(chosen, next);
+                cur = cur with { Mods = [.. cur.Mods, next] };
             }
             return cur;
         }

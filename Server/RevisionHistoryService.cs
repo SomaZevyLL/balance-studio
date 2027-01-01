@@ -245,6 +245,11 @@ public sealed class RevisionHistoryService
         if (snap.HasAnyDifficultyOverrides)
         {
             var campaign = snap.Difficulty.Campaign;
+            if (snap.Difficulty.Monsters is { Enabled: true } monsters)
+            {
+                if (monsters.LimitHp) total++;
+                if (monsters.MaxDpsMultiplier > 0) total++;
+            }
             if (campaign.Enabled && campaign.QuestGemsAllClasses) total++;
             if (snap.Difficulty.Monsters.AnyActive || snap.Difficulty.Paragon.AnyActive
                 || (campaign with { QuestGemsAllClasses = false }).AnyActive) total++;
@@ -265,6 +270,7 @@ public sealed class RevisionHistoryService
             total++;
             if (snap.EffectiveCadiroFated.FatedUniquesEnabled) total++;
             if (snap.EffectiveCadiroFated.PerandusGoldChestsEnabled) total++;
+            if (snap.EffectiveCadiroFated.AllowSecondCadiroInMirage) total++;
         }
         if (snap.EffectiveMirageRestored.Enabled)
         {
@@ -278,6 +284,7 @@ public sealed class RevisionHistoryService
             if (mr.EnableExtendedWishes != MirageRestoredConfig.DefaultEnableExtendedWishes) total++;
             if (Math.Abs(mr.SigilWeightBonusPct - MirageRestoredConfig.DefaultSigilWeightBonusPct) > 1e-6) total++;
             if (mr.EnableSpecialEncounters != MirageRestoredConfig.DefaultEnableSpecialEncounters) total++;
+            if (mr.AllowEncounterOnlyJewels) total++;
             if (Math.Abs(mr.RidanBossChancePct - MirageRestoredConfig.DefaultRidanBossChancePct) > 1e-6) total++;
         }
 

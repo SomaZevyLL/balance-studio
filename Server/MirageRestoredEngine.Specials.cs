@@ -55,6 +55,7 @@ public sealed partial class MirageRestoredEngine
         DroppedAtFeet = 2,
         AlreadyClaimed = 3,
         InvalidOffer = 4,
+        Pending = 5,
     }
 
     public enum MistPickOutcome
@@ -64,6 +65,7 @@ public sealed partial class MirageRestoredEngine
         DroppedAtFeet = 2,
         AlreadySpent = 3,
         InvalidItem = 4,
+        Pending = 5,
     }
 
     sealed class ActiveSeerOffer(
@@ -86,37 +88,14 @@ public sealed partial class MirageRestoredEngine
 
     static string MistInventoryKey(Player p) => $"{MirageReflectionWindowKey}/{p.Id}";
 
-    static T RunAtomicWithStateGuard<T>(InstanceState instance, string stateKey, Func<T> action, Func<T, bool> succeeded)
+    // Caller holds the per-instance lease. Publish completion only after the
+    // inventory operation has actually committed, including a save rollback.
+    static T RunAtomicWithStateGuard<T>(InstanceState instance, string key, Func<T> action, Func<T, bool> succeeded)
     {
-        T Execute()
-        {
-            if (!instance.SetState(stateKey))
-                return default!;
-            bool committed = false;
-            try
-            {
-                T res = action();
-                committed = succeeded(res);
-                return res;
-            }
-            finally
-            {
-                if (!committed) instance.ClearState(stateKey);
-            }
-        }
-
-        if (!Saves.IsOpen) return Execute();
-        bool txOk = false;
-        try
-        {
-            T result = Saves.Atomically(Execute);
-            txOk = succeeded(result);
-            return result;
-        }
-        finally
-        {
-            if (!txOk) instance.ClearState(stateKey);
-        }
+        if (instance.HasState(key) || instance.ContentState.ContainsKey(key + ".pending")) return default!;
+        T result = Saves.IsOpen ? Saves.Atomically(action) : action();
+        if (succeeded(result)) instance.SetState(key);
+        return result;
     }
 
     public static byte ResolveLakeCraftingRulesetRow() =>
@@ -165,7 +144,7 @@ public sealed partial class MirageRestoredEngine
             if (inst.KeptAreaStats is { } kept
                 && kept.TryGetValue(Stat.FaridunSpawnReflectingMistOnBreakingChain, out int kv) && kv > 0)
                 return true;
-            if (_mirageRuns.TryGetValue(inst, out var run))
+            if (TryBindSavedRun(inst, out var run))
             {
                 lock (run.Gate)
                 {
@@ -260,6 +239,7 @@ public sealed partial class MirageRestoredEngine
             run.SeerX = pos.X;
             run.SeerY = pos.Y;
             run.SeerOfferSeed = seerSeed;
+            SaveRun(run);
         }
 
         instance.ContentState[ContentKeyRealmSeerPos] = $"{pos.X},{pos.Y}|{npcPath}";
@@ -424,6 +404,11 @@ public sealed partial class MirageRestoredEngine
             npcPath = talking.Npc.Id;
         }
 
+        if (instance.ContentState.ContainsKey(ContentKeyRealmSeer + ".pending"))
+        {
+            await TellAsync(player, InGameText.L("Подарок уже зарезервирован.", "The gift has already been reserved."));
+            return true;
+        }
         bool alreadyClaimed;
         lock (run.Gate) alreadyClaimed = run.SeerClaimed || instance.HasState(ContentKeyRealmSeer);
         if (alreadyClaimed || !GameEvents.AllowsLoot(player))
@@ -536,6 +521,7 @@ public sealed partial class MirageRestoredEngine
             }
             ReleaseGateOnce();
 
+            if (outcome == SeerClaimOutcome.Pending) return;
             if (outcome == SeerClaimOutcome.AlreadyClaimed)
             {
                 await TellAsync(player, InGameText.L(
@@ -588,6 +574,9 @@ public sealed partial class MirageRestoredEngine
         byte y,
         Func<bool>? requireWindowOpen = null)
     {
+        using var lease = TryLease(instance, ContentKeyRealmSeer);
+        if (lease is null) return SeerClaimOutcome.None;
+        if (instance.ContentState.ContainsKey(ContentKeyRealmSeer + ".pending")) return SeerClaimOutcome.Pending;
         lock (run.Gate)
         {
             if (run.SeerClaimed || instance.HasState(ContentKeyRealmSeer))
@@ -659,42 +648,16 @@ public sealed partial class MirageRestoredEngine
             }
             if (claimed)
             {
-                lock (run.Gate) run.SeerClaimed = true;
+                ConfirmGift(instance, run, ContentKeyRealmSeer);
                 return SeerClaimOutcome.ClaimedToInventory;
             }
             // If explicit click destination failed (e.g. player's cursor or slot occupied), do not silently drop unless quick-claim.
             if (destination is not null)
                 return SeerClaimOutcome.None;
-            dropAtFeet = true;
         }
 
-        // Full inventory safe fallback: atomically consume Seer gift & drop unique at player's feet.
-        bool consumedForDrop = RunAtomicWithStateGuard(
-            instance,
-            ContentKeyRealmSeer,
-            () => requireWindowOpen is null || requireWindowOpen(),
-            static ok => ok);
-
-        if (!consumedForDrop)
-        {
-            if (instance.HasState(ContentKeyRealmSeer))
-            {
-                lock (run.Gate) run.SeerClaimed = true;
-                return SeerClaimOutcome.AlreadyClaimed;
-            }
-            return SeerClaimOutcome.None;
-        }
-
-        lock (run.Gate) run.SeerClaimed = true;
-
-        var pos = player.Walk.Position(Game.AreaTime(player));
-        var spot = FindNearbyWalkable(player.Layout, pos.X, pos.Y, 0, 0);
-        var prepared = GameEvents.PrepareGroundItem(player, item);
-        var ground = new WorldItemObject(spot.X, spot.Y, prepared);
-        uint dropId = instance.Ground.Add(ground, player, shared: false);
-        if (dropId != 0)
-            await Game.SendGroundItem(player, dropId, ground, "Mirage Nameless Seer gift (inventory full)", justDropped: true);
-        return SeerClaimOutcome.DroppedAtFeet;
+        if (requireWindowOpen is not null && !requireWindowOpen()) return SeerClaimOutcome.None;
+        return await DropOrReserveAsync(player, instance, run, ContentKeyRealmSeer, item, "Mirage Nameless Seer gift");
     }
 
     async Task TransitionNamelessSeerForInstanceAsync(Player primary, MirageRunState run, string npcPath)
@@ -791,6 +754,7 @@ public sealed partial class MirageRestoredEngine
             run.ReflectingMistObjectId = mistId;
             run.ReflectingMistX = pos.X;
             run.ReflectingMistY = pos.Y;
+            SaveRun(run);
         }
 
         instance.ContentState[ContentKeyRealmMistPos] = $"{pos.X},{pos.Y}|{mistId}";
@@ -938,7 +902,7 @@ public sealed partial class MirageRestoredEngine
         if (_disposed != 0) return false;
         var cfg = _state.Current.EffectiveMirageRestored;
         if (!cfg.Enabled || !cfg.EnableSpecialEncounters) return false;
-        if (player.Instance is not { } instance || !_mirageRuns.TryGetValue(instance, out var run))
+        if (player.Instance is not { } instance || !TryBindSavedRun(instance, out var run))
             return false;
 
         // InstanceRulesets.ReadAction strips opcode (2B) + row (1B) + compact-uint len (1B), leaving [subtype=0, u32 LE invId].
@@ -946,6 +910,8 @@ public sealed partial class MirageRestoredEngine
         if (BinaryPrimitives.ReadUInt32LittleEndian(payload.Span.Slice(1, 4)) != LakeInventoryId) return false;
 
         if (!IsReflectingMistOpen(player, run)) return true;
+        using var lease = TryLease(instance, ContentKeyRealmMist);
+        if (lease is null || instance.ContentState.ContainsKey(ContentKeyRealmMist + ".pending")) return true;
         if (instance.ContentState.ContainsKey(ContentKeyRealmMistPair) || instance.HasState(ContentKeyRealmMist))
             return true;
         if (Game.ItemsOf(player).Items(PlayerInventories.Cursor).Count != 0)
@@ -958,22 +924,10 @@ public sealed partial class MirageRestoredEngine
         // 25% canonical chance: Reflecting Mist collapses directly into a Reflective Mist currency orb.
         if (catalog.ById(ReflectingMistCurrencyId) is { Supported: true } mistType && rng.Next(4) == 0)
         {
-            bool spent = RunAtomicWithStateGuard(instance, ContentKeyRealmMist, static () => true, static ok => ok);
-            if (!spent) return true;
-
-            uint mistObjId;
-            lock (run.Gate)
-            {
-                run.ReflectingMistSpent = true;
-                mistObjId = run.ReflectingMistObjectId;
-            }
-
-            var location = player.Walk.Position(Game.AreaTime(player));
-            var spot = FindNearbyWalkable(player.Layout, location.X, location.Y, 0, 0);
-            var ground = new WorldItemObject(spot.X, spot.Y, ItemCatalog.Create(mistType) with { ItemLevel = offerLevel, StackSize = 1 });
-            uint dropId = instance.Ground.Add(ground, player, shared: false);
-            if (dropId != 0)
-                await Game.SendGroundItem(player, dropId, ground, "Mirage Reflecting Mist currency", justDropped: true);
+            var currency = ItemCatalog.Create(mistType) with { ItemLevel = offerLevel, StackSize = 1 };
+            var result = await DropOrReserveAsync(player, instance, run, ContentKeyRealmMist, currency, "Mirage Reflecting Mist currency");
+            if (result == SeerClaimOutcome.Pending) { await CloseReflectingMistUiAsync(player, leaving: false); return true; }
+            uint mistObjId = run.ReflectingMistObjectId;
 
             await CloseReflectingMistUiAsync(player, leaving: false);
             if (mistObjId != 0)
@@ -1014,7 +968,7 @@ public sealed partial class MirageRestoredEngine
         if (_disposed != 0 || pick.InventoryId != LakeInventoryId) return FalseTask;
         var cfg = _state.Current.EffectiveMirageRestored;
         if (!cfg.Enabled || !cfg.EnableSpecialEncounters) return FalseTask;
-        if (player.Instance is not { } instance || !_mirageRuns.TryGetValue(instance, out var run))
+        if (player.Instance is not { } instance || !TryBindSavedRun(instance, out var run))
             return FalseTask;
         return HandleChooseMirageReflectionPacketAsync(player, instance, run, pick.ItemId, quick: false);
     }
@@ -1025,7 +979,7 @@ public sealed partial class MirageRestoredEngine
         if (BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(7)) != LakeInventoryId) return FalseTask;
         var cfg = _state.Current.EffectiveMirageRestored;
         if (!cfg.Enabled || !cfg.EnableSpecialEncounters) return FalseTask;
-        if (player.Instance is not { } instance || !_mirageRuns.TryGetValue(instance, out var run))
+        if (player.Instance is not { } instance || !TryBindSavedRun(instance, out var run))
             return FalseTask;
         uint itemId = BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(2));
         return HandleChooseMirageReflectionPacketAsync(player, instance, run, itemId, quick: true);
@@ -1045,6 +999,9 @@ public sealed partial class MirageRestoredEngine
         uint itemId,
         bool quick)
     {
+        using var lease = TryLease(instance, ContentKeyRealmMist);
+        if (lease is null) return MistPickOutcome.None;
+        if (instance.ContentState.ContainsKey(ContentKeyRealmMist + ".pending")) return MistPickOutcome.Pending;
         if (instance.HasState(ContentKeyRealmMist))
         {
             lock (run.Gate) run.ReflectingMistSpent = true;
@@ -1080,11 +1037,13 @@ public sealed partial class MirageRestoredEngine
         }
         else if (quick)
         {
-            // Full inventory fallback on quick-pick: atomically consume Mist & drop selected reflection at feet
-            bool spent = RunAtomicWithStateGuard(instance, ContentKeyRealmMist, static () => true, static ok => ok);
-            if (!spent)
-                return instance.HasState(ContentKeyRealmMist) ? MistPickOutcome.AlreadySpent : MistPickOutcome.None;
-            dropAtFeet = true;
+            var result = await DropOrReserveAsync(player, instance, run, ContentKeyRealmMist, pick.Item, "Mirage Reflecting Mist item");
+            if (result == SeerClaimOutcome.Pending)
+            {
+                await CloseReflectingMistUiAsync(player, leaving: false);
+                return MistPickOutcome.Pending;
+            }
+            dropAtFeet = result == SeerClaimOutcome.DroppedAtFeet;
         }
         else
         {
@@ -1094,13 +1053,8 @@ public sealed partial class MirageRestoredEngine
             return MistPickOutcome.None;
         }
 
-        uint mistObjId;
-        lock (run.Gate)
-        {
-            run.ReflectingMistSpent = true;
-            mistObjId = run.ReflectingMistObjectId;
-        }
-        instance.ContentState.TryRemove(ContentKeyRealmMistPair, out _);
+        if (received is not null) ConfirmGift(instance, run, ContentKeyRealmMist);
+        uint mistObjId = run.ReflectingMistObjectId;
 
         // Clear both reflection slots first so the native client cannot re-request the other half.
         await SendPacketAsync(
@@ -1109,16 +1063,7 @@ public sealed partial class MirageRestoredEngine
             "0x00bf clear Mirage reflections");
         await CloseReflectingMistUiAsync(player, leaving: false);
 
-        if (dropAtFeet)
-        {
-            var pos = player.Walk.Position(Game.AreaTime(player));
-            var spot = FindNearbyWalkable(player.Layout, pos.X, pos.Y, 0, 0);
-            var ground = new WorldItemObject(spot.X, spot.Y, GameEvents.PrepareGroundItem(player, pick.Item));
-            uint dropId = instance.Ground.Add(ground, player, shared: false);
-            if (dropId != 0)
-                await Game.SendGroundItem(player, dropId, ground, "Mirage Reflecting Mist item (inventory full)", justDropped: true);
-        }
-        else if (received is not null)
+        if (received is not null)
         {
             await SendPacketAsync(
                 player,
@@ -1195,26 +1140,33 @@ public sealed partial class MirageRestoredEngine
         bool[]? reach,
         Random rng)
     {
-        var wish = run.Wish;
-        if (!ShouldSpawnRidanOnFinalChain(cfg, wish, rng))
-            return;
-
-        bool empowered = wish?.ExtraStats.ContainsKey(Stat.MapContainsFaridunMiniboss) == true;
-        var pos = FindSpacedMainMapCell(
-            player.Layout, chainX, chainY,
-            minDist: 6, maxDist: 14,
-            [(chainX, chainY)], minAvoidDist: 5,
-            reach, angleSeed: rng.Next(360), minClearanceRadius: 2);
-
-        uint ridanId = await TrySpawnSingleMonsterAsync(player, WildBossId, level, MonsterRarity.Unique, pos.X, pos.Y, reach);
-        if (ridanId == 0) return;
-
+        bool empowered = run.Wish?.ExtraStats.ContainsKey(Stat.MapContainsFaridunMiniboss) == true;
         lock (run.Gate)
         {
-            run.RidanMonsterId = ridanId;
-            run.RidanSpawned = true;
-            run.RidanEmpoweredByWish = empowered;
+            if (run.RidanSpawned || run.RidanReserved || !ShouldSpawnRidanOnFinalChain(cfg, run.Wish, rng)) return;
+            run.RidanReserved = true;
         }
+        (int X, int Y) pos = default;
+        try
+        {
+            for (int attempt = 0; attempt < 3; ++attempt)
+            {
+                pos = FindSpacedMainMapCell(player.Layout, chainX, chainY, 6, 14, [(chainX, chainY)], 5,
+                    reach, angleSeed: rng.Next(360), minClearanceRadius: 2);
+                uint ridanId = await TrySpawnSingleMonsterAsync(player, WildBossId, level, MonsterRarity.Unique, pos.X, pos.Y, reach);
+                if (ridanId == 0) continue;
+                lock (run.Gate)
+                {
+                    run.RidanMonsterId = ridanId;
+                    run.RidanSpawned = true;
+                    run.RidanEmpoweredByWish = empowered;
+                    SaveRun(run);
+                }
+                break;
+            }
+            if (!run.RidanSpawned) { await ReportBossFailure(player, "Ridan", 0, 1); return; }
+        }
+        finally { lock (run.Gate) run.RidanReserved = false; }
 
         // Spawn Ridan's elite Afarud escort from verified FaridunOverworldMinibossPack
         int escortCount = empowered ? 4 : 2;

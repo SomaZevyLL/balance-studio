@@ -47,6 +47,8 @@ public sealed partial class WebEditorServer
                 w.ScalesWithEffect,
                 w.MinAreaLevel,
                 w.IsClassicCore,
+                IsSpecial = MirageRestoredEngine.IsSpecialEncounterWish(w),
+                EligibleRow = w.BaseWeight > 0 && MirageRestoredEngine.TryGetFaridunWishRow(w.Id, out _),
                 StatCount = w.ExtraStats.Count,
             };
         }).ToArray();

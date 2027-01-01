@@ -19,6 +19,7 @@ const CADIRO_I18N = {
     offersPerSpawn: 'Предложений за встречу (1–3)',
     priceMult: 'Общий множитель цен в золоте (×)',
     spawnGuards: 'Спавнить стражу Перандуса рядом с Cadiro',
+    allowSecondCadiroInMirage: 'Разрешать второго Cadiro в копии Миража (отдельный шанс, товары и сундуки)',
     chestsTitle: 'Сундуки Перандуса (опционально)',
     chestsEnabled: 'Спавнить сундуки Перандуса с обычным золотом',
     chestsHint: 'Из сундуков сыплется только обычное золото 3.29 — никаких Perandus Coins и никаких Fated-уников.',
@@ -87,6 +88,7 @@ const CADIRO_I18N = {
     offersPerSpawn: 'Offers per spawn (1-3)',
     priceMult: 'Global Gold price multiplier (x)',
     spawnGuards: 'Spawn a Perandus guard pack near Cadiro',
+    allowSecondCadiroInMirage: 'Allow a second Cadiro in Mirage (separate roll, stock and chests)',
     chestsTitle: 'Perandus Gold Chests (optional)',
     chestsEnabled: 'Spawn Perandus chests dropping regular Gold',
     chestsHint: 'Chests drop strictly regular 3.29 Gold — zero Perandus Coins and zero Fated Uniques.',
@@ -146,6 +148,7 @@ const CF_DEFAULTS = {
   mapSpawnChancePct: 25,
   offersPerSpawn: 1,
   spawnGuards: true,
+  allowSecondCadiroInMirage: false,
   perandusGoldChestsEnabled: false,
   goldChestsMin: 1,
   goldChestsMax: 3,
@@ -194,6 +197,7 @@ function normalizeCadiroConfig(cfg) {
     mapSpawnChancePct: Number.isFinite(Number(c.mapSpawnChancePct)) ? Number(c.mapSpawnChancePct) : 25,
     offersPerSpawn: Number.isFinite(Number(c.offersPerSpawn)) ? Math.round(Number(c.offersPerSpawn)) : 1,
     spawnGuards: c.spawnGuards !== false,
+    allowSecondCadiroInMirage: c.allowSecondCadiroInMirage === true,
     perandusGoldChestsEnabled: !!c.perandusGoldChestsEnabled,
     goldChestsMin: Number.isFinite(Number(c.goldChestsMin)) ? Math.round(Number(c.goldChestsMin)) : 1,
     goldChestsMax: Number.isFinite(Number(c.goldChestsMax)) ? Math.round(Number(c.goldChestsMax)) : 3,
@@ -225,6 +229,7 @@ function countCadiroActive() {
   if (Math.abs((c.mapSpawnChancePct ?? 25) - 25) > 1e-6) n++;
   if ((c.offersPerSpawn ?? 1) !== 1) n++;
   if (c.spawnGuards === false) n++;
+  if (c.allowSecondCadiroInMirage) n++;
   if (Math.abs((c.priceMultiplier ?? 1) - 1) > 1e-6) n++;
   n += Object.keys(c.fatedItemOverrides || {}).length;
   return n;
@@ -275,6 +280,7 @@ function readCadiroConfig() {
     mapSpawnChancePct: cfNum('cfMapSpawnChancePct', 25),
     offersPerSpawn: Math.round(cfNum('cfOffersPerSpawn', 1)),
     spawnGuards: !!$('cfSpawnGuards')?.checked,
+    allowSecondCadiroInMirage: !!$('cfSecondCadiro')?.checked,
     perandusGoldChestsEnabled: !!$('cfGoldChestsEnabled')?.checked,
     goldChestsMin: Math.round(cfNum('cfGoldChestsMin', 1)),
     goldChestsMax: Math.round(cfNum('cfGoldChestsMax', 3)),
@@ -296,6 +302,7 @@ function fillCadiroForm(data) {
   if ($('cfMapSpawnChancePct')) $('cfMapSpawnChancePct').value = cfg.mapSpawnChancePct ?? 25;
   if ($('cfOffersPerSpawn')) $('cfOffersPerSpawn').value = cfg.offersPerSpawn ?? 1;
   if ($('cfSpawnGuards')) $('cfSpawnGuards').checked = cfg.spawnGuards !== false;
+  if ($('cfSecondCadiro')) $('cfSecondCadiro').checked = !!cfg.allowSecondCadiroInMirage;
   if ($('cfGoldChestsEnabled')) $('cfGoldChestsEnabled').checked = !!cfg.perandusGoldChestsEnabled;
   if ($('cfGoldChestsMin')) $('cfGoldChestsMin').value = cfg.goldChestsMin ?? 1;
   if ($('cfGoldChestsMax')) $('cfGoldChestsMax').value = cfg.goldChestsMax ?? 3;

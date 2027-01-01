@@ -25,7 +25,7 @@ public sealed partial class WebEditorServer
         new("acts_6_10", 46, 67, "Акты 6–10", "Acts 6–10"),
         new("white_maps", 68, 72, "Белые карты (T1–T5)", "White Maps (T1–T5)"),
         new("yellow_maps", 73, 77, "Жёлтые карты (T6–T10)", "Yellow Maps (T6–T10)"),
-        new("red_maps", 78, 83, "Красные карты (T11–T16)", "Red Maps (T11–T16)"),
+        new("red_maps", 78, 100, "Красные карты и выше (T11+)", "Red maps and above (T11+)"),
         new("endgame_t17", 84, 100, "Эндгейм / T17+ и Уберы", "Endgame / T17+ & Ubers"),
     ];
 
@@ -142,6 +142,7 @@ public sealed partial class WebEditorServer
         {
             Ok = true,
             Config = cfg,
+            CombatSample = _monsterDifficultyEngine?.LatestSample,
             ActiveCount = CountActiveDifficultyRules(cfg),
             MonsterCount = CountActiveDifficultyRules(new() { Monsters = cfg.Monsters }),
             CampaignCount = CountActiveDifficultyRules(new() { Campaign = cfg.Campaign, Paragon = cfg.Paragon }),
@@ -276,7 +277,7 @@ public sealed partial class WebEditorServer
                     [
                         new AreaLevelDifficultyRule { Id = "white_maps", Label = "T1–T5", MinLevel = 68, MaxLevel = 72, HpPct = 100, DamagePct = 100 },
                         new AreaLevelDifficultyRule { Id = "yellow_maps", Label = "T6–T10", MinLevel = 73, MaxLevel = 77, HpPct = 115, DamagePct = 110 },
-                        new AreaLevelDifficultyRule { Id = "red_maps", Label = "T11–T16", MinLevel = 78, MaxLevel = 83, HpPct = 125, DamagePct = 120 },
+                        new AreaLevelDifficultyRule { Id = "red_maps", Label = "T11+", MinLevel = 78, MaxLevel = 100, HpPct = 125, DamagePct = 120 },
                         new AreaLevelDifficultyRule { Id = "endgame_t17", Label = "T17+ / 84–100", MinLevel = 84, MaxLevel = 100, HpPct = 135, DamagePct = 125 },
                     ],
                     ShowInMapOverlay = true,
@@ -292,6 +293,8 @@ public sealed partial class WebEditorServer
         if (m.Enabled)
         {
             if (Math.Abs(m.GlobalHpMultiplier - 1.0) > 1e-6) n++;
+            if (m.LimitHp) n++;
+            if (m.MaxDpsMultiplier > 0) n++;
             if (Math.Abs(m.GlobalDamageMultiplier - 1.0) > 1e-6) n++;
             if (m.GlobalSpeedPct != 0) n++;
             if (m.GlobalCritChancePct != 0 || m.GlobalCritMultiPct != 0) n++;

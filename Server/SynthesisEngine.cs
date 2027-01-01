@@ -24,9 +24,7 @@ public sealed class SynthesisEngine : IDisposable
     readonly BalanceStudioState _state;
     readonly ModCatalogBridge _bridge;
     readonly Action<string> _log;
-    readonly ConditionalWeakTable<Item, object> _processed = new();
     readonly ConditionalWeakTable<ItemCatalog.BaseType, SynthesisPoolCandidate[]> _stockPools = new();
-    static readonly object Marker = new();
 
     public SynthesisEngine(BalanceStudioState state, ModCatalogBridge bridge, Action<string> log)
     {
@@ -71,8 +69,6 @@ public sealed class SynthesisEngine : IDisposable
     void AttachTransform(DropRoll roll, SynthesisConfig cfg)
     {
         int areaLevel = ResolveAreaLevel(roll.Player, roll.Monster.Level);
-        if (areaLevel < cfg.MinAreaLevel) return;
-
         SpawnedMonster? spawned = null;
         if (roll.Monster.ObjectId != 0 && roll.Player.Area?.Monsters is { } table)
             table.TryGetValue(roll.Monster.ObjectId, out spawned);
@@ -86,7 +82,12 @@ public sealed class SynthesisEngine : IDisposable
             for (int i = 0; i < drops.Count; i++)
             {
                 var d = drops[i];
-                var updated = TrySynthesiseDrop(player, d.Item, cfg, chancePct, rng);
+                if (areaLevel < cfg.MinAreaLevel)
+                {
+                    _state.DropPipeline.Get(d.Item, OriginalDrop.Monster).Enter(DropStage.Synthesis);
+                    continue;
+                }
+                var updated = TrySynthesiseDrop(player, d.Item, cfg, chancePct, rng, OriginalDrop.Monster);
                 if (!ReferenceEquals(updated, d.Item))
                     drops[i] = d with { Item = updated };
             }
@@ -99,9 +100,8 @@ public sealed class SynthesisEngine : IDisposable
         if (!cfg.Enabled) return;
 
         int areaLevel = ResolveAreaLevel(player);
-        if (areaLevel < cfg.MinAreaLevel) return;
-
-        double chancePct = kind.ToLowerInvariant() is "strongbox" or "corrupted strongbox"
+        var source = ItemDropPipeline.Chest(kind, id);
+        double chancePct = source == OriginalDrop.Strongbox
             ? cfg.Sources.StrongboxPct
             : cfg.Sources.ChestPct;
 
@@ -109,7 +109,12 @@ public sealed class SynthesisEngine : IDisposable
         for (int i = 0; i < drops.Count; i++)
         {
             var d = drops[i];
-            var updated = TrySynthesiseDrop(player, d.Item, cfg, chancePct, rng);
+            if (areaLevel < cfg.MinAreaLevel)
+            {
+                _state.DropPipeline.Get(d.Item, source).Enter(DropStage.Synthesis);
+                continue;
+            }
+            var updated = TrySynthesiseDrop(player, d.Item, cfg, chancePct, rng, source);
             if (!ReferenceEquals(updated, d.Item))
                 drops[i] = d with { Item = updated };
         }
@@ -119,25 +124,25 @@ public sealed class SynthesisEngine : IDisposable
     {
         var cfg = _state.Current.Crafting.Synthesis;
         if (!cfg.Enabled) return item;
-        if (_processed.TryGetValue(item, out _)) return item;
 
+        if (_state.DropPipeline.Done(item, DropStage.Synthesis)) return item;
         int lvl = ResolveAreaLevel(player, item.ItemLevel);
         if (lvl < cfg.MinAreaLevel) return item;
 
-        return TrySynthesiseDrop(player, item, cfg, cfg.Sources.ChestPct, Game.AreaRng(player));
+        var origin = _state.DropPipeline.Get(item, OriginalDrop.Ground).Source;
+        if (origin == OriginalDrop.Monster) return item;
+        return TrySynthesiseDrop(player, item, cfg, origin == OriginalDrop.Strongbox
+            ? cfg.Sources.StrongboxPct : cfg.Sources.ChestPct, Game.AreaRng(player), origin);
     }
 
-    Item TrySynthesiseDrop(Player player, Item item, SynthesisConfig cfg, double sourceChancePct, Random rng)
+    Item TrySynthesiseDrop(Player player, Item item, SynthesisConfig cfg, double sourceChancePct, Random rng, OriginalDrop source)
     {
-        if (_processed.TryGetValue(item, out _)) return item;
-        _processed.AddOrUpdate(item, Marker);
+        if (!_state.DropPipeline.Get(item, source).Enter(DropStage.Synthesis)) return item;
 
         var result = RollDrop(Game.ItemsFor(player), Game.RollsFor(player), item, cfg, sourceChancePct, rng);
-        if (!ReferenceEquals(result, item)) MarkProcessed(result);
-        return result;
+        return _state.DropPipeline.Transfer(item, result);
     }
 
-    internal void MarkProcessed(Item item) => _processed.AddOrUpdate(item, Marker);
 
     // A pure roll shared by game events and the loot simulator. The latter has
     // neither a Player nor an inventory, and never touches the event bookkeeping.

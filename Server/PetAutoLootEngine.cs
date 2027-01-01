@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -110,12 +111,51 @@ public sealed class PetAutoLootEngine : IDisposable
         public long CachedPrefsVersion;
         public Dictionary<uint, double>? FirstSeen;
         public double NextSweep;
+        public int PageIndex, Attempts, Successes;
+        public long Started, RetryReadAt, LastReadLog;
+        public EffectivePetProfile? ReadFailure;
+        public IReadOnlyList<(uint Id, WorldItemObject Item)>? Page;
+        readonly HashSet<(uint Base, ushort Flags, bool Stolen, string? Note, bool Stackable)> _full = [];
+        // The core has no aggregate revision for the personal stash. Retry full destinations
+        // at most once per second per compatible item, independently of the backpack.
+        readonly Dictionary<(uint, ushort, bool, string?, bool), double> _stashRetry = [];
+        public void PauseStash(Item item)
+        {
+            if (_stashRetry.Count >= 512) _stashRetry.Clear();
+            _stashRetry[FitKey(item)] = Seconds + 1;
+        }
+        public bool StashPaused(Item item) =>
+            _stashRetry.Count != 0 && _stashRetry.GetValueOrDefault(FitKey(item)) > Seconds;
+        public void ResetStash() => _stashRetry.Clear();
+        long _inventoryRevision = -1;
+        bool _expanded;
+        public void BeginBudget()
+        {
+            Started = Stopwatch.GetTimestamp();
+            Attempts = Successes = 0;
+        }
+        public bool TimeRemaining => Stopwatch.GetElapsedTime(Started).TotalMilliseconds < 2;
+        public bool BudgetAvailable => Attempts < 16 && Successes < 4 && TimeRemaining;
+        public void InventoryChanged(long revision, bool expanded)
+        {
+            if (_inventoryRevision == revision && _expanded == expanded) return;
+            (_inventoryRevision, _expanded) = (revision, expanded);
+            _full.Clear();
+        }
+        static (uint, ushort, bool, string?, bool) FitKey(Item item) =>
+            (item.TypeHash, item.HeaderFlags, item.Stolen, item.Note, PlayerInventories.CanStackTogether(item, item));
+        public void Block(Item item) => _full.Add(FitKey(item));
+        public bool Blocked(Item item) => _full.Count != 0 && _full.Contains(FitKey(item));
         object? _instance;
 
         internal void BindInstance(object instance)
         {
             if (ReferenceEquals(instance, _instance)) return;
             _instance = instance;
+            ResetStash();
+            _full.Clear();
+            Page = null;
+            PageIndex = InstantIndex = 0;
             FirstSeen = null;
             NextScan = NextSweep = 0;
             ScannedProfile = null;
@@ -380,14 +420,23 @@ public sealed class PetAutoLootEngine : IDisposable
 
     public EffectivePetProfile GetProfile(Player player)
     {
-        var st = _states.GetValue(player, _ => new RunState());
+        var st = StateFor(player);
         long sv = _state.Version;
         long pv = Volatile.Read(ref _prefsVersion);
         var cached = st.CachedProfile;
         if (cached is not null && cached.StateVersion == sv && st.CachedPrefsVersion == pv)
             return cached;
 
-        var computed = ComputeProfile(player, sv);
+        if (st.ReadFailure is { } failure && Environment.TickCount64 < st.RetryReadAt) return failure;
+        var computed = ComputeProfile(player, sv, st);
+        if (computed.TierReasonKind == "read_error")
+        {
+            st.CachedProfile = null;
+            st.ReadFailure = computed;
+            st.RetryReadAt = Environment.TickCount64 + 250;
+            return computed;
+        }
+        st.ReadFailure = null;
         st.CachedProfile = computed;
         st.CachedPrefsVersion = pv;
         return computed;
@@ -415,7 +464,7 @@ public sealed class PetAutoLootEngine : IDisposable
         return (clampedOwn, profiles[clampedOwn], "own_tier");
     }
 
-    EffectivePetProfile ComputeProfile(Player player, long stateVersion)
+    EffectivePetProfile ComputeProfile(Player player, long stateVersion, RunState st)
     {
         var cfg = Cfg;
         var dropsCfg = _state.Current.Cosmetics.Drops;
@@ -423,6 +472,7 @@ public sealed class PetAutoLootEngine : IDisposable
         var prefs = PrefsOfAccount(account);
 
         var wornPets = new List<WornPetInfo>(2);
+        bool failed = false;
         try
         {
             foreach (var w in Game.WornCosmetics(player))
@@ -443,7 +493,16 @@ public sealed class PetAutoLootEngine : IDisposable
                 }
             }
         }
-        catch { }
+        catch (Exception e)
+        {
+            failed = true;
+            wornPets.Clear();
+            if (st.LastReadLog == 0 || Environment.TickCount64 - st.LastReadLog >= 15_000)
+            {
+                st.LastReadLog = Environment.TickCount64;
+                _log($"[pets] WornCosmetics unavailable ({e.GetType().Name}), retrying");
+            }
+        }
 
         int maxPetValue = wornPets.Count > 0 ? wornPets.Max(p => p.Value) : 0;
         int? bestWornOwnTier = wornPets.Count > 0 ? wornPets.Min(p => p.OwnTier) : null;
@@ -487,10 +546,10 @@ public sealed class PetAutoLootEngine : IDisposable
             effectiveProfile.SpeedMultiplier,
             instant,
             ignoreScrolls,
-            playerEnabled,
+            !failed && playerEnabled,
             disabled,
             thematicSources,
-            tierReasonKind,
+            failed ? "read_error" : tierReasonKind,
             adOptIn);
     }
 
@@ -958,16 +1017,29 @@ public sealed class PetAutoLootEngine : IDisposable
         int baseRange = profile.EffectiveRange;
         int maxSearchRange = Math.Clamp((int)Math.Ceiling(baseRange * bonusFactor), 5, 160);
 
-        state.Nearby.Clear();
+        // Keep in-flight walking orders across pages, not a list of the entire area.
+        if (state.PetTasks.IsEmpty) state.Nearby.Clear();
+        else
+        {
+            state.Claimed.Clear();
+            foreach (var order in state.PetTasks) state.Claimed.Add(order.Value.ItemId);
+            foreach (var pair in state.Nearby)
+                if (!state.Claimed.Contains(pair.Key)) state.Nearby.Remove(pair.Key);
+        }
         state.Instant.Clear();
         state.InstantIndex = 0;
         state.Sweep(player, cfg.PickupDelaySeconds);
-        foreach (var (id, ground) in player.Instance.Ground.Within(pos.X, pos.Y, maxSearchRange, _ => true))
+        state.Page ??= player.Instance.Ground.Within(pos.X, pos.Y, maxSearchRange, static _ => true);
+        int stop = Math.Min(state.Page.Count, state.PageIndex + 256);
+        while (state.PageIndex < stop && state.BudgetAvailable)
         {
+            var (id, ground) = state.Page[state.PageIndex++];
+            if (!ReferenceEquals(player.Instance.Ground.Get(id), ground)) continue;
             if (!IsVisibleAndAllowed(player, id)) continue;
             if (items.ByHash(ground.Item.TypeHash) is not { } type) continue;
             string? cat = ClassifyItem(ground, type, profile.IgnoreScrolls);
             if (cat is null || !IsCategoryAllowed(cat, profile) || !MeetsRule(cfg, type, ground.Item.StackSize)) continue;
+            if (ShouldSkipFull(player, cfg, profile, state, ground, cat)) continue;
 
             bool thematic = areaThematic || (cfg.ThematicBonusEnabled && IsItemThematic(type, profile));
             int allowedRange = thematic ? maxSearchRange : baseRange;
@@ -979,10 +1051,17 @@ public sealed class PetAutoLootEngine : IDisposable
             if (profile.InstantPickup) state.Instant.Add(candidate);
             else state.Nearby[id] = candidate;
         }
+        if (state.PageIndex == state.Page.Count)
+        {
+            state.Page = null;
+            state.PageIndex = 0;
+        }
         if (state.Instant.Count > 1)
             state.Instant.Sort((a, b) => Distance(pos.X, pos.Y, a.Item.GridX, a.Item.GridY)
                 .CompareTo(Distance(pos.X, pos.Y, b.Item.GridX, b.Item.GridY)));
     }
+
+    internal RunState StateFor(Player player) => _states.GetValue(player, static _ => new RunState());
 
     internal Task TickAsync(Player player, double seconds)
     {
@@ -995,10 +1074,11 @@ public sealed class PetAutoLootEngine : IDisposable
 
     async Task TickEnabledAsync(Player player, double seconds, PetAutoLootConfig cfg)
     {
-        var state = _states.GetValue(player, static _ => new RunState());
+        var state = StateFor(player);
         if (!state.Gate.Wait(0)) return;
         try
         {
+            state.BeginBudget();
             var profile = GetProfile(player);
             state.BindInstance(player.Instance);
             if (!profile.PlayerEnabled || !profile.EffectiveProfile.AnyCategoryEnabled || !IsPlayerActive(player)
@@ -1007,11 +1087,26 @@ public sealed class PetAutoLootEngine : IDisposable
                 if (!state.PetTasks.IsEmpty) state.PetTasks.Clear();
                 state.ScannedProfile = null;
                 state.FirstSeen = null;
+                state.Page = null;
+                state.Instant.Clear();
+                state.Nearby.Clear();
                 return;
             }
 
             state.Seconds += Math.Max(0, seconds);
-            if (state.Seconds >= state.NextScan || !ReferenceEquals(profile, state.ScannedProfile))
+            state.InventoryChanged(Game.ItemsOf(player).Changes, Game.ExpandedInventoryGranted(player));
+            if (!state.BudgetAvailable) return;
+            bool changed = !ReferenceEquals(profile, state.ScannedProfile);
+            if (changed)
+            {
+                state.ResetStash();
+                state.Page = null;
+                state.PageIndex = 0;
+                state.Instant.Clear();
+                state.Nearby.Clear();
+            }
+            if (changed || state.InstantIndex >= state.Instant.Count
+                && (state.Page is not null || state.Seconds >= state.NextScan))
             {
                 foreach (var pair in state.RetryAfter)
                     if (pair.Value <= state.Seconds) state.RetryAfter.Remove(pair.Key);
@@ -1020,17 +1115,20 @@ public sealed class PetAutoLootEngine : IDisposable
                 state.ScannedProfile = profile;
             }
 
+            if (!state.BudgetAvailable) return;
             if (profile.InstantPickup)
             {
                 if (!state.PetTasks.IsEmpty) state.PetTasks.Clear();
-                int picked = 0;
-                while (picked < 4 && state.InstantIndex < state.Instant.Count)
+                while (state.BudgetAvailable && state.InstantIndex < state.Instant.Count)
                 {
                     var drop = state.Instant[state.InstantIndex++];
                     if (state.RetryAfter.ContainsKey(drop.Id)) continue;
-                    bool ok = await TryPickupItemAsync(player, drop, state);
-                    if (ok) picked++;
-                    else state.RetryAfter[drop.Id] = state.Seconds + 3.0;
+                    if (ShouldSkipFull(player, cfg, profile, state, drop)) continue;
+                    int prior = state.Attempts;
+                    if (await TryPickupItemAsync(player, drop, state)) continue;
+                    if (!state.TimeRemaining && prior == state.Attempts) { state.InstantIndex--; return; }
+                    if (!state.Blocked(drop.Item.Item) && !state.StashPaused(drop.Item.Item))
+                        state.RetryAfter[drop.Id] = state.Seconds + 3.0;
                 }
                 return;
             }
@@ -1061,6 +1159,7 @@ public sealed class PetAutoLootEngine : IDisposable
                     if (!livePets.Contains(pair.Key)) state.PetTasks.TryRemove(pair.Key, out _);
             foreach (var (petId, task) in previous)
             {
+                if (!state.BudgetAvailable) return;
                 double at = Game.AreaTime(player);
                 var order = OrderState.Interrupted;
                 if (nearbyById.TryGetValue(task.ItemId, out var drop))
@@ -1090,6 +1189,7 @@ public sealed class PetAutoLootEngine : IDisposable
 
             foreach (uint petId in livePets)
             {
+                if (!state.BudgetAvailable) return;
                 if (state.PetTasks.Count >= maxConcurrentPets) break;
                 if (state.PetTasks.ContainsKey(petId)) continue;
 
@@ -1105,7 +1205,8 @@ public sealed class PetAutoLootEngine : IDisposable
                 double bestDist = double.PositiveInfinity;
                 foreach (var cand in nearbyById.Values)
                 {
-                    if (!CanDispatch(cand.Id, claimedItems, state.RetryAfter)) continue;
+                    if (!CanDispatch(cand.Id, claimedItems, state.RetryAfter)
+                        || ShouldSkipFull(player, cfg, profile, state, cand)) continue;
                     double dist = Distance(petPos.X, petPos.Y, cand.Item.GridX, cand.Item.GridY);
                     if (dist < bestDist) { bestDist = dist; best = cand; }
                 }
@@ -1161,8 +1262,9 @@ public sealed class PetAutoLootEngine : IDisposable
 
     internal Action<Player, WorldItemObject, long>? PickedUp;
 
-    AutoDepositOutcome HandleFullStashFallback(PetAutoLootConfig cfg, uint groundId, RunState? runState)
+    AutoDepositOutcome HandleFullStashFallback(PetAutoLootConfig cfg, uint groundId, RunState? runState, Item item)
     {
+        runState?.PauseStash(item);
         if (string.Equals(cfg.AutoDepositFallback, "ground", StringComparison.OrdinalIgnoreCase))
         {
             if (runState is null || runState.ReportedGroundFallbacks.Add(groundId))
@@ -1221,7 +1323,7 @@ public sealed class PetAutoLootEngine : IDisposable
         }
 
         if (shapeOf(expectedItem.Item) is not { } shape)
-            return HandleFullStashFallback(cfg, groundId, runState);
+            return HandleFullStashFallback(cfg, groundId, runState, expectedItem.Item);
 
         bool isStackable = shape.MaxStack > 1 || expectedItem.Item.Components.Contains("Stack");
 
@@ -1229,7 +1331,7 @@ public sealed class PetAutoLootEngine : IDisposable
         var candidateParents = PersonalStashRouter.EnumerateCandidateTabs(
             player, stash, expectedItem.Item, shapeOf, DepositEngine, cfg.AutoDepositNormalTabFallback, Game.ItemsFor(player));
         if (candidateParents.Count == 0)
-            return HandleFullStashFallback(cfg, groundId, runState);
+            return HandleFullStashFallback(cfg, groundId, runState, expectedItem.Item);
 
         var prefetched = new List<PrefetchedTab>(candidateParents.Count);
         foreach (int parentTab in candidateParents)
@@ -1250,7 +1352,7 @@ public sealed class PetAutoLootEngine : IDisposable
             }
         }
         if (prefetched.Count == 0)
-            return HandleFullStashFallback(cfg, groundId, runState);
+            return HandleFullStashFallback(cfg, groundId, runState, expectedItem.Item);
 
         // 3. Atomic ground capture under InstanceGround lock (eliminates dual-pet & manual pickup races)
         var ground = expectedInstance.Ground;
@@ -1340,7 +1442,7 @@ public sealed class PetAutoLootEngine : IDisposable
             using (DropFeedService.Suppress())
                 ground.Restore(groundId, taken, origin.By, origin.Shared, held);
             if (abortedByStateChange) return AutoDepositOutcome.NotClaimableOrFailed;
-            return HandleFullStashFallback(cfg, groundId, runState);
+            return HandleFullStashFallback(cfg, groundId, runState, expectedItem.Item);
         }
 
         // === POINT OF NO RETURN: SQLite transaction committed. NEVER call ground.Restore beyond this point! ===
@@ -1398,8 +1500,23 @@ public sealed class PetAutoLootEngine : IDisposable
         return AutoDepositOutcome.Deposited;
     }
 
-    async Task<bool> TryPickupItemAsync(Player player, GroundCandidate drop, RunState? runState = null)
+    static bool ShouldSkipFull(Player player, PetAutoLootConfig cfg, EffectivePetProfile profile,
+        RunState state, GroundCandidate drop) => ShouldSkipFull(player, cfg, profile, state, drop.Item, drop.Category);
+
+    static bool ShouldSkipFull(Player player, PetAutoLootConfig cfg, EffectivePetProfile profile,
+        RunState state, WorldItemObject ground, string category)
     {
+        if (Game.IsGold(ground)) return false;
+        bool full = state.Blocked(ground.Item);
+        bool paused = state.StashPaused(ground.Item);
+        if (!full && !paused) return false;
+        if (!ShouldAttemptAutoDeposit(player, cfg, profile, category)) return full;
+        return paused && (full || string.Equals(cfg.AutoDepositFallback, "ground", StringComparison.OrdinalIgnoreCase));
+    }
+
+    async Task<bool> TryPickupItemAsync(Player player, GroundCandidate drop, RunState runState)
+    {
+        if (!runState.BudgetAvailable) return false;
         if (!IsPlayerActive(player) || !IsVisibleAndAllowed(player, drop.Id)) return false;
         if (!ReferenceEquals(player.Instance.Ground.Get(drop.Id), drop.Item)) return false;
         var pos = player.Walk.Position(Game.AreaTime(player));
@@ -1411,10 +1528,13 @@ public sealed class PetAutoLootEngine : IDisposable
         if (!cfg.Enabled || !profile.PlayerEnabled || !profile.HasPet && !profile.InstantPickup
             || !IsCategoryAllowed(drop.Category, profile)
             || !MeetsRule(cfg, drop.Type, drop.Item.Item.StackSize)
-            || cfg.PickupDelaySeconds > 0 && (runState is null || !runState.DelayElapsed(drop.Id, cfg.PickupDelaySeconds))
+            || cfg.PickupDelaySeconds > 0 && (!Game.IsGroundItemPublishedTo(player, drop.Id)
+                || !runState.DelayElapsed(drop.Id, cfg.PickupDelaySeconds))
             || Distance(pos.X, pos.Y, drop.Item.GridX, drop.Item.GridY) > range) return false;
 
         // Try transactional auto-deposit first (O(1) instant skip when disabled / NoPet / Gold / ineligible)
+        if (ShouldSkipFull(player, cfg, profile, runState, drop) || !runState.BudgetAvailable) return false;
+        runState.Attempts++;
         bool wasAutoDepositFallback = false;
         if (cfg.AutoDepositEnabled && !Game.IsGold(drop.Item))
         {
@@ -1422,6 +1542,7 @@ public sealed class PetAutoLootEngine : IDisposable
             switch (adOutcome)
             {
                 case AutoDepositOutcome.Deposited:
+                    runState.Successes++;
                     return true;
                 case AutoDepositOutcome.LeftOnGround:
                 case AutoDepositOutcome.NotClaimableOrFailed:
@@ -1432,17 +1553,24 @@ public sealed class PetAutoLootEngine : IDisposable
             }
         }
 
-        bool picked = await TryPickupToInventoryAsync(player, drop);
+        if (!runState.TimeRemaining || (!Game.IsGold(drop.Item) && runState.Blocked(drop.Item.Item))) return false;
+        bool picked = await TryPickupToInventoryAsync(player, drop, runState);
+        if (picked)
+        {
+            runState.Successes++;
+            runState.InventoryChanged(Game.ItemsOf(player).Changes, Game.ExpandedInventoryGranted(player));
+        }
         if (picked && wasAutoDepositFallback)
             Interlocked.Increment(ref _adFallbackInventory);
         return picked;
     }
 
-    internal async Task<bool> TryPickupToInventoryAsync(Player player, GroundCandidate drop)
+    internal async Task<bool> TryPickupToInventoryAsync(Player player, GroundCandidate drop, RunState? state = null)
     {
         if (Game.IsGold(drop.Item) || drop.Type.MaxStack > 1)
         {
-            var pickup = Game.TakeGroundStack(player, drop.Id, drop.Item);
+            var pickup = Game.TakeGroundStack(player, drop.Id, drop.Item, out bool inventoryFull);
+            if (inventoryFull) state?.Block(drop.Item.Item);
             if (pickup is null) return false;
             PickedUp?.Invoke(player, drop.Item, PlayerTelemetryService.Taken(
                 drop.Item.Item.StackSize, pickup.Rest?.Item.StackSize ?? 0));
@@ -1464,7 +1592,11 @@ public sealed class PetAutoLootEngine : IDisposable
             cell = items.FreeCell(r, shape.Width, shape.Height, Game.ShapeOf);
             if (cell is not null) { targetRow = r; break; }
         }
-        if (cell is null) return false;
+        if (cell is null)
+        {
+            state?.Block(drop.Item.Item);
+            return false;
+        }
 
         var c = cell.Value;
         InventoryItem? placed;
@@ -1637,6 +1769,7 @@ public sealed class PetAutoLootEngine : IDisposable
 
         string reasonStr = prof.TierReasonKind switch
         {
+            "read_error" => InGameText.L(ru, "не удалось прочесть экипировку, подбор на паузе", "equipment read failed, pickup paused"),
             "none" => InGameText.L(ru, "питомец не надет", "no pet equipped"),
             "free" => InGameText.L(ru, "свободный режим (любой надетый пет)", "free mode (any equipped pet)"),
             _ => InGameText.L(ru, "тир надетого питомца", "equipped pet tier"),

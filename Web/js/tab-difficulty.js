@@ -123,9 +123,9 @@ const DC_I18N = {
     mMasterOffBadge: 'Выключено (ваниль)',
     mMasterOnBadge: 'Активно',
     mQuickPresets: 'Пресеты:',
-    liveTitle: 'Живой итог',
-    liveFormula: 'Global × Категория × Уровень зоны × max(Лиги) × Босс',
-    liveStackNote: 'Слои перемножаются между собой; при наложении нескольких лиг на одного монстра берётся максимальный множитель лиги (не произведение).',
+    liveTitle: "База до уровня, лиг и босса",
+    liveFormula: "ХП × · урон в п.п. · атака и ходьба отдельно",
+    liveStackNote: "Итоговый фактор 0,1–50. Для лиг берутся сильнейшее усиление и сильнейшее ослабление. Урон ×2 вносит +100 п.п. к increased. При исходных +100% это ×1,5 к удару. ХП умножается отдельно.",
     idolWarn: 'Включено «Усложнение карт Идолами» — на картах Атласа оно дополнительно усиливает ХП и урон монстров поверх этих множителей.',
     idolOpenBtn: 'Идолы ↗',
     lvlGap84Warn: 'Уровни 84+ (T17, вершинные и убер-арены) не покрыты активными правилами — для них применится база 100%. Добавьте тир «Эндгейм / T17+ и Уберы (84–100)» выше.',
@@ -134,12 +134,16 @@ const DC_I18N = {
     liveMapBoss: 'Босс карты',
     livePinnacle: 'Вершинный босс',
     liveHp: 'ХП',
-    liveDmg: 'Урон',
-    liveSpd: 'Скор.',
+    liveDmg: "Урон, п.п.",
+    liveSpd: "Атака / чары",
+    moveOnly: 'Ходьба', limitHp: 'Ограничить добавку к ХП', hpCeiling: 'Предел ХП (не снижает базу)',
+    dpsLimit: 'Предел модельного DPS относительно карты без сложности (×1–100, 0 выкл.)',
+    dpsExplain: 'Модель сервера — 1 000 физического урона, базовый интервал 1 секунда, без критов и защиты. Предел ограничивает прибавки к урону и скорости атаки и чар. Умения с другими параметрами могут давать другой DPS.',
+    probeLabel: 'Последняя проба сервера', saturations: 'срабатываний предела ХП', castRate: 'чары', capped: 'DPS ограничен',
     mGlobalTitle: 'Общие множители монстров',
     mGlobalSub: 'Применяются ко всем врагам во всех зонах',
     mGlobalHp: 'Глобальный множитель ХП (×)',
-    mGlobalDmg: 'Глобальный множитель урона (×)',
+    mGlobalDmg: "Коэффициент добавки к урону (×)",
     mGlobalSpd: 'Глобальная скорость (+%)',
     mGlobalCritC: 'Глобальный шанс крита (+%)',
     mGlobalCritM: 'Глобальный множитель крита (+%)',
@@ -181,7 +185,7 @@ const DC_I18N = {
     mMapRarePct: 'Шанс редк. · Карты (%)',
     mDefaultHint: v => `по умолч. ${v}%`,
     lvlTitle: 'Сложность по уровню локации (1–100)',
-    lvlSub: 'Масштабирует монстров по точному уровню зоны (акты, карты, T17, Delve, Heist, Sanctum, арены боссов).',
+    lvlSub: "Сервер проверяет уровень монстра. В оверлее Tab используется уровень карты или зоны, он может отличаться.",
     lvlOverlapRule: 'Правило перекрытия: если диапазоны пересекаются, применяется первое сверху активное (изменённое) правило. Меняйте приоритет кнопками ↑ / ↓.',
     lvlQuickTiers: 'Готовые тиры:',
     lvlAddCustom: '+ Добавить свой диапазон',
@@ -308,9 +312,9 @@ const DC_I18N = {
     mMasterOffBadge: 'Disabled (vanilla)',
     mMasterOnBadge: 'Active',
     mQuickPresets: 'Presets:',
-    liveTitle: 'Live Summary',
-    liveFormula: 'Global × Category × Area Level × max(Leagues) × Boss',
-    liveStackNote: 'Layers multiply together; when multiple leagues overlap on one monster, the strongest league multiplier applies instead of multiplying them all.',
+    liveTitle: "Base before level, leagues and boss",
+    liveFormula: "HP × · additive damage (pp) · attack and movement separately",
+    liveStackNote: "Final factor 0.1–50. Leagues use the strongest buff and the strongest reduction together. Damage ×2 adds 100 percentage points to increased damage. Starting at +100% this gives ×1.5 per hit. HP scales separately.",
     idolWarn: 'Idol Map Scaling is active — on Atlas maps it adds extra monster HP and damage on top of these multipliers.',
     idolOpenBtn: 'Idols ↗',
     lvlGap84Warn: 'Levels 84+ (T17, Pinnacle, and Uber arenas) are not covered by active rules — they will use 100% base scaling. Add the "Endgame / T17+ & Ubers (84–100)" preset tier above.',
@@ -319,12 +323,16 @@ const DC_I18N = {
     liveMapBoss: 'Map Boss',
     livePinnacle: 'Pinnacle Boss',
     liveHp: 'HP',
-    liveDmg: 'Dmg',
-    liveSpd: 'Spd',
+    liveDmg: "Damage, pp",
+    liveSpd: "Attack / cast",
+    moveOnly: 'Movement', limitHp: 'Limit added HP', hpCeiling: 'HP ceiling (preserves base life)',
+    dpsLimit: 'Model DPS ceiling relative to this map without difficulty (×1–100, 0 off)',
+    dpsExplain: 'Server model uses a 1,000 physical hit with a 1-second base interval before crits or defence. The ceiling limits added damage, attack and cast speed. Actual skill DPS may differ.',
+    probeLabel: 'Last server sample', saturations: 'HP limits reached', castRate: 'casts', capped: 'DPS limited',
     mGlobalTitle: 'Global Monster Multipliers',
     mGlobalSub: 'Applies to all hostile enemies in every zone',
     mGlobalHp: 'Global HP Multiplier (×)',
-    mGlobalDmg: 'Global Damage Multiplier (×)',
+    mGlobalDmg: "Damage contribution factor (×)",
     mGlobalSpd: 'Global Speed (+%)',
     mGlobalCritC: 'Global Crit Chance (+%)',
     mGlobalCritM: 'Global Crit Multiplier (+%)',
@@ -366,7 +374,7 @@ const DC_I18N = {
     mMapRarePct: 'Rare pack · Maps (%)',
     mDefaultHint: v => `default ${v}%`,
     lvlTitle: 'Difficulty by Area Level (1–100)',
-    lvlSub: 'Scales monsters by exact area level across acts, maps, T17, Delve, Heist, Sanctum, and boss arenas.',
+    lvlSub: "Rules use the monster level. The Tab overlay uses the map or area level, which can differ.",
     lvlOverlapRule: 'Overlap rule: when ranges overlap, the first active (modified) rule from top to bottom applies. Reorder priority with ↑ / ↓.',
     lvlQuickTiers: 'Preset tiers:',
     lvlAddCustom: '+ Add Custom Range',
@@ -478,6 +486,9 @@ function dcFormatXp(n) {
 function dcEnsureDraft(raw) {
   const m = raw ? structuredClone(raw) : {};
   m.enabled = !!m.enabled;
+  m.limitHp = !!m.limitHp;
+  m.maxMonsterHp = m.maxMonsterHp ?? 1500000000;
+  m.maxDpsMultiplier = m.maxDpsMultiplier ?? 0;
   m.globalHpMultiplier = Number.isFinite(m.globalHpMultiplier) ? m.globalHpMultiplier : 1;
   m.globalDamageMultiplier = Number.isFinite(m.globalDamageMultiplier) ? m.globalDamageMultiplier : 1;
   m.globalSpeedPct = Number.isFinite(m.globalSpeedPct) ? m.globalSpeedPct : 0;
@@ -734,12 +745,13 @@ function dcSliderField(id, labelHtml, val, baseVal, min, max, step, unit = '%') 
 
 function dcComputeArchetypePreview(catKey) {
   const m = dcDraft || dcEnsureDraft(null);
-  if (!m.enabled) return { hp: 1, dmg: 1, spd: 0, off: true };
+  if (!m.enabled) return { hp: 1, dmg: 1, spd: 0, move: 0, off: true };
   const prof = (m.profiles && m.profiles[catKey]) || dcDefaultProfile();
   const hp = Math.max(0.1, Math.min(50, (Number(m.globalHpMultiplier) || 1) * ((Number(prof.hpPct ?? 100)) / 100)));
   const dmg = Math.max(0.1, Math.min(50, (Number(m.globalDamageMultiplier) || 1) * ((Number(prof.damagePct ?? 100)) / 100)));
   const spd = Math.max(-80, Math.min(300, Math.round((Number(m.globalSpeedPct) || 0) + (Number(prof.attackCastSpeedPct) || 0))));
-  return { hp, dmg, spd, off: false };
+  const move = Math.max(-80, Math.min(300, Math.round(m.globalSpeedPct + Number(prof.moveSpeedPct || 0))));
+  return { hp, dmg, spd, move, off: false };
 }
 
 function dcFmtMult(x) {
@@ -771,17 +783,82 @@ function updateDcLiveSummary() {
     ['map_boss', t.liveMapBoss, 'is-boss'],
     ['pinnacle_boss', t.livePinnacle, 'is-uber'],
   ];
-  host.innerHTML = archetypes.map(([key, title, cls]) => {
+  host.replaceChildren();
+  const append = (parent, tag, cls, text = '') => {
+    const el = document.createElement(tag);
+    el.className = cls;
+    el.textContent = text;
+    parent.append(el);
+    return el;
+  };
+  for (const [key, title, cls] of archetypes) {
     const r = dcComputeArchetypePreview(key);
-    return `<div class="dc-live-col ${cls}${r.off ? ' is-off' : ''}">
-      <div class="dc-live-col-hdr"><span class="dc-live-dot"></span><h4>${esc(title)}</h4></div>
-      <div class="dc-live-metrics">
-        <div class="dc-live-kv"><span>${esc(t.liveHp)}</span><span class="val ${dcValClass(r.hp, 1)}">${esc(dcFmtMult(r.hp))}</span></div>
-        <div class="dc-live-kv"><span>${esc(t.liveDmg)}</span><span class="val ${dcValClass(r.dmg, 1)}">${esc(dcFmtMult(r.dmg))}</span></div>
-        <div class="dc-live-kv"><span>${esc(t.liveSpd)}</span><span class="val ${dcValClass(r.spd, 0)}">${esc(dcFmtSignedPct(r.spd))}</span></div>
-      </div>
-    </div>`;
-  }).join('');
+    const col = append(host, 'div', 'dc-live-col ' + cls + (r.off ? ' is-off' : ''));
+    const head = append(col, 'div', 'dc-live-col-hdr');
+    append(head, 'span', 'dc-live-dot');
+    append(head, 'h4', '', title);
+    const panel = append(col, 'div', 'dc-live-metrics');
+    const metric = (name, value, neutral, text) => {
+      const row = append(panel, 'div', 'dc-live-kv');
+      append(row, 'span', '', name);
+      append(row, 'span', 'val ' + dcValClass(value, neutral), text);
+    };
+    const pp = (r.dmg - 1) * 100;
+    const damage = Math.abs(pp % 1) === 0.5 ? Math.round(pp / 2) * 2 : Math.round(pp);
+    metric(t.liveHp, r.hp, 1, dcFmtMult(r.hp));
+    metric(t.liveDmg, damage, 0, (damage > 0 ? '+' : '') + damage);
+    metric(t.liveSpd, r.spd, 0, dcFmtSignedPct(r.spd));
+    metric(t.moveOnly, r.move, 0, dcFmtSignedPct(r.move));
+  }
+}
+
+function dcRenderLimits(m) {
+  const t = dcT();
+  const host = $('dcLiveStrip')?.parentElement;
+  if (!host) return;
+  const panel = document.createElement('div');
+  panel.className = 'dc-grid-2';
+  const field = (id, key, caption, min, max, step) => {
+    const row = document.createElement('label');
+    row.className = 'field';
+    const input = document.createElement('input');
+    input.id = id;
+    if (key === 'limitHp') {
+      input.type = 'checkbox';
+      input.checked = !!m[key];
+      input.className = 'bs-toggle';
+    } else {
+      Object.assign(input, { type: 'number', min, max, step, value: m[key] });
+    }
+    input.onchange = () => {
+      if (!input.reportValidity() || (input.type === 'number' && !Number.isFinite(input.valueAsNumber))) {
+        input.value = m[key];
+        return;
+      }
+      m[key] = input.type === 'checkbox' ? input.checked : input.valueAsNumber;
+      if (key === 'maxDpsMultiplier' && m[key] > 0 && m[key] < 1) input.value = m[key] = 1;
+      dcNotifyDraft();
+    };
+    row.append(caption, input);
+    panel.append(row);
+  };
+  field('dcLimitHp', 'limitHp', t.limitHp);
+  field('dcHpCeiling', 'maxMonsterHp', t.hpCeiling, 1, 2147483647, 1);
+  field('dcDpsLimit', 'maxDpsMultiplier', t.dpsLimit, 0, 100, 0.01);
+  const note = document.createElement('p');
+  note.className = 'dc-muted-line';
+  note.textContent = t.dpsExplain;
+  const sample = difficultyState.combatSample;
+  if (sample && difficultyState.config?.monsters?.enabled) {
+    const last = document.createElement('p');
+    last.className = 'dc-muted-line';
+    last.textContent = t.probeLabel + ' L' + sample.level + ' · ' + t.liveHp + ' ' + sample.hpBase + ' → ' +
+      Math.round(sample.hpRaw) + ' → ' + sample.hpApplied + ' · ' + t.saturations + ' ' + sample.saturations +
+      ' · ' + sample.hit + ' × ' + sample.attacksPerSecond + '/s = ' + sample.dps + ' DPS · ' +
+      t.castRate + ' ' + sample.castsPerSecond + '/s' + (sample.dpsLimited ? ' · ' + t.capped : '');
+    panel.append(last);
+  }
+  host.append(panel, note);
 }
 
 function updateDcSubtabCounts() {
@@ -1004,6 +1081,7 @@ function renderDifficultyBasePane() {
   `;
 
   updateDcLiveSummary();
+  dcRenderLimits(m);
   wireDcBasePaneEvents();
 }
 
@@ -2201,6 +2279,10 @@ function collectDifficultyForm() {
   return {
     monsters: {
       enabled: !!m.enabled,
+      limitHp: !!m.limitHp,
+      maxMonsterHp: m.maxMonsterHp,
+      maxDpsMultiplier: m.maxDpsMultiplier,
+      privateLeague: m.privateLeague,
       globalHpMultiplier: m.globalHpMultiplier,
       globalDamageMultiplier: m.globalDamageMultiplier,
       globalSpeedPct: m.globalSpeedPct,

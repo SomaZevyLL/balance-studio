@@ -6,11 +6,8 @@ namespace BalanceStudio;
 internal enum RollSource { Drops, Currency, Bench, Gamble }
 
 /// <summary>Last drop pass after synthesis and tier selection, before Smart ID.</summary>
-internal sealed class PerfectRollsEngine(BalanceStudioState state, SocketsEngine sockets,
-    AffixTierWindowEngine tiers, ExcitingHooks exciting, SynthesisEngine synthesis, Action<string> log) : IDisposable
+internal sealed class PerfectRollsEngine(BalanceStudioState state, SocketsEngine sockets, Action<string> log) : IDisposable
 {
-    static readonly object Seen = new();
-    readonly ConditionalWeakTable<Item, object> _drops = new();
     readonly ConditionalWeakTable<Player, InventoryItem> _bench = new();
     readonly List<IDisposable> _subscriptions = [];
     readonly object _gate = new();
@@ -190,24 +187,28 @@ internal sealed class PerfectRollsEngine(BalanceStudioState state, SocketsEngine
     void Attach(DropRoll roll)
     {
         var player = roll.Player;
-        roll.AddTransform((drops, rng) => PrepareList(player, drops, chest: false, rng));
+        roll.AddTransform((drops, rng) => PrepareList(player, drops, OriginalDrop.Monster, rng));
     }
 
-    internal void OnChests(Player p, string kind, string id, List<ItemDrops.Drop> drops) =>
-        PrepareList(p, drops, chest: true);
+    internal void OnChests(Player p, string kind, string id, List<ItemDrops.Drop> drops)
+    {
+        if (_disposed || !Accepts(state.Current.Exciting.PerfectRolls, RollSource.Drops) && sockets.DropRules is null)
+            return;
+        PrepareList(p, drops, ItemDropPipeline.Chest(kind, id));
+    }
 
-    void PrepareList(Player p, List<ItemDrops.Drop> drops, bool chest, Random? rng = null)
+    void PrepareList(Player p, List<ItemDrops.Drop> drops, OriginalDrop source, Random? rng = null)
     {
         if (_disposed) return;
         var perfect = state.Current.Exciting.PerfectRolls;
         var rules = sockets.DropRules;
         if (!Accepts(perfect, RollSource.Drops) && rules is null) return;
         // Even opted-out chest drops must not fall through to the league ground handler.
-        if (chest && rules is { ApplyToChests: false }) rules = null;
+        if (source != OriginalDrop.Monster && rules is { ApplyToChests: false }) rules = null;
         for (int i = 0; i < drops.Count; i++)
         {
             var drop = drops[i];
-            var item = Prepare(p, drop.Item, perfect, rules, rng);
+            var item = Prepare(p, drop.Item, perfect, rules, source, rng);
             if (!ReferenceEquals(item, drop.Item)) drops[i] = drop with { Item = item };
         }
     }
@@ -217,26 +218,19 @@ internal sealed class PerfectRollsEngine(BalanceStudioState state, SocketsEngine
         if (_disposed) return item;
         var perfect = state.Current.Exciting.PerfectRolls;
         var rules = sockets.DropRules is { ApplyToLeagueDrops: true } drops ? drops : null;
-        return !Accepts(perfect, RollSource.Drops) && rules is null ? item : Prepare(p, item, perfect, rules);
+        return !Accepts(perfect, RollSource.Drops) && rules is null ? item : Prepare(p, item, perfect, rules, OriginalDrop.Ground);
     }
 
-    Item Prepare(Player p, Item item, PerfectRollsConfig perfect, DropSocketsConfig? rules, Random? rng = null)
+    Item Prepare(Player p, Item item, PerfectRollsConfig perfect, DropSocketsConfig? rules, OriginalDrop origin, Random? rng = null)
     {
-        if (_drops.TryGetValue(item, out _)) return item;
-        var result = Apply(perfect, RollSource.Drops, p, item);
-        if (rules is not null)
+        var receipt = state.DropPipeline.Get(item, origin);
+        var result = item;
+        if (receipt.Enter(DropStage.Perfect)) result = Apply(perfect, RollSource.Drops, p, item);
+        // A chest opt-out is final even if league ground rules are active.
+        if (receipt.Enter(DropStage.Sockets) && rules is not null
+            && (receipt.Source is not (OriginalDrop.Strongbox or OriginalDrop.Chest) || rules.ApplyToChests))
             result = DropSocketsEngine.Apply(Game.ItemsFor(p), result, rules, rng ?? Game.AreaRng(p));
-        _drops.AddOrUpdate(item, Seen);
-        if (!ReferenceEquals(result, item))
-        {
-            _drops.AddOrUpdate(result, Seen);
-            // A changed immutable record is still the same drop when it reaches the ground.
-            var snapshot = state.Current;
-            if (snapshot.Crafting.Synthesis.Enabled) synthesis.MarkProcessed(result);
-            if (snapshot.Exciting.HasItemEffects) exciting.MarkProcessed(result);
-            if (snapshot.Exciting.AffixTierWindow.IsActive) tiers.MarkProcessed(result);
-        }
-        return result;
+        return state.DropPipeline.Transfer(item, result);
     }
 
     internal Task OnMessages(Player player, IReadOnlyList<ushort> ids)
@@ -304,7 +298,6 @@ internal sealed class PerfectRollsEngine(BalanceStudioState state, SocketsEngine
             foreach (var sub in _subscriptions) sub.Dispose();
             _subscriptions.Clear();
             _bench.Clear();
-            _drops.Clear();
         }
     }
 }

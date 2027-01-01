@@ -10,7 +10,7 @@ public sealed class LootBalanceHooks : IDisposable
         "LeagueBlight", "LeagueExpedition", "LeagueAbyss", "LeagueBeyond",
         "LeagueHarbinger", "LeagueRitual", "LeagueUltimatum", "LeagueSettlers",
         "LeagueSanctum", "LeagueDeepwater", "LeagueIncursion", "LeagueBestiary",
-        "LeagueSyndicate", "LeagueBetrayal", "LeagueHeist", "LeagueAffliction",
+        "LeagueSyndicate", "LeagueBetrayal", "LeagueHeist", "LeagueAffliction", "FaridunLeague",
     ];
 
     internal BossLootEngine BossLoot { get; }
@@ -495,6 +495,18 @@ public sealed class LootBalanceHooks : IDisposable
         "LeagueBetrayal/Catarina", "LeagueExpedition/ExpeditionBoss", "LeagueBreach/BreachBoss",
     ];
 
+    // Explicit spawn identities outrank the host arena. The same guardian
+    // varieties can also occur outside the recreated copy.
+    internal static string? MirageBoss(string id, InstanceState? instance)
+    {
+        if (id == MirageRestoredEngine.WildBossId) return "league_boss";
+        if (Array.IndexOf(MirageRestoredEngine.StandalonePinnacleBossIds, id) >= 0) return "pinnacle_boss";
+        if (Array.IndexOf(MirageRestoredEngine.StandaloneAtlasBossIds, id) >= 0
+            && (MirageRestoredEngine.IsRecreatedMirageStats(instance?.KeptAreaStats)
+                || instance?.ContentState.ContainsKey(MirageRestoredEngine.RealmKey) == true)) return "map_boss";
+        return null;
+    }
+
     static bool IsPinnacleBoss(string varietyId, string areaId)
     {
         if (areaId is "MavenBoss" or "MavenHub" or "MapAtziri2" or "MapAtziri1"
@@ -519,11 +531,14 @@ public sealed class LootBalanceHooks : IDisposable
         if (roll.Monster.Rarity == MonsterRarity.Unique && variety.Length > 0)
         {
             string area = roll.Player.Layout.Id;
-            if (IsPinnacleBoss(variety, area))
-                boss = Math.Max(roll.Monster.Level, m?.Level ?? 0) >= 85 || area == "MapAtziri2" ? "uber_boss" : "pinnacle_boss";
+            var role = MirageBoss(variety, roll.Player.Instance);
+            if (role is "league_boss") isBoss = true;
+            else if (role == "map_boss") boss = role;
+            else if (role == "pinnacle_boss" || IsPinnacleBoss(variety, roll.Context?.IsBoss == true ? area : ""))
+                boss = Math.Max(roll.Monster.Level, m?.Level ?? 0) >= 85 || area == "MapAtziri2" && role is null ? "uber_boss" : "pinnacle_boss";
             else if (AtlasKeystoneMechanics.IsMapBoss(roll.Player, roll.Monster))
                 boss = "map_boss";
-            isBoss = boss is not null || m?.Variety?.BossHealthBar == true;
+            isBoss |= boss is not null || m?.Variety?.BossHealthBar == true || roll.Context?.IsBoss == true;
         }
         return new(roll.Monster.Rarity, boss, variety.Contains("/Exiles/", StringComparison.OrdinalIgnoreCase),
             HasModPrefix(m, "MonsterEssence") || HasAppliedSource(m, "essence"),
@@ -585,6 +600,7 @@ public sealed class LootBalanceHooks : IDisposable
             return "heist_chest";
 
         if (k.Equals("league_chest", StringComparison.OrdinalIgnoreCase)
+            || p.StartsWith("Metadata/Chests/Faridun/", StringComparison.OrdinalIgnoreCase)
             || p.StartsWith("Metadata/Chests/Blight", StringComparison.OrdinalIgnoreCase)
             || p.StartsWith("Metadata/Chests/LeaguesExpedition/", StringComparison.OrdinalIgnoreCase)
             || p.StartsWith("Metadata/Chests/LeagueExpedition/", StringComparison.OrdinalIgnoreCase)
@@ -686,7 +702,7 @@ public sealed class LootBalanceHooks : IDisposable
         {
             var d = list[i];
             string cls = d.Type.Class;
-            if (cls == "QuestItem") continue;
+            if (cls == "QuestItem" || ItemDropPipeline.Protected(d)) continue;
 
             if (d.Item.Rarity == ItemRarity.Unique)
             {
@@ -977,14 +993,14 @@ public sealed class LootBalanceHooks : IDisposable
         if (mult == 1 || drops.Count == 0) return;
         if (mult <= 0)
         {
-            drops.Clear();
+            drops.RemoveAll(static d => !ItemDropPipeline.Protected(d));
             return;
         }
 
         if (mult < 1.0)
         {
             for (int i = drops.Count - 1; i >= 0; i--)
-                if (rng.NextDouble() > mult) drops.RemoveAt(i);
+                if (!ItemDropPipeline.Protected(drops[i]) && rng.NextDouble() > mult) drops.RemoveAt(i);
             return;
         }
 
@@ -1000,6 +1016,7 @@ public sealed class LootBalanceHooks : IDisposable
             {
                 if (chance < 1 && rng.NextDouble() >= chance) continue;
                 var d = drops[(offset + i) % count];
+                if (ItemDropPipeline.Protected(d)) continue;
                 drops.Add(DuplicateChestDrop(d, catalogs, rng));
                 budget--;
             }

@@ -126,6 +126,22 @@ public sealed class CadiroFatedEngine : IDisposable
     public sealed class CadiroInstanceState
     {
         public readonly object Gate = new();
+        public CadiroInstanceState() { }
+
+        // Stock is shared under the same lock. NPC ids, windows and chest ids
+        // remain local to the instance where those objects were actually spawned.
+        internal CadiroInstanceState(CadiroInstanceState source)
+        {
+            Gate = source.Gate;
+            lock (Gate)
+            {
+                Offers = source.Offers;
+                CadiroX = source.CadiroX;
+                CadiroY = source.CadiroY;
+                AreaLevel = source.AreaLevel;
+                Spawned = true;
+            }
+        }
         public int CadiroX;
         public int CadiroY;
         public byte AreaLevel;
@@ -189,6 +205,7 @@ public sealed class CadiroFatedEngine : IDisposable
         _buyPacketSub?.Dispose(); _buyPacketSub = null;
         _ctrlBuyPacketSub?.Dispose(); _ctrlBuyPacketSub = null;
         _objectUseSub?.Dispose(); _objectUseSub = null;
+        _instances.Clear();
     }
 
     public static bool IsEligibleMapAreaId(string? areaId, bool isMapAreaFlag)
@@ -302,11 +319,25 @@ public sealed class CadiroFatedEngine : IDisposable
         return OpenGoldChestAsync(player, st, chest, cfg, requestedAt);
     }
 
+    internal static int EncounterSeed(int seed, ulong number, bool copy) =>
+        unchecked(seed ^ 0x50455241 ^ (copy ? (int)(number ^ (number >> 32)) ^ 0x3546524E : 0));
+
     async Task HandleAreaPopulatedAsync(AreaPopulated area, CadiroFatedConfig cfg)
     {
         var player = area.Player;
         if (player.Closed || player.LeavingArea || !IsEligibleMapPlayer(player)) return;
         if (player.Instance is not { } instance) return;
+
+        bool copy = MirageRestoredEngine.IsRecreatedMirageStats(instance.KeptAreaStats)
+            || instance.ContentState.ContainsKey(MirageRestoredEngine.RealmKey)
+            || Game.MapModsOf(player)?.Get(Stat.MapIsDjinnRecreatedArea) > 0;
+        if (copy && !cfg.AllowSecondCadiroInMirage)
+        {
+            if (instance.Holds is not { } origin || !_instances.TryGetValue(origin, out var source)) return;
+            var mirror = _instances.GetOrAdd(instance, static (_, state) => new CadiroInstanceState(state), source);
+            await EnsureSpawnedForPlayerAsync(player, mirror);
+            return; // the source owns the chance, guards and gold chests
+        }
 
         var st = _instances.GetOrCreateValue(instance);
         lock (st.Gate)
@@ -315,7 +346,7 @@ public sealed class CadiroFatedEngine : IDisposable
             st.Spawned = true;
         }
 
-        var rng = new Random(unchecked(area.Seed ^ 0x50455241));
+        var rng = new Random(EncounterSeed(area.Seed, player.InstanceNumber, copy));
         if (cfg.MapSpawnChancePct < 100.0 && rng.NextDouble() * 100.0 >= cfg.MapSpawnChancePct)
             return;
 

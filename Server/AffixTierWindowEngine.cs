@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using GameServer.Core.Protocol.Instance;
 
 namespace BalanceStudio;
@@ -19,12 +18,10 @@ public enum AffixTierSource
 /// </summary>
 public sealed class AffixTierWindowEngine : IDisposable
 {
-    static readonly object SeenMarker = new();
 
     readonly BalanceStudioState _state;
     readonly Action<string> _log;
     readonly List<IDisposable> _subscriptions = [];
-    readonly ConditionalWeakTable<Item, object> _processed = new();
     int _disposed;
 
     public AffixTierWindowEngine(BalanceStudioState state, Action<string> log)
@@ -66,7 +63,7 @@ public sealed class AffixTierWindowEngine : IDisposable
             for (int i = 0; i < drops.Count; i++)
             {
                 var d = drops[i];
-                var updated = TryApplyDrop(player, d.Item, live, rng);
+                var updated = TryApplyDrop(player, d.Item, live, rng, OriginalDrop.Monster);
                 if (!ReferenceEquals(updated, d.Item))
                     drops[i] = d with { Item = updated };
             }
@@ -81,10 +78,11 @@ public sealed class AffixTierWindowEngine : IDisposable
         if (!cfg.Enabled || !cfg.ApplyToDrops) return;
 
         var rng = Game.AreaRng(player);
+        var source = ItemDropPipeline.Chest(kind, id);
         for (int i = 0; i < drops.Count; i++)
         {
             var d = drops[i];
-            var updated = TryApplyDrop(player, d.Item, cfg, rng);
+            var updated = TryApplyDrop(player, d.Item, cfg, rng, source);
             if (!ReferenceEquals(updated, d.Item))
                 drops[i] = d with { Item = updated };
         }
@@ -96,8 +94,8 @@ public sealed class AffixTierWindowEngine : IDisposable
         if (Volatile.Read(ref _disposed) != 0) return item;
         var cfg = _state.Current.Exciting.AffixTierWindow;
         if (!cfg.Enabled || !cfg.ApplyToDrops) return item;
-        if (_processed.TryGetValue(item, out _)) return item;
 
+        if (_state.DropPipeline.Done(item, DropStage.TierWindow)) return item;
         return TryApplyDrop(player, item, cfg, Game.AreaRng(player));
     }
 
@@ -111,25 +109,21 @@ public sealed class AffixTierWindowEngine : IDisposable
             int max = global ? Math.Min(cfg.MaxTier, tuning.RareMaxAffixTier) : tuning.RareMaxAffixTier;
             cfg = new() { Enabled = true, MinItemLevel = 1, MinTier = global ? Math.Min(cfg.MinTier, max) : 1, MaxTier = max };
         }
-        if (!_processed.TryGetValue(item, out _))
+        var prior = item;
+        if (_state.DropPipeline.Get(item, OriginalDrop.Ground).Enter(DropStage.TierWindow))
             item = ApplyToItem(catalog, rolls, item, cfg, AffixTierSource.Drops, rng);
         if (tuning.ExtraDivineRerolls > 0)
             item = BreachTreeEngine.Lucky(item, catalog.Mods, rolls, tuning.ExtraDivineRerolls, rng);
-        _processed.AddOrUpdate(item, SeenMarker);
-        return item;
+        return _state.DropPipeline.Transfer(prior, item);
     }
 
-    internal void MarkProcessed(Item item) => _processed.AddOrUpdate(item, SeenMarker);
 
-    Item TryApplyDrop(Player player, Item item, AffixTierWindowConfig cfg, Random rng)
+    Item TryApplyDrop(Player player, Item item, AffixTierWindowConfig cfg, Random rng, OriginalDrop source = OriginalDrop.Ground)
     {
-        if (_processed.TryGetValue(item, out _)) return item;
-        _processed.AddOrUpdate(item, SeenMarker);
+        if (!_state.DropPipeline.Get(item, source).Enter(DropStage.TierWindow)) return item;
 
         var updated = ApplyToItem(Game.ItemsFor(player), Game.RollsFor(player), item, cfg, AffixTierSource.Drops, rng);
-        if (!ReferenceEquals(updated, item))
-            _processed.AddOrUpdate(updated, SeenMarker);
-        return updated;
+        return _state.DropPipeline.Transfer(item, updated);
     }
 
     // 4) Currency crafting (pure and deterministic with ctx.Random so Hinekora's Lock previews agree)
@@ -555,6 +549,5 @@ public sealed class AffixTierWindowEngine : IDisposable
             catch (Exception ex) { _log($"[affix-tier-window] failed to dispose subscription: {ex.Message}"); }
         }
         _subscriptions.Clear();
-        _processed.Clear();
     }
 }

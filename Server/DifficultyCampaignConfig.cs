@@ -238,6 +238,10 @@ public sealed record MonsterDifficultyConfig
 
     // Unified global monster multipliers & combat modifiers
     public double GlobalHpMultiplier { get; init; } = 1.0;
+    public bool LimitHp { get; init; }
+    public int MaxMonsterHp { get; init; } = 1_500_000_000;
+    // Zero leaves the ordinary attack/cast model uncapped.
+    public double MaxDpsMultiplier { get; init; }
     public double GlobalDamageMultiplier { get; init; } = 1.0;
     public int GlobalSpeedPct { get; init; } = 0;
     public int GlobalCritChancePct { get; init; } = 0;

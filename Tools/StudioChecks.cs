@@ -156,6 +156,94 @@ internal static class StudioChecks
             "Default whitelist includes /wildwood");
     }
 
+    static void P62cLifeChecks(BalanceStudioState state)
+    {
+        static SpawnedMonster Target(uint id, uint hp = 10_000) =>
+            new("Union", new GameServer.Core.World.PlayerWalk(10, 10, 2), 1, 1, hp)
+            { ObjectId = id, PackId = 7, Hostile = true, Life = hp, Rarity = MonsterRarity.Magic, Level = 83 };
+        var red = BalanceStudioState.NormalizeDifficulty(new()
+        {
+            Monsters = new() { Enabled = true, AreaLevelRules = [new()
+                { Id = "red_maps_test", MinLevel = 78, MaxLevel = 83, HpPct = 125, DamagePct = 120 }] }
+        });
+        Check(red.Monsters.AreaLevelRuleFor(85)?.HpPct == 125 && red.Monsters.AreaLevelRuleFor(84)?.DamagePct == 120,
+            "P6.2c migrate red level rule including UI suffix");
+        using var coordinator = new SystemSettingsCoordinator(_ => { });
+        using var engine = new MonsterDifficultyEngine(state, coordinator, _ => { }, (_, _, _) => { });
+        foreach (int step in new[] { 1, 4, 20 })
+        foreach (int total in new[] { 0, 1, 4, 10, 20 })
+        {
+            state.SetDifficultyConfig(red, "difficulty");
+            var area = new GameArea(971);
+            var m = Target(1);
+            area.Monsters.Add(1, m);
+            // Capture before the real core's consuming Stats pass.
+            area.Systems.Add("stats", AreaPhase.Stats, a =>
+            {
+                foreach (var marked in a.Monsters.TakeMarked())
+                    if (marked.StatsDirty) marked.RebuildStats();
+            });
+            engine.Attach(area, null, null, false);
+            void Stats() => area.Systems.Run(area, AreaPhase.Stats, AreaPhase.Stats);
+            Stats();
+            for (int n = 1; n <= total; ++n)
+            {
+                var dead = Target((uint)n + 1);
+                dead.SetTemporaryStats("union", new Dictionary<uint, int>
+                    { [Stat.MaximumLifePlusPctGrantedToPackMembersOnDeath] = 40 });
+                dead.RebuildStats();
+                Check(Game.ApplyUnionOfSoulsOnDeathLocked(area, dead.ObjectId, dead) == 1, "P6.2c pack member updated");
+                if (step == 1 || n == step || n == total) Stats();
+            }
+            Stats();
+            uint expected = (uint)(10_000 + total * 4_000);
+            Check(m.MaxLife == expected * 1.25 && m.Life == m.MaxLife,
+                $"P6.2c Union after {total} deaths, group {step}, actual {m.MaxLife}");
+            state.SetDifficultyConfig(new(), "difficulty");
+            Stats();
+            Check(m.MaxLife == expected, "P6.2c OFF leaves only core life layers");
+        }
+        foreach (string key in new[] { "grant", "torment" })
+        {
+            var mon = Target(77);
+            var a = new MonsterDifficultyEngine.MonsterAppliedState();
+            MonsterDifficultyEngine.ScaleLife(mon, a, 3.75);
+            for (int i = 0; i < 8; ++i)
+            {
+                var before = mon.Effects;
+                if (i % 2 == 0) mon.SetTemporaryStats(key, new Dictionary<uint, int> { [Stat.MaximumLifePlusPct] = 40 });
+                else mon.RemoveTemporaryStats(key);
+                mon.RebuildStats();
+                mon.Life = mon.MaxLife = Game.RebuiltMonsterMaximum(mon.MaxLife, before, mon.Effects, false);
+                MonsterDifficultyEngine.ScaleLife(mon, a, 3.75);
+                Check(mon.MaxLife == (i % 2 == 0 ? 52_500 : 37_500) && a.Generation == 1,
+                    $"P6.2c {key} relative layer {i} HP {mon.MaxLife}");
+            }
+            mon.SetTemporaryStats("UnionOfSouls/", new Dictionary<uint, int> { [Stat.MaximumLifePlusPct] = 10 });
+            mon.RebuildStats();
+            mon.Life = mon.MaxLife = 11_000;
+            MonsterDifficultyEngine.ScaleLife(mon, a, 3.75);
+            Check(a.Generation == 2 && mon.MaxLife == 41_250, "P6.2c map Union replaces base");
+            MonsterDifficultyEngine.ScaleLife(mon, a, 1);
+            Check(mon.MaxLife == 11_000, "P6.2c OFF after map replacement");
+        }
+        var hp = Target(89, 179_544_648);
+        var applied = new MonsterDifficultyEngine.MonsterAppliedState();
+        MonsterDifficultyEngine.ScaleLife(hp, applied, 12.5, 1_500_000_000);
+        Check(hp.MaxLife == 1_500_000_000 && applied.Saturated && applied.PreCap == 2_244_308_100d,
+            "P6.2c HP budget before Int32");
+        MonsterDifficultyEngine.ScaleLife(hp, applied, 12.5, 100);
+        Check(hp.MaxLife == 179_544_648, "P6.2c HP limit preserves vanilla above budget");
+        var oversize = Target(90, 2_300_000_000);
+        MonsterDifficultyEngine.ScaleLife(oversize, new(), 2, 1_500_000_000);
+        Check(oversize.MaxLife == 2_300_000_000, "P6.2c unsigned vanilla HP above Int32 is not reduced by the budget");
+        var bonus = new Dictionary<uint, int> { [Stat.DamagePlusPct] = 900, [Stat.AttackAndCastSpeedPlusPct] = 100 };
+        Check(MonsterDifficultyEngine.LimitDps(MonsterModEffects.None, 83, bonus, 3)
+            && (1 + bonus[Stat.DamagePlusPct] / 100d) * (1 + bonus[Stat.AttackAndCastSpeedPlusPct] / 100d) <= 3.001,
+            "P6.2c ordinary attack DPS cap");
+        Console.WriteLine("[OK] P6.2c Union 0/1/4/10/20, 4+6, Grants, Torment, absolute map, HP & DPS");
+    }
+
     static void Monsters(BalanceStudioState state)
     {
         var m = new SpawnedMonster("dummy", new GameServer.Core.World.PlayerWalk(10, 10, 2), 1, 1, 101)
@@ -1297,11 +1385,440 @@ internal static class StudioChecks
         public void ProvideLeagueRules(Func<GameServer.Modding.LeagueRules> rules) => throw new NotSupportedException();
     }
 
+    static void P62cPool(ItemCatalog.BaseType ring)
+    {
+        var rolls = Program.Rolls;
+        static int Family(ModCatalog.Mod row) => row.Families.Count > 0 ? row.Families[0] : row.Row;
+        int draws = 0;
+        foreach (var influence in new[] { ItemInfluence.None, ItemInfluence.Shaper })
+        foreach (int cut in new[] { 0, 30, 85 })
+        {
+            var clean = ItemCatalog.Create(ring, random: new Random(9))
+                with { ItemLevel = 83, Rarity = ItemRarity.Rare, Influences = influence };
+            var max = rolls.RareMaxAffixes(clean);
+            var bottom = rolls.AffixesToAdd(clean, max).Where(x => x.Weight > 0)
+                .GroupBy(x => Family(x.Mod)).ToDictionary(g => g.Key, g =>
+                {
+                    var levels = g.Select(x => x.Mod.Level).Distinct().Order().ToArray();
+                    return levels[levels.Length * cut / 100];
+                });
+            var sampler = new ExcitingEngine.WellSelector(Program.Items, ring, max, bottom);
+            for (int seed = 0; seed < 8; ++seed)
+            {
+                var reference = new Random(seed);
+                var actual = new Random(seed);
+                var item = clean;
+                sampler.Begin(item);
+                for (int step = 0; step < 6; ++step)
+                {
+                    var open = rolls.AffixesToAdd(item, max).Where(x => x.Weight > 0).ToArray();
+                    var high = open.Where(x => !bottom.TryGetValue(Family(x.Mod), out int min) || x.Mod.Level >= min).ToArray();
+                    var allowed = high.Length == 0 ? open : high;
+                    var pool = rolls.Pool(ring, item);
+                    Check(pool.Where(p => p.Weight > 0 && sampler.Eligible(p.Mod)).SequenceEqual(open),
+                        "P6.2c WellRolled preserves full eligible distribution and order, step " + step);
+                    var chosen = sampler.Next(pool, actual);
+                    if (allowed.Length == 0) { Check(chosen is null, "P6.2c pool exhausted"); break; }
+                    int at = reference.Next(allowed.Sum(x => x.Weight));
+                    var expected = allowed.First(x => (at -= x.Weight) < 0).Mod;
+                    Check(chosen?.Hash == expected.Hash, $"P6.2c WellRolled weighted draw {influence} {cut} {step}");
+                    var next = expected.Roll(ModSection.Explicit, reference);
+                    _ = expected.Roll(ModSection.Explicit, actual);
+                    sampler.Add(expected, next);
+                    item = item with { Mods = [.. item.Mods, next] };
+                    draws++;
+                }
+            }
+        }
+        Console.WriteLine($"[P6.2c] WellRolled checked {draws} seeded draws against ItemRolls.AffixesToAdd.");
+    }
+
+    static void P62cRewardChecks(Player p, MirageRestoredEngine engine, MirageRestoredConfig cfg)
+    {
+        var rng = new Random(51207);
+        var cat = Game.ItemsFor(p);
+        var chaos = cat.ById("Metadata/Items/Currency/CurrencyRerollRare")!;
+        var run = new MirageRestoredEngine.MirageRunState();
+        for (int i = 0; i < 7; i++)
+        {
+            var drops = Enumerable.Range(0, 128).Select(_ => new ItemDrops.Drop(ItemCatalog.Create(chaos), chaos)).ToList();
+            MirageRestoredEngine.ApplyCacheBudget(run, drops);
+            Check(drops.Count == (i < 4 ? 65 : 1) && drops.Sum(d => d.Item.StackSize) == (i < 4 ? 128 : chaos.MaxStack),
+                "P6.2c per-cache and run limits with compatible currency merge");
+        }
+        Check(run.ExtraRewards == 256, "P6.2c exhausted extra budget");
+        var fortune = MirageRestoredEngine.WishCatalog.Single(w => w.Id == "CacheWishCurrency");
+        foreach (int r in new[] { 1, 5, 10 })
+        {
+            var scaled = cfg with { RewardMultiplier = r, WishCoinsDropMultiplier = 0, DjinnVaalOrbDropMultiplier = 0,
+                HarvestSeedDropMultiplier = 1, AstrolabeDropMultiplier = 0, AfarudUniqueDropMultiplier = 0 };
+            var bonus = new List<ItemDrops.Drop>();
+            for (int i = 0; i < 1000; i++) MirageRestoredEngine.RollCacheBonus(cat, scaled, 83, rng, bonus, 2);
+            Check(Math.Abs(bonus.Count / (double)r - 320) < 70, "P6.2c linear attempt scaling R=" + r);
+            var reward = engine.BuildMirageCacheDrops(p, cat, scaled, fortune, 83, true, rng);
+            foreach (double chest in new[] { 20.0, 0.0 })
+            {
+                LootBalanceHooks.ScaleChest(reward, chest, 1, rng);
+                MirageRestoredEngine.ApplyCacheBudget(run, reward);
+                Check(reward.Count(d => d.Type.Id == MirageRestoredEngine.BlackBaryaId) == 1
+                    && reward.Count(d => d.Type.Id == MirageRestoredEngine.DjinnVaalOrbId) == 1,
+                    "P6.2c Barya and guaranteed Vaal survive scaling once, chest=" + chest);
+            }
+        }
+        var uniques = Game.UniquesFor(p);
+        var table = Game.DropsFor(p);
+        int jewels = 0;
+        for (int i = 0; i < 32; i++)
+        {
+            var jewel = MirageRestoredEngine.TryRollJewelDrop(cat, Game.RollsFor(p), uniques, 83, true, false, rng, table,
+                DropContext.Container(), false);
+            if (jewel?.Item.Rarity != ItemRarity.Unique) continue;
+            var def = uniques.Find(uniques.NameOf(jewel.Item)!)!;
+            Check(!def.EncounterOnly && table.IsDropEligibleUnique(def, 83, DropContext.Container()), "P6.2c jewel source eligibility");
+            jewels++;
+        }
+        Check(jewels > 0 && !cfg.AllowEncounterOnlyJewels, "P6.2c default jewel pool returns eligible Uniques");
+    }
+
+    static void P62cPipelineChecks(Player p, BalanceStudioState state)
+    {
+        var snapshot = state.Current;
+        const string owner = "balance-studio";
+        using var bridge = new ModCatalogBridge(StatDescriptionFormatter.Load(), _ => { });
+        using var lab = new FormulaLabEngine(owner, _ => { });
+        using var settings = new SystemSettingsCoordinator(_ => { });
+        using var sockets = new SocketsEngine(lab, settings, _ => { });
+        using var synth = new SynthesisEngine(state, bridge, _ => { });
+        using var exciting = new ExcitingHooks(state, _ => { });
+        using var tiers = new AffixTierWindowEngine(state, _ => { });
+        using var perfect = new PerfectRollsEngine(state, sockets, _ => { });
+        var rng = new Random(6411);
+        var cat = Game.ItemsFor(p);
+        var body = cat.ById("Metadata/Items/Armours/BodyArmours/BodyStr1")!;
+        var rolls = Game.RollsFor(p);
+        Item Base() => rolls.Roll(ItemCatalog.Create(body, random: rng) with { ItemLevel = 83 }, ItemRarity.Rare, rng);
+        try
+        {
+            synth.Register(owner);
+            exciting.Register(owner);
+            tiers.Register(owner);
+            perfect.Register(owner);
+            state.SetCraftingConfig(new() { Synthesis = new() { Enabled = true, MinAreaLevel = 1,
+                Sources = new() { StrongboxPct = 0, ChestPct = 100, NormalMobPct = 0 } } });
+            int replacements = 0, positive = 0, eligibleBefore = 0, eligibleAfter = 0;
+            foreach (bool best in new[] { false, true })
+            foreach (bool well in new[] { false, true })
+            {
+                state.SetExcitingConfig(new()
+                {
+                    AffixTierWindow = new() { Enabled = true, MinTier = 1, MaxTier = 1 },
+                    WellRolled = new() { Enabled = well, RerollCount = 3, CutBottomTiersPct = 30 },
+                    PerfectRolls = new() { Enabled = best },
+                    Presentation = new() { MarkSynthesised = true, AnnounceChat = false }
+                });
+                for (int i = 0; i < 50; ++i)
+                {
+                    var original = Base();
+                    var list = new List<ItemDrops.Drop> { new(original, body) };
+                    GameEvents.RunChestDrops(p, "strongbox", "qa", list);
+                    var after = list.Single().Item;
+                    if (rolls.Fracture(original, new Random(i)) is not null)
+                    {
+                        ++eligibleBefore;
+                        if (rolls.Fracture(after, new Random(i)) is not null) ++eligibleAfter;
+                    }
+                    if (!ReferenceEquals(original, after)) replacements++;
+                    var stage = state.DropPipeline.Get(after, OriginalDrop.Ground);
+                    Check(stage.Source == OriginalDrop.Strongbox && stage == state.DropPipeline.Get(original, OriginalDrop.Ground)
+                        && stage.Completed.HasFlag(DropStage.Synthesis | DropStage.TierWindow)
+                        && (!well || stage.Completed.HasFlag(DropStage.Exciting))
+                        && (!best || stage.Completed.HasFlag(DropStage.Perfect)), "P6.2c channel and masks survive item replacement");
+                    Check(!after.Synthesised && ReferenceEquals(after, GameEvents.PrepareGroundItem(p, after))
+                        && ReferenceEquals(after, GameEvents.PrepareGroundItem(p, after)), "P6.2c no duplicate rolls or Strongbox → Chest leak");
+                    if (i < 3)
+                    {
+                        list[0] = new(Base(), body);
+                        GameEvents.RunChestDrops(p, "chest", "qa", list);
+                        if (list[0].Item.Synthesised) positive++;
+                    }
+                }
+            }
+            Check(replacements > 0 && positive > 0, "P6.2c control chest at 100% and actual Affix replacements");
+            Check(eligibleBefore > 0 && eligibleBefore == eligibleAfter, "P6.2c Fracture eligibility survives visual marker");
+            var empower = new ExcitingEngine();
+            int hit = 0;
+            for (int i = 0; i < 20; i++)
+            {
+                var rolled = empower.ProcessItem(ExcitingCatalogs.For(p), Base(), new()
+                    { Presentation = new() { MarkSynthesised = true } }, 1, rng, new ForcedExciting(p, Empowered: true));
+                if (rolled.Item.Synthesised) throw new Exception("P6.2c visual filter altered gameplay");
+                if (rolled.Item != null && rolled.Item3) hit++;
+            }
+            Check(hit > 0, "P6.2c Empowered leaves Synthesised off");
+            Console.WriteLine($"[P6.2c] Strongbox 0% vs Chest 100%: replaced {replacements}/200, no leakage, control positives {positive}/12, Fracture eligibility {eligibleAfter}/{eligibleBefore}.");
+        }
+        finally
+        {
+            state.SetCraftingConfig(snapshot.Crafting);
+            state.SetExcitingConfig(snapshot.Exciting);
+        }
+    }
+
+    static async Task P62cRealmChecks(BalanceStudioState state, Player p)
+    {
+        var config = state.Current.EffectiveMirageRestored;
+        var inst = p.Instance!;
+        using var engine = new MirageRestoredEngine(state, Console.WriteLine);
+        var cfg = new MirageRestoredConfig { Enabled = true, EnableExtendedWishes = true, BlackBaryaDropChancePct = 100 };
+        state.SetMirageRestoredConfig(cfg);
+        try
+        {
+            P62cRewardChecks(p, engine, cfg);
+            for (int count = 1; count <= 5; count++)
+            {
+                var choices = MirageRestoredEngine.RollWishes(cfg with { EnableExtendedWishes = false, EnableSpecialEncounters = false,
+                    WishChoicesCount = count }, 68, MirageDjinnSigil.Kelari, new Random(764));
+                Check(choices.Count == count && choices.All(w => w.MinAreaLevel <= 68 && w.IsClassicCore &&
+                    !MirageRestoredEngine.IsSpecialEncounterWish(w)), "P6.2c offered wish restrictions " + count);
+                var source = new MirageRestoredEngine.SourceEncounterState { OfferedWishes = choices };
+                Check(ReferenceEquals(source.NativeChoices, source.OfferedWishes), "P6.2c single allowed server wish list");
+            }
+            var wish = MirageRestoredEngine.WishCatalog.Single(w => w.Id == "MapModWishGemToQualityGem");
+            var active = wish.Sigil == MirageDjinnSigil.Kelari ? MirageDjinnSigil.Navira : MirageDjinnSigil.Kelari;
+            for (int i = 0; i < 3; i++)
+            {
+                var copy = new InstanceState();
+                copy.AreaStats(() => new Dictionary<uint, int> { [Stat.MapIsDjinnRecreatedArea] = 1 });
+                var peer = new Player(p.Layout, 1000, 1680905602)
+                    { Instance = copy, InstanceNumber = (ulong)(99400 + i), PlayerLife = 100, LeagueModule = p.LeagueModule };
+                Program.DriveByServer(peer, "studio-mirage-" + i, new ServerDriven(EarnsProgress: true));
+                peer.Character.Id = Guid.NewGuid();
+                peer.Character.Name = "MirageKeys" + i;
+                peer.Connection.WorldOutput.Begin(1);
+                copy.AddPlayer(peer);
+                GameArea.Own(peer.Area);
+                var run = engine.BindOrCreateMirageRun(peer, copy);
+                const uint id = 0x08000001;
+                int Kill()
+                {
+                    var roll = new DropRoll(peer, new MonsterInfo(MirageRestoredEngine.WildBossId, "Ridan", 83,
+                        MonsterRarity.Unique, 120, 120) { ObjectId = id });
+                    engine.OnDrops(roll);
+                    var drops = new List<ItemDrops.Drop>();
+                    roll.ApplyPlacing(drops);
+                    return drops.Count(d => d.Type.Id == MirageRestoredEngine.BlackBaryaId);
+                }
+                Check(Kill() == 1 && Kill() == 0 && run.BossKeyRolledOnBoss, "P6.2c reused boss id, instance " + i);
+                foreach (var name in MirageRestoredEngine.StandalonePinnacleBossIds)
+                {
+                    var roll = new DropRoll(peer, new MonsterInfo(name, "Terror", 83, MonsterRarity.Unique, 120, 120));
+                    Check(LootBalanceHooks.Classify(roll, out _).Boss == "pinnacle_boss", "P6.2c Terror profile " + name);
+                }
+                Check(LootBalanceHooks.ClassifyChest("chest", MirageRestoredEngine.RewardCacheChestId) == "league_chest" &&
+                    LootBalanceHooks.Classify(new DropRoll(peer, new MonsterInfo(MirageRestoredEngine.WildBossId, "Ridan", 83,
+                        MonsterRarity.Unique, 120, 120)), out _) is { League: true, IsBoss: true }, "P6.2c Faridun profiles");
+                run.Wish = wish;
+                run.ActiveSigil = active;
+                run.EffectiveSigil = MirageRestoredEngine.ResolveEffectiveSigil(wish, active);
+                run.ReturnInstanceNumber = 911;
+                run.ReturnAreaHash = 12;
+                run.Populated = true;
+                run.RidanSpawned = true;
+                run.FountainUsed = i > 0;
+                run.CompletionRewarded = i > 0;
+                run.TotalChains = 1;
+                run.BrokenChains = i > 0 ? 1 : 0;
+                var node = new MirageRestoredEngine.MirageChainNode { ChainObjectId = 616, Broken = i > 0 };
+                node.Anchors.Add(new() { Chain = node, AnchorObjectId = 617, WardenMonsterId = 710, Broken = i > 0 });
+                run.ChainsById[616] = node;
+                run.CachesById[618] = new() { ObjectId = 618, Opened = i > 0 };
+                run.OasisPatches.Add(new(100, 100, false, 5));
+                run.OasisPatches.Add(new(115, 100, true, 5));
+                MirageRestoredEngine.SaveRun(run);
+                MirageRestoredEngine.RememberSpawn(run, 712, reborn: true);
+                MirageRestoredEngine.RememberSpawn(run, 713, reborn: false);
+                using var reloaded = new MirageRestoredEngine(state, Console.WriteLine);
+                var restored = reloaded.BindOrCreateMirageRun(peer, copy);
+                Check(restored.Wish == wish && restored.ActiveSigil == active && restored.EffectiveSigil == run.EffectiveSigil
+                    && restored.RebornMonsterIds.Contains(712) && restored.VolatileMonsterIds.Contains(713)
+                    && restored.BossKeyRolledOnBoss && restored.RidanSpawned && restored.FountainUsed == (i > 0)
+                    && restored.ReturnInstanceNumber == 911 && restored.CompletionRewarded == (i > 0)
+                    && restored.CachesById[618].Opened == (i > 0) && restored.AnchorsByWardenId[710].Chain == restored.ChainsById[616]
+                    && restored.ChainsById[616].Broken == (i > 0) && ReferenceEquals(restored, reloaded.BindOrCreateMirageRun(p, copy)),
+                    "P6.2c reload restores realm, another player sees same chain, cache and sigils");
+                Check(MirageRestoredEngine.NeedsOasisFallback(restored, 100, 100, 0)
+                    && !MirageRestoredEngine.NeedsOasisFallback(restored, 106, 100, 0)
+                    && !MirageRestoredEngine.NeedsOasisFallback(restored, 115, 100, 0)
+                    && !MirageRestoredEngine.NeedsOasisFallback(restored, 130, 100, 0)
+                    && !MirageRestoredEngine.NeedsOasisFallback(restored, 100, 100, 5), "P6.2c Oases fallback only on unplaced and unexpired patch");
+                peer.Closed = true;
+            }
+            GameArea.Own(p.Area);
+            var current = engine.BindOrCreateMirageRun(p, inst);
+            var gift = MirageRestoredEngine.RollNamelessSeerOffer(Program.Items, Game.UniquesFor(p), Game.DropsFor(p),
+                83, p.Layout.Id, "Standard", false, 56123)[0];
+            var inv = Game.ItemsOf(p);
+            var pair = MirageRestoredEngine.BuildReflectingMistPair(Program.Items, Game.RollsFor(p), 83, new Random(56201))!.Value;
+            CharacterSaves.SavedPlacement[] reflected =
+            [
+                new(11, 0, 0, CharacterSaves.ToSaved(pair.Item1, Program.Items.Mods)),
+                new(12, 1, 0, CharacterSaves.ToSaved(pair.Item2, Program.Items.Mods))
+            ];
+            inst.ContentState["bs.mirage.mist.pair"] = JsonSerializer.Serialize(reflected, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            using var veto = GameEvents.GroundItemClaiming.Add("balance-studio", (_, _) => true);
+            engine.TellSink = (_, _) => Task.CompletedTask;
+            Check(await engine.ClaimNamelessSeerGiftCoreAsync(p, inst, current, gift, null, 0, 0) == MirageRestoredEngine.SeerClaimOutcome.Pending
+                && !current.SeerClaimed && !inst.HasState("bs.mirage.seer"), "P6.2c rejected Seer remains pending");
+            Check(await engine.ChooseMirageReflectionCoreAsync(p, inst, current, 11, true) == MirageRestoredEngine.MistPickOutcome.Pending
+                && !current.ReflectingMistSpent && !inst.HasState("bs.mirage.mist"), "P6.2c rejected Mist remains pending");
+            Check(await engine.ChooseMirageReflectionCoreAsync(p, inst, current, 12, true) == MirageRestoredEngine.MistPickOutcome.Pending,
+                "P6.2c reserved Mist rejects a second choice");
+            inv.ClearRow(PlayerInventories.MainInventory);
+            using var delivery = new MirageRestoredEngine(state, Console.WriteLine);
+            delivery.PacketSink = (_, _, _) => Task.CompletedTask;
+            delivery.TellSink = (_, _) => Task.CompletedTask;
+            await delivery.RetryDeliveriesAsync(p);
+            await delivery.RetryDeliveriesAsync(p);
+            var granted = inv.Items(PlayerInventories.MainInventory);
+            Check(granted.Count == 2 && granted.Any(x => x.Item.Mirrored) && granted.Any(x => x.Item.Rarity == ItemRarity.Unique)
+                && inst.HasState("bs.mirage.seer") && inst.HasState("bs.mirage.mist") &&
+                !inst.ContentState.ContainsKey("bs.mirage.mist.pair"), "P6.2c reserved Seer/Mist delivered once after reload");
+        }
+        finally { state.SetMirageRestoredConfig(config); }
+    }
+
+    static async Task P62cHotPaths(string repo)
+    {
+        var state = new BalanceStudioState(Console.WriteLine);
+        var prev = state.Current.Cosmetics;
+        var league = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+            new HashSet<string> { "balance-studio", "Game", "Cosmetics" });
+        var layout = new AreaLayout(0xaeda, "MapWorldsCitySquare", 512, 512, 100, 100,
+            (x,y) => x >= 1 && y >= 1 && x < 510 && y < 510, []) { Clearance = (_,_,_) => true };
+        var stats = new Dictionary<uint, int>();
+        var run = new MapDevice.Run("HotPaths", new MapDevice.MapArea(0xaeda, "MapWorldsCitySquare",
+            "City Square", 16) { Level = 83, IsMapArea = true }, new MapMods(stats, 0)) { Atlas = true };
+        var inst = new InstanceState();
+        inst.OpenedWith(run);
+        inst.AreaStats(() => stats);
+        var p = new Player(layout, 561, 1680905602)
+            { Instance = inst, InstanceNumber = 98800, PlayerLife = 100, LeagueModule = league };
+        Program.DriveByServer(p, "studio-hot-paths", new ServerDriven(EarnsProgress: true));
+        p.Character.Id = Guid.NewGuid();
+        p.Character.Name = "HotPaths";
+        p.Character.Account = "QAHotPaths";
+        p.Connection.WorldOutput.Begin(1);
+        inst.AddPlayer(p);
+        GameArea.Own(p.Area);
+        p.Connection.PlayerSent = true;
+        try
+        {
+            state.SetCosmeticsConfig(new() { Pets = new() { Enabled = true, NoPetAura = true,
+                PickupDelaySeconds = 0, NoPet = new() { BasicCurrency = true, SpecialCurrency = true, Gold = true, Range = 50 } } });
+            using var cosmetics = new CosmeticsDropsEngine(state, Path.Combine(repo, "Mods/Binaries/balance-studio"), Console.WriteLine);
+            using var pets = new PetAutoLootEngine(state, cosmetics, null!, Console.WriteLine);
+            var petRun = pets.StateFor(p);
+            p.Character.WornCosmetics = [null!];
+            var broken = pets.GetProfile(p);
+            Check(!broken.PlayerEnabled && broken.TierReasonKind == "read_error" && petRun.CachedProfile is null,
+                "P6.2c failed cosmetics read is not cached as NoPet");
+            p.Character.WornCosmetics = [];
+            petRun.RetryReadAt = 0;
+            Check(pets.GetProfile(p).PlayerEnabled && petRun.ReadFailure is null && petRun.CachedProfile is not null,
+                "P6.2c recovery after transient WornCosmetics error");
+            var inv = Game.ItemsOf(p);
+            var chaos = ItemCatalog.Create(Program.Items.ById("Metadata/Items/Currency/CurrencyRerollRare")!);
+            var orb = ItemCatalog.Create(Program.Items.ById("Metadata/Items/Currency/CurrencyModValues")!);
+            var gold = ItemCatalog.Create(Program.Items.ById(ItemDrops.GoldId)!);
+            var first = inv.FreeCell(PlayerInventories.MainInventory, 1, 1, Game.ShapeOf)!.Value;
+            inv.Add(PlayerInventories.MainInventory, first.X, first.Y, orb);
+            while (inv.FreeCell(PlayerInventories.MainInventory, 1, 1, Game.ShapeOf) is { } cell)
+                inv.Add(PlayerInventories.MainInventory, cell.X, cell.Y, chaos with { StackSize = 20 });
+            await pets.TickAsync(p, 0.2);
+            GameArea.Own(p.Area);
+            var pos = p.Walk.Position(Game.AreaTime(p));
+            uint Put(Item item) => inst.Ground.Add(new WorldItemObject(pos.X, pos.Y, item), p, shared: true, justDropped: false);
+            for (int i = 0; i < 5000; i++) if (Put(chaos with { StackSize = 20 }) == 0) throw new Exception("QA capacity");
+            int attempts = 0, taken = 0;
+            var times = new List<double>();
+            async Task Ticks(int count)
+            {
+                for (int tick = 0; tick < count; tick++)
+                {
+                    GameArea.Own(p.Area);
+                    var t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+                    await pets.TickAsync(p, 0.033);
+                    times.Add(System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds);
+                    if (petRun.Attempts > 16 || petRun.Successes > 4) throw new Exception("Pet budget exceeded");
+                    attempts += petRun.Attempts;
+                    taken += petRun.Successes;
+                }
+                GameArea.Own(p.Area);
+            }
+            await Ticks(242);
+            double startupPeak = times.Take(16).Max(), steadyPeak = times.Skip(16).Max();
+            times.Sort();
+            Console.WriteLine($"[P6.2c] Pet 5000 drops/full inventory: attempts={attempts}, successes={taken}, p50={times[121]:F3} ms p95={times[229]:F3} ms peak={times[^1]:F3} ms (first 16 ticks {startupPeak:F3}, remaining {steadyPeak:F3})");
+            Check(attempts == 1 && taken == 0 && petRun.Blocked(chaos), "P6.2c full bag blocks equivalent stacks");
+            uint coin = Put(gold), same = Put(orb);
+            await Ticks(120);
+            Check(coin > 0 && same > 0 && inst.Ground.Get(coin) == null && inst.Ground.Get(same) == null && taken == 2,
+                "P6.2c full bag allows gold and compatible partial stacks");
+            var refilled = inv.Items(PlayerInventories.MainInventory).Single(x => x.Item.TypeHash == orb.TypeHash);
+            Check(inv.Remove(PlayerInventories.MainInventory, refilled.Id) != null, "P6.2c reopen a cell");
+            Check(inv.Fits(PlayerInventories.MainInventory, chaos, Game.ShapeOf), "free slot after removal");
+            await Ticks(120);
+            Check(taken == 3 && petRun.Blocked(chaos), "P6.2c inventory revision unblocks until full again");
+            var goldPile = Enumerable.Range(0, 17).Select(_ => Put(gold)).ToArray();
+            await Ticks(120);
+            Check(taken == 20 && goldPile.All(id => id > 0 && inst.Ground.Get(id) is null),
+                "P6.2c pickup budget resumes from cursor after bursts of four");
+            var boss = Game.Monsters!.Find("Metadata/Monsters/AtlasBosses/TheShaperBossStandaloneMirage")!;
+            var id = await Game.SpawnMonster(p, boss, 83, MonsterRarity.Unique, 132, 115);
+            GameArea.Own(p.Area);
+            var instanceBoss = p.Area.Monsters[id];
+            int kills = 0;
+            using var boosted = GameEvents.Drops.Add("balance-studio", roll => { roll.Quantity *= 24; kills++; });
+            var sample = Enumerable.Range(0, 3).SelectMany(seed => Game.RollKillLoot(p, instanceBoss, (132, 115), new Random(seed + 370))).ToArray();
+            var cats = new ExcitingCatalogs(Program.Items, Program.Rolls,
+                new UniqueCatalog(Program.Items, implicitRolls: Program.Rolls), new ItemDrops(Program.Items, Program.Rolls));
+            var engine = new ExcitingEngine();
+            var cfg = new ExcitingBalanceConfig { WellRolled = new() { Enabled = true, RerollCount = 4,
+                CutBottomTiersPct = 30, MinItemLevel = 68, ApplyEquipment = true, ApplyRare = true, ApplyMagic = true } };
+            var timesWR = new List<double>();
+            int hits = 0;
+            long allocated = 0;
+            for (int round = 0; round < 6; ++round)
+            {
+                var rng = new Random(742);
+                int changed = 0;
+                var before = GC.GetAllocatedBytesForCurrentThread();
+                var start = System.Diagnostics.Stopwatch.GetTimestamp();
+                foreach (var d in sample)
+                    if (!ReferenceEquals(d.Item, engine.ProcessItem(cats, d.Item, cfg, 1, rng, null).Item)) changed++;
+                if (round != 0)
+                {
+                    timesWR.Add(System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds / 3);
+                    allocated += GC.GetAllocatedBytesForCurrentThread() - before;
+                    Check(changed == hits, "P6.2c warm cache preserves Shaper result count");
+                }
+                hits = changed;
+            }
+            timesWR.Sort();
+            Console.WriteLine($"[P6.2c] Shaper ×3 Q=24 drops={sample.Length}, WellRolled changed={hits}, warm median={timesWR[2]:F2} ms and {allocated / 15e6:F2} MB per kill (transform only)");
+            Check(kills == 3 && hits > 0, "P6.2c WellRolled applied on Shaper drops");
+            P62cPipelineChecks(p, state);
+            await P62cRealmChecks(state, p);
+        }
+        finally { p.Closed = true; state.SetCosmeticsConfig(prev); }
+    }
+
     static void PackOneItems(ItemCatalog.BaseType ring, UniqueCatalog uniques)
     {
         var items = Program.Items;
         var rolls = Program.Rolls;
         var rng = new Random(42);
+        P62cPool(ring);
         var cats = new ExcitingCatalogs(items, rolls, uniques, new ItemDrops(items, rolls));
         var well = new ExcitingEngine();
         var idol = ItemCatalog.Create(items.ById("Metadata/Items/Relics/AtlasRelic1x1")!, random: rng)
@@ -2228,6 +2745,7 @@ internal static class StudioChecks
                 Wave3LootAndAutoLevelChecks(args[0]).GetAwaiter().GetResult();
                 Console.WriteLine($"[OK] {_count - beforeWave} Wave3LootAndAutoLevel checks passed.");
                 beforeWave = _count;
+                P62cLifeChecks(new BalanceStudioState(Console.WriteLine));
                 DifficultyOverhaulChecks(args[0]);
                 Console.WriteLine($"[OK] {_count - beforeWave} DifficultyOverhaul checks passed.");
                 beforeWave = _count;
@@ -15969,7 +16487,12 @@ internal static class StudioChecks
                 "Successful Cadiro purchase atomically deducts exact Gold and places item in main inventory");
 
             // Double-click / co-op race -> must be refused without spending more Gold.
-            var dupRes = CadiroFatedEngine.TryPurchaseOffer(purchaseState, 0, testInv, testStash, Game.ShapeOf);
+            var copy = new CadiroFatedEngine.CadiroInstanceState(purchaseState);
+            Check(!stock.AllowSecondCadiroInMirage && ReferenceEquals(copy.Offers, purchaseState.Offers)
+                && ReferenceEquals(copy.Gate, purchaseState.Gate) && !ReferenceEquals(copy.ChestsById, purchaseState.ChestsById)
+                && CadiroFatedEngine.EncounterSeed(519, 101, true) != CadiroFatedEngine.EncounterSeed(519, 100, false),
+                "P6.2c Cadiro shares source stock, no second chest pool by default, opt-in uses independent seed");
+            var dupRes = CadiroFatedEngine.TryPurchaseOffer(copy, 0, testInv, testStash, Game.ShapeOf);
             Check(dupRes.Status == CadiroPurchaseStatus.AlreadyPurchased && testStash.Gold == 15_000,
                 "Second purchase attempt on same offer is rejected with 0 extra Gold spent");
 
@@ -19412,7 +19935,7 @@ internal static class StudioChecks
         using var exciting = new ExcitingHooks(state, log);
         using var bridge = new ModCatalogBridge(StatDescriptionFormatter.Load(), log);
         using var synth = new SynthesisEngine(state, bridge, log);
-        using var engine = new PerfectRollsEngine(state, sockets, tiers, exciting, synth, log);
+        using var engine = new PerfectRollsEngine(state, sockets, log);
         var p = new Player(new AreaLayout(1, "1_1_2", 50, 50, 1, 1, (_, _) => true, []), 3, 3)
         {
             Instance = new(),
@@ -32469,7 +32992,11 @@ internal static class StudioChecks
         uint extraId = pPart.Instance.Ground.Add(extraItem, pPart, shared: true, justDropped: false);
         var fullInvFallback = await petEng.TryAutoDepositGroundItemAsync(pPart, extraId, extraItem, fillType, "uniques", onCfg, MakeProfile(0, onCfg, true), hooks: partHooks);
         var fullGroundCfg = onCfg with { AutoDepositFallback = "ground" };
-        var fullGroundFallback = await petEng.TryAutoDepositGroundItemAsync(pPart, extraId, extraItem, fillType, "uniques", fullGroundCfg, MakeProfile(0, fullGroundCfg, true), hooks: partHooks);
+        var noSpace = new PetAutoLootEngine.RunState();
+        var fullGroundFallback = await petEng.TryAutoDepositGroundItemAsync(pPart, extraId, extraItem, fillType, "uniques", fullGroundCfg, MakeProfile(0, fullGroundCfg, true), noSpace, partHooks);
+        Check(noSpace.StashPaused(extraItem.Item) && !noSpace.StashPaused(stack10.Item), "P6.2c stash pause scoped by item");
+        noSpace.Seconds += 1.01;
+        Check(!noSpace.StashPaused(extraItem.Item), "P6.2c stash rechecked after temporary backoff");
         Check(fullInvFallback == PetAutoLootEngine.AutoDepositOutcome.FallbackToInventory
             && fullGroundFallback == PetAutoLootEngine.AutoDepositOutcome.LeftOnGround
             && ReferenceEquals(pPart.Instance.Ground.Get(extraId), extraItem),
@@ -32732,6 +33259,7 @@ internal static class StudioChecks
         try
         {
             // 1. Neutral defaults, null/empty JSON, NaN/Inf clamping, Vanilla profile neutrality.
+            await P62cHotPaths(repoRoot);
             var stock = new MirageRestoredConfig();
             Check(!stock.Enabled && stock.IsDefault && !stock.HasGameplayEffect
                 && Math.Abs(stock.BaseChancePct - 12.0) < 1e-6 && stock.MinAreaLevel == 68
@@ -33368,6 +33896,12 @@ internal static class StudioChecks
                     {
                         var sampleWishes = MirageRestoredEngine.RollWishes(offeredCount, new Random(700 + offeredCount));
                         var pkt = MirageRestoredEngine.TryBuildFaridunChoicesPacket(sampleWishes, out var displayed);
+                Check(displayed.SequenceEqual(sampleWishes.Take(3)), "P6.2c native choices are a prefix of allowed wishes");
+                if (offeredCount < 3)
+                {
+                    Check(pkt is null, "P6.2c insufficient candidates use dialogue/chat without foreign wishes");
+                    continue;
+                }
                         Check(pkt is { Length: 12 }
                             && pkt[0] == 0x02 && pkt[1] == 0xc9
                             && pkt[2] == faridunRow
@@ -35517,11 +36051,13 @@ internal static class StudioChecks
                         string p56EnText = string.Join(" | ", p56PnEn.Sections.SelectMany(s => s.Entries).Select(e => $"{e.Label}: {e.After}"));
                         Check(p56PnOff.Sections.Count == 0
                             && p56RuText.Contains("Желания 2.0", StringComparison.Ordinal)
-                            && p56RuText.Contains("+120%", StringComparison.Ordinal)
+                            && p56RuText.Contains("+120% или ×2.2", StringComparison.Ordinal)
+            && p56RuText.Contains("эффекты ×1.6", StringComparison.Ordinal)
                             && p56RuText.Contains("75%", StringComparison.Ordinal)
                             && p56RuText.Contains("Nameless Seer", StringComparison.Ordinal)
                             && p56EnText.Contains("Wishes 2.0", StringComparison.Ordinal)
-                            && p56EnText.Contains("+120%", StringComparison.Ordinal)
+                            && p56EnText.Contains("+120% or ×2.2", StringComparison.Ordinal)
+            && p56EnText.Contains("effects ×1.6", StringComparison.Ordinal)
                             && p56EnText.Contains("75%", StringComparison.Ordinal)
                             && p56EnText.Contains("Reflecting Mist", StringComparison.Ordinal)
                             && !HasCyrillic(p56EnText),
