@@ -18,9 +18,6 @@ public sealed class IdolBalanceHooks : IDisposable
         _state = state;
         _catalog = catalog;
         _log = log;
-
-        // Snapshot stock ModRangeProvider entries excluding Domain 37 Idol mods so hot-reloads never bake stale overrides.
-        ModRangeCoordinator.InitStockExcluding(modId => _catalog.ById(modId) is not null);
     }
 
     internal bool IsRegistered { get; private set; }
@@ -43,6 +40,7 @@ public sealed class IdolBalanceHooks : IDisposable
         if (Volatile.Read(ref _disposed) != 0) return;
         lock (_rangeLock)
         {
+            if (Volatile.Read(ref _disposed) != 0) return;
             var cfg = _state.Current.Idols;
             var idolLayer = new Dictionary<(string ModId, int Index), (int Min, int Max)>();
 

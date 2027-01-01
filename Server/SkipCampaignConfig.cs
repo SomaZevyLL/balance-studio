@@ -20,6 +20,7 @@ public sealed record SkipCampaignConfig
     public bool RequireLeagueCompletion { get; init; }
     public int CompletionMinLevel { get; init; } = 65;
     public int TargetLevel { get; init; } = 68;
+    public bool PerCharacterRewards { get; init; }
     public long StartingGold { get; init; } = 1_000_000;
     public ushort RefundPoints { get; init; } = 20;
     /// <summary>Ascendancy points to grant via Labyrinth tiers: 0, 2, 4, 6, or 8.</summary>
@@ -33,7 +34,7 @@ public sealed record SkipCampaignConfig
         !Enabled
         && !RequireLeagueCompletion && CompletionMinLevel == 65
         && TargetLevel == 68
-        && StartingGold == 1_000_000
+        && !PerCharacterRewards && StartingGold == 1_000_000
         && RefundPoints == 20
         && AscendancyPoints == 6
         && string.Equals(DefaultBandit, "eramir", StringComparison.OrdinalIgnoreCase)

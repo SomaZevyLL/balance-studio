@@ -10,6 +10,7 @@ public sealed class CraftingPoolsEngine : IDisposable
     readonly ModCatalogBridge _bridge;
     readonly Action<string> _log;
     readonly BenchCrafting _stockBench;
+    BenchCrafting? _publishedBench;
     readonly object _benchLock = new();
     int _disposed;
 
@@ -58,18 +59,26 @@ public sealed class CraftingPoolsEngine : IDisposable
         {
             try
             {
-                if (Program.Items is not null && Program.Rolls is not null)
-                    Program.Bench = new BenchCrafting(Program.Items, Program.Rolls);
+                var expected = _publishedBench ?? _stockBench;
+                if (!ReferenceEquals(Volatile.Read(ref Program.Bench), expected)
+                    || Program.Items is null || Program.Rolls is null) return;
+                var next = new BenchCrafting(Program.Items, Program.Rolls);
+                if (ReferenceEquals(Interlocked.CompareExchange(ref Program.Bench, next, expected), expected))
+                    _publishedBench = next;
             }
             catch (Exception ex)
             {
                 _log($"failed to rebuild Program.Bench: {ex.Message}");
             }
         }
-        else if (_stockBench is not null && !ReferenceEquals(Program.Bench, _stockBench))
-        {
-            Program.Bench = _stockBench;
-        }
+        else RestoreBench();
+    }
+
+    void RestoreBench()
+    {
+        if (_publishedBench is not { } published) return;
+        Interlocked.CompareExchange(ref Program.Bench, _stockBench, published);
+        _publishedBench = null;
     }
 
     async Task OnPlayerEnteredAsync(Player player)
@@ -156,8 +165,7 @@ public sealed class CraftingPoolsEngine : IDisposable
         try { Interlocked.Exchange(ref _enteredSub, null)?.Dispose(); } catch { }
         lock (_benchLock)
         {
-            if (_stockBench is not null && !ReferenceEquals(Program.Bench, _stockBench))
-                Program.Bench = _stockBench;
+            RestoreBench();
         }
         _bridge.ClearOverlays();
     }

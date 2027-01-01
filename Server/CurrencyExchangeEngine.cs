@@ -1,4 +1,3 @@
-using System.Globalization;
 using GameServer.Core.Trade;
 using GameServer.Core.Protocol.Instance;
 using Wire = GameServer.Core.Protocol.Instance.InstanceCurrencyExchange;
@@ -136,10 +135,12 @@ public sealed class CurrencyExchangeEngine : IDisposable
     bool _registered;
     int _disposed;
 
+    internal Func<string, bool?>? MarketAvailable { private get; init; }
     IDisposable? _partnersSub;
     IDisposable? _marketSub;
     IDisposable? _placeSub;
     IDisposable? _exchangeOptionsHandle;
+    ExchangeOptions? _publishedOptions;
     IDisposable? _quantitiesHandle;
     string? _activeGoldFeeFormula;
 
@@ -167,7 +168,7 @@ public sealed class CurrencyExchangeEngine : IDisposable
         _accountKeyResolver = accountKeyResolver ?? ResolveAccountKey;
     }
 
-    public bool HasActiveExchangeOptions => Volatile.Read(ref _exchangeOptionsHandle) is not null;
+    public bool HasActiveExchangeOptions => ReferenceEquals(Volatile.Read(ref _publishedOptions), ExchangeRateStore.Options);
     public bool HasActiveGoldFeeOverride => Volatile.Read(ref _quantitiesHandle) is not null;
 
     public void Register(string ownerId)
@@ -262,6 +263,7 @@ public sealed class CurrencyExchangeEngine : IDisposable
         Volatile.Write(ref _rules, compiled);
 
         // Release previous ExchangeRateStore.Use and Quantities.SetScoped registrations before re-applying.
+        Volatile.Write(ref _publishedOptions, null);
         Interlocked.Exchange(ref _exchangeOptionsHandle, null)?.Dispose();
         Volatile.Write(ref _activeGoldFeeFormula, null);
         Interlocked.Exchange(ref _quantitiesHandle, null)?.Dispose();
@@ -289,11 +291,12 @@ public sealed class CurrencyExchangeEngine : IDisposable
                 ? ExchangeRateStore.Use(options)
                 : ExchangeRateStore.Use(owner, options);
             Volatile.Write(ref _exchangeOptionsHandle, handle);
+            Volatile.Write(ref _publishedOptions, options);
         }
 
         if (cfg.HasCustomGoldFee)
         {
-            string expr = BuildGoldFeeFormula(cfg.GoldFeeMultiplier);
+            string expr = GoldFeeFormula;
             var overrides = new Dictionary<string, string>(1, StringComparer.Ordinal)
             {
                 [GoldFeeQuantityId] = expr,
@@ -304,17 +307,10 @@ public sealed class CurrencyExchangeEngine : IDisposable
         }
     }
 
-    public static string BuildGoldFeeFormula(double goldFeeMultiplier)
-    {
-        double clamped = double.IsFinite(goldFeeMultiplier)
-            ? Math.Round(Math.Clamp(goldFeeMultiplier, CurrencyExchangeConfig.MinGoldFeeMultiplier, CurrencyExchangeConfig.MaxGoldFeeMultiplier), 4)
-            : 1.0;
-        if (clamped <= 0.0)
-            return "0";
-        string mul = clamped.ToString("0.####", CultureInfo.InvariantCulture);
-        string inv = Math.Max(clamped, 0.01).ToString("0.####", CultureInfo.InvariantCulture);
-        return $"items_per_gold > 0 ? max(1, round(base_fee / {inv})) : max(1, round(base_fee * {mul}))";
-    }
+    // The Gateway passes the *current* ExchangeOptions.GoldFee into FeeOf, including
+    // a newer publisher's value. FormulaLab reserves the expression, never the multiplier.
+    internal const string GoldFeeFormula =
+        "gold_fee <= 0 ? 0 : (items_per_gold > 0 ? max(1, round_even(base_fee / max(0.01, gold_fee))) : max(1, round_even(base_fee * gold_fee)))";
 
     CompiledRules CompileRules(CurrencyExchangeConfig cfg)
     {
@@ -388,7 +384,8 @@ public sealed class CurrencyExchangeEngine : IDisposable
     {
         if (bytes.Length < Wire.RequestPartnersLength) return false;
         uint itemHash = Wire.ReadU32(bytes);
-        uint[] partners = rules.GetAllowedPartners(itemHash);
+        uint[] partners = MarketAvailable?.Invoke(player.Character.League ?? ExchangeRates.Standard) == false
+            ? [] : rules.GetAllowedPartners(itemHash);
         await _sendPacket(player, Wire.Partners(itemHash, partners),
             $"0x02f2 SSF Currency Exchange partners ({partners.Length})");
         return true;
@@ -560,6 +557,7 @@ public sealed class CurrencyExchangeEngine : IDisposable
             Interlocked.Exchange(ref _partnersSub, null)?.Dispose();
             Interlocked.Exchange(ref _marketSub, null)?.Dispose();
             Interlocked.Exchange(ref _placeSub, null)?.Dispose();
+            Volatile.Write(ref _publishedOptions, null);
             Interlocked.Exchange(ref _exchangeOptionsHandle, null)?.Dispose();
             Volatile.Write(ref _activeGoldFeeFormula, null);
             Interlocked.Exchange(ref _quantitiesHandle, null)?.Dispose();

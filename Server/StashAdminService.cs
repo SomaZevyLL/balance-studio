@@ -105,6 +105,15 @@ public sealed partial class StashAdminService
 
     readonly AccessControl _access;
     readonly Action<string> _log;
+    internal DepositEngine? Deposit { get; init; }
+    long _lastReadFailure;
+    void ReportReadFailure(string reason)
+    {
+        long now = Environment.TickCount64;
+        long then = Interlocked.Read(ref _lastReadFailure);
+        if ((then == 0 || now - then >= 30_000) && Interlocked.CompareExchange(ref _lastReadFailure, now, then) == then)
+            _log($"[stash] incomplete read: {reason}");
+    }
     readonly IReadOnlyList<StashTabTypeInfo> _tabTypes;
     readonly Dictionary<byte, StashTabTypeInfo> _tabTypesById;
 
@@ -230,18 +239,18 @@ public sealed partial class StashAdminService
     /// using System.Data.Common.DbCommand via reflection so script mods compile without referencing
     /// GameServer.Storage or Microsoft.Data.Sqlite directly.
     /// </summary>
-    internal static void QuerySavesDb(string sql, (string Name, object Value)[] parameters, Action<DbDataReader> onRow)
+    internal static bool QuerySavesDb(string sql, (string Name, object Value)[] parameters, Action<DbDataReader> onRow)
     {
-        if (!Saves.IsOpen) return;
+        if (!Saves.IsOpen) return false;
         object? db = typeof(Saves).GetProperty("Db", BindingFlags.Public | BindingFlags.Static)?.GetValue(null);
-        if (db is null) return;
+        if (db is null) return false;
 
         var dbType = db.GetType();
         var readMethod = dbType.GetMethods(BindingFlags.Public | BindingFlags.Instance)
             .FirstOrDefault(m => m.Name == "Read" && m.IsGenericMethodDefinition && m.GetParameters().Length == 1);
         var cmdMethod = dbType.GetMethod("Command", BindingFlags.Public | BindingFlags.Instance,
             [typeof(string), typeof((string, object)[])]);
-        if (readMethod is null || cmdMethod is null) return;
+        if (readMethod is null || cmdMethod is null) return false;
 
         Func<int> work = () =>
         {
@@ -249,10 +258,10 @@ public sealed partial class StashAdminService
             if (cmd is null) return 0;
             using var reader = cmd.ExecuteReader();
             while (reader.Read()) onRow(reader);
-            return 0;
+            return 1;
         };
 
-        readMethod.MakeGenericMethod(typeof(int)).Invoke(db, [work]);
+        return readMethod.MakeGenericMethod(typeof(int)).Invoke(db, [work]) is 1;
     }
 
     internal static object? StashSource => Saves.IsOpen
@@ -286,13 +295,15 @@ public sealed partial class StashAdminService
         return keys;
     }
 
-    static Dictionary<int, int> ReadOfflineStashItemCounts(string stashKey)
+    internal Func<string, Dictionary<int, int>?>? OfflineCounts { get; init; }
+    Dictionary<int, int>? ReadOfflineStashItemCounts(string stashKey)
     {
         var counts = new Dictionary<int, int>();
-        if (!Saves.IsOpen) return counts;
+        if (!Saves.IsOpen) return null;
         try
         {
-            QuerySavesDb(
+            if (OfflineCounts != null) return OfflineCounts(stashKey);
+            bool complete = QuerySavesDb(
                 "SELECT inventory, COUNT(*) FROM items " +
                 "WHERE stash = (SELECT id FROM stash_saves WHERE account = $a) " +
                 "AND role = 'placed' AND inventory IS NOT NULL GROUP BY inventory",
@@ -300,11 +311,13 @@ public sealed partial class StashAdminService
                 r =>
                 {
                     if (!r.IsDBNull(0) && !r.IsDBNull(1))
-                        counts[(int)r.GetInt64(0)] = (int)r.GetInt64(1);
+                        counts[checked((int)r.GetInt64(0))] = checked((int)r.GetInt64(1));
                 });
+            if (complete) return counts;
+            ReportReadFailure("storage API unavailable");
         }
-        catch { }
-        return counts;
+        catch (Exception e) { ReportReadFailure(e.GetBaseException().Message); }
+        return null;
     }
 
     static List<string> ReadKnownLeagues(IEnumerable<string> extraLeagues)
@@ -535,6 +548,13 @@ public sealed partial class StashAdminService
         var itemCounts = onlineSameStash.Count > 0
             ? Enumerable.Range(0, save.Tabs.Count).ToDictionary(i => i, i => (Saves.LoadStashTab(stashKey, i) ?? save.Tabs[i].Items).Count)
             : ReadOfflineStashItemCounts(stashKey);
+        bool complete = itemCounts != null;
+        itemCounts ??= [];
+        // Old saves may keep placements inline until the first native migration.
+        if (complete)
+            for (int i = 0; i < save.Tabs.Count; ++i)
+                if (save.Tabs[i].Items.Count > 0) itemCounts.TryAdd(i, save.Tabs[i].Items.Count);
+        var undo = InspectUndo(UndoPath(account.Trim(), league), stashKey, complete);
         var published = PublicTabs(save);
         var populatedFolders = save.Tabs.Where(t => Shown(t) && t.Parent != ushort.MaxValue).Select(t => (int)t.Parent).ToHashSet();
         int nonFolders = save.Tabs.Count(t => Shown(t) && t.Type != StashRules.Folder);
@@ -604,14 +624,14 @@ public sealed partial class StashAdminService
                 R = tab.R,
                 G = tab.G,
                 B = tab.B,
-                ItemCount = directItems + childItems,
-                DirectItemCount = directItems,
-                ChildItemCount = childItems,
+                ItemCount = complete ? directItems + childItems : (int?)null,
+                DirectItemCount = complete ? directItems : (int?)null,
+                ChildItemCount = complete ? childItems : (int?)null,
                 ChildPageCount = childPages,
                 IsPublic = IsPublished(tab, idx, published),
                 Parent = tab.Parent == ushort.MaxValue ? (int?)null : tab.Parent,
                 tab.Affinities,
-                CanRemove = directItems + childItems == 0 && (isFolder ? !populatedFolders.Contains(idx) : nonFolders > 1),
+                CanRemove = complete && directItems + childItems == 0 && (isFolder ? !populatedFolders.Contains(idx) : nonFolders > 1),
                 Stamp = TabStamp(stashKey, idx, tab),
                 IsFolder = isFolder,
             });
@@ -628,7 +648,9 @@ public sealed partial class StashAdminService
             Online = onlineSameStash.Count > 0,
             OnlineCharacter = onlineSameStash.FirstOrDefault() is { } liveP ? Program.CharacterName(liveP) : null,
             VisibleCount = tabsOut.Count,
-            UndoStamp = UndoStamp(UndoPath(account.Trim(), league)),
+            CountsComplete = complete,
+            UndoStamp = undo.Stamp,
+            UndoStatus = undo.Status,
             HiddenChildCount = hiddenChildCount,
             MapChildCount = mapChildCount,
             UniqueChildCount = uniqueChildCount,

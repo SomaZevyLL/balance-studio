@@ -138,8 +138,11 @@ let faustusLoaded = false;
 let faustusLoading = false;
 let faustusConfig = null;
 let faustusMarket = null;
+let fxProcessScope = null;
 
 function renderFaustusMarket() {
+  $('fxProcessScope').textContent = 'ExchangeOptions · ' + (fxProcessScope?.[lang] ||
+    (lang === 'ru' ? 'Все лиги процесса' : 'All leagues in this process'));
   const el = $('faustusActiveMarket');
   if (!el) return;
   const t = FT(), live = faustusMarket;
@@ -439,6 +442,7 @@ async function loadFaustusExchange() {
   faustusLoading = false;
   if (!current() || !res.ok) return;
   const data = res.data || {};
+  fxProcessScope = data.processScope;
   faustusMarket = data.activeMarket || null;
   faustusConfig = data.config || {};
   faustusItems = Array.isArray(data.items) ? data.items : [];

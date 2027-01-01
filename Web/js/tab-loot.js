@@ -1,6 +1,14 @@
 // ===== LOOT & WEIGHTS TAB =====
 let lootLoaded = false;
+let lootProcessScope = null;
+function renderLootProcessScope() {
+  const scope = lootProcessScope?.[lang] || (lang === 'ru' ? 'Все лиги процесса' : 'All leagues in this process');
+  $('lootProcessScope').textContent = (lang === 'ru'
+    ? 'Системные веса валюты, камней, флаконов и экипировки · '
+    : 'System weights for currency, gems, flasks and equipment · ') + scope;
+}
 let lootConfig = null;
+let lootGlobalLimits = {factor: 1000, randomMin: 32, randomMax: 1024, goldMax: 5000000, randomDefault: 256, goldDefault: 50000};
 let lootProfileKeys = [
   'normal', 'magic', 'rare', 'unique',
   'map_boss', 'pinnacle_boss', 'uber_boss',
@@ -61,9 +69,9 @@ const LOOT_UI_I18N = {
     subGlobal: 'Общие множители',
     subMonsters: 'Монстры и сложность',
     subItems: 'Отдельные предметы и источники',
-    lGQtyHlp: 'Общий множитель количества предметов (IIQ) для убийств монстров',
+    lGQtyHlp: "Обычные броски с монстров, до бюджета. Ползунок до ×5, числовое поле до ×1 000.",
     lGRarHlp: 'Общий множитель редкости предметов (IIR) для убийств монстров',
-    lGGoldHlp: 'Количество выпадающего золота с монстров',
+    lGGoldHlp: "Золото с монстров. Действуют также IIR, профиль, группа и свойства области.",
     lGMapsHlp: 'Частота выпадения карт Атласа и побочных зон',
     lGAreaIiqHlp: 'Прямой бонус IIQ локации для монстров, сундуков, ларцов, золота и карт',
     lGAreaIirHlp: 'Прямой бонус IIR локации для монстров, сундуков и ларцов',
@@ -113,13 +121,13 @@ const LOOT_UI_I18N = {
     thItem: 'Предмет',
     thChance: 'Шанс и доля дропа',
     thControl: 'Вес и управление',
-    liveTitle: 'Живой итог',
-    liveFormula: 'Глобальные × Профиль монстра × Бонус за аффиксы',
+    liveTitle: "Примеры до лимитов, карты и группы",
+    liveFormula: "Глобальные × профили × бонус за аффиксы. Без опасных модов и особых встреч.",
     globalFormulaTitle: 'Как работают множители',
-    globalFormulaBody: 'Итог = Глобальный × Профиль монстра × Бонус за аффиксы. 1.0 — стандартная игра, 0 — отключить дроп.',
+    globalFormulaBody: "Q = 0 убирает обычные попытки. Для золота действует отдельный переключатель. Maps = 0 отключает основной бросок карты. У сундуков, таблиц боссов и добавок лиг свои правила. Разные опасные свойства перемножают IIQ и IIR даже при выключенном бонусе за число свойств.",
     globalCmdHint: 'Проверка активных множителей в игре: /bs_loot_info',
     fsTitle: 'Полные стаки при дропе',
-    fsHelp: 'Самостоятельная настройка: увеличивает размер выпадающих стаков валюты, карт, фрагментов, золота и азурита — независимо от «Очистки и слияния лута» ниже. По умолчанию выключено.',
+    fsHelp: "FullStack увеличивает стопки до проверки правил питомца. Фактически увеличенные стопки пропускают Merge. После промаха применяется обычный порог слияния.",
     fsEnabled: 'Включить полные стаки',
     fsEnabledHelp: 'Пока переключатель выключен, правила ниже сохраняются, но не влияют на дроп.',
     fsOffHint: 'Включите переключатель выше, чтобы применить сохранённые правила полных стаков.',
@@ -176,22 +184,28 @@ const LOOT_UI_I18N = {
     fsGrp_azurite: 'Азурит (Delve)',
     fsGrpHint_azurite: 'Прирост при сборе осколков Delve (fixed с шансом или random min–max)',
     acTitle: 'Очистка и слияние лута',
-    acHelp: 'Меньше мусора на земле и выше FPS: слияние мелкой валюты в редкие стопки и удаление скрытого лут-фильтром дропа (по умолчанию выключено).',
+    acHelp: "Слияние мелкой валюты, проверка и удаление скрытого встроенным фильтром. По умолчанию всё выключено.",
     acSave: 'Сохранить очистку',
     acReset: 'Сбросить очистку',
     acMergeEnabled: 'Слияние мелкой валюты и свитков',
-    acMergeHelp: 'Накапливает единицы в рамках области и выдаёт одну стопку кратностью M (EV = 1.0, без потери и разгона, кламп до MaxStack). Дорогая валюта не затрагивается.',
-    acMergeFactor: 'Кратность (2–20)',
+    acMergeHelp: "Порог на тип валюты, игрока и область. При M = 5 стопки 3 + 3 дают 6, остаток ниже порога может пропасть при смене области. Увеличенные FullStack стопки проходят отдельно. Питомец проверяет итоговый размер.",
+    acMergeFactor: "Порог слияния (2–20)",
     acMergeMinLvl: 'С уровня зоны (0–100)',
     acMergeScrolls: 'Свитки (Wisdom, Portal)',
     acMergeBasic: 'Базовые орбы и мелкие осколки',
-    acDeleteEnabled: 'Удалять дроп, скрытый лут-фильтром',
-    acDeleteHelp: 'Отменяет спавн предметов со статусом Hide по правилам Студии Лут-фильтра до появления на земле. По умолчанию работает с 68+ уровня зоны.',
+    acDry: 'Dry Run · только журнал, без удаления фильтром',
+    acJournal: 'Последние 64 решения Dry Run за сеанс сервера',
+    acRefresh: 'Обновить журнал', acEmpty: 'Нет записей', acFail: 'Не удалось прочитать журнал',
+    acConfirm: 'Сервер отменит выпадение для всех игроков по встроенному фильтру. Применить удаление с уровнем',
+    acReason: { area: 'ниже порога уровня зоны', protected: 'защита', strictness: 'строгость', auto: 'базовое правило', balance: 'веса', error: 'ошибка вычисления', manual: 'правило', custom: 'условие' },
+    acAction: { keep: 'Защищён', show: 'Показать', hide: 'Был бы удалён' },
+    acDeleteEnabled: "Удалять по встроенному серверному фильтру",
+    acDeleteHelp: "Hide отменяет появление предмета для всех до автосбора. Сервер не читает личные файлы, Show-исключения игрока и экспорт Студии. Сначала сохраните Dry Run и проверьте журнал.",
     acStrictness: 'Строгость (S0–S6)',
     acDeleteMinLvl: 'С уровня зоны (0–100)',
     acUseBalance: 'Учитывать изменённые веса дропа',
     acStrictOpt: ['S0 · Показывать всё', 'S1 · Мягкий', 'S2 · Обычный', 'S3 · Строгий', 'S4 · Очень строгий', 'S5 · Убер-строгий', 'S6 · Макс. строгий'],
-    acNote: 'Предохранители: при выключении опций поведение полностью ванильное. Рекомендуется оставлять «С уровня зоны» = 68+ для удаления, чтобы в 1–10 актах не удалялась базовая экипировка. Обычные и магические флаконы относятся к тиру T4 встроенного фильтра и начинают удаляться со строгости S4+ (или при явном Hide-правиле); уникальные флаконы защищены как уники. НИКОГДА не удаляются (даже на S6): выброшенные игроком предметы, квестовые предметы и контракты, золото, ключи лабиринта/лиг, 6-линк, зеркальные, расколотые, синтезированные, уникальные предметы (если не конвертированы в редкие весами дропа), качественные/прокачанные/особые камни и всё со статусом Show. Дорогая валюта (Chaos, Exalted, Divine, Annul, Regal, Vaal, Mirror, Lock, Fracturing, Sacred и их осколки) никогда не сливается. Если для предмета активно правило Full Stack Drops, слияние его пропускает.',
+    acNote: "Даже S6 сохраняет выброшенные игроком предметы, квесты, золото, ключи лабиринта, 6L, уникальные предметы, особые камни, зеркальные, расколотые и синтезированные предметы, Stygian Vise, резонаторы и особые гнёзда. Tabula защищена как уникальная. Обычная Simple Robe подчиняется фильтру. FullStack обходит слияние только при увеличении стопки.",
     acSaved: 'Настройки очистки и слияния лута сохранены!',
     acResetDone: 'Настройки очистки и слияния лута сброшены в ваниль.',
     acResetConfirm: 'Сбросить настройки очистки и слияния лута в ваниль?',
@@ -209,7 +223,9 @@ const LOOT_UI_I18N = {
     siMinUpgrade: 'Мин. перевес (%)',
     siRare: 'Редкие (Rare)',
     siMagic: 'Магические (Magic)',
-    siEmptySlot: 'Опознавать, если слот пуст',
+    siEmptySlot: 'Опознавать, если доступный слот пуст (включая Ring3)',
+    siThird: 'Третье кольцо', siThirdScore: 'Оценка Ring3', siSlots: ['Недоступно', 'Пусто', 'Надето'],
+    siEmptyPass: 'Пустой Ring3 · без порога', siEmptySkip: 'Пустой Ring3 · пропустить',
     siCompareUnique: 'Сравнивать с надетыми униками',
     siPresetsLbl: 'Профиль весов:',
     siPreset_balanced: 'Сбалансированный',
@@ -242,9 +258,9 @@ const LOOT_UI_I18N = {
     subGlobal: 'Global Multipliers',
     subMonsters: 'Monsters & Difficulty',
     subItems: 'Individual Items & Sources',
-    lGQtyHlp: 'Global item quantity (IIQ) multiplier for monster kills',
+    lGQtyHlp: "Ordinary monster rolls before the budget. Slider up to ×5, numeric input up to ×1,000.",
     lGRarHlp: 'Global item rarity (IIR) multiplier for monster kills',
-    lGGoldHlp: 'Amount of gold dropped by monsters',
+    lGGoldHlp: "Monster gold. IIR, profiles, party and area modifiers also apply.",
     lGMapsHlp: 'Drop rate of Atlas and side-area maps',
     lGAreaIiqHlp: 'Flat Area IIQ% bonus for monsters, chests, strongboxes, gold & maps',
     lGAreaIirHlp: 'Flat Area IIR% bonus for monsters, chests & strongboxes',
@@ -294,13 +310,13 @@ const LOOT_UI_I18N = {
     thItem: 'Item',
     thChance: 'Drop Chance & Share',
     thControl: 'Weight & Actions',
-    liveTitle: 'Live Summary',
-    liveFormula: 'Global × Monster Profile × Affix Bonus',
+    liveTitle: "Examples before caps, map and party modifiers",
+    liveFormula: "Global × profiles × affix bonus. Excludes dangerous mods and special encounters.",
     globalFormulaTitle: 'How multipliers stack',
-    globalFormulaBody: 'Final = Global × Monster profile × Affix bonus. 1.0 is vanilla, 0 disables drops.',
+    globalFormulaBody: "Q = 0 stops ordinary rolls. Gold has its own switch. Maps = 0 stops the main map roll. Chests, boss tables and league extras have separate rules. Different dangerous mods multiply IIQ and IIR even when the affix count bonus is off.",
     globalCmdHint: 'Check active multipliers in-game: /bs_loot_info',
     fsTitle: 'Full Stack Drops',
-    fsHelp: 'Standalone setting: increases drop stack sizes for currency, divination cards, fragments, gold, and Azurite — independent from "Loot Cleanup & Merging" below. Off by default.',
+    fsHelp: "FullStack increases stacks before pet rules. Enlarged stacks skip Merge. A missed roll uses the normal merge threshold.",
     fsEnabled: 'Enable full-stack drops',
     fsEnabledHelp: 'While off, rules below are preserved but have zero effect on drops.',
     fsOffHint: 'Turn on the toggle above to apply your saved full-stack rules.',
@@ -357,22 +373,28 @@ const LOOT_UI_I18N = {
     fsGrp_azurite: 'Azurite (Delve)',
     fsGrpHint_azurite: 'Delve shard pickup gain (fixed with chance or random min–max)',
     acTitle: 'Loot Cleanup & Merging',
-    acHelp: 'Less ground clutter and higher FPS: merge small currency into larger stacks and delete filter-hidden drops before spawn (both off by default).',
+    acHelp: "Small currency merging, built-in filter checks and removal of hidden drops. All off by default.",
     acSave: 'Save Cleanup',
     acReset: 'Reset Cleanup',
     acMergeEnabled: 'Merge small currency & scrolls',
-    acMergeHelp: 'Buffers units per area and emits one stack at multiple M (EV = 1.0, zero loss or inflation, clamped to MaxStack). High-value currency is never touched.',
-    acMergeFactor: 'Merge factor (2–20)',
+    acMergeHelp: "Threshold per currency, player and area. With M = 5, stacks of 3 + 3 yield 6. A remainder below the threshold may be lost on area change. Enlarged FullStack drops stay separate. Pet rules use the final size.",
+    acMergeFactor: "Merge threshold (2–20)",
     acMergeMinLvl: 'Min area level (0–100)',
     acMergeScrolls: 'Scrolls (Wisdom, Portal)',
     acMergeBasic: 'Basic orbs & low shards',
-    acDeleteEnabled: 'Delete filter-hidden drops',
-    acDeleteHelp: 'Cancels spawn of items evaluated as Hide by Loot Filter Studio rules before they hit the ground. Defaults to area level 68+.',
+    acDry: 'Dry Run · log only, no filter deletion',
+    acJournal: 'Last 64 Dry Run decisions this server session',
+    acRefresh: 'Refresh log', acEmpty: 'No entries', acFail: 'Could not read log',
+    acConfirm: 'The built-in server filter will cancel drops for all players. Apply deletion with strictness',
+    acReason: { area: 'below area threshold', protected: 'protected', strictness: 'strictness', auto: 'base rule', balance: 'weights', error: 'evaluation error', manual: 'rule', custom: 'condition' },
+    acAction: { keep: 'Kept', show: 'Show', hide: 'Would delete' },
+    acDeleteEnabled: "Delete via the built-in server filter",
+    acDeleteHelp: "Hide prevents spawning for everyone before auto-loot. Personal files, player Show exceptions and Studio exports are ignored. Save Dry Run first, then review the log.",
     acStrictness: 'Strictness (S0–S6)',
     acDeleteMinLvl: 'Min area level (0–100)',
     acUseBalance: 'Use modified drop weights',
     acStrictOpt: ['S0 · Show All', 'S1 · Soft', 'S2 · Regular', 'S3 · Strict', 'S4 · Very Strict', 'S5 · Uber Strict', 'S6 · Max Strict'],
-    acNote: 'Safety guards: when options are off, behavior is strictly vanilla. Keep min area level at 68+ for deletion so early Acts 1–10 gear is never removed. Non-unique flasks are tier T4 in the built-in filter and begin getting deleted at Strictness S4+ (or with an explicit Hide rule); unique flasks stay protected as uniques. NEVER deleted (even at S6): player-dropped items, quest items and quest contracts, gold, labyrinth/league keys, 6-links, mirrored, fractured, synthesised, unique items (unless already converted to rare by drop weights), quality/leveled/special gems, and any item matching Show. High-value currency (Chaos, Exalted, Divine, Annul, Regal, Vaal, Mirror, Lock, Fracturing, Sacred, and their shards) is never merged. Active Full Stack Drops rules take priority and skip merging.',
+    acNote: "Even S6 keeps player drops, quest items, gold, labyrinth keys, 6-links, uniques, special gems, mirrored, fractured and synthesised items, Stygian Vise, resonators and special sockets. Tabula is protected as a unique. Ordinary Simple Robes follow the filter. Only stacks increased by FullStack bypass merging.",
     acSaved: 'Loot Cleanup & Merging settings saved!',
     acResetDone: 'Loot Cleanup & Merging settings reset to vanilla.',
     acResetConfirm: 'Reset all Loot Cleanup & Merging settings to vanilla?',
@@ -390,7 +412,9 @@ const LOOT_UI_I18N = {
     siMinUpgrade: 'Min upgrade (%)',
     siRare: 'Rare',
     siMagic: 'Magic',
-    siEmptySlot: 'Identify if slot empty',
+    siEmptySlot: 'Identify if an available slot is empty (including Ring3)',
+    siThird: 'Third ring', siThirdScore: 'Ring3 score', siSlots: ['Unavailable', 'Empty', 'Equipped'],
+    siEmptyPass: 'Empty Ring3 · no threshold', siEmptySkip: 'Empty Ring3 · skip',
     siCompareUnique: 'Compare equipped uniques',
     siPresetsLbl: 'Weight preset:',
     siPreset_balanced: 'Balanced',
@@ -689,6 +713,7 @@ function applyLangLoot() {
   $('hlpLCatGlobal').textContent = t.lCatGlobalHlp;
   $('lblLCatKindsTitle').textContent = t.lCatKindsTitle;
   $('hlpLCatKinds').textContent = t.lCatKindsHlp;
+  renderLootProcessScope();
   if ($('lblLCatIndepTitle')) $('lblLCatIndepTitle').textContent = t.lCatIndepTitle;
   if ($('hlpLCatIndep')) $('hlpLCatIndep').textContent = t.lCatIndepHlp;
   if ($('hlpLootIndepNote')) $('hlpLootIndepNote').textContent = ltu.indepNoteBody;
@@ -766,7 +791,10 @@ function applyLangLoot() {
   $('lblLAcMergeMinLvl').textContent = ltu.acMergeMinLvl;
   $('lblLAcMergeScrolls').textContent = ltu.acMergeScrolls;
   $('lblLAcMergeBasic').textContent = ltu.acMergeBasic;
-  $('lblLAcDeleteEnabled').textContent = ltu.acDeleteEnabled;
+  $('lblLAcDryRun').textContent = ltu.acDry;
+  $('lblLAcJournal').textContent = ltu.acJournal;
+  $('btnLAcJournal').textContent = ltu.acRefresh;
+  renderAntiClutterJournal();
   $('hlpLAcDelete').textContent = ltu.acDeleteHelp;
   $('lblLAcStrictness').textContent = ltu.acStrictness;
   $('lblLAcDeleteMinLvl').textContent = ltu.acDeleteMinLvl;
@@ -861,6 +889,9 @@ async function loadLoot() {
   if (!res.ok) return;
   const data = res.data;
   lootConfig = data.config || {};
+  if (data.globalLimits) lootGlobalLimits = data.globalLimits;
+  lootProcessScope = data.processScope;
+  renderLootProcessScope();
   if (data.profileKeys) lootProfileKeys = data.profileKeys;
   if (data.counts) lootCounts = data.counts;
   if (data.baseWeights) lootBaseWeights = data.baseWeights;
@@ -1062,14 +1093,14 @@ function updateLootCardBadges() {
     const modCount = ids.filter(id => {
       const el = $(id);
       const def = Number(el?.dataset.ldef ?? 1);
-      const v = Number(el?.value ?? def);
+      const v = el?.type === 'checkbox' ? Number(el.checked) : Number(el?.value ?? def);
       return !isNaN(v) && Math.abs(v - def) > 1e-6;
     }).length;
     btn.disabled = modCount === 0;
     btn.textContent = modCount > 0 ? `${ltu.editsN(modCount)} · ${ltu.baseBtn}` : ltu.baseBtn;
     btn.title = ltu.resetGroupTip;
   };
-  syncGroupBtn('btnResetLootGlobal', ['lGQty', 'lGRar', 'lGGold', 'lGMaps', 'lGAreaIiq', 'lGAreaIir']);
+  syncGroupBtn('btnResetLootGlobal', ['lGQty', 'lGRar', 'lGGold', 'lGMaps', 'lGAreaIiq', 'lGAreaIir', 'lGGoldUsesQ', 'lGRandomLimit', 'lGGoldLimit']);
   syncGroupBtn('btnResetLootKinds', ['lKCurr', 'lKGems', 'lKFlasks', 'lKEquip']);
   syncGroupBtn('btnResetLootIndep', ['lIndCurr', 'lIndUniq', 'lIndGems', 'lIndFlasks', 'lIndEquip', 'lIndCards', 'lIndScarabs']);
   syncGroupBtn('btnResetLootFlaskSub', ['lKFRec', 'lKFUtil', 'lKFTinc']);
@@ -1085,7 +1116,8 @@ function fillAntiClutterInputs(ac = {}) {
   $('lAcMergeScrolls').checked = ac.mergeScrolls !== false;
   $('lAcMergeBasic').checked = ac.mergeBasicCurrency !== false;
   $('lAcMergeMinLvl').value = Number.isFinite(Number(ac.minAreaLevel)) ? Math.max(0, Math.min(100, Math.round(Number(ac.minAreaLevel)))) : 1;
-  $('lAcDeleteEnabled').checked = !!ac.deleteFilterHidden;
+  $('lAcDryRun').checked = !!ac.dryRun;
+  $('lAcDeleteEnabled').checked = !!ac.deleteFilterHidden && !ac.dryRun;
   $('lAcStrictness').value = String(Number.isFinite(Number(ac.filterStrictness)) ? Math.max(0, Math.min(6, Math.round(Number(ac.filterStrictness)))) : 2);
   $('lAcUseBalance').checked = ac.useBalanceFilterWeights !== false;
   $('lAcDeleteMinLvl').value = Number.isFinite(Number(ac.deleteMinAreaLevel)) ? Math.max(0, Math.min(100, Math.round(Number(ac.deleteMinAreaLevel)))) : 68;
@@ -1104,7 +1136,8 @@ function collectAntiClutterConfig() {
     mergeScrolls: $('lAcMergeScrolls')?.checked !== false,
     mergeBasicCurrency: $('lAcMergeBasic')?.checked !== false,
     minAreaLevel: numOr('lAcMergeMinLvl', 1, 0, 100),
-    deleteFilterHidden: !!$('lAcDeleteEnabled')?.checked,
+    dryRun: !!$('lAcDryRun')?.checked,
+    deleteFilterHidden: !!$('lAcDeleteEnabled')?.checked && !$('lAcDryRun')?.checked,
     filterStrictness: numOr('lAcStrictness', 2, 0, 6),
     useBalanceFilterWeights: $('lAcUseBalance')?.checked !== false,
     deleteMinAreaLevel: numOr('lAcDeleteMinLvl', 68, 0, 100),
@@ -1112,11 +1145,28 @@ function collectAntiClutterConfig() {
   };
 }
 
+let acJournalRows = [];
+function renderAntiClutterJournal() {
+  const root = $('lAcJournal'), t = LTU();
+  root.replaceChildren();
+  const row = value => {
+    const line = document.createElement('li');
+    line.textContent = value;
+    root.append(line);
+  };
+  if (!acJournalRows?.length) return row(acJournalRows ? t.acEmpty : t.acFail);
+  for (const r of [...acJournalRows].reverse()) {
+    row([new Date(r.utc).toLocaleTimeString(), r.base, 'Lv ' + r.level, 'S' + r.strictness,
+      r.weights ? t.acReason.balance : '', t.acAction[r.action], r.rule, t.acReason[r.reason] || r.reason].filter(Boolean).join(' · '));
+  }
+}
+
 function updateAntiClutterCardState() {
   const card = $('lootAntiClutterCard');
   if (!card) return;
   const mergeOn = !!$('lAcMergeEnabled')?.checked;
-  const deleteOn = !!$('lAcDeleteEnabled')?.checked;
+  const deleteOn = !!$('lAcDeleteEnabled')?.checked || !!$('lAcDryRun')?.checked;
+  $('lblLAcDeleteEnabled').textContent = LTU().acDeleteEnabled + ' (S' + ($('lAcStrictness').value || '2') + ')';
   const viewOn = Number($('lAcViewCells')?.value ?? 0) > 0;
   const active = (mergeOn ? 1 : 0) + (deleteOn ? 1 : 0) + (viewOn ? 1 : 0);
   $('lootAcMergePanel')?.classList.toggle('is-off', !mergeOn);
@@ -1216,10 +1266,18 @@ const smartIdClasses = [
 let smartIdResult = null, smartIdPending = false;
 
 function smartIdRequest() {
-  return JSON.stringify({ itemClass: $('lSiClass').value, baseline: $('lSiBaseline').valueAsNumber, config: collectSmartIdentifyConfig() });
+  const itemClass = $('lSiClass').value;
+  const ring3 = itemClass === 'Ring' ? $('lSiThird').value : 'locked';
+  return JSON.stringify({ itemClass, baseline: $('lSiBaseline').valueAsNumber, ring3,
+    ring3Score: ring3 === 'occupied' ? $('lSiThirdScore').valueAsNumber : 0, config: collectSmartIdentifyConfig() });
 }
 
 function showSmartIdResult() {
+  const ring = $('lSiClass').value === 'Ring';
+  const occupied = ring && $('lSiThird').value === 'occupied';
+  $('siThirdField').classList.toggle('hidden', !ring);
+  $('siThirdScoreField').classList.toggle('hidden', !occupied);
+  $('lSiThirdScore').disabled = !occupied;
   const host = $('lootSiResult');
   if (!host) return;
   const t = LTU();
@@ -1234,7 +1292,7 @@ function showSmartIdResult() {
   }
   host.replaceChildren(
     line('strong', t.siPass + ' · ' + format(data.passPct) + '% (' + data.passed + '/' + data.count + ')'),
-    line('span', t.siCutoff + ' > ' + format(data.threshold)),
+    line('span', data.slotEmpty ? (data.eligible ? t.siEmptyPass : t.siEmptySkip) : t.siCutoff + ' > ' + format(data.threshold)),
     line('span', t.siMedian + ' · ' + format(data.median)),
     line('span', t.siTop + ' ' + format(data.top5Cutoff)),
     line('small', t.siExamples + ' · ' + data.examples.map(x => x.name + ' (' + format(x.score) + ')').join(' · '))
@@ -1278,6 +1336,9 @@ function applyLangSmartIdentify() {
   $('lblLSiScore').textContent = ltu.siScore;
   $('lblLSiClass').textContent = ltu.siClass;
   $('lblLSiBaseline').textContent = ltu.siBaseline;
+  $('lblLSiThird').textContent = ltu.siThird;
+  $('lblLSiThirdScore').textContent = ltu.siThirdScore;
+  [...$('lSiThird').options].forEach((o, i) => { o.textContent = ltu.siSlots[i]; });
   $('btnSimSmartId').textContent = ltu.siSim;
   $('hlpLSiSim').textContent = ltu.siSimHelp;
   const current = $('lSiClass').value || 'Ring';
@@ -1767,13 +1828,39 @@ function renderLootGlobalAndKinds() {
 
   const gEl = $('lootGlobalGrid');
   gEl.innerHTML = [
-    buildLootSliderRowHtml('lGQty', t.lGQty, ltu.lGQtyHlp, g.quantity ?? 1, 100, 5),
-    buildLootSliderRowHtml('lGRar', t.lGRar, ltu.lGRarHlp, g.rarity ?? 1, 100, 5),
-    buildLootSliderRowHtml('lGGold', t.lGGold, ltu.lGGoldHlp, g.gold ?? 1, 100, 5),
-    buildLootSliderRowHtml('lGMaps', t.lGMaps, ltu.lGMapsHlp, g.maps ?? 1, 100, 5),
+    buildLootSliderRowHtml('lGQty', t.lGQty, ltu.lGQtyHlp, g.quantity ?? 1, lootGlobalLimits.factor, 5),
+    buildLootSliderRowHtml('lGRar', t.lGRar, ltu.lGRarHlp, g.rarity ?? 1, lootGlobalLimits.factor, 5),
+    buildLootSliderRowHtml('lGGold', t.lGGold, ltu.lGGoldHlp, g.gold ?? 1, lootGlobalLimits.factor, 5),
+    buildLootSliderRowHtml('lGMaps', t.lGMaps, ltu.lGMapsHlp, g.maps ?? 1, lootGlobalLimits.factor, 5),
     buildLootSliderRowHtml('lGAreaIiq', t.lGAreaIiq, ltu.lGAreaIiqHlp, g.areaIiqBonusPct ?? 0, 500, 200, { min: -90, def: 0, step: 5, inpStep: 1, baseLbl: '0%' }),
     buildLootSliderRowHtml('lGAreaIir', t.lGAreaIir, ltu.lGAreaIirHlp, g.areaIirBonusPct ?? 0, 1000, 300, { min: -90, def: 0, step: 10, inpStep: 1, baseLbl: '0%' })
   ].join('');
+  const limits = lootGlobalLimits;
+  for (const [{id}, value, base, min, max] of [
+    [{id: 'lGRandomLimit'}, g.maxRandomDropsPerKill, limits.randomDefault, limits.randomMin, limits.randomMax],
+    [{id: 'lGGoldLimit'}, g.maxGoldPerKill, limits.goldDefault, 0, limits.goldMax],
+    [{id: 'lGGoldUsesQ'}, g.goldUsesGlobalQuantity, 0]
+  ]) {
+    const row = document.createElement('div');
+    row.className = 'loot-param-row';
+    row.id = 'fld_' + id;
+    const caption = document.createElement('label');
+    caption.className = 'loot-param-lbl';
+    caption.htmlFor = id;
+    caption.textContent = t[id];
+    const input = document.createElement('input');
+    input.id = id;
+    input.dataset.ldef = String(base);
+    if (min == null) {
+      input.type = 'checkbox';
+      input.checked = !!value;
+      input.oninput = () => { renderLootCalculator(); updateLootCardBadges(); };
+    } else {
+      Object.assign(input, {type: 'number', min, max, step: 1, required: true, value: value ?? base, className: 'loot-mult-inp'});
+    }
+    row.append(caption, input);
+    gEl.append(row);
+  }
   wireMultFieldGroup(gEl);
 
   const kEl = $('lootKindsGrid');
@@ -1950,11 +2037,8 @@ function renderLootCalculator() {
 
   const prof = k => mp[k] || { quantity: 1, rarity: 1, gold: 1, maps: 1, cards: 1, scarabs: 1 };
 
-  const fmt = v => {
-    const cls = v > 1.001 ? 'boosted' : (v < 0.999 ? 'nerfed' : '');
-    return `<strong class="val ${cls}">×${v.toFixed(2)}</strong>`;
-  };
-
+  const gold = (...parts) => parts.reduce((v, p) => v * p.gold * p.quantity,
+    g.gold * (g.goldUsesGlobalQuantity ? g.quantity : 1));
   const pNorm = prof('normal');
   const pRare = prof('rare');
   const pUniq = prof('unique');
@@ -1968,6 +2052,7 @@ function renderLootCalculator() {
     {
       title: t.lCalcNormal,
       tone: 'is-normal',
+      gold: gold(pNorm),
       iiq: g.quantity * pNorm.quantity,
       iir: g.rarity * pNorm.rarity,
       maps: g.maps * pNorm.maps,
@@ -1976,6 +2061,7 @@ function renderLootCalculator() {
     {
       title: t.lCalcRare4,
       tone: 'is-rare',
+      gold: gold(pRare) * (1 + effAff * aff.iiqPerAffix) * (1 + effAff * aff.goldPerAffix),
       iiq: g.quantity * pRare.quantity * (1 + effAff * aff.iiqPerAffix),
       iir: g.rarity * pRare.rarity * (1 + effAff * aff.iirPerAffix),
       maps: g.maps * pRare.maps,
@@ -1984,6 +2070,7 @@ function renderLootCalculator() {
     {
       title: t.lCalcMapBoss,
       tone: 'is-boss',
+      gold: gold(pUniq, pMapBoss),
       iiq: g.quantity * pUniq.quantity * pMapBoss.quantity,
       iir: g.rarity * pUniq.rarity * pMapBoss.rarity,
       maps: g.maps * pUniq.maps * pMapBoss.maps,
@@ -1992,6 +2079,7 @@ function renderLootCalculator() {
     {
       title: t.lCalcUber,
       tone: 'is-uber',
+      gold: gold(pUniq, pUber),
       iiq: g.quantity * pUniq.quantity * pUber.quantity,
       iir: g.rarity * pUniq.rarity * pUber.rarity,
       maps: g.maps * pUniq.maps * pUber.maps,
@@ -1999,19 +2087,30 @@ function renderLootCalculator() {
     }
   ];
 
-  $('lootCalcGrid').innerHTML = scenarios.map(s => `
-    <div class="loot-live-col ${s.tone}">
-      <div class="loot-live-col-hdr">
-        <span class="loot-live-dot" aria-hidden="true"></span>
-        <h4>${esc(s.title)}</h4>
-      </div>
-      <div class="loot-live-metrics">
-        <div class="loot-live-kv"><span>IIQ</span>${fmt(s.iiq)}</div>
-        <div class="loot-live-kv"><span>IIR</span>${fmt(s.iir)}</div>
-        <div class="loot-live-kv"><span>${esc(t.lCalcMaps)}</span>${fmt(s.maps)}</div>
-        <div class="loot-live-kv"><span>${esc(t.lKScarabs)}</span>${fmt(s.scarabs)}</div>
-      </div>
-    </div>`).join('');
+  const grid = $('lootCalcGrid');
+  grid.replaceChildren();
+  const node = (tag, css, text) => {
+    const el = document.createElement(tag);
+    if (css) el.className = css;
+    if (text != null) el.textContent = text;
+    return el;
+  };
+  for (const s of scenarios) {
+    const col = node('div', 'loot-live-col ' + s.tone);
+    const header = node('div', 'loot-live-col-hdr');
+    const dot = node('span', 'loot-live-dot');
+    dot.setAttribute('aria-hidden', 'true');
+    header.append(dot, node('h4', '', s.title));
+    const metrics = node('div', 'loot-live-metrics');
+    for (const [label, v] of [['IIQ', s.iiq], ['IIR', s.iir], [t.lGGold, s.gold], [t.lCalcMaps, s.maps], [t.lKScarabs, s.scarabs]]) {
+      const row = node('div', 'loot-live-kv');
+      const cls = v > 1.001 ? 'boosted' : (v < 0.999 ? 'nerfed' : '');
+      row.append(node('span', '', label), node('strong', 'val ' + cls, '×' + v.toFixed(2)));
+      metrics.append(row);
+    }
+    col.append(header, metrics);
+    grid.append(col);
+  }
 }
 
 function renderLootQuickDangerChips() {
@@ -2196,6 +2295,9 @@ function collectLootConfig() {
       rarity: numOr('lGRar', 1),
       gold: numOr('lGGold', 1),
       maps: numOr('lGMaps', 1),
+      goldUsesGlobalQuantity: !!$('lGGoldUsesQ')?.checked,
+      maxRandomDropsPerKill: numOr('lGRandomLimit', lootGlobalLimits.randomDefault),
+      maxGoldPerKill: numOr('lGGoldLimit', lootGlobalLimits.goldDefault),
       currencyMore: 1,
       areaIiqBonusPct: Math.round(numOr('lGAreaIiq', 0)),
       areaIirBonusPct: Math.round(numOr('lGAreaIir', 0))
@@ -2736,6 +2838,9 @@ async function saveLootAntiClutterSection(opts = null) {
   const fields = $('lootAntiClutterCard').querySelectorAll('input[type="number"]');
   if (!validNumbers(fields)) return false;
   const payload = collectAntiClutterConfig();
+  const before = lootConfig?.antiClutter || {};
+  if (payload.deleteFilterHidden && ['deleteFilterHidden','filterStrictness','useBalanceFilterWeights','deleteMinAreaLevel']
+    .some(k => before[k] !== payload[k]) && !await bsConfirm(LTU().acConfirm + ' S' + payload.filterStrictness + '?')) return false;
   const headers = { 'Content-Type': 'application/json' };
   if (opts?.skipRevision) headers['X-BS-Skip-Revision'] = '1';
   const res = await apiRequest('/api/loot/anticlutter/save', {
@@ -2801,10 +2906,14 @@ function wireLootEvents() {
   const resetGroupIds = ids => {
     ids.forEach(id => {
       const inp = $(id);
-      if (inp) { inp.value = String(inp.dataset.ldef ?? '1'); inp.dispatchEvent(new Event('input', { bubbles: true })); }
+      if (inp) {
+        if (inp.type === 'checkbox') inp.checked = false;
+        else inp.value = String(inp.dataset.ldef ?? '1');
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+      }
     });
   };
-  $('btnResetLootGlobal').onclick = () => resetGroupIds(['lGQty', 'lGRar', 'lGGold', 'lGMaps', 'lGAreaIiq', 'lGAreaIir']);
+  $('btnResetLootGlobal').onclick = () => resetGroupIds(['lGQty', 'lGRar', 'lGGold', 'lGMaps', 'lGAreaIiq', 'lGAreaIir', 'lGGoldUsesQ', 'lGRandomLimit', 'lGGoldLimit']);
   $('btnResetLootKinds').onclick = () => resetGroupIds(['lKCurr', 'lKGems', 'lKFlasks', 'lKEquip']);
   if ($('btnResetLootIndep')) $('btnResetLootIndep').onclick = () => resetGroupIds(['lIndCurr', 'lIndUniq', 'lIndGems', 'lIndFlasks', 'lIndEquip', 'lIndCards', 'lIndScarabs']);
   if ($('btnResetLootFlaskSub')) $('btnResetLootFlaskSub').onclick = () => resetGroupIds(['lKFRec', 'lKFUtil', 'lKFTinc']);
@@ -2887,9 +2996,14 @@ function wireLootEvents() {
     commitLootSectionBaseline('fullStackDrops', before, saved, applyFullStackInputs, collectFullStackConfig, LTU().fsResetDone);
   };
 
-  ['lAcMergeEnabled', 'lAcMergeScrolls', 'lAcMergeBasic', 'lAcDeleteEnabled', 'lAcStrictness', 'lAcUseBalance'].forEach(id => {
+  ['lAcMergeEnabled', 'lAcMergeScrolls', 'lAcMergeBasic', 'lAcDeleteEnabled', 'lAcDryRun', 'lAcStrictness', 'lAcUseBalance'].forEach(id => {
     $(id).addEventListener('change', () => {
-      if (!lootLoaded && (id === 'lAcMergeEnabled' || id === 'lAcDeleteEnabled'))
+      if ($(id).checked && (id === 'lAcDryRun' || id === 'lAcDeleteEnabled')) {
+        const other = id === 'lAcDryRun' ? 'lAcDeleteEnabled' : 'lAcDryRun';
+        $(other).checked = false;
+        if (!lootLoaded) lootEarlyToggleEdits.set(other, false);
+      }
+      if (!lootLoaded && (id === 'lAcMergeEnabled' || id === 'lAcDeleteEnabled' || id === 'lAcDryRun'))
         lootEarlyToggleEdits.set(id, !!$(id).checked);
       updateAntiClutterCardState();
     });
@@ -2897,6 +3011,16 @@ function wireLootEvents() {
   ['lAcMergeFactor', 'lAcMergeMinLvl', 'lAcDeleteMinLvl', 'lAcViewCells'].forEach(id => {
     $(id)?.addEventListener('input', updateAntiClutterCardState);
   });
+  $('btnLAcJournal').onclick = async () => {
+    const btn = $('btnLAcJournal');
+    if (btn.disabled) return;
+    btn.disabled = true;
+    try {
+      const res = await apiRequest('/api/loot/anticlutter/dry-run');
+      acJournalRows = res.ok ? res.data?.rows || [] : null;
+    } catch { acJournalRows = null; }
+    finally { btn.disabled = false; renderAntiClutterJournal(); }
+  };
   $('btnSaveAntiClutter').onclick = () => saveLootAntiClutterSection();
   $('btnResetAntiClutter').onclick = async () => {
     if (!(await bsConfirm(LTU().acResetConfirm))) return;
@@ -2921,6 +3045,8 @@ function wireLootEvents() {
   });
   $('btnSimSmartId').onclick = simulateSmartId;
   $('lSiClass').onchange = showSmartIdResult;
+  $('lSiThird').onchange = showSmartIdResult;
+  $('lSiThirdScore').oninput = showSmartIdResult;
   $('lSiBaseline').oninput = showSmartIdResult;
   $('btnSaveSmartId').onclick = () => saveLootSmartIdSection();
   $('btnResetSmartId').onclick = async () => {

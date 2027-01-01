@@ -9,15 +9,28 @@ namespace BalanceStudio;
 // Bind only the exact immutable field and use the same compare/exchange as Add and Dispose.
 internal static class PacketPriority
 {
-    delegate bool Promote(GameEvent<Handler> packet, string owner, Handler handler);
+    enum Result { Missing, First, Moved }
+    delegate Result Promote(GameEvent<Handler> packet, string owner, Handler handler);
     static readonly Lazy<Promote> Bound = new(Bind);
+    static readonly Lazy<Action<GameEvent<Handler>>> Invalidate = new(() =>
+        (typeof(GameEvent<Handler>).GetMethod("InvalidateCache", BindingFlags.Instance | BindingFlags.NonPublic,
+            null, Type.EmptyTypes, null) ?? throw new MissingMethodException("GameEvent.InvalidateCache"))
+        .CreateDelegate<Action<GameEvent<Handler>>>());
 
     internal static long Ensure(GameEvent<Handler> packet, string owner, Handler handler, Action<string> log)
     {
         try
         {
             long revision = packet.Revision;
-            if (Bound.Value(packet, owner, handler)) return revision;
+            var invalidate = Invalidate.Value; // Bind before mutating. Invalidate also bumps SourceRevisionClock.
+            var result = Bound.Value(packet, owner, handler);
+            if (result == Result.First) return revision;
+            if (result == Result.Moved)
+            {
+                invalidate(packet);
+                // Leave any concurrent registration visible to EnsurePromotedIfNeeded.
+                return revision + 1;
+            }
         }
         catch (Exception ex) { log($"[packets] {ex.GetType().Name}"); }
         log($"[packets] Cannot promote {owner}/{handler.Method.Name}. Check Gateway compatibility.");
@@ -33,7 +46,7 @@ internal static class PacketPriority
         var row = field.FieldType.GetGenericArguments()[0];
         var update = typeof(PacketPriority).GetMethod(nameof(Update), BindingFlags.Static | BindingFlags.NonPublic)!
             .MakeGenericMethod(row);
-        var method = new DynamicMethod("PromotePacket", typeof(bool), [type, typeof(string), typeof(Handler)], type, true);
+        var method = new DynamicMethod("PromotePacket", typeof(Result), [type, typeof(string), typeof(Handler)], type, true);
         var il = method.GetILGenerator();
         il.Emit(OpCodes.Ldarg_0);
         il.Emit(OpCodes.Ldflda, field);
@@ -44,7 +57,7 @@ internal static class PacketPriority
         return method.CreateDelegate<Promote>();
     }
 
-    static bool Update<T>(ref ImmutableArray<T> location, string owner, Handler handler)
+    static Result Update<T>(ref ImmutableArray<T> location, string owner, Handler handler)
     {
         var name = typeof(T).GetProperty("Owner") ?? throw new MissingMemberException();
         var run = typeof(T).GetProperty("Run") ?? throw new MissingMemberException();
@@ -60,7 +73,6 @@ internal static class PacketPriority
             }
             return current;
         });
-        if (changed) SourceRevisionClock.Bump();
-        return found;
+        return changed ? Result.Moved : found ? Result.First : Result.Missing;
     }
 }

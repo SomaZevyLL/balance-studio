@@ -72,7 +72,7 @@ public sealed partial class WebEditorServer
                     args["tab"] == null ? null : NumberParam(args["tab"], 0), page, q, en),
                 "/api/v14/trade" => ReadTrade(v14, inspector.Resolve(session, args["token"] ?? ""), page, q, en),
                 "/api/v14/rates" or "/api/v14/rates/preview" or "/api/v14/rates/publish" =>
-                    HandleRates(v14, session, path, body, args["league"], q, page),
+                    HandleRates(v14, session, path, body, args["league"], q, page, args["gameLeague"]),
                 _ => await HandleDepositAsync(v14, inspector, session, path, body).ConfigureAwait(false)
             };
             status = 200;

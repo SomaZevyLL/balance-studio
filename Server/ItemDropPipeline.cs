@@ -6,7 +6,7 @@ namespace BalanceStudio;
 internal enum OriginalDrop { Ground, Monster, Strongbox, Chest }
 
 [Flags]
-internal enum DropStage { None = 0, Synthesis = 1, Exciting = 2, TierWindow = 4, Perfect = 8, Sockets = 16 }
+internal enum DropStage { None = 0, Synthesis = 1, Exciting = 2, TierWindow = 4, Perfect = 8, Sockets = 16, FullStack = 32, IncreasedStack = 64 }
 
 // A receipt belongs to one drop, never to an item hash, type or player.
 // All replacement records point at it. A chance miss also completes a stage.
@@ -23,6 +23,10 @@ internal sealed class ItemDropPipeline
     readonly ConditionalWeakTable<Item, Receipt> _receipts = new();
     static readonly ConditionalWeakTable<Item, object> FixedRewards = new();
     static readonly object Fixed = new(), Progress = new();
+    sealed record GoldLimit(int Units);
+    static readonly ConditionalWeakTable<Item, GoldLimit> GoldLimits = new();
+    public static void LimitGold(Item item, int units) => GoldLimits.AddOrUpdate(item, new(units));
+    public static int GoldCeiling(Item item) => GoldLimits.TryGetValue(item, out var cap) ? cap.Units : ushort.MaxValue;
 
     public static OriginalDrop Chest(string kind, string id) =>
         LootBalanceHooks.ClassifyChest(kind, id) == "strongbox" ? OriginalDrop.Strongbox : OriginalDrop.Chest;
@@ -33,12 +37,27 @@ internal sealed class ItemDropPipeline
     public bool Done(Item item, DropStage stage) =>
         _receipts.TryGetValue(item, out var receipt) && (receipt.Completed & stage) == stage;
 
+    internal Item Split(Item prior, Item next)
+    {
+        if (ReferenceEquals(prior, next)) return next;
+        if (_receipts.TryGetValue(prior, out var receipt))
+            Get(next, receipt.Source).Enter(receipt.Completed);
+        CopyLimits(prior, next);
+        return next;
+    }
+
     public Item Transfer(Item prior, Item next)
     {
         if (ReferenceEquals(prior, next)) return next;
         if (_receipts.TryGetValue(prior, out var receipt)) _receipts.AddOrUpdate(next, receipt);
-        if (FixedRewards.TryGetValue(prior, out var tag)) FixedRewards.AddOrUpdate(next, tag);
+        CopyLimits(prior, next);
         return next;
+    }
+
+    static void CopyLimits(Item prior, Item next)
+    {
+        if (FixedRewards.TryGetValue(prior, out var tag)) FixedRewards.AddOrUpdate(next, tag);
+        if (GoldLimits.TryGetValue(prior, out var limit)) GoldLimits.AddOrUpdate(next, limit);
     }
 
     public static void Protect(Item item) => FixedRewards.AddOrUpdate(item, Fixed);

@@ -464,6 +464,14 @@ public sealed class CadiroFatedEngine : IDisposable
         }
     }
 
+    internal static uint PlaceChestGold(Player player, WorldItemObject ground, out int placed)
+    {
+        uint expected = ground.Item.TypeHash;
+        uint id = player.Instance!.Ground.Add(ground, player, shared: true);
+        placed = id != 0 && ground.Item.TypeHash == expected ? ground.Item.StackSize : 0;
+        return id;
+    }
+
     async Task<bool> OpenGoldChestAsync(
         Player player,
         CadiroInstanceState st,
@@ -523,9 +531,10 @@ public sealed class CadiroFatedEngine : IDisposable
             var spot = player.Layout.Near((chest.X + rng.Next(-4, 5), chest.Y + rng.Next(-4, 5)));
             if (!player.Layout.WalkableFor(spot.X, spot.Y, 0)) spot = (chest.X, chest.Y);
             var ground = new WorldItemObject(spot.X, spot.Y, goldItem);
-            uint dropId = player.Instance.Ground.Add(ground, player, shared: true);
-            await Game.SendGroundItem(player, dropId, ground, $"Perandus gold chest ({amount} gold)", justDropped: true);
-            totalDropped += amount;
+            uint dropId = PlaceChestGold(player, ground, out int placed);
+            if (dropId == 0) continue;
+            totalDropped += placed;
+            await Game.SendGroundItem(player, dropId, ground, $"Perandus gold chest ({placed} gold)", justDropped: true);
         }
         await TellAsync(player, InGameText.L(
             $"Сундук Перандуса открыт: {totalDropped:N0} золота.",

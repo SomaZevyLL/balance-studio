@@ -222,7 +222,7 @@ const I18N = {
     lAffixIiq: '+IIQ за свойство (%)', lAffixIir: '+IIR за свойство (%)', lAffixGold: '+Золото за свойство (%)',
     lAffixCards: '+Гад. карты за свойство (%)', lAffixScarabs: '+Скарабы за свойство (%)',
     lDangerTitle: 'Дополнительный бонус за опасные свойства монстров',
-    lDangerHlp: 'Кликните по популярному опасному свойству или введите своё: при убийстве такого монстра IIQ и IIR умножатся на выбранный коэффициент.',
+    lDangerHlp: "Каждое совпавшее опасное свойство умножает IIQ и IIR. Бонус работает и без счётчика свойств редких монстров.",
     lDangerPh: 'Своё свойство (часть названия или ID)...',
     lAddDanger: '+ Добавить',
     lDangerEmpty: 'Активные опасные свойства не добавлены',
@@ -280,6 +280,7 @@ const I18N = {
     lRarAny: 'Любая редкость', lRarRareUp: 'Редкие / Уники / Боссы', lRarUniqueBoss: 'Уники / Боссы', lRarBoss: 'Только боссы',
     lToastSaved: 'Настройки лута сохранены и применены!', lToastReset: 'Все настройки лута сброшены в ваниль.',
     lToastGlobalApplied: 'Глобальный вес применён ко всем источникам уника!',
+    lGGoldUsesQ: 'Умножать золото на Global.Quantity', lGRandomLimit: 'Обычные броски за убийство (без наград босса)', lGGoldLimit: 'Предел золота за убийство после FullStack',
     lGQty: 'Количество предметов (IIQ)', lGRar: 'Редкость предметов (IIR)', lGGold: 'Золото', lGMaps: 'Шанс выпадения карт',
     lGAreaIiq: 'Бонус IIQ области (%)', lGAreaIir: 'Бонус IIR области (%)',
     lKCurr: 'Валюта', lKGems: 'Камни умений', lKFlasks: 'Флаконы', lKEquip: 'Экипировка', lKCards: 'Гадальные карты', lKScarabs: 'Скарабеи',
@@ -632,7 +633,7 @@ const I18N = {
     lAffixIiq: '+IIQ per affix (%)', lAffixIir: '+IIR per affix (%)', lAffixGold: '+Gold per affix (%)',
     lAffixCards: '+Div Cards per affix (%)', lAffixScarabs: '+Scarabs per affix (%)',
     lDangerTitle: 'Extra Bonus for Dangerous Monster Mods',
-    lDangerHlp: 'Click a popular dangerous mod or enter your own: killing a monster with it multiplies IIQ and IIR by the chosen factor.',
+    lDangerHlp: "Each matching dangerous mod multiplies IIQ and IIR, even with the rare affix count bonus off.",
     lDangerPh: 'Custom mod (name substring or ID)...',
     lAddDanger: '+ Add',
     lDangerEmpty: 'No dangerous mod overrides added yet',
@@ -690,6 +691,7 @@ const I18N = {
     lRarAny: 'Any rarity', lRarRareUp: 'Rare / Unique / Boss', lRarUniqueBoss: 'Unique / Boss', lRarBoss: 'Bosses only',
     lToastSaved: 'Loot settings saved & applied live!', lToastReset: 'All loot settings reset to vanilla.',
     lToastGlobalApplied: 'Global weight applied to all sources for this unique!',
+    lGGoldUsesQ: 'Multiply gold by Global.Quantity', lGRandomLimit: 'Ordinary rolls per kill (excludes boss rewards)', lGGoldLimit: 'Gold cap per kill after FullStack',
     lGQty: 'Item Quantity (IIQ)', lGRar: 'Item Rarity (IIR)', lGGold: 'Gold', lGMaps: 'Map Drop Chance',
     lGAreaIiq: 'Area IIQ Bonus (%)', lGAreaIir: 'Area IIR Bonus (%)',
     lKCurr: 'Currency', lKGems: 'Skill Gems', lKFlasks: 'Flasks', lKEquip: 'Equipment', lKCards: 'Divination Cards', lKScarabs: 'Scarabs',
@@ -960,6 +962,9 @@ function apiErrorMessage(status, body) {
     console_failed: ['Не удалось выполнить команду. Подробности в журнале сервера.', 'Command failed. Check the server log.']
   };
   if (Object.hasOwn(messagesByCode, body?.code)) return messagesByCode[body.code][lang === 'ru' ? 0 : 1];
+  if (body?.code === 'skip_reward_invalid') return (lang === 'ru'
+    ? 'Проверьте точный ID, тип и общее количество награды (20 для уников и нестакаемых, до 100 строк).'
+    : 'Check the exact ID, type and total amount (20 for uniques or non-stackables, up to 100 rows).') + (body.row ? ' #' + body.row : '');
   if (body?.code === 'invalid_weight') return lang === 'ru' ? 'Неизвестный предмет или недопустимый вес.' : 'Unknown item or invalid weight.';
   if (body?.code === 'unknown_stat' && !body.stat) return lang === 'ru' ? 'Неизвестная характеристика.' : 'Unknown stat.';
   if (body?.code === 'unknown_stat') return (lang === 'ru' ? 'Неизвестная характеристика гема — ' : 'Unknown gem stat — ') + body.stat;

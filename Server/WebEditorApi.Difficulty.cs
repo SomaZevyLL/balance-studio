@@ -31,6 +31,12 @@ public sealed partial class WebEditorServer
 
     async Task<bool> TryHandleDifficultyApiAsync(StudioHttpContext ctx, string method, string path)
     {
+        if (method == "GET" && path == "/api/difficulty/quest-gems")
+        {
+            var config = _state.Current.Difficulty;
+            await WriteJsonAsync(ctx, 200, new { Status = QuestStatus(config), Requested = config.Campaign.QuestGemsAllClasses });
+            return true;
+        }
         if (method == "GET" && path == "/api/difficulty/state")
         {
             await WriteJsonAsync(ctx, 200, BuildDifficultyStatePayload()).ConfigureAwait(false);
@@ -147,7 +153,10 @@ public sealed partial class WebEditorServer
             MonsterCount = CountActiveDifficultyRules(new() { Monsters = cfg.Monsters }),
             CampaignCount = CountActiveDifficultyRules(new() { Campaign = cfg.Campaign, Paragon = cfg.Paragon }),
             ScopedSave = true,
-            QuestGemsStatus = _campaignEngine?.QuestGems.Status ?? "disabled",
+            QuestGemsStatus = QuestStatus(cfg),
+            QuestGemsRequested = cfg.Campaign.QuestGemsAllClasses,
+            QuestGemsActive = QuestStatus(cfg) == "active",
+            ProcessScope = ProcessSettingsScope.Labels(),
             Categories = MonsterCategoriesMeta,
             AreaLevelPresets = AreaLevelPresetsMeta,
             BossCategories = DifficultyBossCatalog.Categories,
@@ -355,11 +364,20 @@ public sealed partial class WebEditorServer
         return n;
     }
 
+    string QuestStatus(DifficultyCampaignConfig cfg)
+    {
+        if (!cfg.Campaign.Enabled || !cfg.Campaign.QuestGemsAllClasses) return "disabled";
+        string? status = _campaignEngine?.QuestGems.Status;
+        return status is null or "disabled" ? "requested" : status;
+    }
+
     object BuildPortalDifficultyPayload()
     {
         var snap = _state.Current;
         var cfg = snap.Difficulty;
-        int activeCount = CountActiveDifficultyRules(cfg);
+        var questStatus = QuestStatus(cfg);
+        var effective = cfg with { Campaign = cfg.Campaign with { QuestGemsAllClasses = questStatus == "active" } };
+        int activeCount = CountActiveDifficultyRules(effective);
 
         var profilesOut = new List<object>();
         var levelRulesOut = new List<object>();
@@ -466,13 +484,17 @@ public sealed partial class WebEditorServer
 
         return new
         {
-            HasChanges = cfg.AnyActive,
+            HasChanges = effective.AnyActive,
             ActiveCount = activeCount,
             MonsterCount = CountActiveDifficultyRules(new() { Monsters = cfg.Monsters }),
-            CampaignCount = CountActiveDifficultyRules(new() { Campaign = cfg.Campaign, Paragon = cfg.Paragon }),
+            CampaignCount = CountActiveDifficultyRules(new() { Campaign = effective.Campaign, Paragon = cfg.Paragon }),
+            QuestGemsStatus = questStatus,
+            QuestGemsRequested = cfg.Campaign.QuestGemsAllClasses,
+            QuestGemsActive = questStatus == "active",
+            ProcessScope = ProcessSettingsScope.Labels(),
             FastCampaign = new { snap.FastCampaign.Enabled, snap.FastCampaign.Speed, snap.FastCampaign.Experience,
                 OriginalActive = _campaignEngine?.OriginalFastCampaignActive == true },
-            SkipCampaign = new { snap.SkipCampaign.Enabled, snap.SkipCampaign.TargetLevel, snap.SkipCampaign.RequireLeagueCompletion, snap.SkipCampaign.CompletionMinLevel },
+            SkipCampaign = new { snap.SkipCampaign.Enabled, snap.SkipCampaign.TargetLevel, snap.SkipCampaign.RequireLeagueCompletion, snap.SkipCampaign.CompletionMinLevel, snap.SkipCampaign.PerCharacterRewards },
             Convenience = new
             {
                 snap.EffectiveConvenience.SuppressShroudWalker,
@@ -522,7 +544,7 @@ public sealed partial class WebEditorServer
                 cfg.Campaign.CampaignCardChancePct,
                 cfg.Campaign.CampaignMapDropMultiplier,
                 cfg.Campaign.AutoUnlockCampaignWaypoints,
-                cfg.Campaign.QuestGemsAllClasses,
+                QuestGemsAllClasses = questStatus == "active",
                 cfg.Campaign.NewCharacterStartingLevel,
                 cfg.Campaign.NewCharacterBonusRefundPoints,
                 cfg.Campaign.BonusPassivesPerQuest,
@@ -649,7 +671,8 @@ public sealed partial class WebEditorServer
             if (!string.Equals(c.KitavaPenaltyMode, "vanilla", StringComparison.OrdinalIgnoreCase)) cParts.Add($"Kitava: {c.KitavaPenaltyMode}");
             if (c.DeathPenaltyActsPct is double da) cParts.Add($"Death XP (Acts): {da:0.#}%");
             if (c.DeathPenaltyMapsPct is double dm) cParts.Add($"Death XP (Maps): {dm:0.#}%");
-            if (c.QuestGemsAllClasses) cParts.Add(ru ? "Квестовые камни всех классов" : "Quest gems for all classes");
+            if (c.QuestGemsAllClasses) cParts.Add((ru ? "Квестовые камни всех классов · " : "Quest gems for all classes · ")
+                + QuestGemsAllClassesEngine.Describe(QuestStatus(cfg), ru) + " · " + ProcessSettingsScope.Text(ru));
             if (c.AutoUnlockCampaignWaypoints) cParts.Add(ru ? "Все вейпоинты актов открыты" : "All campaign waypoints unlocked");
             if (c.BonusPassivesPerQuest > 0) cParts.Add(ru ? $"+{c.BonusPassivesPerQuest} пасс. за квест актов" : $"+{c.BonusPassivesPerQuest} passives/quest");
             if (c.FlatBonusPassives > 0) cParts.Add(ru ? $"+{c.FlatBonusPassives} плоских пассивок" : $"+{c.FlatBonusPassives} flat passives");

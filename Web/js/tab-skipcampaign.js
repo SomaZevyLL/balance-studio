@@ -14,8 +14,11 @@ const SKIP_CAMPAIGN_I18N = {
     secGeneral: 'Основные параметры',
     lblEnabled: 'Включить команду /skipcampaign',
     hlpEnabled: 'При выключении игроки получат сообщение, что пропуск кампании отключён.',
-    requireLeague: 'Требовать прохождение в этой лиге',
-    requireHelp: 'На аккаунте нужен живой герой этой лиги, достигший указанного уровня, Karui Shores или карт.',
+    requireLeague: 'Требовать прогресс в лиге',
+    requireHelp: 'Подходит любой живой герой этой лиги, включая текущего. Достаточно уровня, Karui Shores как текущей области или последнего города либо нахождения на карте MapWorlds. Уже начатая выдача продолжается.',
+    scope: 'Лимит золота и наград', account: 'Один раз на аккаунт и лигу', character: 'На каждого персонажа',
+    scopeHelp: 'Лимит касается только золота и предметов. Пропуск кампании доступен и другим героям. Начатая выдача сохраняет выбранный режим.',
+    invalidReward: 'Проверьте точное имя или ID и тип. Для уников и нестакаемых максимум 20, для стакаемых 100 000. До 100 строк.',
     completionMin: 'Минимальный уровень героя в лиге',
     lblLevel: 'Целевой уровень',
     hlpLevel: 'По умолчанию 68. Если персонаж уже выше (например, импорт с poe.ninja), уровень не понижается.',
@@ -38,7 +41,7 @@ const SKIP_CAMPAIGN_I18N = {
     asc6: '6 очков (обычный, жестокий и безжалостный)',
     asc8: '8 очков (все четыре лабиринта)',
     secRewards: 'Конструктор дополнительных наград (валюта и уники)',
-    rewardsHlp: 'Выдаются один раз при /skipcampaign: сначала в инвентарь, при нехватке места — автоматически в свободные вкладки стеша. Поддерживаются названия и Metadata ID.',
+    rewardsHlp: 'Main → доступный рюкзак → обычные приватные вкладки без цены → очередь /skipcampaign. До 100 строк. Общий предел на ID — 20 уников или нестакаемых предметов, 100 000 стакаемых.',
     quickAddLbl: 'Быстро добавить:',
     phTarget: 'Название или ID предмета / валюты / уника (например: Chaos Orb, Divine Orb, Tabula Rasa)...',
     kindAuto: 'Авто',
@@ -69,8 +72,11 @@ const SKIP_CAMPAIGN_I18N = {
     secGeneral: 'General Settings',
     lblEnabled: 'Enable /skipcampaign command',
     hlpEnabled: 'When disabled, players receive a notice that campaign skipping is turned off.',
-    requireLeague: 'Require completion in this league',
-    requireHelp: 'The account needs a living hero in this league who has reached the specified level, Karui Shores or maps.',
+    requireLeague: 'Require league progress',
+    requireHelp: 'Any living hero in this league counts, including the current one. Meet the level requirement, have Karui Shores as the current area or last town, or be on a MapWorlds map. Started payouts continue.',
+    scope: 'Gold and item limit', account: 'Once per account and league', character: 'Per character',
+    scopeHelp: 'Only gold and extra items are limited. Other heroes can still skip the campaign. Existing payouts retain their policy.',
+    invalidReward: 'Check exact name or ID and type. Limit 20 for unique and non-stackable items, 100,000 for stackables. Up to 100 rows.',
     completionMin: 'Minimum hero level in this league',
     lblLevel: 'Target Level',
     hlpLevel: 'Default 68. Higher-level characters (e.g. poe.ninja imports) keep their current level.',
@@ -93,7 +99,7 @@ const SKIP_CAMPAIGN_I18N = {
     asc6: '6 points (Normal + Cruel + Merciless)',
     asc8: '8 points (All 4 Labyrinths incl. Uber)',
     secRewards: 'Extra Rewards Builder (Currency & Uniques)',
-    rewardsHlp: 'Granted once on /skipcampaign: placed in Main Inventory first, overflowing into Personal Stash tabs if full. Supports display names and Metadata IDs.',
+    rewardsHlp: 'Main → available backpack → private unpriced grid tabs → /skipcampaign queue. Up to 100 rows. Per ID, up to 20 unique or non-stackable items and 100,000 stackable items.',
     quickAddLbl: 'Quick add:',
     phTarget: 'Item / Currency / Unique name or ID (e.g. Chaos Orb, Divine Orb, Tabula Rasa)...',
     kindAuto: 'Auto',
@@ -151,6 +157,10 @@ function applyLangSkipCampaign() {
   set('hlpScLevel', t.hlpLevel);
   set('lblScGold', t.lblGold);
   set('hlpScGold', t.hlpGold);
+  set('lblScScope', t.scope);
+  set('hlpScScope', t.scopeHelp);
+  $('scRewardScope').options[0].textContent = t.account;
+  $('scRewardScope').options[1].textContent = t.character;
   set('lblScRefund', t.lblRefund);
   set('hlpScRefund', t.hlpRefund);
   set('lblScAscPts', t.lblAscPts);
@@ -217,6 +227,7 @@ async function loadSkipCampaign() {
       extraRewards: []
     };
     if (!Array.isArray(skipCampaignCfg.extraRewards)) skipCampaignCfg.extraRewards = [];
+    scRecordLimits(data);
     skipCampaignMeta = data.meta || null;
     skipCampaignLoaded = true;
     renderSkipCampaignForm();
@@ -234,6 +245,7 @@ async function loadSkipCampaign() {
 function renderSkipCampaignForm() {
   if (!skipCampaignCfg) return;
   $('scEnabled').checked = !!skipCampaignCfg.enabled;
+  $('scRewardScope').value = skipCampaignCfg.perCharacterRewards ? 'character' : 'account';
   $('scRequireLeagueCompletion').checked = !!skipCampaignCfg.requireLeagueCompletion;
   $('scCompletionMinLevel').value = skipCampaignCfg.completionMinLevel ?? 65;
   $('scTargetLevel').value = skipCampaignCfg.targetLevel ?? 68;
@@ -243,161 +255,141 @@ function renderSkipCampaignForm() {
   $('scDefaultBandit').value = skipCampaignCfg.defaultBandit || 'eramir';
 }
 
+const skipAmounts = new Map();
+const skipRewardKey = (target, kind) => [kind || 'auto', target.toLowerCase()].join('|');
+function scRecordLimits(data) {
+  (data.config?.extraRewards || []).forEach((r, i) => {
+    skipAmounts.set(skipRewardKey(r.target, r.kind), data.limits?.[i] ?? (r.kind === 'unique' ? 20 : 100000));
+  });
+}
+function scLimit(r) {
+  return skipAmounts.get(skipRewardKey(r.target, r.kind)) ?? (r.kind === 'unique' ? 20 : 100000);
+}
+function scNode(tag, text, className) {
+  const el = document.createElement(tag);
+  if (text != null) el.textContent = text;
+  if (className) el.className = className;
+  return el;
+}
 function renderSkipCampaignMeta() {
-  const box = $('scMetaBadges');
-  if (!box) return;
-  const t = scT();
-  if (!skipCampaignMeta) {
-    box.innerHTML = '';
-    return;
-  }
-  box.innerHTML = `
-    <span class="badge ok">${esc(t.metaFlags(skipCampaignMeta.baseQuestFlagsCount ?? 0, skipCampaignMeta.banditQuestFlagsCount ?? 0))}</span>
-    <span class="badge ok">${esc(t.metaWps(skipCampaignMeta.waypointsCount ?? 0, skipCampaignMeta.pinnedAreasCount ?? 0))}</span>
-    <span class="badge">${esc(t.metaVendors)}</span>
-  `;
+  const box = $('scMetaBadges'), t = scT(), m = skipCampaignMeta;
+  box.replaceChildren();
+  if (m) box.append(scNode('span', t.metaFlags(m.baseQuestFlagsCount ?? 0, m.banditQuestFlagsCount ?? 0), 'badge ok'),
+    scNode('span', t.metaWps(m.waypointsCount ?? 0, m.pinnedAreasCount ?? 0), 'badge ok'), scNode('span', t.metaVendors, 'badge'));
 }
 
 function renderSkipCampaignQuickButtons() {
   const bar = $('scQuickAddBar');
-  if (!bar) return;
-  bar.innerHTML = SKIP_CAMPAIGN_QUICK_PRESETS.map((p, i) =>
-    `<button type="button" class="btn-sm" data-sc-quick="${i}" title="${esc(p.target)}">${esc(lang === 'ru' ? p.ru : p.target)} ×${p.amount}</button>`
-  ).join('');
-  bar.querySelectorAll('[data-sc-quick]').forEach(btn => {
-    btn.onclick = () => {
-      const preset = SKIP_CAMPAIGN_QUICK_PRESETS[Number(btn.dataset.scQuick)];
-      if (!preset) return;
-      addSkipCampaignReward(preset.target, preset.amount, preset.kind);
-    };
-  });
+  bar.replaceChildren(...SKIP_CAMPAIGN_QUICK_PRESETS.map((p, i) => {
+    const btn = scNode('button', (lang === 'ru' ? p.ru : p.target) + ' ×' + p.amount, 'btn-sm');
+    btn.type = 'button';
+    btn.title = p.target;
+    btn.dataset.scQuick = i;
+    btn.onclick = () => addSkipCampaignReward(p.target, p.amount, p.kind);
+    return btn;
+  }));
 }
 
-function addSkipCampaignReward(target, amount, kind) {
-  if (!skipCampaignCfg) return;
-  const cleanTarget = (target || '').trim();
-  if (!cleanTarget) {
-    toast(scT().toastNeedTarget);
-    return;
+function addSkipCampaignReward(target, amount, kind = 'auto') {
+  if (!skipCampaignCfg) return false;
+  const t = scT(), clean = target.trim(), entries = skipCampaignCfg.extraRewards;
+  if (!clean) { toast(t.toastNeedTarget); return false; }
+  const key = skipRewardKey(clean, kind);
+  const existing = entries.find(r => skipRewardKey(r.target, r.kind) === key);
+  const total = Number(amount) + (existing?.amount || 0);
+  if (!Number.isInteger(total) || total < 1 || total > scLimit({target: clean, kind}) || (!existing && entries.length >= 100)) {
+    toast(t.invalidReward, 'err');
+    return false;
   }
-  const cleanAmt = Math.max(1, Math.min(100000, parseInt(amount, 10) || 1));
-  const cleanKind = kind || 'auto';
-  const existing = skipCampaignCfg.extraRewards.find(
-    r => r.target.toLowerCase() === cleanTarget.toLowerCase() && (r.kind || 'auto') === cleanKind
-  );
-  if (existing) {
-    existing.amount = Math.min(100000, (parseInt(existing.amount, 10) || 0) + cleanAmt);
-  } else {
-    skipCampaignCfg.extraRewards.push({ target: cleanTarget, amount: cleanAmt, kind: cleanKind });
-  }
+  if (existing) existing.amount = total;
+  else entries.push({ target: clean, amount: total, kind });
   renderSkipCampaignRewards();
+  return true;
+}
+
+async function resolveSkipReward(target, kind) {
+  const params = new URLSearchParams({target, kind});
+  const res = await apiRequest('/api/skipcampaign/reward?' + params, {cache:'no-store'});
+  if (!res.ok) return null;
+  const max = res.data?.maximum || 0;
+  skipAmounts.set(skipRewardKey(target, kind), max);
+  return max;
 }
 
 function renderSkipCampaignRewards() {
-  const tbody = $('scRewardsTbody');
-  if (!tbody) return;
-  const t = scT();
-  const list = (skipCampaignCfg && Array.isArray(skipCampaignCfg.extraRewards)) ? skipCampaignCfg.extraRewards : [];
-  if (list.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="5" style="color:var(--muted);text-align:center;padding:16px">${esc(t.emptyRewards)}</td></tr>`;
+  const tbody = $('scRewardsTbody'), t = scT(), list = skipCampaignCfg?.extraRewards || [];
+  tbody.replaceChildren();
+  if (!list.length) {
+    const td = tbody.insertRow().insertCell();
+    td.colSpan = 5;
+    td.textContent = t.emptyRewards;
     return;
   }
-  const kindLabel = k => {
-    if (k === 'currency') return t.kindCurrency;
-    if (k === 'unique') return t.kindUnique;
-    if (k === 'item') return t.kindItem;
-    return t.kindAuto;
-  };
-  tbody.innerHTML = list.map((r, idx) => `
-    <tr>
-      <td style="color:var(--muted);width:36px">${idx + 1}</td>
-      <td><strong>${esc(r.target)}</strong></td>
-      <td style="width:120px">
-        <select data-sc-kind="${idx}" style="width:100%">
-          <option value="auto" ${(!r.kind || r.kind === 'auto') ? 'selected' : ''}>${esc(t.kindAuto)}</option>
-          <option value="currency" ${r.kind === 'currency' ? 'selected' : ''}>${esc(t.kindCurrency)}</option>
-          <option value="unique" ${r.kind === 'unique' ? 'selected' : ''}>${esc(t.kindUnique)}</option>
-          <option value="item" ${r.kind === 'item' ? 'selected' : ''}>${esc(t.kindItem)}</option>
-        </select>
-      </td>
-      <td style="width:110px">
-        <input type="number" min="1" max="100000" step="1" data-sc-amt="${idx}" value="${esc(String(r.amount || 1))}" style="width:100%">
-      </td>
-      <td style="width:90px;text-align:right">
-        <button type="button" class="btn-sm danger" data-sc-del="${idx}">${esc(t.btnRemove)}</button>
-      </td>
-    </tr>
-  `).join('');
-
-  tbody.querySelectorAll('[data-sc-kind]').forEach(sel => {
-    sel.onchange = () => {
-      const i = Number(sel.dataset.scKind);
-      if (skipCampaignCfg.extraRewards[i]) skipCampaignCfg.extraRewards[i].kind = sel.value;
+  list.forEach((r, idx) => {
+    const tr = tbody.insertRow();
+    tr.insertCell().textContent = String(idx + 1);
+    tr.insertCell().append(scNode('strong', r.target));
+    const sel = scNode('select');
+    sel.dataset.scKind = idx;
+    for (const [value, label] of [['auto',t.kindAuto],['currency',t.kindCurrency],['unique',t.kindUnique],['item',t.kindItem]])
+      sel.add(new Option(label, value));
+    sel.value = r.kind || 'auto';
+    tr.insertCell().append(sel);
+    const inp = scNode('input');
+    inp.dataset.scAmt = idx;
+    Object.assign(inp, {type:'number', required:true, min:'1', step:'1', value:String(r.amount)});
+    const limit = max => {
+      inp.max = String(max || 1);
+      inp.setCustomValidity(max ? '' : t.invalidReward);
+      inp.title = max ? '1–' + max : t.invalidReward;
     };
-  });
-  tbody.querySelectorAll('[data-sc-amt]').forEach(inp => {
-    inp.onchange = () => {
-      const i = Number(inp.dataset.scAmt);
-      if (skipCampaignCfg.extraRewards[i]) {
-        if (!validNumbers([inp])) return;
-        const v = inp.valueAsNumber;
-        skipCampaignCfg.extraRewards[i].amount = v;
-        inp.value = String(v);
+    limit(scLimit(r));
+    tr.insertCell().append(inp);
+    const del = scNode('button', t.btnRemove, 'btn-sm danger');
+    del.type = 'button';
+    del.dataset.scDel = idx;
+    tr.insertCell().append(del);
+    del.onclick = () => { list.splice(idx, 1); renderSkipCampaignRewards(); };
+    sel.onchange = async () => {
+      const kind = r.kind = sel.value;
+      limit(kind === 'unique' ? 20 : 100000);
+      const max = await resolveSkipReward(r.target, kind);
+      if (max != null && r.kind === kind && inp.isConnected) {
+        limit(max);
+        if (!inp.validity.valid) inp.reportValidity();
       }
     };
-  });
-  tbody.querySelectorAll('[data-sc-del]').forEach(btn => {
-    btn.onclick = () => {
-      const i = Number(btn.dataset.scDel);
-      skipCampaignCfg.extraRewards.splice(i, 1);
-      renderSkipCampaignRewards();
-    };
+    inp.oninput = () => { if (inp.validity.valid) r.amount = inp.valueAsNumber; };
+    inp.onchange = () => { if (validNumbers([inp])) r.amount = inp.valueAsNumber; };
   });
 }
 
 async function searchSkipCampaignItems(query) {
-  const box = $('scRewardSuggest');
-  if (!box) return;
-  const q = (query || '').trim();
-  if (q.length < 2) {
-    box.classList.add('hidden');
-    box.innerHTML = '';
-    return;
-  }
-  try {
-    const res = await apiRequest(`/api/skipcampaign/search-items?q=${encodeURIComponent(q)}`);
-    if (!res.ok) return;
-    const data = res.data;
-    const items = data.items || [];
-    if (items.length === 0) {
+  const box = $('scRewardSuggest'), q = query.trim();
+  if (q.length < 2) { box.classList.add('hidden'); box.replaceChildren(); return; }
+  const res = await apiRequest('/api/skipcampaign/search-items?' + new URLSearchParams({q,lang}));
+  if ($('scRewardTarget').value.trim() !== q) return;
+  const items = res.ok ? res.data?.items || [] : [];
+  box.classList.toggle('hidden', !items.length);
+  box.replaceChildren(...items.map((it, i) => {
+    const row = scNode('button', null, 'sc-suggest-item');
+    row.type = 'button';
+    row.dataset.scSug = i;
+    row.append(scNode('strong', it.label || it.target), scNode('span', it.sub || it.kind));
+    row.onclick = () => {
+      $('scRewardTarget').value = it.target;
+      $('scRewardKind').value = it.kind;
+      $('scRewardAmount').max = it.maxStack > 1 ? '100000' : '20';
       box.classList.add('hidden');
-      box.innerHTML = '';
-      return;
-    }
-    box.innerHTML = items.map((it, idx) => `
-      <div class="sc-suggest-item" data-sc-sug="${idx}" style="padding:6px 10px;cursor:pointer;display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid var(--border)">
-        <span><strong>${esc(it.label || it.target)}</strong></span>
-        <span style="color:var(--muted);font-size:12px">${esc(it.sub || it.kind)}</span>
-      </div>
-    `).join('');
-    box.classList.remove('hidden');
-    box.querySelectorAll('[data-sc-sug]').forEach(row => {
-      row.onclick = () => {
-        const it = items[Number(row.dataset.scSug)];
-        if (!it) return;
-        $('scRewardTarget').value = it.target;
-        if (it.kind && $('scRewardKind')) $('scRewardKind').value = it.kind;
-        box.classList.add('hidden');
-      };
-    });
-  } catch (e) {
-    console.error('searchSkipCampaignItems failed:', e);
-  }
+    };
+    return row;
+  }));
 }
 
 function readSkipCampaignPayload() {
   return {
     enabled: $('scEnabled').checked,
+    perCharacterRewards: $('scRewardScope').value === 'character',
     requireLeagueCompletion: $('scRequireLeagueCompletion').checked,
     completionMinLevel: Math.max(1, Math.min(100, Math.trunc($('scCompletionMinLevel').valueAsNumber || 65))),
     targetLevel: $('scTargetLevel').valueAsNumber,
@@ -445,6 +437,7 @@ async function saveSkipCampaignConfig(opts = null) {
     const data = res.data;
     skipCampaignCfg = data.config || payload;
     if (!Array.isArray(skipCampaignCfg.extraRewards)) skipCampaignCfg.extraRewards = [];
+    scRecordLimits(data);
     skipCampaignMeta = data.meta || skipCampaignMeta;
     renderSkipCampaignForm();
     renderSkipCampaignMeta();
@@ -469,6 +462,7 @@ async function resetSkipCampaignConfig() {
     const data = res.data;
     skipCampaignCfg = data.config;
     if (!Array.isArray(skipCampaignCfg.extraRewards)) skipCampaignCfg.extraRewards = [];
+    scRecordLimits(data);
     skipCampaignMeta = data.meta || skipCampaignMeta;
     renderSkipCampaignForm();
     renderSkipCampaignMeta();
@@ -490,31 +484,37 @@ function wireSkipCampaignEvents() {
   const btnReset = $('btnScReset');
   if (btnReset) btnReset.onclick = resetSkipCampaignConfig;
 
-  const btnAdd = $('btnScAddReward');
-  if (btnAdd) {
-    btnAdd.onclick = () => {
-      if (!validNumbers([$('scRewardAmount')])) return;
-      addSkipCampaignReward($('scRewardTarget').value, $('scRewardAmount').value, $('scRewardKind').value);
+  const btnAdd = $('btnScAddReward'), amount = $('scRewardAmount'), kind = $('scRewardKind');
+  const resetMax = () => { amount.max = kind.value === 'unique' ? '20' : '100000'; };
+  kind.onchange = resetMax;
+  btnAdd.onclick = async () => {
+    const q = $('scRewardTarget').value.trim(), k = kind.value;
+    if (!q) { toast(scT().toastNeedTarget); return; }
+    if (btnAdd.disabled || !validNumbers([amount])) return;
+    btnAdd.disabled = true;
+    try {
+      const max = await resolveSkipReward(q, k);
+      if (max == null || q !== $('scRewardTarget').value.trim() || k !== kind.value) return;
+      if (!max) { toast(scT().invalidReward, 'err'); return; }
+      amount.max = String(max);
+      if (!amount.reportValidity() || !addSkipCampaignReward(q, amount.value, k)) return;
       $('scRewardTarget').value = '';
-      $('scRewardAmount').value = '1';
+      amount.value = '1';
+      resetMax();
       $('scRewardSuggest').classList.add('hidden');
-    };
-  }
-
+    } finally { btnAdd.disabled = false; }
+  };
   const targetInp = $('scRewardTarget');
   if (targetInp) {
     targetInp.oninput = () => {
+      resetMax();
       clearTimeout(skipCampaignSearchTimer);
       skipCampaignSearchTimer = setTimeout(() => searchSkipCampaignItems(targetInp.value), 180);
     };
     targetInp.onkeydown = e => {
       if (e.key === 'Enter') {
         e.preventDefault();
-        if (!validNumbers([$('scRewardAmount')])) return;
-        addSkipCampaignReward($('scRewardTarget').value, $('scRewardAmount').value, $('scRewardKind').value);
-        $('scRewardTarget').value = '';
-        $('scRewardAmount').value = '1';
-        $('scRewardSuggest').classList.add('hidden');
+        btnAdd.click();
       } else if (e.key === 'Escape') {
         $('scRewardSuggest').classList.add('hidden');
       }

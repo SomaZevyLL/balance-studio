@@ -1687,6 +1687,78 @@ internal static class StudioChecks
         finally { state.SetMirageRestoredConfig(config); }
     }
 
+    static void P62cKillBudget(BalanceStudioState state, Player p, uint id)
+    {
+        var previous = state.Current.Loot;
+        var bridge = new UniqueCatalogBridge(StatDescriptionFormatter.Load());
+        using var hooks = new LootBalanceHooks(state, new LootCatalogBridge(bridge), bridge, Console.WriteLine);
+        using var stacks = new FullStackDropsEngine(state, Console.WriteLine);
+        try
+        {
+            var info = new MonsterInfo("Metadata/Monsters/AtlasBosses/TheShaperBossStandaloneMirage", "Shaper",
+                83, MonsterRarity.Unique, 132, 115) { ObjectId = id };
+            var gold = Program.Items.ById(ItemDrops.GoldId)!;
+            var dupe = new ItemDrops.Drop(ItemCatalog.Create(gold) with { StackSize = 7 }, gold);
+            state.SetLootConfig(new());
+            var inactive = new DropRoll(p, info);
+            for (int n = 0; n < 500; ++n) { hooks.OnDrops(inactive); hooks.FinalizeKill(inactive); }
+            long off = GC.GetAllocatedBytesForCurrentThread();
+            for (int n = 0; n < 10000; ++n) { hooks.OnDrops(inactive); hooks.FinalizeKill(inactive); }
+            Check(GC.GetAllocatedBytesForCurrentThread() == off && inactive.Quantity == 1 && inactive.Gold == 1,
+                "P6.2c neutral loot and finalizer have no allocations or transformations");
+            state.SetLootConfig(new() { Global = new() { Quantity = 1000, Gold = 2, MaxGoldPerKill = 30, MaxRandomDropsPerKill = 32 },
+                FullStackDrops = new() { Enabled = true, Gold = new() { ChancePct = 100, Mode = FullStackDropsConfig.ModeFull } } });
+            hooks.Register("balance-studio");
+            hooks.RegisterLimits("balance-studio");
+            stacks.Register("balance-studio");
+            var pile = new WorldItemObject(132, 115, ItemCatalog.Create(gold) with { StackSize = 996 });
+            var placedId = CadiroFatedEngine.PlaceChestGold(p, pile, out int placed);
+            Check(placedId != 0 && placed == FullStackDropsConfig.MaxGoldStack &&
+                p.Instance!.Ground.Get(placedId)!.Item.StackSize == placed, "P6.2c S26 Cadiro confirms the final FullStack amount");
+            using (GameEvents.GroundItemClaiming.Add("balance-studio", (_, _) => true))
+                Check(CadiroFatedEngine.PlaceChestGold(p, new(132, 115, ItemCatalog.Create(gold)), out int rejected) == 0 && rejected == 0,
+                    "P6.2c S26 rejected Cadiro gold contributes nothing");
+            var roll = GameEvents.RunDrops(p, info)!;
+            Check(roll.Quantity > 0 && roll.Quantity <= 32 && Math.Abs(roll.Quantity * roll.Gold - 2) < 1e-6,
+                $"P6.2c total gold independent of quantity after trimming ({roll.Quantity} x {roll.Gold})");
+            state.DropPipeline.Get(dupe.Item, OriginalDrop.Monster).Enter(DropStage.Synthesis);
+            var batch = new List<ItemDrops.Drop> { dupe, dupe };
+            roll.ApplyPlacing(batch);
+            Check(batch.Count == 2 && batch.Sum(x => (int)stacks.OnGroundItemPreparing(p, x.Item).StackSize) == 30,
+                "P6.2c duplicate references + full stacks share one gold ceiling");
+            var twin = new List<ItemDrops.Drop> { dupe, dupe };
+            LootBalanceHooks.LimitGold(twin, 75000, state.DropPipeline);
+            Check(twin.All(x => state.DropPipeline.Done(x.Item, DropStage.Synthesis)) &&
+                twin.Sum(x => (int)stacks.OnGroundItemPreparing(p, x.Item).StackSize) == 75000,
+                "P6.2c split gold piles keep previous stages but have independent stack rolls");
+            foreach (bool enabled in new[] { false, true })
+            {
+                state.SetLootConfig(new() { Global = new() { Quantity = 0, GoldUsesGlobalQuantity = enabled } });
+                var zero = GameEvents.RunDrops(p, info)!;
+                batch.Clear();
+                zero.ApplyTransforms(batch, new Random(26));
+                Check(zero.Quantity == 0 && batch.Any(x => x.Type == gold) == !enabled,
+                    $"P6.2c independent gold at Q=0, gold follows quantity={enabled}");
+                state.SetLootConfig(new() { Global = new() { Quantity = 10, GoldUsesGlobalQuantity = enabled } });
+                var ten = GameEvents.RunDrops(p, info)!;
+                Check(Math.Abs(ten.Quantity * ten.Gold - (enabled ? 10 : 1)) < 1e-6,
+                    $"P6.2c x10 uses global quantity for gold={enabled}");
+            }
+            foreach (double q in new[] { double.MaxValue, 20d, 1e20, double.NaN, double.PositiveInfinity })
+            {
+                var w = new DropWeights { CurrencyMore = 1000, Cards = 20, Scarabs = 20 };
+                var plan = LootBalanceHooks.Budget(MonsterRarity.Unique, q, 32, w, DropCategoryMultipliers.Neutral, true);
+                Check(plan.Upper <= 32 && double.IsFinite(plan.Expected) && plan.Quantity is >= 0 and <= 32,
+                    $"P6.2c finite budget {q} => {plan}");
+                if (plan.Quantity > 0)
+                    for (int seed = 0; seed < 12; seed++)
+                        Check(Game.DropsFor(p).Roll(83, MonsterRarity.Unique, new Random(seed), 0,
+                            plan.Quantity, 1, 16, null, null, 1, weights: w).Count <= plan.Upper,
+                            $"P6.2c actual native drop count under planned maximum ({q}, {seed})");
+            }
+        }
+        finally { state.SetLootConfig(previous); }
+    }
     static async Task P62cHotPaths(string repo)
     {
         var state = new BalanceStudioState(Console.WriteLine);
@@ -1777,6 +1849,34 @@ internal static class StudioChecks
             var id = await Game.SpawnMonster(p, boss, 83, MonsterRarity.Unique, 132, 115);
             GameArea.Own(p.Area);
             var instanceBoss = p.Area.Monsters[id];
+            var oldClean = state.Current.Loot.AntiClutter;
+            try
+            {
+                var uniqueBridge = new UniqueCatalogBridge(StatDescriptionFormatter.Load());
+                var lootBridge = new LootCatalogBridge(uniqueBridge);
+                using var bindings = new LootBalanceHooks(state, lootBridge, uniqueBridge, Console.WriteLine);
+                using var cleaner = new LootAntiClutterEngine(state, bindings, lootBridge, new GemCatalogBridge(), cosmetics, Console.WriteLine);
+                var rules = new LootAntiClutterConfig { DeleteFilterHidden = true, DryRun = true, FilterStrictness = 2 };
+                state.SetLootAntiClutterConfig(rules);
+                var cat = Program.Items;
+                var stygian = ItemCatalog.Create(cat.Find(AbyssJewels.StygianVise)!);
+                var resonator = ItemCatalog.Create(cat.All.First(t => ItemCatalog.ResonatorSockets(t) == 1));
+                var simple = ItemCatalog.Create(cat.All.First(t => t.Id.EndsWith("/BodyInt1", StringComparison.Ordinal))) with { ItemLevel = 84 };
+                bool Filter(Item x) => cleaner.OnGroundItemClaiming(p, new WorldItemObject(100, 100, x));
+                var robe = DropSocketsEngine.Apply(cat, simple, new DropSocketsConfig { Enabled = true, Normal = true,
+                    Mode = "replace", MinSockets = 5, MaxSockets = 5, LinkMode = "none" }, new Random(1));
+                Check(robe.Sockets.Count == 5 && robe.Links is [1,1,1,1,1], "P6.2c ordinary Simple Robe eligible");
+                for (int i = 0; i < 65; i++) Check(!Filter(stygian), "P6.2c dry run never deletes");
+                Check(!Filter(resonator) && !Filter(simple) && !state.Current.Loot.AntiClutter.DeleteFilterHidden,
+                    "P6.2c dry run wins over deletion");
+                var trail = state.FilterJournal();
+                Check(trail.Length == 64 && trail[^2].Reason == "protected" && trail[^1].Action == "hide",
+                    $"P6.2c bounded diagnostics S2, last={trail.LastOrDefault()}");
+                state.SetLootAntiClutterConfig(rules with { DryRun = false });
+                Check(!Filter(stygian) && !Filter(resonator) && Filter(simple), "P6.2c server S2 matches dry run");
+            }
+            finally { state.SetLootAntiClutterConfig(oldClean); }
+            P62cKillBudget(state, p, id);
             int kills = 0;
             using var boosted = GameEvents.Drops.Add("balance-studio", roll => { roll.Quantity *= 24; kills++; });
             var sample = Enumerable.Range(0, 3).SelectMany(seed => Game.RollKillLoot(p, instanceBoss, (132, 115), new Random(seed + 370))).ToArray();
@@ -1932,9 +2032,16 @@ internal static class StudioChecks
             using var engine = new LootAntiClutterEngine(state, hooks, loot, null!, null!, Console.WriteLine);
             engine.Register(owner);
             bool Hidden(Item input) => engine.OnGroundItemClaiming(player, new WorldItemObject(0, 0, input));
+            var batch = Enumerable.Range(0, 10000).Select(_ => Stack(1)).ToArray();
+            foreach (var input in batch) engine.OnGroundItemPreparing(player, input);
+            long initial = GC.GetAllocatedBytesForCurrentThread();
+            foreach (var input in batch) engine.OnGroundItemPreparing(player, input);
+            Check(GC.GetAllocatedBytesForCurrentThread() == initial, "P6.2c disabled Merge: 10000 distinct items allocate zero bytes");
             var passed = GameEvents.PrepareGroundItem(player, Stack(1));
             state.SetLootAntiClutterConfig(new() { MergeSmallCurrency = true, MergeBasicCurrency = true, MergeFactor = 5 });
             Check(!Hidden(GameEvents.PrepareGroundItem(player, passed)), "Pass-through survives a config change");
+            Check(batch.TakeLast(GlobalLootMultipliers.MaxRandomBudget - 1).All(x =>
+                !Hidden(GameEvents.PrepareGroundItem(player, x))), "P6.2c pass-through survives for a whole batch");
             for (int i = 0; i < 3; i++)
             {
                 var single = Stack(1);
@@ -1953,6 +2060,31 @@ internal static class StudioChecks
                 && Hidden(GameEvents.PrepareGroundItem(player, Stack(1)))
                 && GameEvents.PrepareGroundItem(other, Stack(3)).StackSize == 5,
                 "Original and emitted stacks share one decision, pending counts remain per owner");
+            using var full = new FullStackDropsEngine(state, Console.WriteLine);
+            foreach (int chance in new[] { 0, 100 })
+            {
+                state.SetFullStackDropsConfig(new() { Enabled = true,
+                    Currency = new() { ChancePct = chance, Mode = FullStackDropsConfig.ModeFull } });
+                var result = full.OnGroundItemPreparing(player, Stack(1));
+                Check(Hidden(GameEvents.PrepareGroundItem(player, result)) == (chance == 0),
+                    $"P6.2c only an expanded FullStack bypasses merge ({chance}%)");
+            }
+            var originalView = Game.GroundItemViewCellsHook;
+            Func<Player, int, int> earlier = (_, _) => 211, later = (_, _) => 90;
+            try
+            {
+                Game.GroundItemViewCellsHook = earlier;
+                state.SetLootAntiClutterConfig(new() { GroundItemViewCells = 80 });
+                Check(Game.GroundItemViewCellsHook!(player, 241) == 80, "P6.2c ground hook installed");
+                state.SetLootAntiClutterConfig(new());
+                Check(ReferenceEquals(Game.GroundItemViewCellsHook, earlier), "P6.2c earlier ground hook restored");
+                state.SetLootAntiClutterConfig(new() { GroundItemViewCells = 80 });
+                Game.GroundItemViewCellsHook = later;
+                engine.SyncGroundViewHook();
+                engine.Dispose();
+                Check(ReferenceEquals(Game.GroundItemViewCellsHook, later), "P6.2c later view owner retained");
+            }
+            finally { Game.GroundItemViewCellsHook = originalView; }
         }
         finally
         {
@@ -2479,6 +2611,13 @@ internal static class StudioChecks
             "vaalforged-drop", "excitingitems", "cosmeticdrops", "le-trade-bridge",
             "qol", "hightieraffixes", "toptieronly", "fullstackdrops", "qolhub", "autoidentify",
         };
+        var sample = ModCompatibilityRegistry.Capture(new([], null, false),
+            () => ["gm-commands", "quest-gems-all-classes", "GM-COMMANDS", "balance-studio"]);
+        var missed = ModCompatibilityRegistry.Capture(sample, () => throw new IOException("test read failure"));
+        var partial = ModCompatibilityRegistry.Evaluate(missed.Ids, allOff);
+        Check(sample.SuccessUtc != null && !sample.Failed && missed.Failed && sample.SuccessUtc == missed.SuccessUtc
+            && partial.LoadedMods.Length == 2 && partial.Detected.Length == 1 && partial.UnknownModIds.SequenceEqual(["gm-commands"]),
+            "P6.2c U47 unknown loaded IDs remain visible with the previous success time on a failed refresh");
         var neutralReport = ModCompatibilityRegistry.Evaluate(sampleLoaded, allOff);
         Check(neutralReport.ConflictCount == 0 && neutralReport.PartialCount == 0 && neutralReport.InfoCount == sampleLoaded.Length,
             "Neutral defaults must report only info when subsystems are off");
@@ -2889,6 +3028,7 @@ internal static class StudioChecks
             V14PrivateChecks();
             V14Wave3Batch2Checks(args[0]).GetAwaiter().GetResult();
             QaAuditRegressionChecks(args[0]).GetAwaiter().GetResult();
+            P62cReloadChecks();
             Console.WriteLine($"[OK] {_count} isolated C# checks passed.");
             return 0;
         }
@@ -3090,12 +3230,39 @@ internal static class StudioChecks
                 }
             }
         });
-        var allZero = engine.OnCreateWombgift(null, "Metadata/Items/Chayula/UniqueItemFruit", 83, new Random(5), mockFactory);
+        var allZero = engine.OnCreateWombgift(null, "Metadata/Items/Chayula/EquipmentFruit", 83, new Random(5), mockFactory);
         Check(allZero is not null && allZero.BrequelFruitLevel == 83,
             "All weights=0 never returns null from CreateWombgift");
         var allZeroRes = engine.ResolveClaim(null, new WorldItemObject(10, 10, allZero!), new Random(5));
         Check(allZeroRes.SuppressOriginal && allZeroRes.Extras is null,
             "All weights=0 cleanly suppresses drop in GroundItemClaiming");
+
+        const string ancientId = "Metadata/Items/Chayula/UniqueItemFruit";
+        var zeroCfg = state.Current.Leagues;
+        foreach (bool replace in new[] { false, true })
+        {
+            state.SetLeaguesConfig(zeroCfg with { Wombgifts = zeroCfg.Wombgifts with { ReplaceAncient = replace } });
+            var protectedFruit = engine.OnCreateWombgift(null, ancientId, 83, new Random(5), mockFactory)!;
+            var protectedClaim = engine.ResolveClaim(null, new WorldItemObject(10, 10, protectedFruit), new Random(5));
+            Check(protectedFruit.TypeHash == hashes[ancientId] && protectedClaim.SuppressOriginal == replace,
+                $"P6.2c Ancient survives zero weights unless opted in ({replace})");
+        }
+        state.SetLeaguesConfig(qtyCfg with { Wombgifts = new() { Types = new() {
+            ["UniqueItemFruit"] = new() { Weight = 19, Multiplier = 10 } } } });
+        var capped = engine.OnCreateWombgift(null, ancientId, 83, new Random(7), mockFactory)!;
+        var limited = engine.ResolveClaim(null, new WorldItemObject(10, 10, capped), new Random(7));
+        Check(!limited.SuppressOriginal && limited.Extras?.Count == 9, "P6.2c Wombgift 3x10 limited to 10 including source");
+        var ancientType = WombgiftDropConfig.FindDescriptor(ancientId)!;
+        Check(WombgiftDropEngine.EffectiveWeight(ancientType, 19, 75, 25) == 38 &&
+              WombgiftDropEngine.EffectiveWeight(ancientType, 19, -100, 0) == 3, "P6.2c Atlas + character weight and minimum");
+
+        List<(CosmeticSource, double)> overlap = new[] { "shaper", "guardians", "city" }.Select(
+            id => (new CosmeticSource(id, id, "boss", [], null), 4d)).ToList();
+        var hits = Enumerable.Range(0, 10000).Select(i => CosmeticsDropsEngine.MainDraw(overlap, 12, 20, 1.8, (i + 0.5) / 10000)).ToArray();
+        Check(hits.Count(i => i != CosmeticsDropsEngine.DrawNone) == 4500 && hits.Distinct().Count() == 6 &&
+            CosmeticsDropsEngine.MainDraw(overlap, 12, 20, 0, 0) == CosmeticsDropsEngine.DrawNone &&
+            CosmeticsDropsEngine.MainDraw(null, 0, 20, 24, 0.99) == CosmeticsDropsEngine.DrawMystery,
+            "P6.2c cosmetics Shaper + guardians + city + both boxes => one 45% draw at Q=1.8");
 
         // 6) Individual multiplier: TypeMult[Ancient]=3 multiplies ONLY Ancient, leaves Provisioning at 1.
         state.SetLeaguesConfig(new LeagueMechanicsConfig
@@ -4280,26 +4447,6 @@ internal static class StudioChecks
             && !o1.Suppress && o1.EmitStack == 40 && op1 == 60,
             $"Accumulator clamps emitted stacks to MaxStack without losing remainder (k1={k1}/{kp1}, k2={k2}/{kp2}, k3={k3}/{kp3}, o1={o1}/{op1})");
 
-        var fsCurrOn = new FullStackDropsConfig { Enabled = true, Currency = new() { ChancePct = 100, Mode = FullStackDropsConfig.ModeFull } };
-        var fsWisdomZero = new FullStackDropsConfig
-        {
-            Enabled = true,
-            Currency = new() { ChancePct = 100, Mode = FullStackDropsConfig.ModeFull },
-            Overrides = new(StringComparer.OrdinalIgnoreCase) { ["Scroll of Wisdom"] = "0" },
-        };
-        var fsPortalFixed = new FullStackDropsConfig
-        {
-            Enabled = true,
-            Overrides = new(StringComparer.OrdinalIgnoreCase) { ["Portal Scroll"] = "100 fixed 10" },
-        };
-        Check(!LootAntiClutterEngine.HasActiveFullStackRule(wisdom, new FullStackDropsConfig())
-            && !LootAntiClutterEngine.HasActiveFullStackRule(wisdom, fsCurrOn with { Enabled = false })
-            && LootAntiClutterEngine.HasActiveFullStackRule(wisdom, fsCurrOn)
-            && !LootAntiClutterEngine.HasActiveFullStackRule(wisdom, fsWisdomZero)
-            && LootAntiClutterEngine.HasActiveFullStackRule(portal, fsCurrOn)
-            && LootAntiClutterEngine.HasActiveFullStackRule(portal, fsPortalFixed)
-            && !LootAntiClutterEngine.HasActiveFullStackRule(wisdom, fsPortalFixed),
-            "FullStackDrops rules take priority over anti-clutter merging unless disabled or explicitly excluded with 0");
 
         // 5. Filter-hidden drop deletion, strictness levels, S2-2 balance weights, and hard safety guards.
         var validSet = new HashSet<string>(StringComparer.Ordinal)
@@ -8251,6 +8398,24 @@ internal static class StudioChecks
             && SmartIdentifySimulation.Run(simReq with { ItemClass = "Map" }, siOn) is null
             && SmartIdentifySimulation.Run(simReq with { Baseline = double.NaN }, siOn) is null,
             "Smart ID uses fixed RNG, request weights, real classes and a strict 500-sample bound");
+        Dictionary<byte, EquippedSlotInfo> ringSlots = new()
+        {
+            [PlayerInventories.Ring1] = new("Ring", false, 100),
+            [PlayerInventories.Ring2] = new("Ring", false, 120)
+        };
+        var checkRings = siOn with { IdentifyIfSlotEmpty = true };
+        Check(SmartIdentifyEvaluator.TryResolveBaseline("Ring", ringSlots, checkRings, out bool emptyThird, out _, true)
+            && emptyThird && SmartIdentifyEvaluator.TryResolveBaseline("Ring", ringSlots, checkRings, out emptyThird, out double two, false)
+            && !emptyThird && two == 100, "P6.2c third ring unlocked empty vs unavailable");
+        ringSlots[PlayerInventories.Ring3] = new("Ring", false, 40);
+        Check(SmartIdentifyEvaluator.TryResolveBaseline("Ring", ringSlots, checkRings, out _, out double three, true) && three == 40
+            && SmartIdentifyEvaluator.TryResolveBaseline("Ring", ringSlots, checkRings, out _, out double stranded, false)
+            && stranded == 100, "P6.2c occupied and stranded Ring3");
+        var emptyThirdReq = new SmartIdentifySimulationRequest { ItemClass = "Ring", Ring3 = "empty" };
+        Check(SmartIdentifySimulation.Run(emptyThirdReq, checkRings) is { Passed: 500, SlotEmpty: true } &&
+            SmartIdentifySimulation.Run(emptyThirdReq, checkRings with { IdentifyIfSlotEmpty = false }) is { Passed: 0 } &&
+            SmartIdentifySimulation.Run(emptyThirdReq with { Ring3 = "occupied", Ring3Score = 10 }, checkRings)?.Threshold ==
+                SmartIdentifyEvaluator.Threshold(10, checkRings), "P6.2c Ring3 simulation uses live baseline rules");
         var idAgainstWeakR1 = SmartIdentifyEvaluator.TryIdentify(strongRing, ringType, 83, false, siOn, pairedOneWeakOnly, Program.Items, Program.Skills);
         Check(idAgainstWeakR1.Identified, "Paired ring slot compares against the weaker of Ring1 and Ring2");
 
@@ -12712,13 +12877,17 @@ internal static class StudioChecks
         await Action("remove-tab", new { account, tab = 0, confirm = true }, "stash_not_empty");
         await Action("remove-tab", new { account, tab = map, confirm = true }, "stash_not_empty");
         await Action("remove-tab", new { account, tab = page, confirm = true }, "stash_not_empty");
-        var preview = await Action("organise", new { account, dryRun = true });
+        var protectedPlan = await Action("organise", new { account, dryRun = true });
+        Check(protectedPlan.GetProperty("skippedStacks").GetInt32() == 2 && protectedPlan.GetProperty("stacks").GetInt32() == 1,
+            "Default preview excludes Currency and the child map page");
+        var preview = await Action("organise", new { account, dryRun = true, includeSpecial = true });
         string plan = preview.GetProperty("stamp").GetString()!;
         Check(preview.GetProperty("folders").GetInt32() == 9 && preview.GetProperty("stacks").GetInt32() == 5
             && !File.Exists(path) && before == Contents(), "Dry-run reads all pages, splits large stacks and writes nothing");
         await Action("organise", new { account, confirm = true, expected = "stale" }, "stash_changed");
         Check(!File.Exists(path) && before == Contents(), "Expired dry run cannot write stash data");
-        var done = await Action("organise", new { account, confirm = true, expected = plan });
+        await Action("organise", new { account, confirm = true, expected = plan }, "stash_changed");
+        var done = await Action("organise", new { account, confirm = true, expected = plan, includeSpecial = true });
         Check(done.GetProperty("dumpTabs").GetInt32() >= 1 && File.Exists(path)
             && new FileInfo(path).Length < StashAdminService.MaxUndoBytes, "Organise writes one bounded external step");
         var after = StashAdminService.Capture(account);
@@ -12758,7 +12927,11 @@ internal static class StudioChecks
         string grantUndo = await File.ReadAllTextAsync(path);
         string withExtra = Contents();
         await File.WriteAllTextAsync(path, grantUndo.Replace("qa-note", "changed-note", StringComparison.Ordinal));
-        await Action("undo", new { account, confirm = true, expected = await Stamp() }, "stash_invalid");
+        var invalid = await ListTabs();
+        Check(invalid.GetProperty("undoStatus").GetString() == "unknown", "Unreadable Undo is disabled in the listing");
+        var changedFile = new FileInfo(path);
+        string changedStamp = $"{changedFile.LastWriteTimeUtc.Ticks:x}-{changedFile.Length:x}";
+        await Action("undo", new { account, confirm = true, expected = changedStamp }, "stash_invalid");
         Check(Contents() == withExtra && File.Exists(path), "Tampered undo data never replaces a player's stash");
         await File.WriteAllTextAsync(path, grantUndo);
         var freshPlan = (await Action("organise", new { account, dryRun = true })).GetProperty("stamp").GetString();
@@ -12781,6 +12954,7 @@ internal static class StudioChecks
         string last = await Stamp();
         var originalRow = Saves.LoadStashTab(account, 0)!;
         Saves.PutStashTab(account, 0, [.. originalRow, new(highWater, 4, 4, basic)]);
+        Check((await ListTabs()).GetProperty("undoStatus").GetString() == "stale", "Intervening deposit disables Undo before submit");
         await Action("undo", new { account, confirm = true, expected = last }, "stash_changed");
         Check(Saves.LoadStashTab(account, 0)!.Count == originalRow.Count + 1 && File.Exists(path),
             "Undo never overwrites an intervening item deposit");
@@ -12840,8 +13014,8 @@ internal static class StudioChecks
         Saves.FailWrite = key => { if (key == full) overflowWrites++; return false; };
         try
         {
-            await Action("organise", new { account = full, dryRun = true }, "stash_overflow");
-            await Action("organise", new { account = full, expected = plan, confirm = true }, "stash_overflow");
+            await Action("organise", new { account = full, dryRun = true, includeSpecial = true }, "stash_overflow");
+            await Action("organise", new { account = full, expected = plan, confirm = true, includeSpecial = true }, "stash_overflow");
         }
         finally { Saves.FailWrite = null; }
         Check(overflowWrites == 0 && Contents(full) == tooLarge
@@ -15342,9 +15516,19 @@ internal static class StudioChecks
                     StrictAllowlist = false,
                     GoldFeeMultiplier = 0.0,
                 });
+                using (ExchangeRateStore.Use(new ExchangeOptions(GoldFee: 4, MaxRateAgeDays: 3)))
+                {
+                    double fee = ExchangeRateStore.Options.GoldFee;
+                    Check(!engine.HasActiveExchangeOptions && fee == 4 &&
+                        Quantities.OfDouble(CurrencyExchangeEngine.GoldFeeQuantityId, 60, feeInputs, [15, fee, 0]) == 60 &&
+                        Quantities.OfDouble(CurrencyExchangeEngine.GoldFeeQuantityId, 4, feeInputs, [15, fee, 1]) == 4 &&
+                        Quantities.OfDouble(CurrencyExchangeEngine.GoldFeeQuantityId, 2, feeInputs, [10, fee, 1]) == 2,
+                        "P6.2c S35 newer Options supersede BS free pricing and preserve FeeOf rounding in both directions");
+                }
+                Check(engine.HasActiveExchangeOptions, "P6.2c S35 disposing the second writer reveals BS Options again");
                 double freeNormal = Quantities.OfDouble("currency_exchange_gold_fee", 0, feeInputs, [15, 0, 0]);
                 double freeIpg = Quantities.OfDouble("currency_exchange_gold_fee", 0, feeInputs, [1000, 0, 1]);
-                Check(CurrencyExchangeEngine.BuildGoldFeeFormula(0.0) == "0"
+                Check(engine.ActiveGoldFeeFormula == CurrencyExchangeEngine.GoldFeeFormula
                     && Math.Abs(ExchangeRateStore.Options.GoldFee) < 1e-6
                     && Math.Abs(freeNormal) < 1e-6
                     && Math.Abs(freeIpg) < 1e-6,
@@ -19838,12 +20022,23 @@ internal static class StudioChecks
             Check(rewards.Status == "active" && !ReferenceEquals(expanded, stock) && expanded.Count < stock.Count
                 && ReferenceEquals(ClientTables.Table("StudioProbe"), sentinel) && ReferenceEquals(ClientTables.OverlayIdentity, ticket),
                 "QuestRewards changes leave unrelated server overlays and identity intact");
-            var expected = stock.Select(r => (r.Int("RewardOffer"), r.Int("Reward"), r.IntOrNull("__col16") ?? 0)).ToHashSet();
-            var keys = expanded.Select(r => (r.Int("RewardOffer"), r.Int("Reward"), r.IntOrNull("__col16") ?? 0)).ToArray();
-            Check(keys.Length == expected.Count && expected.SetEquals(keys) && keys.Select(x => x.Item3).Distinct().Count() >= 2
-                && expanded.All(r => r.Ints("Characters").Length == 0), "Quest gems: exact mode-scoped union with empty class lists");
             var gems = ClientTables.Table("SkillGems").Where(g => g.IntOrNull("GemColour") is >= 1 and <= 4)
                 .GroupBy(g => g.Int("BaseItemTypesKey")).ToDictionary(g => g.Key, g => g.First().Int("GemColour"));
+            bool Gem(GameServer.Core.ClientRow r) => gems.ContainsKey(r.Int("Reward"));
+            static (int Offer, int Reward, int Mode) Key(GameServer.Core.ClientRow r) =>
+                (r.Int("RewardOffer"), r.Int("Reward"), r.IntOrNull("__col16") ?? 0);
+            var expected = stock.Where(Gem).Select(Key).ToHashSet();
+            var keys = expanded.Where(Gem).Select(Key).ToArray();
+            Check(keys.Length == expected.Count && expected.SetEquals(keys) && keys.Select(x => x.Mode).Distinct().Count() >= 2
+                && expanded.Where(Gem).All(r => r.Ints("Characters").Length == 0),
+                "P6.2c mode-scoped gem union with empty class lists");
+            string[] Other(ClientTable table) => table.Where(r => !Gem(r)).Select(r =>
+                Key(r) + "/" + string.Join(",", r.Ints("Characters").ToArray())).Order(StringComparer.Ordinal).ToArray();
+            var restricted = stock.Where(r => !Gem(r) && r.Ints("Characters").Length > 0).ToArray();
+            int protectedRewards = restricted.Select(r => r.Int("Reward")).Distinct().Count();
+            Check(Other(stock).SequenceEqual(Other(expanded)) && protectedRewards == 77,
+                $"P6.2c unchanged non-gem choices and Characters, distinct restricted={protectedRewards}");
+            Console.WriteLine($"[P6.2c] QuestRewards {stock.Count} -> {expanded.Count}. Preserved {restricted.Length} restricted rows / {protectedRewards} non-gem rewards");
             var bases = ClientTables.Table("BaseItemTypes");
             foreach (var group in expanded.GroupBy(x => x.Int("RewardOffer")))
             {
@@ -19861,6 +20056,14 @@ internal static class StudioChecks
             rewards.SetEnabled(true);
             var newer = new Dictionary<string, ClientTable>(probe) { ["QuestRewards"] = ClientTables.Table("QuestRewards"), ["SecondProbe"] = sentinel };
             ClientTables.ApplyOverlay(newer, ticket);
+            Check(rewards.Status == "active", "Later generation carrying exact QuestRewards remains effective");
+            var removed = new Dictionary<string, ClientTable>(newer);
+            removed.Remove("QuestRewards");
+            ClientTables.ApplyOverlay(removed, ticket);
+            Check(rewards.Requested && rewards.Status == "overwritten" && ReferenceEquals(ClientTables.Table("QuestRewards"), stock),
+                "P6.2c lost publication is not active");
+            rewards.SetEnabled(true);
+            Check(rewards.Status == "active", "P6.2c deliberate republish against stock");
             rewards.Dispose();
             key = ClientTables.CacheKey;
             rewards.Dispose();
@@ -19869,6 +20072,7 @@ internal static class StudioChecks
             ClientTables.ApplyOverlay(new Dictionary<string, ClientTable>(probe) { ["QuestRewards"] = expanded }, ticket);
             using var collision = new QuestGemsAllClassesEngine(Console.WriteLine);
             collision.SetEnabled(true);
+            Check(collision.Requested && collision.Status == "conflict", "P6.2c conflict status before disposal");
             collision.Dispose();
             Check(ReferenceEquals(ClientTables.Table("QuestRewards"), expanded) && collision.Status != "active",
                 "Quest gems never replace another provider's rewards");
@@ -19877,8 +20081,56 @@ internal static class StudioChecks
     }
 
     // Game.SendTabListAgain needs the fully initialised Game/Skills runtime in the native pass.
+    static async Task P62cProtectedSources()
+    {
+        const string key = "P62cPriceQA";
+        var log = new Action<string>(Console.WriteLine);
+        var service = new StashAdminService(new AccessControl(log), log);
+        var basic = new CharacterSaves.SavedItem(Program.Items.ById("Metadata/Items/Currency/CurrencyRerollRare")!.Hash);
+        uint first = AccountStash.FirstItemId;
+        Saves.Atomically(() =>
+        {
+            Saves.PutStash(key, new([new("Quad", 7, 0, 0, 0, []), new("~price 2 chaos", 1, 0, 0, 0, []),
+                new(" ~b/o 1 div", 1, 0, 0, 0, []), new("~exact 3 chaos", 1, 0, 0, 0, []),
+                new("Public", 1, 0, 0, 0, [], Public: true), new("Currency", StashRules.Currency, 0, 0, 0, [])],
+                NextItemId: first + 7, ModuleData: new() { ["stash.public-tabs.v1"] = "[4]" }));
+            for (int i = 1; i <= 5; i++) Saves.PutStashTab(key, i, [new(first + (uint)i, 0, 0, basic)]);
+        });
+        _ = AccountStash.For(key, Program.Items); // finish native starter-tab and child-page migration
+        var before = StashAdminService.Capture(key);
+        var unavailable = new StashAdminService(new AccessControl(log), log) { OfflineCounts = _ => throw new IOException("test") };
+        var missing = JsonSerializer.SerializeToElement(unavailable.GetStashTabs(key, null), new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        var blocked = await unavailable.RemoveTabAsync(new() { Account = key, Confirm = true, Tab = 0 }, "qa", "test");
+        Check(!missing.GetProperty("countsComplete").GetBoolean() && !blocked.Ok &&
+            missing.GetProperty("tabs").EnumerateArray().All(t => !t.GetProperty("canRemove").GetBoolean() &&
+                t.GetProperty("itemCount").ValueKind == JsonValueKind.Null), "P6.2c offline read failure means unknown, never empty");
+        var req = new StashEditRequest { Account = key, DryRun = true };
+        async Task<StashEditResult> Run(StashEditRequest r) => await service.OrganiseStashAsync(r, "qa", "test");
+        var plan = await Run(req);
+        Check(plan.Ok && plan.SkippedStacks == 5 && plan.Stacks == 0 && plan.ProtectedSources.Count(t => t.Stacks > 0) == 5 &&
+            plan.ProtectedSources.Count(t => t.Priced) == 3 && plan.ProtectedSources.Count(t => t.Public && t.Stacks > 0) == 1,
+            $"P6.2c skips ~price/~b/o/~exact/public/Currency: {plan.Code}, skipped={plan.SkippedStacks}");
+        var allow = req with { IncludePriced = true, IncludePublic = true, IncludeSpecial = true };
+        var priced = await Run(req with { IncludePriced = true });
+        var all = await Run(allow);
+        Check(priced.Listed == 3 && priced.SkippedStacks == 2 && all.Stacks == 5 && all.Stamp != plan.Stamp,
+            "P6.2c opt-ins produce separate counts and stamps");
+        var changed = await Run(req with { DryRun = false, Confirm = true, Expected = plan.Stamp! });
+        var after = StashAdminService.Capture(key);
+        Check(changed.Ok && Enumerable.Range(1, 5).All(i => JsonSerializer.Serialize(before.Tabs[i].Items) ==
+            JsonSerializer.Serialize(after.Tabs[i].Items)), $"P6.2c protected items preserved on actual Organise: {changed.Code}");
+        var list = JsonSerializer.SerializeToElement(service.GetStashTabs(key, null), new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        Check(list.GetProperty("countsComplete").GetBoolean() && list.GetProperty("undoStatus").GetString() == "ready",
+            "P6.2c offline counts and undo verified");
+        var undo = await service.UndoStashAsync(new() { Account = key, Confirm = true, Expected = list.GetProperty("undoStamp").GetString()! }, "qa", "test");
+        Check(undo.Ok && JsonSerializer.Serialize(before.Tabs) == JsonSerializer.Serialize(StashAdminService.Capture(key).Tabs),
+            $"P6.2c priced stash exact round trip: {undo.Code}");
+        Console.WriteLine("[P6.2c] Organise protected ~price/~b/o/~exact/public/Currency 5/5, opt-in 3/5 and 5/5, Undo verified");
+    }
+
     static async Task StashClientRefreshChecks()
     {
+        await P62cProtectedSources();
         const string account = "P6ClientSync";
         var peer = new Player(new AreaLayout(1, "1_1_1", 50, 50, 1, 1, (_, _) => true, []), 2, 2)
         {
@@ -20222,6 +20474,14 @@ internal static class StudioChecks
                 "Player model persists without a transfer in combat");
             Check(await commands.RunAsync("/model default") && visuals.VisualClass(p, 4) is null
                 && await commands.RunAsync("/model reset") && visuals.VisualClass(p, 4) == 0, "Original class and model reset are distinct");
+            using (GameEvents.PlayerVisualClassRow.Add(owner, (_, _) => 5))
+            {
+                int originalClass = p.Character.ClassRow;
+                Check(await commands.RunAsync("/model 3") && visuals.ModelStatus(p) == (3, 5) &&
+                    await commands.RunAsync("/model default") && visuals.ModelStatus(p) == (null, 5) &&
+                    await commands.RunAsync("/model reset") && visuals.ModelStatus(p) == (0, 5) &&
+                    p.Character.ClassRow == originalClass, "P6.2c S41 local model, opt-out and reset report external resolved row");
+            }
             visuals.Compose(req, areaStats);
             Check(areaStats[Stat.MapDeviceType] == 9, "Counter never changes a town or hideout");
             visuals.Compose(mapReq, areaStats);
@@ -20304,6 +20564,66 @@ internal static class StudioChecks
             state.SetCosmeticsConfig(before.Cosmetics);
             GameEventOwners.Release(owner, GameEventOwners.ModuleRank);
         }
+    }
+
+    static async Task P62cSkipRewards(SkipCampaignService skip, Player first, SkipCampaignConfig cfg)
+    {
+        bool Valid(string kind, string target, int count) =>
+            skip.ValidateRewards(cfg with { ExtraRewards = [new() { Kind = kind, Target = target, Amount = count }] }, out _, out _);
+        const string ringId = "Metadata/Items/Rings/Ring1";
+        Check(!Valid("unique", "Tabula Ras", 1) && !Valid("auto", "missing quality assurance", 3)
+            && !Valid("currency", ringId, 1) && !Valid("unsupported", ringId, 1)
+            && !Valid("unique", "Tabula Rasa", 100) && !Valid("item", ringId, 21)
+            && Valid("unique", "Tabula Rasa", 20) && Valid("currency", "Chaos Orb", 100000)
+            && Valid("item", ringId, 20), "P6.2c strict reward ID/type limits and no fuzzy grants");
+        Player Peer(string account, string league)
+        {
+            var p = new Player(first.Layout, 99, 92) { Instance = new(), LeagueModule = first.LeagueModule, PlayerLife = 100 };
+            Program.DriveByServer(p, "P62cRewards", new ServerDriven(EarnsProgress: true));
+            p.Character.Account = account;
+            p.Character.Name = "ScopeQA" + Guid.NewGuid().ToString("N")[..9];
+            p.Character.Id = Guid.NewGuid();
+            p.Character.League = league;
+            CharacterSaves.Write(p.Character.Name, new CharacterSaves.Save([]));
+            return p;
+        }
+        Task<SkipCampaignService.RewardResult> Give(Player p, SkipCampaignConfig c) =>
+            skip.GrantExtraRewardsAsync(p, Program.WorldOf(p), p.Character.Id!.Value.ToString("N"), c, new());
+        var second = Peer(first.Character.Account!, "Standard");
+        var duplicate = await Give(second, cfg);
+        Check(!duplicate.Eligible && duplicate.Granted == 0 && duplicate.InBag == 0 && duplicate.Pending == 0
+            && Program.WorldOf(second).CharacterData.Get(SkipCampaignService.FinalizedCharacterDataKey) == "1",
+            "P6.2c same league second character completes without new extras or gold");
+        var otherLeague = await Give(Peer(first.Character.Account!, "Hardcore"), cfg);
+        var separate = await Give(Peer(first.Character.Account!, "Standard"), cfg with { PerCharacterRewards = true });
+        Check(otherLeague.Granted == cfg.StartingGold && otherLeague.InBag == 1 && separate.Granted == cfg.StartingGold
+            && separate.InBag == 1, $"P6.2c independent league and per-character opt-in {otherLeague} / {separate}");
+        var lost = Peer("SkipUnresolved", "Standard");
+        var blocked = await Give(lost, cfg with { ExtraRewards = [new() { Target = "no such item", Amount = 4 }] });
+        Check(blocked.Pending == 1 && blocked.Remaining[0].Amount == 4
+            && Program.WorldOf(lost).CharacterData.Get(SkipCampaignService.FinalizedCharacterDataKey) == null,
+            "P6.2c missing runtime reward remains pending");
+        var route = Peer("SkipRoute", "Standard");
+        Saves.Atomically(() => Saves.PutStash(PersonalStashRouter.PlayerStashKey(route), new([
+            new("~price 2 chaos", 1, 0, 0, 0, []), new(" ~b/o 1 div", 1, 0, 0, 0, []),
+            new("~exact 1 chaos", 1, 0, 0, 0, []), new("listed", 1, 0, 0, 0, [], Public: true),
+            new("private", 1, 0, 0, 0, [])], ModuleData: new() { ["stash.public-tabs.v1"] = "[3]" })));
+        var stash = Game.PersonalStashOf(route);
+        var inv = Game.ItemsOf(route);
+        var ring = ItemCatalog.Create(Program.Items.ById(ringId)!);
+        while (inv.FreeCell(PlayerInventories.MainInventory, 1, 1, Game.ShapeOf) is { } cell)
+            inv.Add(PlayerInventories.MainInventory, cell.X, cell.Y, ring);
+        var bag = new List<(byte Row, PlayerInventories.Stacking Changes)>();
+        var deposits = new List<(int Tab, AccountStash.Stacking Changes)>();
+        Check(Enumerable.Range(0, 4).All(i => !PersonalStashRouter.IsEligibleOrdinaryTab(stash, i)),
+            "P6.2c price routing fixture");
+        int left = Saves.Atomically(() => SkipCampaignService.RouteReward(inv, stash, ring, true, bag, deposits));
+        Check(left == 0 && bag.Single().Row == PlayerInventories.ExpandedInventory && deposits.Count == 0,
+            "P6.2c Main full -> Expanded before stash");
+        left = Saves.Atomically(() => SkipCampaignService.RouteReward(inv, stash, ring, false, bag, deposits));
+        Check(left == 0 && deposits.Count == 1 && deposits[0].Tab == 4
+            && PersonalStashRouter.IsEligibleOrdinaryTab(stash, deposits[0].Tab), "P6.2c no Backpack -> private unpriced tab");
+        Console.WriteLine("[P6.2c] Skip scope, rollback, overflow, pending, exact limits and delivery chain verified");
     }
 
     static async Task AuditFixPack4Checks(string repo)
@@ -20679,14 +20999,15 @@ internal static class StudioChecks
                     Saves.Atomically(() =>
                     {
                         var award = skipSvc.CommitRewardState(player, rollbackWorld, charName, skipState.Current.SkipCampaign,
-                            new SkipCampaignService.SkipCampaignProgress(), []);
+                            new SkipCampaignService.SkipCampaignProgress(), _ => []);
                         Check(award.Granted == 12345 && rollbackWorld.CharacterData.Get(SkipCampaignService.PendingTravelKey) is not null,
                             "Staged Skip Campaign gold and pending travel");
                         throw new InvalidOperationException("P6 forced rollback");
                     });
                 }
                 catch (InvalidOperationException ex) when (ex.Message == "P6 forced rollback") { }
-                Check(rollbackWorld.Gold == 0 && rollbackWorld.CharacterData.Get(SkipCampaignService.FinalizedCharacterDataKey) is null
+                Check(rollbackWorld.Gold == 0 && Game.PersonalStashOf(player).ModuleData(SkipCampaignService.RewardClaimKey) is null
+                && rollbackWorld.CharacterData.Get(SkipCampaignService.FinalizedCharacterDataKey) is null
                     && rollbackWorld.CharacterData.Get(SkipCampaignService.PendingTravelKey) is null,
                     "Skip Campaign rollback restores gold, pending travel and completion together");
 
@@ -20740,6 +21061,7 @@ internal static class StudioChecks
                 Check(world.CharacterData.Get(SkipCampaignService.PendingTravelKey) is null
                     && world.Gold == 12345 && world.CharacterData.Get(SkipCampaignService.FinalizedCharacterDataKey) == "1",
                     "Arrival removes the pending-travel marker only");
+                await P62cSkipRewards(skipSvc, player, skipState.Current.SkipCampaign);
             }
             finally
             {
@@ -31727,6 +32049,14 @@ internal static class StudioChecks
                 multiLeagues["Covens"][$"Metadata/Items/Currency/SyntheticRate{ri}"] = new { chaos = ri == 0 ? 0.0000909 : (1.5 + ri), volume = 100.0 };
             string liveLikeJson = JsonSerializer.Serialize(new { sourceHour = parsed.SourceHour, current = "Covens", hours = 168, leagues = multiLeagues });
             var parsedLiveLike = RatesEngine.Parse(liveLikeJson);
+            string[] gameLeagues = ["Standard", "Becon of Light", "Hardcore"];
+            var statusNow = RatesEngine.Describe(parsedLiveLike, new(), parsed.SourceHour + 168 * 3600, gameLeagues);
+            var expired = RatesEngine.Describe(parsedLiveLike, new(), parsed.SourceHour + 168 * 3600 + 1, gameLeagues);
+            Check(statusNow.Bindings.Select(x => x.Table).SequenceEqual(["Standard", "Covens", "Covens"])
+                && statusNow.UnusedTables.Length == 5 && statusNow.Bindings.All(x => x.Available == true)
+                && expired.Status == "stale" && expired.Bindings.All(x => x.Available == false)
+                && RatesEngine.Describe(null, new(), parsed.SourceHour, gameLeagues).Status == "baseline",
+                "P6.2c U34/U35 effective market, age boundary, unused tables and built-in fallback");
             Check(parsedLiveLike.Prices(true)!.Count == 2 && parsedLiveLike.Prices(false)!.Count == 921
                 && parsedLiveLike.Prices(true)![divine].Chaos > 1_500_000,
                 "P4 BUG-02 RatesEngine.Parse accepts 7 leagues, >900 items, empty Ruthless league, Mirror >1M chaos, and tiny card prices");
@@ -33122,6 +33452,9 @@ internal static class StudioChecks
         var combatOrder = PersonalStashRouter.EnumerateCandidateTabs(pPrio, prioStash, ItemCatalog.Create(chaosType), Game.ShapeOf, combatDep, allowNormalTabFallback: true);
         Check(combatOrder.Count >= 2 && combatOrder[0] == 1 && combatOrder[1] == 0,
             "Confirmed DepositEngine priority routes to tab 1 before tab 0 in combat with closed stash and expired web session");
+            Check(combatDep.InvalidateStash(prioTarget.Key)
+                && combatDep.GetConfirmedTabsForCombat(pPrio, prioStash, ItemCatalog.Create(chaosType), Game.ShapeOf) is null
+                && !combatDep.InvalidateStash(prioTarget.Key), "P6.2c explicit stash priority reset removes confirmation once");
         // Changing league or closing player invalidates routing / capture
         pPrio.Character.League = "Hardcore";
         var wrongLeagueConfirmed = combatDep.GetConfirmedTabsForCombat(pPrio, prioStash, ItemCatalog.Create(chaosType), Game.ShapeOf);
@@ -36694,6 +37027,90 @@ internal static class StudioChecks
         Check(GameEvents.FirstInventoryRefusal(mapDevPlayer, PlayerInventories.MapDevice, baryaItem) is null,
             "v0.11.0 BlightedMapRules.PlacementRefusal does not block The Black Barya in MapDevice");
         PlayerInventories.Forget("V011BaryaTester");
+    }
+
+    static void P62cReloadChecks()
+    {
+        const string owner = "p62c-layers";
+        foreach (string feature in new[] { "Faustus", "ClassicHarvest" })
+        {
+            var packet = new GameEvent<Func<Player, byte[], Task<bool>>>();
+            LeagueRuntime League() => new(new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+                new HashSet<string> { "Game", owner });
+            var hot = League();
+            Func<Player, byte[], Task<bool>> first = (_, _) => Task.FromResult(true);
+            Func<Player, byte[], Task<bool>> studio = (_, _) => Task.FromResult(false);
+            using var a = packet.Add("Game", first);
+            using var b = packet.Add(owner, studio);
+            long revision = packet.Revision;
+            Check(packet.Subscribers(hot).First().Owner == "Game" && packet.For(hot).First() == first,
+                $"P6.2c S34 warm {feature} cache before promotion");
+            long promoted = PacketPriority.Ensure(packet, owner, studio, Console.WriteLine);
+            Check(promoted == revision + 1 && packet.Revision == promoted &&
+                packet.Subscribers(hot).First().Owner == owner && packet.For(hot).First() == studio &&
+                packet.For(League()).First() == studio && PacketPriority.Ensure(packet, owner, studio, Console.WriteLine) == promoted &&
+                packet.Revision == promoted, $"P6.2c S34 {feature} invalidates both cached lists exactly once");
+            b.Dispose();
+            Check(packet.For(hot).Single() == first, $"P6.2c S34 {feature} disposal restores the existing league");
+        }
+
+        var state = new BalanceStudioState(Console.WriteLine);
+        var initial = state.Current;
+        var stockBench = Program.Bench;
+        var baseline = ModRangeProvider.Default.All;
+        var fmt = StatDescriptionFormatter.Load();
+        var catalog = new IdolCatalogBridge(fmt, new UniqueCatalogBridge(fmt));
+        var example = ("MapRelicIncreasedMapDropsChance1", 0);
+        var external = ("BS-QA-ExternalRange", 0);
+        try
+        {
+            state.SetIdolConfig(new() { Enabled = true, GlobalRollScalePct = 200 });
+            state.SetCraftingConfig(new() { Bench = new() { Enabled = true, RollMultiplier = 1.5 } });
+            using var watch = ModRangeCoordinator.Watch(Console.WriteLine);
+            using var idols = new IdolBalanceHooks(state, catalog, Console.WriteLine);
+            using var bridge = new ModCatalogBridge(fmt, Console.WriteLine);
+            using var craft = new CraftingPoolsEngine(state, bridge, Console.WriteLine);
+            idols.Register(owner);
+            int idolCount = ModRangeCoordinator.Status.Active;
+            craft.Register(owner);
+            int both = ModRangeCoordinator.Status.Active;
+            Check(idolCount > 0 && both > idolCount && ModRangeProvider.Default.All[example] == (4, 6)
+                && !ReferenceEquals(stockBench, Program.Bench), "P6.2c S37 active idol and bench ranges");
+            var published = ModRangeProvider.Default.All;
+            var withOther = new Dictionary<(string, int), (int, int)>(published) { [external] = (11, 22) };
+            ModRangeProvider.Default.Replace(withOther);
+            state.SetIdolConfig(state.Current.Idols with { GlobalRollScalePct = 201 });
+            Check(ModRangeProvider.Default.All[external] == (11, 22) && ModRangeCoordinator.Status.Active == both,
+                "P6.2c S38 new external range survives a layer change");
+            var expected = ModRangeProvider.Default.All;
+            GameData.Reload("P6.2c active Idol and Bench ranges");
+            bool restored = SpinWait.SpinUntil(() => ModRangeCoordinator.Status.Revision == GameData.Current.Revision
+                && ModRangeCoordinator.Status.Active == both && ModRangeProvider.Default.All.GetValueOrDefault(example) == (4, 6), 5000);
+            var actual = ModRangeProvider.Default.All;
+            Check(restored && expected.Where(x => x.Key != external).All(x => actual.TryGetValue(x.Key, out var v) && x.Value == v),
+                "P6.2c S37 world reload automatically republishes the complete combined layer");
+            Console.WriteLine($"[P6.2c] GameData r{GameData.Current.Revision} restored {idolCount} Idol + {both - idolCount} Bench");
+            ModRangeProvider.Default.Replace(new Dictionary<(string, int), (int, int)>(actual)
+                { [external] = (11, 22), [example] = (8, 12) });
+            idols.SyncRanges();
+            Check(ModRangeCoordinator.Status.Conflicts == 1 && ModRangeProvider.Default.All[example] == (8, 12),
+                "P6.2c S38 newer publisher owns overlapping range");
+            var laterBench = Program.Bench = new BenchCrafting(Program.Items, Program.Rolls);
+            state.SetCraftingConfig(new());
+            craft.Dispose();
+            idols.Dispose();
+            Check(ReferenceEquals(Program.Bench, laterBench) && ModRangeProvider.Default.All[external] == (11, 22) &&
+                ModRangeProvider.Default.All[example] == (8, 12) && ModRangeCoordinator.Status.Active == 0,
+                "P6.2c S38 OFF and disposal preserve a foreign Bench and foreign ranges");
+        }
+        finally
+        {
+            Program.Bench = stockBench;
+            ModRangeProvider.Default.Replace(baseline);
+            state.SetIdolConfig(initial.Idols);
+            state.SetCraftingConfig(initial.Crafting);
+            GameEventOwners.Release(owner, GameEventOwners.ModuleRank);
+        }
     }
 
     static async Task QaAuditRegressionChecks(string repoRoot)

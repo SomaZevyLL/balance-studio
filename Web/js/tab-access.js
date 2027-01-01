@@ -35,11 +35,16 @@ const ACCESS_I18N = {
     stashColorDefault: 'По умолчанию',
     stashBtnGrant: 'Выдать вкладки',
     stashLayout: '9 цветных папок и привязки предметов',
-    stashLayoutHelp: 'Сначала проверяем, поместятся ли все предметы в закрытые вкладки Dump. Подтверждение заменит прежние папки. Доступен один откат на тайник, включая выдачу вкладок.',
+    stashLayoutHelp: 'Перенос в закрытые Dump заменит папки и привязки. По умолчанию содержимое защищённых вкладок остаётся на месте. Разрешения действуют один раз, для совпадений нужны все применимые флажки. Ниже можно включить перенос из отдельных групп.',
+    includePriced: 'Перенести ценовые', includePublic: 'Перенести публичные', includeSpecial: 'Перенести специальные',
+    pricedSource: 'цена', publicSource: 'публичная', specialSource: 'специальная', moving: 'Перенос', skipping: 'Пропуск',
+    stashUnknown: 'неизвестно', stashStale: 'Откат устарел', stashUndoUnknown: 'Не удалось проверить откат. Обновите список.',
+    stashIncomplete: 'Сбой чтения количества предметов. Удаление и откат заблокированы. Обновите список.',
+    stashDepositReset: 'Подтвердите приоритет Deposit заново.',
     stashOrganise: 'Организовать тайник', stashUndo: 'Откатить изменение', stashActions: 'Действие',
     stashRemove: 'Удалить', stashRemoveHelp: 'Можно удалить только пустую вкладку или пустую папку. Нужна хотя бы одна вкладка.',
     stashNoUndo: 'Нет доступного отката', stashCalc: 'Проверка вместимости…', stashWorking: 'Сохраняем изменения…',
-    stashWillMove: (key, p) => 'Заменить папки и привязки в тайнике «' + key + '»? Все предметы перейдут в Dump.\n\nСтопки · ' + p.originalStacks + ' → ' + p.stacks + '\nЯчейки · ' + p.cells + ' из ' + p.capacity + '\nВкладки Dump · ' + p.dumpTabs + '\nВкладки с привязками · ' + p.affinityTabs + (p.listed ? '\nС публичных и ценовых вкладок будет убрано стопок · ' + p.listed : '') + '\nПредыдущий шаг отката будет заменён.',
+    stashWillMove: (key, p) => 'Заменить папки и привязки «' + key + '» и перенести выбранное в Dump?\nСтопки · ' + p.originalStacks + ' → ' + p.stacks + ', пропуск · ' + p.skippedStacks + '\nЯчейки · ' + p.cells + ' из ' + p.capacity + '\nВкладки Dump · ' + p.dumpTabs + '\nС публичных и ценовых вкладок уйдёт стопок · ' + p.listed + '\nПредыдущий откат будет заменён. Приоритет Deposit потребует нового подтверждения.\n',
     stashWillUndo: key => 'Восстановить тайник «' + key + '» до последнего действия администратора? Золото и прогресс лиги сохранятся. Повторный откат недоступен.',
     stashWillRemove: (key, name) => 'Удалить пустую вкладку или папку «' + name + '» из тайника «' + key + '»? Предыдущий шаг отката будет заменён.',
     stashOrganised: 'Тайник организован. Создано 9 папок, привязки обновлены.', stashUndone: 'Последнее изменение отменено.', stashRemoved: 'Пустая вкладка или папка удалена.',
@@ -253,11 +258,16 @@ const ACCESS_I18N = {
     stashColorDefault: 'Default',
     stashBtnGrant: 'Grant Tabs',
     stashLayout: '9 colour-coded folders and item affinities',
-    stashLayoutHelp: 'Checks that all items fit in private Dump tabs before confirmation. This replaces existing folders. One undo step is kept per stash, including tab grants.',
+    stashLayoutHelp: 'Moving into private Dump tabs replaces folders and affinities. Protected tab contents stay in place by default. Each permission applies once. Tabs matching several groups require all applicable permissions.',
+    includePriced: 'Move priced tabs', includePublic: 'Move public tabs', includeSpecial: 'Move special tabs',
+    pricedSource: 'priced', publicSource: 'public', specialSource: 'special', moving: 'Move', skipping: 'Skip',
+    stashUnknown: 'unknown', stashStale: 'Undo expired', stashUndoUnknown: 'Cannot verify Undo. Refresh the list.',
+    stashIncomplete: 'Cannot read item counts. Remove and Undo are unavailable. Refresh the list.',
+    stashDepositReset: 'Confirm your Deposit priority again.',
     stashOrganise: 'Organise stash', stashUndo: 'Undo stash change', stashActions: 'Action',
     stashRemove: 'Remove', stashRemoveHelp: 'Only empty tabs and folders can be removed. Keep at least one tab.',
     stashNoUndo: 'No undo available', stashCalc: 'Checking capacity…', stashWorking: 'Saving changes…',
-    stashWillMove: (key, p) => 'Replace folders and affinities in "' + key + '"? All items will move to Dump.\n\nStacks · ' + p.originalStacks + ' → ' + p.stacks + '\nCells · ' + p.cells + ' of ' + p.capacity + '\nDump tabs · ' + p.dumpTabs + '\nTabs with affinities · ' + p.affinityTabs + (p.listed ? '\nStacks removed from public or priced tabs · ' + p.listed : '') + '\nThis replaces the previous undo step.',
+    stashWillMove: (key, p) => 'Replace folders and affinities in "' + key + '" and move selected items to Dump?\nStacks · ' + p.originalStacks + ' → ' + p.stacks + ', skipped · ' + p.skippedStacks + '\nCells · ' + p.cells + ' of ' + p.capacity + '\nDump tabs · ' + p.dumpTabs + '\nStacks removed from public or priced tabs · ' + p.listed + '\nThis replaces the previous undo step. Confirm Deposit priority again after the change.\n',
     stashWillUndo: key => 'Restore "' + key + '" to its state before the last admin change? Gold and league progress are preserved. This consumes the undo step.',
     stashWillRemove: (key, name) => 'Delete empty tab or folder "' + name + '" from "' + key + '"? This replaces the previous undo step.',
     stashOrganised: 'Stash organised. Created 9 folders and updated affinities.', stashUndone: 'Last change undone.', stashRemoved: 'Empty tab or folder removed.',
@@ -1244,6 +1254,9 @@ function applyLangAccess() {
   $('thAStashManage').textContent = t.stashActions;
   $('lblAStashOrganise').textContent = t.stashLayout;
   $('hlpAStashOrganise').textContent = t.stashLayoutHelp;
+  $('lblStashPriced').textContent = t.includePriced;
+  $('lblStashPublic').textContent = t.includePublic;
+  $('lblStashSpecial').textContent = t.includeSpecial;
   $('btnAStashOrganise').textContent = t.stashOrganise;
   $('btnAStashUndo').textContent = t.stashUndo;
   if (!stashBusy) stashMessage('');
@@ -1439,6 +1452,7 @@ function renderStashColorChips() {
 
 async function loadStashList() {
   const current = stashListRequests.begin();
+  resetStashSources();
   stashListData = null;
   stashPending = !!stashSelectedAccount;
   stashLoadFailed = false;
@@ -1483,6 +1497,13 @@ function renderStashTable() {
   visBadge.className = 'badge ok';
   visBadge.textContent = t.stashVisibleBadge(stashListData.visibleCount || 0);
   badges.appendChild(visBadge);
+  if (stashListData.countsComplete === false || ['unknown','stale'].includes(stashListData.undoStatus)) {
+    const warning = document.createElement('span');
+    warning.className = 'warn-banner';
+    warning.textContent = stashListData.countsComplete === false ? t.stashIncomplete
+      : stashListData.undoStatus === 'stale' ? t.stashStale : t.stashUndoUnknown;
+    badges.append(warning);
+  }
 
   if ((stashListData.hiddenChildCount || 0) > 0) {
     const hidBadge = document.createElement('span');
@@ -1554,7 +1575,7 @@ function renderStashTable() {
 
     const tdItems = document.createElement('td');
     tdItems.style.textAlign = 'right';
-    tdItems.textContent = String(tab.itemCount || 0);
+    tdItems.textContent = stashListData.countsComplete === false || tab.itemCount == null ? t.stashUnknown : String(tab.itemCount);
     if ((tab.childPageCount || 0) > 0) {
       const sub = document.createElement('span');
       sub.style.fontSize = '11px';
@@ -1585,9 +1606,15 @@ function renderStashTable() {
   });
 }
 
+const stashSourceKeys = ['Priced', 'Public', 'Special'];
+function resetStashSources() {
+  for (const key of stashSourceKeys) $('aStashInclude' + key).checked = false;
+}
 function syncStashActions() {
   const active = !!stashListData?.exists && !!stashListData.savesOpen && !stashPending && !stashBusy;
+  for (const key of stashSourceKeys) $('aStashInclude' + key).disabled = !active;
   $('btnAStashOrganise').disabled = !active;
+  $('btnAStashUndo').textContent = stashListData?.undoStatus === 'stale' ? AT().stashStale : AT().stashUndo;
   $('btnAStashUndo').disabled = !active || !stashListData?.undoStamp;
   $('btnAStashUndo').title = stashListData?.undoStamp ? AT().stashUndo : AT().stashNoUndo;
   for (const id of ['aStashAccount', 'aStashLeague', 'btnAStashRefresh', 'btnAStashGrant']) $(id).disabled = stashBusy;
@@ -1608,6 +1635,8 @@ async function editStash(op, tab = null) {
   const url = '/api/access/stash/' + op;
   const post = fields => apiRequest(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ account, league, ...fields }), silentError: true });
+  const scope = op === 'organise' ? Object.fromEntries(stashSourceKeys.map(k => ['include' + k, $('aStashInclude' + k).checked])) : {};
+  resetStashSources();
   let expected = tab?.stamp || state.undoStamp;
   stashBusy = true;
   stashMessage('');
@@ -1617,13 +1646,25 @@ async function editStash(op, tab = null) {
     let prompt;
     if (op === 'organise') {
       stashMessage(AT().stashCalc);
-      const preview = await post({ dryRun: true });
+      const preview = await post({ dryRun: true, ...scope });
       if (!sameTarget()) return;
       if (!preview.ok) { stashMessage(preview.message || AT().stashFailed, true); return; }
       expected = preview.data.stamp;
-      prompt = AT().stashWillMove(state.stashKey, preview.data);
+      const t = AT();
+      const rows = (preview.data.protectedSources || []).map(r => {
+        const why = [r.priced && t.pricedSource, r.public && t.publicSource, r.special && t.specialSource].filter(Boolean).join(', ');
+        return (r.included ? t.moving : t.skipping) + ' #' + r.tab + ' ' + r.name + ' · ' + why + ' · ' + r.stacks;
+      });
+      prompt = [t.stashWillMove(state.stashKey, preview.data), ...rows].join('\n');
       stashMessage('');
     } else if (op === 'undo') {
+      const check = await apiRequest('/api/access/stash/list?' + new URLSearchParams({ account, league }), { cache: 'no-store' });
+      if (!sameTarget() || !check.ok) return;
+      if (!expected || check.data.undoStamp !== expected) {
+        stashListData = check.data;
+        stashMessage(check.data.undoStatus === 'unknown' ? AT().stashUndoUnknown : AT().stashStale, true);
+        return;
+      }
       prompt = AT().stashWillUndo(state.stashKey);
     } else {
       if (!tab?.canRemove) return;
@@ -1631,7 +1672,7 @@ async function editStash(op, tab = null) {
     }
     if (!expected || !(await bsConfirm(prompt, { title, okText: title })) || !sameTarget() || state !== stashListData) return;
     stashMessage(AT().stashWorking);
-    const result = await post({ tab: tab?.index, confirm: true, expected });
+    const result = await post({ tab: tab?.index, confirm: true, expected, ...scope });
     if (!sameTarget()) return;
     if (!result.ok) {
       stashMessage(result.message || AT().stashFailed, true);
@@ -1640,7 +1681,7 @@ async function editStash(op, tab = null) {
     }
     const t = AT();
     const done = op === 'undo' ? t.stashUndone : op === 'organise' ? t.stashOrganised : t.stashRemoved;
-    stashMessage(done + (result.data.deliveryStatus === 'saved_pending_refresh' ? ' ' + t.stashRefreshLater : ''));
+    stashMessage(done + (result.data.depositReset ? ' ' + t.stashDepositReset : '') + (result.data.deliveryStatus === 'saved_pending_refresh' ? ' ' + t.stashRefreshLater : ''));
     if (result.data.stash?.ok) stashListData = result.data.stash;
     else await loadStashList();
   } finally {
@@ -1759,6 +1800,9 @@ function wireAccessEvents() {
     renderStashSelectors();
     loadStashList();
   };
+  window.addEventListener('focus', () => {
+    if (stashListData?.undoStamp && !stashBusy && !stashPending && $('aSubStash').getClientRects().length) loadStashList();
+  });
   $('btnAStashOrganise').onclick = () => editStash('organise');
   $('btnAStashUndo').onclick = () => editStash('undo');
   $('btnAStashGrant').onclick = () => grantStashTabs(null);

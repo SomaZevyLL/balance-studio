@@ -10,7 +10,36 @@ internal sealed class QuestGemsAllClassesEngine(Action<string> log) : IDisposabl
     ClientTable? _published;
     bool _disposed;
     volatile string _status = "disabled";
-    internal string Status => _status;
+    object? _generation;
+    bool _explicitStock, _requested;
+    internal bool Requested { get { lock (PublishGate) return _requested; } }
+    internal string Status
+    {
+        get
+        {
+            lock (PublishGate)
+            {
+                if (_published is null || !_requested) return _status;
+                var generation = ClientTables.CacheKey;
+                if (!ReferenceEquals(ClientTables.TableOrNull(TableName), _published)
+                    || !ReferenceEquals(ClientTables.CacheKey, generation)) return "overwritten";
+                // A later full publication can keep our exact table. Revalidate
+                // ownership and observe the new key without publishing anything.
+                if (!ReferenceEquals(_generation, generation)) _generation = generation;
+                return "active";
+            }
+        }
+    }
+
+    internal static string Describe(string status, bool ru) => status switch
+    {
+        "active" => ru ? "активно" : "active",
+        "conflict" => ru ? "запрошено, конфликт с другой таблицей" : "requested, conflicting table",
+        "overwritten" => ru ? "запрошено, публикация заменена" : "requested, publication overwritten",
+        "error" => ru ? "ошибка публикации" : "publication failed",
+        "disabled" => ru ? "выключено" : "disabled",
+        _ => ru ? "запрошено, ожидает применения" : "requested, awaiting application"
+    };
 
     internal static ClientTable Build(ClientTable rewards, ClientTable skills, ClientTable items)
     {
@@ -27,8 +56,8 @@ internal sealed class QuestGemsAllClassesEngine(Action<string> log) : IDisposabl
         foreach (var row in rewards)
         {
             int offer = row.Int("RewardOffer"), reward = row.Int("Reward");
-            if (!seen.Add((offer, reward, row.IntOrNull("__col16") ?? 0))) continue;
             if (!gems.TryGetValue(reward, out var gem)) gem = (5, "");
+            else if (!seen.Add((offer, reward, row.IntOrNull("__col16") ?? 0))) continue;
             choices.Add((offer, gem.Colour, gem.Name, row));
         }
         var columns = rewards.Columns.ToArray();
@@ -41,7 +70,7 @@ internal sealed class QuestGemsAllClassesEngine(Action<string> log) : IDisposabl
                 var copy = new Dictionary<string, object?>(columns.Length, StringComparer.Ordinal);
                 foreach (string key in columns)
                 {
-                    if (key == "Characters") { copy[key] = Array.Empty<int>(); continue; }
+                    if (key == "Characters") { copy[key] = entry.Colour <= 4 ? Array.Empty<int>() : entry.Row.Ints(key).ToArray(); continue; }
                     try { copy[key] = entry.Row.Get(key); }
                     // This unused list can contain [null] on stock rows, which ClientRow.Get cannot decode.
                     catch (InvalidCastException) when (key == "__col12") { copy[key] = null; }
@@ -52,26 +81,35 @@ internal sealed class QuestGemsAllClassesEngine(Action<string> log) : IDisposabl
         return ClientTable.FromRows(TableName, rows);
     }
 
-    static void Replace(ClientTable expected, ClientTable next)
+    // v0.11.0 replaces the whole snapshot and has no compare-and-swap API.
+    // Never guess the table set from a previous merged-content publication.
+    void Replace(ClientTable expected, ClientTable? next, object key)
     {
-        // ApplyOverlay publishes a complete set. The public Tables field on ff78341afe's cache key also
-        // includes *server* overlays added after a merged snapshot. Do not load the whole stock database.
-        for (int attempt = 0; attempt < 3; attempt++)
+        var identity = ClientTables.OverlayIdentity;
+        var type = key.GetType();
+        if (type.DeclaringType != typeof(ClientTables) || type.Name is not ("Store" or "Overlay"))
+            throw new InvalidOperationException("Unrecognized ClientTables generation.");
+        var tables = new Dictionary<string, ClientTable>(StringComparer.Ordinal);
+        if (type.Name == "Overlay")
         {
-            var key = ClientTables.CacheKey;
-            var identity = ClientTables.OverlayIdentity;
-            var active = key.GetType().GetField("Tables")?.GetValue(key) as IReadOnlyDictionary<string, ClientTable>
-                ?? MergedContentSnapshot.Current?.Tables;
-            var tables = active is null ? new Dictionary<string, ClientTable>(StringComparer.Ordinal)
-                : new Dictionary<string, ClientTable>(active, StringComparer.Ordinal);
-            tables[TableName] = next;
-            if (!ReferenceEquals(ClientTables.TableOrNull(TableName), expected))
-                throw new InvalidOperationException("QuestRewards was changed by another owner.");
-            if (!ReferenceEquals(ClientTables.CacheKey, key)) continue;
-            ClientTables.ApplyOverlay(tables, identity);
-            return;
+            var current = type.GetField("Tables")?.GetValue(key) as IReadOnlyDictionary<string, ClientTable>
+                ?? throw new InvalidOperationException("Unknown ClientTables overlay shape.");
+            foreach (var pair in current) tables.Add(pair.Key, pair.Value);
         }
-        throw new InvalidOperationException("Client tables changed during the quest reward update.");
+        if (next is not null)
+        {
+            _explicitStock = tables.ContainsKey(TableName);
+            tables[TableName] = next;
+        }
+        else if (_explicitStock)
+            tables[TableName] = ClientTables.StockTableOrNull(TableName) ?? throw new InvalidOperationException("No stock QuestRewards.");
+        else tables.Remove(TableName);
+
+        if (!ReferenceEquals(ClientTables.TableOrNull(TableName), expected) || !ReferenceEquals(key, ClientTables.CacheKey))
+            throw new InvalidOperationException("Client tables changed during the quest reward update.");
+        if (tables.Count == 0 && identity is null) ClientTables.ClearOverlay();
+        else ClientTables.ApplyOverlay(tables, identity);
+        _generation = next is null ? null : ClientTables.CacheKey;
     }
 
     internal void SetEnabled(bool enabled)
@@ -79,30 +117,31 @@ internal sealed class QuestGemsAllClassesEngine(Action<string> log) : IDisposabl
         lock (PublishGate)
         {
             if (_disposed) return;
+            _requested = enabled;
             if (!enabled && _published is null) { _status = "disabled"; return; }
+            _status = enabled ? "requested" : "disabled";
             try
             {
+                var key = ClientTables.CacheKey;
                 var current = ClientTables.Table(TableName);
                 if (!enabled)
                 {
-                    if (ReferenceEquals(_published, current))
-                        Replace(current, ClientTables.StockTableOrNull(TableName)
-                            ?? throw new InvalidOperationException("No stock QuestRewards table."));
+                    if (ReferenceEquals(_published, current)) Replace(current, null, key);
                     _published = null;
-                    _status = "disabled";
+                    _generation = null;
                     return;
                 }
-                if (ReferenceEquals(current, _published)) return;
-                // Never take over another provider's quest rewards on startup or after a reload.
+                if (ReferenceEquals(current, _published)) { _generation = key; _status = "active"; return; }
+                _published = null;
+                _generation = null;
                 if (!ReferenceEquals(current, ClientTables.StockTableOrNull(TableName)))
                 {
-                    _published = null;
                     _status = "conflict";
                     log("[quest-gems] Another provider owns QuestRewards. Leaving its table intact.");
                     return;
                 }
                 var expanded = Build(current, ClientTables.Table("SkillGems"), ClientTables.Table("BaseItemTypes"));
-                Replace(current, expanded);
+                Replace(current, expanded, key);
                 _published = expanded;
                 _status = "active";
             }

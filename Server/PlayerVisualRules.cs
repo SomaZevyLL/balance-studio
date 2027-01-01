@@ -142,9 +142,20 @@ internal sealed class PlayerVisualRules(BalanceStudioState state, Action<string>
         && p.Connection.PlayerSent && p.InstanceNumber != 0 && p.PlayerLife > 0 && !p.Paused
         && !Game.HardcoreProgressBlocked(p) && Game.MapRunOf(p) is null && Game.IsNonCombatHub(p);
 
-    static async Task<bool> TryReload(Player p)
+    internal (int? Choice, int Resolved) ModelStatus(Player p) =>
+        (VisualClass(p, p.Character.ClassRow), GameEvents.ResolvePlayerVisualClassRow(p));
+
+    static string ModelSummary((int? Choice, int Resolved) status)
     {
-        if (!SafeHub(p) || Game.WornMorph(p) is not null || p.ResolvedVisualClassRow == GameEvents.ResolvePlayerVisualClassRow(p)) return false;
+        var names = InGameText.IsRu ? ModelNamesRu : ModelNames;
+        string Row(int row) => row >= 0 && row < names.Length ? $"{row} {names[row]}" : $"#{row}";
+        string local = status.Choice is int row ? Row(row) : L("без подмены", "no override");
+        return $"BS · {local} · " + L("Результат сервера · ", "Server result · ") + Row(status.Resolved);
+    }
+
+    static async Task<bool> TryReload(Player p, int? resolved = null)
+    {
+        if (!SafeHub(p) || Game.WornMorph(p) is not null || p.ResolvedVisualClassRow == (resolved ?? GameEvents.ResolvePlayerVisualClassRow(p))) return false;
         await Game.ChangeArea(p, Game.SameInstanceReload(p), "balance-studio model");
         return p.PendingTransfer is not null || p.LeavingArea;
     }
@@ -162,14 +173,16 @@ internal sealed class PlayerVisualRules(BalanceStudioState state, Action<string>
         {
             var names = InGameText.IsRu ? ModelNamesRu : ModelNames;
             await who.Tell("/model " + string.Join(", ", names.Select((name, i) => $"{i} {name}"))
-                + L(" · default — свой класс · reset — настройка сервера", " · default — original class · reset — server setting"));
+                + L(" · default — снять подмену BS, другие моды могут менять модель · reset — настройка BS",
+                    " · default skips BS, other mods may still change the model · reset follows BS settings")
+                + " · " + ModelSummary(ModelStatus(p)));
             return;
         }
-        if (cfg.InstantReloadInHub && await TryReload(p)) return;
-        if (!p.Closed)
-            await who.Tell(Game.WornMorph(p) is not null
-                ? L("Модель сохранена. Снимите облик и смените зону.", "Model saved. Remove the morph and change areas.")
-                : L("Модель сохранена. Выбор действует со следующей зоны.", "Model saved. The choice applies on the next area entry."));
+        var status = ModelStatus(p);
+        await who.Tell(ModelSummary(status) + (Game.WornMorph(p) is not null
+            ? L(". Снимите облик и смените зону.", ". Remove the morph and change areas.")
+            : L(". Вступит в силу при загрузке зоны.", ". Applies on area load.")));
+        if (!p.Closed && cfg.InstantReloadInHub) await TryReload(p, status.Resolved);
     }
 
     public void Dispose()

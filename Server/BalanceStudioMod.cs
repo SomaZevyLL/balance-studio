@@ -175,6 +175,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
 
         _modBridge = new ModCatalogBridge(formatter, mod.Log);
         mod.Lifetime.Own(_modBridge);
+        mod.Lifetime.Own(ModRangeCoordinator.Watch(mod.Log));
 
         _craftingEngine = new CraftingPoolsEngine(state, _modBridge, mod.Log);
         mod.Lifetime.Own(_craftingEngine);
@@ -384,7 +385,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
 
         var access = new AccessControl(mod.Log);
         mod.Lifetime.Own(InGameText.BindProvider(() => access.Current.InGameLanguage));
-        var stashAdmin = new StashAdminService(access, mod.Log);
+        var stashAdmin = new StashAdminService(access, mod.Log) { Deposit = _v14Engine.Deposit };
         var consoleService = new ConsoleCommandService(access, mod.Log);
         _skipCampaign = new SkipCampaignService(state, uniqueCatalog, _campaignEngine, mod.Log);
         mod.Lifetime.Own(_skipCampaign);
@@ -445,7 +446,8 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         mod.Lifetime.Own(_moderation);
         _moderation.Register(id);
 
-        _currencyExchange = new CurrencyExchangeEngine(state, currencyExchangeCatalog, mod.Log);
+        _currencyExchange = new CurrencyExchangeEngine(state, currencyExchangeCatalog, mod.Log)
+        { MarketAvailable = _v14Engine.Rates.HasMarket };
         mod.Lifetime.Own(_currencyExchange);
         _currencyExchange.Register(id);
 
@@ -456,6 +458,8 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _mirageRestored = new MirageRestoredEngine(state, mod.Log);
         mod.Lifetime.Own(_mirageRestored);
         _mirageRestored.Register(id);
+        // Last Balance Studio DropRoll observer, after campaign, moderation and encounter additions.
+        _lootHooks.RegisterLimits(id);
 
         _campaignEngine.RegisterFastCommands(id, access);
         RegisterCommands(mod, access, stashAdmin, _skipCampaign, catalog, uniqueCatalog, idolCatalog, _idolHooks, _idolSystem, _lootHooks, _excitingHooks, _gambaHooks, _cosmeticsDrops, _petAutoLoot, _synthEngine, _campaignEngine, _challengesEngine, state, labEnchantCatalog, _cadiroFated, _mirageRestored, choices);

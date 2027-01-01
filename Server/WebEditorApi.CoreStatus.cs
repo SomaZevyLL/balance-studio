@@ -10,7 +10,7 @@ public sealed partial class WebEditorServer
     Task<bool> TryHandleCoreStatusAsync(StudioHttpContext ctx, string method, string path) =>
         TryHandleCoreStatusAsync(ctx, method, path, _coreStatus,
             () => _state.Current,
-            () => ModCompatibilityRegistry.GetLoadedModIds(() => Volatile.Read(ref _disposed) != 0 || _shutdown.IsCancellationRequested));
+            readProvider: () => ModCompatibilityRegistry.ReadLoaded(() => Volatile.Read(ref _disposed) != 0 || _shutdown.IsCancellationRequested));
 
     internal static async Task<bool> TryHandleCoreStatusAsync(
         StudioHttpContext ctx,
@@ -18,7 +18,8 @@ public sealed partial class WebEditorServer
         string path,
         CoreStatusService service,
         Func<BalanceSnapshot>? snapshotProvider = null,
-        Func<IEnumerable<string>>? loadedModsProvider = null)
+        Func<IEnumerable<string>>? loadedModsProvider = null,
+        Func<ModCompatibilityRegistry.LoadedRead>? readProvider = null)
     {
         if (method == "GET" && path == "/api/core-status/overview")
         {
@@ -30,8 +31,13 @@ public sealed partial class WebEditorServer
             var subsystems = snapshotProvider is null
                 ? new StudioSubsystemState(false, false, false, false, false, false, false, false, false, false)
                 : StudioSubsystemState.FromSnapshot(snapshotProvider());
-            var loaded = loadedModsProvider is null ? [] : loadedModsProvider();
-            await WriteJsonAsync(ctx, 200, ModCompatibilityRegistry.Evaluate(loaded, subsystems)).ConfigureAwait(false);
+            var read = readProvider?.Invoke() ?? ModCompatibilityRegistry.Capture(new([], null, false),
+                loadedModsProvider ?? (static () => []));
+            var report = ModCompatibilityRegistry.Evaluate(read.Ids, subsystems) with
+            {
+                LastSuccessUtc = read.SuccessUtc, ReadFailed = read.Failed,
+            };
+            await WriteJsonAsync(ctx, 200, report).ConfigureAwait(false);
             return true;
         }
         if (method != "POST" || path != "/api/core-status/check-build") return false;

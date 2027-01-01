@@ -47,6 +47,28 @@ public sealed partial class StashAdminService
         return file.Exists ? $"{file.LastWriteTimeUtc.Ticks:x}-{file.Length:x}" : null;
     }
 
+    (string? Stamp, string Status) InspectUndo(string path, string key, bool complete)
+    {
+        if (!complete) return (null, "unknown");
+        lock (_edits)
+        {
+            try
+            {
+                var stamp = UndoStamp(path);
+                if (stamp is null) return (null, "none");
+                using var step = new UndoStep(path, key, _log);
+                step.Read(stamp, Capture(key));
+                return (stamp, "ready");
+            }
+            catch (Refusal e) when (e.Message == "stash_changed") { return (null, "stale"); }
+            catch (Exception e)
+            {
+                ReportReadFailure(e.GetBaseException().Message);
+                return (null, "unknown");
+            }
+        }
+    }
+
     static string TabStamp(string key, int index, AccountStash.SavedTab tab) =>
         Fingerprint(new { Key = key.ToUpperInvariant(), index, tab.Type, tab.Name, tab.Parent, tab.Colour, tab.Position, tab.Affinities });
 

@@ -28,6 +28,7 @@ public sealed record WombgiftDropConfig
 {
     /// <summary>When false (default), respects each Wombgift's DropLevel (e.g. Mysterious Wombgift at area level 68+).</summary>
     public bool IgnoreDropLevel { get; init; } = false;
+    public bool ReplaceAncient { get; init; }
 
     /// <summary>Per-type overrides keyed by short fruit id (EquipmentFruit, CurrencyFruit, UniqueItemFruit, MiscFruit).</summary>
     public Dictionary<string, WombgiftTypeRule> Types { get; init; } = new(StringComparer.OrdinalIgnoreCase);
@@ -109,7 +110,7 @@ public sealed record WombgiftDropConfig
     {
         get
         {
-            int n = IgnoreDropLevel ? 1 : 0;
+            int n = (IgnoreDropLevel ? 1 : 0) + (ReplaceAncient ? 1 : 0);
             if (Types is { Count: > 0 })
             {
                 foreach (var desc in Catalog)
@@ -123,7 +124,7 @@ public sealed record WombgiftDropConfig
     }
 
     [JsonIgnore]
-    public bool IsDefault => !IgnoreDropLevel && !HasWeightOverrides && !HasMultiplierOverrides;
+    public bool IsDefault => !ReplaceAncient && !IgnoreDropLevel && !HasWeightOverrides && !HasMultiplierOverrides;
 
     public static WombgiftDropConfig Normalize(WombgiftDropConfig? raw)
     {
@@ -149,6 +150,7 @@ public sealed record WombgiftDropConfig
         return new WombgiftDropConfig
         {
             IgnoreDropLevel = raw.IgnoreDropLevel,
+            ReplaceAncient = raw.ReplaceAncient,
             Types = clean,
         };
     }

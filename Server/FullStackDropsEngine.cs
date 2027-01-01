@@ -24,12 +24,10 @@ public sealed class FullStackDropsEngine : IDisposable
         public uint LastBalance;
     }
 
-    static readonly object SeenMarker = new();
 
     readonly BalanceStudioState _state;
     readonly Action<string> _log;
     readonly List<IDisposable> _subscriptions = [];
-    readonly ConditionalWeakTable<Item, object> _seenItems = new();
     readonly ConditionalWeakTable<Player, AzuriteState> _azuriteStates = new();
 
     CompiledConfig? _compiled;
@@ -79,7 +77,8 @@ public sealed class FullStackDropsEngine : IDisposable
         var cfg = _state.Current.Loot.FullStackDrops;
         if (cfg is null || !cfg.Enabled || cfg.IsEmpty) return item;
 
-        if (_seenItems.TryGetValue(item, out _))
+        var receipt = _state.DropPipeline.Get(item, OriginalDrop.Ground);
+        if (!receipt.Enter(DropStage.FullStack))
             return item;
 
         var catalog = Game.ItemsFor(player);
@@ -88,16 +87,10 @@ public sealed class FullStackDropsEngine : IDisposable
 
         ushort current = item.StackSize == 0 ? (ushort)1 : item.StackSize;
         ushort next = ComputeStack(type, current, cfg, Game.AreaRng(player), GetCompiled(cfg));
-        if (next == current)
-        {
-            _seenItems.AddOrUpdate(item, SeenMarker);
-            return item;
-        }
-
-        var updated = item with { StackSize = next };
-        _seenItems.AddOrUpdate(item, SeenMarker);
-        _seenItems.AddOrUpdate(updated, SeenMarker);
-        return updated;
+        if (IsGold(type)) next = (ushort)Math.Min(next, ItemDropPipeline.GoldCeiling(item));
+        if (next == current) return item;
+        if (next > current) receipt.Enter(DropStage.IncreasedStack);
+        return _state.DropPipeline.Transfer(item, item with { StackSize = next });
     }
 
     public static bool IsExcludedBase(ItemCatalog.BaseType type)

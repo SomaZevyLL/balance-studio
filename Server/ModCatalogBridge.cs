@@ -1,44 +1,77 @@
 using GameServer.Core.Protocol.Instance;
 
+using Ranges = System.Collections.Generic.Dictionary<(string ModId, int Index), (int Min, int Max)>;
+
 namespace BalanceStudio;
 
-/// <summary>
-/// Coordinates layered ModRangeProvider.Default overrides across Balance Studio subsystems
-/// (Idols + Crafting & Pools) so neither overwrites the other and both cleanly restore stock ranges on unload/reset.
-/// </summary>
+/// <summary>Rebase both layers against the current provider. Only undo values we still own.</summary>
 public static class ModRangeCoordinator
 {
     static readonly object Sync = new();
-    static Dictionary<(string ModId, int Index), (int Min, int Max)>? _stockBase;
-    static readonly Dictionary<string, Dictionary<(string ModId, int Index), (int Min, int Max)>> Layers = new(StringComparer.OrdinalIgnoreCase);
+    static readonly Dictionary<string, Ranges> Layers = new(StringComparer.OrdinalIgnoreCase);
+    static Ranges _applied = new(), _original = new();
+    static HashSet<(string, int)> _foreign = [];
+    static int _revision = -1;
+    static bool _retry;
+    static RevisionWatch? _watch;
 
-    static void EnsureStockInitializedLocked(Func<string, bool>? excludeFromStock = null)
+    internal static IDisposable Watch(Action<string> log)
     {
-        if (_stockBase is not null) return;
-        _stockBase = new Dictionary<(string ModId, int Index), (int Min, int Max)>();
-        foreach (var (k, v) in ModRangeProvider.Default.All)
+        lock (Sync)
         {
-            if (excludeFromStock is not null && excludeFromStock(k.ModId))
-                continue;
-            _stockBase[k] = v;
+            _watch?.Dispose();
+            _watch = new RevisionWatch(log);
+            _watch.Arm();
+            return _watch;
         }
     }
 
-    public static void InitStockExcluding(Func<string, bool> excludeFromStock)
+    sealed class RevisionWatch(Action<string> log) : IDisposable
     {
-        lock (Sync)
-            EnsureStockInitializedLocked(excludeFromStock);
+        Timer? _timer;
+
+        public void Arm()
+        {
+            if (Layers.Count != 0 || _retry) _timer ??= new Timer(Tick, null, 500, 500);
+            else Interlocked.Exchange(ref _timer, null)?.Dispose();
+        }
+
+        void Tick(object? _)
+        {
+            if (!Monitor.TryEnter(Sync)) return;
+            try
+            {
+                if (!ReferenceEquals(this, _watch) || (!_retry && (Layers.Count == 0 || GameData.Current.Revision == _revision))) return;
+                RebuildLocked();
+                Arm();
+                log($"[ranges] GameData r{_revision}, active {_applied.Count}, external conflicts {_foreign.Count}");
+            }
+            catch (Exception ex) { log($"[ranges] restore failed: {ex.Message}"); }
+            finally { Monitor.Exit(Sync); }
+        }
+
+        public void Dispose()
+        {
+            lock (Sync)
+            {
+                if (ReferenceEquals(this, _watch)) _watch = null;
+                Interlocked.Exchange(ref _timer, null)?.Dispose();
+            }
+        }
+    }
+
+    internal static (int Revision, int Active, int Conflicts) Status
+    {
+        get { lock (Sync) return (_revision, _applied.Count, _foreign.Count); }
     }
 
     public static void SetLayer(string layerName, IReadOnlyDictionary<(string ModId, int Index), (int Min, int Max)> entries)
     {
+        if (entries is not { Count: > 0 }) { ClearLayer(layerName); return; }
         lock (Sync)
         {
-            EnsureStockInitializedLocked();
-            if (entries is null || entries.Count == 0)
-                Layers.Remove(layerName);
-            else
-                Layers[layerName] = new Dictionary<(string ModId, int Index), (int Min, int Max)>(entries);
+            Layers[layerName] = new Ranges(entries);
+            _watch?.Arm();
             RebuildLocked();
         }
     }
@@ -47,19 +80,67 @@ public static class ModRangeCoordinator
     {
         lock (Sync)
         {
-            EnsureStockInitializedLocked();
-            if (Layers.Remove(layerName))
-                RebuildLocked();
+            if (!Layers.Remove(layerName)) return;
+            RebuildLocked();
+            _watch?.Arm();
         }
     }
 
     static void RebuildLocked()
     {
-        var merged = new Dictionary<(string ModId, int Index), (int Min, int Max)>(_stockBase!);
-        foreach (var (_, layer) in Layers)
-            foreach (var (k, v) in layer)
-                merged[k] = v;
-        ModRangeProvider.Default.Replace(merged);
+        // Reload replaces the entire provider before publishing the new snapshot. Never
+        // restore a pre-reload value over a new world.db generation.
+        for (int attempt = 0; attempt < 4; attempt++)
+        {
+            int revision = GameData.Current.Revision;
+            var current = ModRangeProvider.Default.All;
+            var merged = new Ranges(current);
+            var desired = new Ranges();
+            foreach (var layer in Layers.Values)
+                foreach (var (key, value) in layer)
+                    desired[key] = value;
+
+            HashSet<(string, int)> foreign = [];
+            if (revision == _revision)
+            {
+                foreach (var key in _foreign)
+                    if (desired.ContainsKey(key) && current.ContainsKey(key)) foreign.Add(key);
+                foreach (var (key, value) in _applied)
+                {
+                    if (!current.TryGetValue(key, out var actual)) continue;
+                    if (actual != value)
+                    {
+                        if (desired.ContainsKey(key)) foreign.Add(key);
+                        continue;
+                    }
+                    if (_original.TryGetValue(key, out var stock)) merged[key] = stock;
+                    else merged.Remove(key);
+                }
+            }
+
+            var original = new Ranges();
+            foreach (var key in desired.Keys)
+                if (merged.TryGetValue(key, out var actual) &&
+                    (!GameData.Current.ModRanges.TryGetValue(key, out var stock) || actual != stock))
+                    foreign.Add(key);
+            foreach (var key in foreign) desired.Remove(key);
+            foreach (var (key, value) in desired)
+            {
+                if (merged.TryGetValue(key, out var prior)) original[key] = prior;
+                merged[key] = value;
+            }
+
+            // v0.11 exposes Replace, without compare-exchange. Retry on a changed reference.
+            if (revision != GameData.Current.Revision || !ReferenceEquals(current, ModRangeProvider.Default.All)) continue;
+            ModRangeProvider.Default.Replace(merged);
+            _revision = revision;
+            _retry = false;
+            _original = original;
+            _applied = desired;
+            _foreign = foreign;
+            return;
+        }
+        _retry = true; // Retry on the next tick if another writer kept publishing.
     }
 }
 
@@ -387,6 +468,7 @@ public sealed class ModCatalogBridge : IDisposable
         if (Volatile.Read(ref _disposed) != 0) return;
         lock (_overlayLock)
         {
+            if (Volatile.Read(ref _disposed) != 0) return;
             ClearOverlaysLocked();
 
             var rangeOverrides = new Dictionary<(string ModId, int Index), (int Min, int Max)>();

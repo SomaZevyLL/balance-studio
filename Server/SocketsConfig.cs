@@ -66,8 +66,8 @@ public sealed record DropSocketsConfig
         string links = LinkMode switch
         {
             "range" => ru ? $"связи {MinLinks}–{MaxLinks}" : $"links {MinLinks}–{MaxLinks}",
-            "full" => ru ? "полная связь" : "fully linked",
-            "none" => ru ? "без связей" : "unlinked",
+            "full" => ru ? "принудительная полная связь" : "forced fully linked",
+            "none" => ru ? "принудительно без связей" : "forced unlinked",
             _ => ru ? "обычные связи" : "standard links",
         };
         return (ru ? "дроп" : "drops") + $" · ilvl {MinItemLevel}+ · {range} · {links}"

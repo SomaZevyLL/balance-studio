@@ -23,7 +23,7 @@ internal sealed record PatchEntry(
 internal sealed record PatchSection(string Id, string Title, string Symbol, List<PatchEntry> Entries);
 internal sealed record AdminChangeItem(string Tab, string View, string Subtab, string TargetKey, string Title, string Detail, string Kind);
 
-internal sealed class PatchNotes(bool ru, string league, long revision, string webRoot)
+internal sealed class PatchNotes(bool ru, string league, long revision, string webRoot, string questStatus = "requested")
 {
     internal static string EnglishLabel(string? text, string fallback) =>
         !string.IsNullOrWhiteSpace(text) && !text.Any(c => c is >= (char)0x400 and <= (char)0x52f)
@@ -32,6 +32,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
     public string Title => $"{league} · {L("Патчноут", "Patch Notes")} v{revision}";
     public string League => league;
     public long Revision => revision;
+    internal string QuestStatus => questStatus;
     public List<PatchSection> Sections { get; } = [];
     public Dictionary<string, string> Icons { get; } = new();
     public string Text => Format(false);
@@ -637,6 +638,10 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             AntiClutter = new LootAntiClutterConfig(),
             SmartIdentify = new SmartIdentifyConfig(),
         });
+        var systemWeights = s.Loot.Categories;
+        if (systemWeights.Flasks != 1 || systemWeights.Currency != 1 || systemWeights.Gems != 1 || systemWeights.Equipment != 1)
+            Sections[^1].Entries.Add(new(L("Системные веса валюты, камней, флаконов и экипировки", "Currency, gem, flask and equipment system weights"),
+                "", ProcessSettingsScope.Text(ru), "neutral", null, "SystemSettings"));
         foreach (var (bossKey, rule) in s.Loot.BossTables)
         {
             bool uber = bossKey.EndsWith("|uber", StringComparison.Ordinal);
@@ -669,18 +674,19 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                 if (ac.MergeScrolls) scope.Add(L("свитки", "scrolls"));
                 if (ac.MergeBasicCurrency) scope.Add(L("базовая валюта", "basic currency"));
                 string scopeTxt = scope.Count > 0 ? string.Join(" + ", scope) : L("выключено", "none");
-                string after = $"×{ac.MergeFactor} · {scopeTxt} · {L($"зона {ac.MinAreaLevel}+", $"area {ac.MinAreaLevel}+")}";
+                string after = $"{L("порог", "threshold")} {ac.MergeFactor} · {scopeTxt} · {L($"зона {ac.MinAreaLevel}+", $"area {ac.MinAreaLevel}+")}";
                 string lbl = L("Слияние мелкой валюты и свитков", "Merge Small Currency & Scrolls");
                 Sections[^1].Entries.Add(new(lbl, L("Выкл.", "Off"), after, "new", null, acEntity));
                 AddAdmin("campaign", "qol", "", "AntiClutter", $"{acEntity} · {lbl}", after, "new");
             }
-            if (ac.DeleteFilterHidden)
+            if (ac.DeleteFilterHidden || ac.DryRun)
             {
                 string weightsTxt = ac.UseBalanceFilterWeights
                     ? L("веса баланса", "balance weights")
                     : L("ванильные веса", "stock weights");
                 string after = $"S{ac.FilterStrictness} · {weightsTxt} · {L($"зона {ac.DeleteMinAreaLevel}+", $"area {ac.DeleteMinAreaLevel}+")}";
-                string lbl = L("Удаление скрытого фильтром дропа", "Delete Filter-Hidden Drops");
+                string lbl = ac.DryRun ? L("Dry Run встроенного фильтра · без удаления", "Built-in filter dry run · no deletion")
+                        : L("Удаление встроенным серверным фильтром", "Built-in server filter deletion");
                 Sections[^1].Entries.Add(new(lbl, L("Выкл.", "Off"), after, "new", null, acEntity));
                 AddAdmin("campaign", "qol", "", "AntiClutter", $"{acEntity} · {lbl}", after, "new");
             }
@@ -748,6 +754,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             if (fx.MaxOrdersPerDayPerAccount > 0)
                 fxParts.Add(L($"лимит ордеров/сутки: {fx.MaxOrdersPerDayPerAccount}", $"max orders/day: {fx.MaxOrdersPerDayPerAccount}"));
 
+            fxParts.Add("ExchangeOptions · " + ProcessSettingsScope.Text(ru));
             string fxAfter = string.Join(" · ", fxParts);
             string fxLbl = L("Правила SSF-биржи", "SSF exchange rules");
             Sections[^1].Entries.Add(new(fxLbl, L("Ваниль", "Stock"), fxAfter, "new", null, fxEntity));
@@ -1032,9 +1039,15 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         if (s.Leagues.Enabled && s.Leagues.Wombgifts is { IsDefault: false } wg)
         {
             const string breachEntity = "Breach";
+            string policy = wg.ReplaceAncient
+                ? L("разрешена замена Ancient, включая гарантию", "Ancient replacement allowed, including guaranteed drops")
+                : L("сохраняется входящий Ancient", "incoming Ancient preserved");
+            string detail = L("до 10 на исходник, веса с учётом Атласа и персонажа", "up to 10 per source, Atlas and character weights included");
+            leaguesSection.Entries.Add(new("Wombgift", "—", policy + " · " + detail, "neutral", null, breachEntity));
+            if (wg.ReplaceAncient) AddAdmin("leagues", "leagues", "leagues", "breach_wombgift", "Breach · Ancient", policy, "neutral");
             if (wg.IgnoreDropLevel)
             {
-                string lbl = L("Wombgifts: игнорировать уровень локации", "Wombgifts: ignore area level");
+                string lbl = L("Wombgift · игнорировать уровень при замене", "Wombgift · ignore level for replacements");
                 leaguesSection.Entries.Add(new(lbl, L("Выкл.", "Off"), L("Вкл.", "On"), "buff", null, breachEntity));
                 AddAdmin("leagues", "leagues", "leagues", "breach_wombgift", $"{breachEntity} · {lbl}", $"{L("Выкл.", "Off")} → {L("Вкл.", "On")}", "buff");
             }
@@ -1187,9 +1200,19 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             }
         }
         Group("campaign", L("Кампания и развитие", "Campaign and Progression"), "⚑");
-        Compare(new CampaignProgressionConfig(), s.Difficulty.Campaign);
+        Compare(new CampaignProgressionConfig(), s.Difficulty.Campaign with { QuestGemsAllClasses = false });
+        if (s.Difficulty.Campaign is { Enabled: true, QuestGemsAllClasses: true })
+        {
+            string questName = L("Квестовые камни всех классов · только GemColour 1–4", "Quest gems for all classes · GemColour 1–4 only");
+            string detail = QuestGemsAllClassesEngine.Describe(questStatus, ru) + " · " + ProcessSettingsScope.Text(ru);
+            string kind = questStatus == "active" ? "new" : "neutral";
+            Sections[^1].Entries.Add(new(questName, L("Выкл.", "Off"), detail, kind, null, L("Кампания", "Campaign")));
+            AddAdmin("campaign", "campaign", "", "dcQuestGems", questName, detail, kind);
+        }
         Compare(new ParagonConfig(), s.Difficulty.Paragon, L("Парагон", "Paragon"));
-        Compare(new SkipCampaignConfig(), s.SkipCampaign, L("Пропуск кампании", "Skip Campaign"));
+        Compare(new SkipCampaignConfig(), s.SkipCampaign, s.SkipCampaign.PerCharacterRewards
+            ? L("Пропуск кампании · награды на персонажа", "Skip Campaign · rewards per character")
+            : L("Пропуск кампании · награды раз на аккаунт и лигу", "Skip Campaign · rewards once per account and league"));
         if (s.EffectiveConvenience.AnyActive)
         {
             var convEff = s.EffectiveConvenience.AutoLevelGems
@@ -1211,7 +1234,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             Group("cosmetics", L("MTX и питомцы", "MTX and Pets"), "✥");
             var defCosm = new CosmeticsPetsConfig();
             if (s.Cosmetics.Drops.Enabled)
-                Compare(defCosm.Drops, s.Cosmetics.Drops, L("Выпадение косметики", "Cosmetic Drops"));
+                Compare(defCosm.Drops, s.Cosmetics.Drops, L("Косметика · 1 бросок по лучшему шансу, вес источника 1/N, первые питомцы отдельно", "Cosmetics · 1 best-chance roll, source weight 1/N, separate first-pet boost"));
             if (s.Cosmetics.CharacterModel.Enabled)
                 Compare(defCosm.CharacterModel, s.Cosmetics.CharacterModel, L("Модель персонажа", "Character model"));
             if (s.Cosmetics.Pets is { Enabled: true } pets)
@@ -1972,6 +1995,9 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         if (key == "IndependentMultipliers") return L("Независимые множители категорий", "Independent Category Multipliers");
         if (key == "Uniques") return L("Уникальные предметы", "Unique Items");
         if (key == "DivinationCards") return L("Гадальные карты", "Divination Cards");
+        if (key == "GoldUsesGlobalQuantity") return L("Умножать золото на Global.Quantity", "Multiply gold by Global.Quantity");
+        if (key == "MaxGoldPerKill") return L("Золото за убийство, предел в единицах", "Gold per kill, maximum units");
+        if (key == "MaxRandomDropsPerKill") return L("Обычные броски за убийство без наград босса", "Ordinary rolls per kill excluding boss rewards");
         if (key == "CurrencyMore") return L("Больше валюты (More Currency)", "More Currency");
         if (key == "AreaIiqBonusPct") return L("Бонус IIQ области (%)", "Area IIQ Bonus (%)");
         if (key == "AreaIirBonusPct") return L("Бонус IIR области (%)", "Area IIR Bonus (%)");
@@ -2034,7 +2060,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             "Density" => "Плотность", "Profiles" => "Профили", "PrivateLeague" => "Частная лига", "HpPct" => "Здоровье (%)",
             "ActsXpMultiplier" => "Множитель опыта в актах", "ActsLootQuantityMultiplier" => "Количество добычи в актах",
             "ActsLootRarityMultiplier" => "Редкость добычи в актах", "MaxLevel" => "Максимальный уровень",
-            "RequireLeagueCompletion" => "Прохождение в лиге", "CompletionMinLevel" => "Минимальный уровень в лиге",
+            "RequireLeagueCompletion" => "Требовать прогресс в лиге", "PerCharacterRewards" => "Золото и награды на каждого персонажа", "CompletionMinLevel" => "Минимальный уровень в лиге",
             "TargetLevel" => "Итоговый уровень", "StartingGold" => "Начальное золото", "RefundPoints" => "Очки сброса",
             "AscendancyPoints" => "Очки восхождения", "ExtraRewards" => "Дополнительные награды", "DefaultBandit" => "Выбор разбойника",
             "Challenges" => "Испытания", "Milestones" => "Этапы", "Rewards" => "Награды", "TitleRu" => "Название",
@@ -2394,7 +2420,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
 
     internal PatchNotes ExportCopy()
     {
-        var copy = new PatchNotes(ru, league, revision, webRoot);
+        var copy = new PatchNotes(ru, league, revision, webRoot, questStatus);
         copy.Sections.AddRange(Sections);
         copy.LoadIcons();
         return copy;
@@ -2505,7 +2531,7 @@ public sealed partial class WebEditorServer
     Task WriteAdminChangesAsync(StudioHttpContext ctx, bool ru)
     {
         var access = _access.Current;
-        var notes = new PatchNotes(ru, ru && !string.IsNullOrWhiteSpace(access.PortalTitle) ? access.PortalTitle : PatchNotes.EnglishLabel(access.PortalTitle, "LocalExile"), _state.Version, _webRoot);
+        var notes = new PatchNotes(ru, ru && !string.IsNullOrWhiteSpace(access.PortalTitle) ? access.PortalTitle : PatchNotes.EnglishLabel(access.PortalTitle, "LocalExile"), _state.Version, _webRoot, QuestStatus(_state.Current.Difficulty));
         var payload = notes.BuildAdminChanges(_state.Current, access, _catalog, _uniqueCatalog, _lootCatalog, _idolCatalog);
         return WriteJsonAsync(ctx, 200, payload);
     }
@@ -2520,10 +2546,11 @@ public sealed partial class WebEditorServer
             var state = _state.Current;
             long revision = _state.Version;
             bool external = AfflictionEngine.External;
-            if (patchCache.TryGetValue(ru, out var hit) && ReferenceEquals(state, hit.State)
+            string currentQuest = QuestStatus(state.Difficulty);
+            if (patchCache.TryGetValue(ru, out var hit) && hit.Notes.QuestStatus == currentQuest && ReferenceEquals(state, hit.State)
                 && ReferenceEquals(access, hit.Access) && hit.External == external && hit.Notes.Revision == revision)
                 return hit.Notes;
-            var notes = new PatchNotes(ru, ru && !string.IsNullOrWhiteSpace(access.PortalTitle) ? access.PortalTitle : PatchNotes.EnglishLabel(access.PortalTitle, "LocalExile"), revision, _webRoot);
+            var notes = new PatchNotes(ru, ru && !string.IsNullOrWhiteSpace(access.PortalTitle) ? access.PortalTitle : PatchNotes.EnglishLabel(access.PortalTitle, "LocalExile"), revision, _webRoot, currentQuest);
             notes.Build(state, access, _catalog, _uniqueCatalog, _lootCatalog, _idolCatalog);
             patchCache[ru] = (state, access, external, notes);
             return notes;

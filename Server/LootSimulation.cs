@@ -182,6 +182,14 @@ internal sealed class LootSimulation(LootBalanceHooks hooks, LootCatalogBridge c
         };
         double qtyFactor = rates.Quantity * (chest ? 1 : actsQuantity);
         double quantity = rules.ItemDropMultiplier * qtyFactor * loot.MonsterQuantityWithPartyFactor;
+        double goldQuantity = (cfg.Global.GoldUsesGlobalQuantity ? rates.Quantity : rates.SourceQuantity) * actsQuantity;
+        var plan = chest ? default : LootBalanceHooks.Budget(source.Rarity, quantity, cfg.Global.MaxRandomDropsPerKill,
+            weights, DropCategoryMultipliers.Neutral, tier > 0, penalty: ItemDrops.DropPenaltyMultiplier(req.CharacterLevel, level), boss: source.IsBoss);
+        if (!chest && plan.Limited)
+        {
+            qtyFactor *= quantity > 0 ? plan.Quantity / quantity : 0;
+            quantity = plan.Quantity;
+        }
         double rarityFactor = rates.Rarity * (chest ? 1 : actsRarity);
         double rarity = rules.EquipmentRarityMultiplier * rarityFactor;
         double gold = rules.GoldMultiplier * SystemSettings.Default.GoldDropMultiplier * rates.Gold;
@@ -227,7 +235,8 @@ internal sealed class LootSimulation(LootBalanceHooks hooks, LootCatalogBridge c
                     level, simItemLevel, inMap: tier > 0 || level >= 68, increasedRarity: iir,
                     rarityMultiplier: rarity, baseChances: simBaseChances, ctx: ctx,
                     weights: chest ? null : weights, rng: rng,
-                    applyCurrency: chest, applyCardsAndScarabs: chest);
+                    applyCurrency: chest, applyCardsAndScarabs: chest, maxEntries: chest ? int.MaxValue : cfg.Global.MaxRandomDropsPerKill);
+            if (!chest) LootBalanceHooks.LimitGold(batch, cfg.Global.MaxGoldPerKill);
             if (cfg.Categories.Flasks <= 0 || cfg.Categories.HasFlaskSubFilter)
                 LootBalanceHooks.FilterFlaskSubPools(batch, cfg.Categories, rng);
             hooks.FilterBlocked(batch, cfg, ctx, catalogs, rng);
@@ -267,7 +276,8 @@ internal sealed class LootSimulation(LootBalanceHooks hooks, LootCatalogBridge c
             {
                 Quantity = quantity * chestFactor * (chest ? actsQuantity : 1), Rarity = rarity, Iir = iir,
                 Smart = smartFactor, SmartEnabled = smart.AnyActive, Danger = danger, Maps = mapFactor,
-                Cards = weights.Cards, Scarabs = weights.Scarabs, Gold = gold,
+                Cards = weights.Cards, Scarabs = weights.Scarabs, Gold = chest ? gold : gold * goldQuantity * loot.MonsterQuantityFactor,
+                RollBudget = plan, cfg.Global.MaxGoldPerKill, cfg.Global.GoldUsesGlobalQuantity,
                 IndependentMultipliers = ind,
                 Penalty = strongbox ? 1 : ItemDrops.DropPenaltyMultiplier(req.CharacterLevel, level),
             },
@@ -283,7 +293,7 @@ internal sealed class LootSimulation(LootBalanceHooks hooks, LootCatalogBridge c
             batch.AddRange(drops.Roll(level, source.Rarity, rng, iir, quantity, rarity, tier, null, area,
                 characterLevel: req.CharacterLevel, areaLevel: level, weights: weights, context: ctx));
             if (drops.Map(level, source.Rarity, tier, rng, chanceFactor: mapFactor) is { } map) batch.Add(map);
-            if (drops.Gold(level, source.Rarity, rng, gold, goldIir, loot.MonsterQuantityFactor * qtyFactor) is { } coins)
+            if (drops.Gold(level, source.Rarity, rng, gold, goldIir, loot.MonsterQuantityFactor * goldQuantity) is { } coins)
                 batch.Add(coins);
             if (!external && quantity > 0)
             {

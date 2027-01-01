@@ -185,7 +185,11 @@ public sealed class RevisionHistoryService
             int antiClutterEdits = snap.Loot.AntiClutter?.ActiveCount ?? 0;
             // Smart ID counts the base policy and the unique / cursor options only while enabled.
             int smartIdEdits = snap.Loot.SmartIdentify?.ActiveCount ?? 0;
-            int lootSpecific = snap.Loot.BossTables.Count + lootItems + fullStackEdits + antiClutterEdits + smartIdEdits;
+            var global = snap.Loot.Global;
+            int limitEdits = (global.GoldUsesGlobalQuantity ? 1 : 0)
+                + (global.MaxGoldPerKill != GlobalLootMultipliers.DefaultGoldBudget ? 1 : 0)
+                + (global.MaxRandomDropsPerKill != GlobalLootMultipliers.DefaultRandomBudget ? 1 : 0);
+            int lootSpecific = limitEdits + snap.Loot.BossTables.Count + lootItems + fullStackEdits + antiClutterEdits + smartIdEdits;
             total += lootSpecific > 0 ? lootSpecific : 1;
         }
 

@@ -38,7 +38,7 @@ internal sealed class DepositEngine(string owner, Func<InspectEngine.Target,Play
         (int Tab, byte Affinity)[] order)
     {
         internal readonly InspectEngine.Target Target = target;
-        internal readonly AccountStash Stash = stash;
+        internal readonly WeakReference<AccountStash> Stash = new(stash);
         internal readonly int TabCount = tabCount;
         internal readonly Tab[] Snapshot = snapshot;
         internal readonly (int Tab, byte Affinity)[] Order = order;
@@ -48,7 +48,7 @@ internal sealed class DepositEngine(string owner, Func<InspectEngine.Target,Play
     readonly Dictionary<string, Challenge> challenges = [];
     readonly Dictionary<string, DateTimeOffset> throttle = [];
     readonly Dictionary<string, Binding> bindings = [];
-    readonly Dictionary<string, ConfirmedPriority> confirmedByKey = new(StringComparer.Ordinal);
+    readonly Dictionary<string, ConfirmedPriority> confirmedByKey = new(StringComparer.OrdinalIgnoreCase);
     IDisposable? subscription;
     Timer? cleanup;
     bool stopped;
@@ -189,6 +189,7 @@ internal sealed class DepositEngine(string owner, Func<InspectEngine.Target,Play
             if (stash.Count != b.TabCount || !ReferenceEquals(stash,b.Stash) ||
                 !Snapshot(stash).SequenceEqual(b.Snapshot.Select(o => o.Tab)))
             {
+                confirmedByKey.Remove(b.Target.Key);
                 Refresh(b, stash);
                 Maintain();
             }
@@ -266,8 +267,28 @@ internal sealed class DepositEngine(string owner, Func<InspectEngine.Target,Play
                 || !string.Equals(saved.Target.League, league, StringComparison.Ordinal)
                 || !string.Equals(saved.Target.Key, key, StringComparison.Ordinal))
                 return null;
-            if (stash.Count != saved.TabCount || !ReferenceEquals(stash, saved.Stash)) return null;
+            if (stash.Count != saved.TabCount || !saved.Stash.TryGetTarget(out var current) || !ReferenceEquals(stash, current))
+            {
+                confirmedByKey.Remove(key);
+                return null;
+            }
             return PersonalStashRouter.MatchConfirmedTabs(stash, saved.Snapshot, saved.Order, item, shapeOf);
+        }
+    }
+
+    internal bool InvalidateStash(string key)
+    {
+        lock (gate)
+        {
+            bool changed = confirmedByKey.Remove(key);
+            foreach (var b in bindings.Values)
+            {
+                if (!string.Equals(b.Target.Key, key, StringComparison.OrdinalIgnoreCase)) continue;
+                changed |= b.Order.Length > 0;
+                b.Order = []; b.Rows = []; b.Snapshot = []; b.Stash = null; b.TabCount = -1;
+            }
+            Maintain();
+            return changed;
         }
     }
 
@@ -294,6 +315,8 @@ internal sealed class DepositEngine(string owner, Func<InspectEngine.Target,Play
         {
             if (!b.Valid) bindings.Remove(id);
         }
+        foreach (var (key, saved) in confirmedByKey.ToArray())
+            if (!saved.Stash.TryGetTarget(out _)) confirmedByKey.Remove(key);
         foreach (var (id, c) in challenges.ToArray())
             if (time >= c.Until || c.Attempts >= 3 || !c.Target.Matches(c.Player)) challenges.Remove(id);
         foreach (var (id, until) in throttle.ToArray()) if (until <= time) throttle.Remove(id);

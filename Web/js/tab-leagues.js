@@ -71,11 +71,11 @@ const LEAGUES_I18N = {
     wombColWeight: 'Вес',
     wombColShare: 'Доля',
     wombColMult: 'Множитель',
-    wombIgnoreLvl: 'Игнорировать уровень локации (Mysterious до 68 ур.)',
+    wombIgnoreLvl: "Игнорировать уровень зоны при замене и дополнительных бросках",
     wombReset: 'Сбросить Wombgifts',
     wombOff: 'выкл',
-    wombHint: 'Действует на все мировые дропы Breach (обычные разломы, улей, встроенная и отдельная крепость, кофры/руки, Вруун и колония Tul & Esh). Вес 0 полностью отключает вид. Не затрагивает рецепт 5-в-1 у торговца и ветку Misc в Дереве Breach.',
-    wombAllZero: 'Все виды имеют вес 0 — мировые дропы Wombgifts будут отключены.',
+    wombHint: "Сначала ядро проверяет исходную базу и уровень. Переключатель расширяет только пул замен и дополнительных бросков. Веса меняются с учётом Атласа и персонажа. Входящий Ancient сохраняется, включая гарантированный. До 10 предметов на исходник.",
+    wombAllZero: "При нулевых весах повторный выбор ничего не даёт. Защищённый Ancient сохраняется.",
     dwSearchPh: 'Поиск по 51 параметру Глубоководья (сера, бутылки, дно, сложность)…',
     dwNoMatches: 'В этой области совпадений не найдено.',
     dwAreaEdits: (label, edits, matches) => matches !== null ? `${label}: ${edits} · совп. ${matches}` : `${label}: ${edits}`,
@@ -135,11 +135,11 @@ const LEAGUES_I18N = {
     wombColWeight: 'Weight',
     wombColShare: 'Share',
     wombColMult: 'Multiplier',
-    wombIgnoreLvl: 'Ignore area level (Mysterious below lvl 68)',
+    wombIgnoreLvl: "Ignore area level for replacements and extra rolls",
     wombReset: 'Reset Wombgifts',
     wombOff: 'off',
-    wombHint: 'Applies to all Breach world drops (Unstable Breaches, Hives, embedded and standalone Fortresses, coffers/hands, Vruun, and the Tul & Esh colony). Weight 0 disables a type completely. Does not affect the 5-to-1 vendor recipe or the Breach Tree Misc branch.',
-    wombAllZero: 'All types have weight 0 — world Wombgift drops will be suppressed.',
+    wombHint: "The core checks the original base and level first. The switch expands only the pool for rerolls and extras. Weights include Atlas and character bonuses. Incoming Ancient drops are protected by default, including guarantees. Up to 10 items per source.",
+    wombAllZero: "Zero weights suppress rerolls. Protected Ancient drops remain.",
     dwSearchPh: 'Search all 51 Deepwater settings (sulphur, bottles, seabed, difficulty)…',
     dwNoMatches: 'No matching settings in this area.',
     dwAreaEdits: (label, edits, matches) => matches !== null ? `${label}: ${edits} · ${matches} hit` : `${label}: ${edits}`,
@@ -248,6 +248,7 @@ function cloneWombgiftsConfig(wg) {
   }
   return {
     ignoreDropLevel: !!wg?.ignoreDropLevel,
+    replaceAncient: !!wg?.replaceAncient,
     types
   };
 }
@@ -296,7 +297,7 @@ function setWombgiftRule(desc, weight, mult) {
 function countWombgiftChanges() {
   const wg = leaguesDraft?.wombgifts;
   if (!wg) return 0;
-  let n = wg.ignoreDropLevel ? 1 : 0;
+  let n = Number(!!wg.ignoreDropLevel) + Number(!!wg.replaceAncient);
   for (const desc of getWombgiftCatalog()) {
     if (Math.abs(getWombgiftWeight(desc) - desc.vanillaWeight) > 1e-6) n++;
     if (Math.abs(getWombgiftMult(desc) - 1) > 1e-6) n++;
@@ -1067,6 +1068,25 @@ function wireParamControls(root) {
       inp.onchange = () => sync(true);
     });
     const ign = wombBox.querySelector('[data-lgwignore="breach"]');
+    if (ign && !wombBox.querySelector('[data-replace-ancient]')) {
+      const control = document.createElement('label');
+      control.className = 'lg-womb-ignore';
+      const allow = document.createElement('input');
+      allow.type = 'checkbox';
+      allow.dataset.replaceAncient = 'true';
+      allow.checked = !!leaguesDraft.wombgifts?.replaceAncient;
+      allow.onchange = () => {
+        leaguesDraft.wombgifts ??= {ignoreDropLevel: false, types: {}};
+        leaguesDraft.wombgifts.replaceAncient = allow.checked;
+        updateLeaguesSummaryBadges();
+        notifyLeaguesDraft();
+        updateWombUi();
+      };
+      control.append(allow, document.createTextNode(lang === 'ru'
+        ? 'Разрешить замену Ancient Wombgift, включая гарантированную награду колонии'
+        : 'Allow Ancient Wombgift replacement, including the guaranteed Hive Colony reward'));
+      ign.closest('label').after(control);
+    }
     if (ign) {
       ign.onchange = () => {
         if (!leaguesDraft.wombgifts) leaguesDraft.wombgifts = { ignoreDropLevel: false, types: {} };

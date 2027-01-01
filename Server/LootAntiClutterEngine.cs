@@ -7,15 +7,14 @@ namespace BalanceStudio;
 
 /// <summary>
 /// Server-side loot anti-clutter engine:
-/// 1) Merges small currency and scrolls via a deterministic per-area/per-owner/per-item accumulator (EV = 1.0, clamped to MaxStack),
-///    skipping items governed by active Full Stack Drops rules and never touching high-value currency.
-/// 2) Optionally removes ground drops hidden by Loot Filter Studio rules before a WorldItem spawns,
+/// 1) Merges small currency and scrolls via a deterministic per-area/per-owner/per-item accumulator (unpaid remainder ends with the area),
+///    skipping items actually increased by Full Stack Drops and never touching high-value currency.
+/// 2) Optionally removes ground drops hidden by the built-in server policy before a WorldItem spawns,
 ///    protected by strict safety guards.
-/// Both subfeatures are off by default. Disabled merges share one pass-through marker.
+/// Removal and the diagnostic dry run are mutually exclusive. All features default to off.
 /// </summary>
 public sealed class LootAntiClutterEngine : IDisposable
 {
-    static readonly Preparation Passed = new();
     sealed record MergeDecision(Item Result, bool Suppress);
     sealed class Preparation
     {
@@ -150,11 +149,35 @@ public sealed class LootAntiClutterEngine : IDisposable
     readonly List<IDisposable> _subscriptions = [];
     readonly ConditionalWeakTable<object, ConditionalWeakTable<object, AreaMergeState>> _areaStates = new();
     readonly ConditionalWeakTable<Item, Preparation> _prepared = new();
+    // Sources may prepare an entire batch before calling Ground.Add. Remember the
+    // latest disabled batch without allocating a receipt or retaining the items.
+    const int PassWindow = GlobalLootMultipliers.MaxRandomBudget;
+    readonly WeakReference<Item>[] _passes = MakePassWindow();
+    int _passCursor, _passDirty;
+    static WeakReference<Item>[] MakePassWindow()
+    {
+        var slots = new WeakReference<Item>[PassWindow];
+        for (int i = 0; i < slots.Length; ++i) slots[i] = new(null!);
+        return slots;
+    }
+
+    void AdoptPasses()
+    {
+        lock (_passes)
+        {
+            if (Interlocked.CompareExchange(ref _passDirty, 2, 1) != 1) return;
+            foreach (var slot in _passes)
+                if (slot.TryGetTarget(out var item) && !_prepared.TryGetValue(item, out _))
+                    _prepared.TryAdd(item, new Preparation { Decision = new(item, false) });
+            Interlocked.CompareExchange(ref _passDirty, 0, 2);
+        }
+    }
     readonly object _evalGate = new();
     CachedEvaluator? _cachedEvaluator;
     Dictionary<string, int>? _mapTierCache;
     ItemCatalog? _mapTierCatalog;
-    Func<Player, int, int>? _groundViewDelegate;
+    readonly object _viewLock = new();
+    Func<Player, int, int>? _groundViewDelegate, _prev;
     bool _registered;
     int _disposed;
 
@@ -192,23 +215,33 @@ public sealed class LootAntiClutterEngine : IDisposable
         SyncGroundViewHook();
     }
 
+    void ReleaseGroundView()
+    {
+        if (_groundViewDelegate is not null && ReferenceEquals(Game.GroundItemViewCellsHook, _groundViewDelegate))
+            Game.GroundItemViewCellsHook = _prev;
+        _groundViewDelegate = _prev = null;
+    }
+
     public void SyncGroundViewHook()
     {
-        if (Volatile.Read(ref _disposed) != 0) return;
-        int cells = _state.Current.Loot.AntiClutter?.GroundItemViewCells ?? 0;
-        if (cells <= 0)
+        lock (_viewLock)
         {
-            if (_groundViewDelegate is not null && ReferenceEquals(Game.GroundItemViewCellsHook, _groundViewDelegate))
-                Game.GroundItemViewCellsHook = null;
-            _groundViewDelegate = null;
-            return;
+            if (Volatile.Read(ref _disposed) != 0) return;
+            if ((_state.Current.Loot.AntiClutter?.GroundItemViewCells ?? 0) <= 0)
+            {
+                ReleaseGroundView();
+                return;
+            }
+            if (_groundViewDelegate is not null) return; // respect any later publisher
+            _prev = Game.GroundItemViewCellsHook;
+            var previous = _prev;
+            _groundViewDelegate = (player, fallback) =>
+            {
+                int cur = _state.Current.Loot.AntiClutter?.GroundItemViewCells ?? 0;
+                return cur > 0 && _disposed == 0 ? cur : previous?.Invoke(player, fallback) ?? fallback;
+            };
+            Game.GroundItemViewCellsHook = _groundViewDelegate;
         }
-        _groundViewDelegate ??= (_, fallback) =>
-        {
-            int cur = _state.Current.Loot.AntiClutter?.GroundItemViewCells ?? 0;
-            return cur > 0 ? cur : fallback;
-        };
-        Game.GroundItemViewCellsHook = _groundViewDelegate;
     }
 
     internal static bool IsEligibleForMerge(ItemCatalog.BaseType type, LootAntiClutterConfig cfg)
@@ -220,33 +253,6 @@ public sealed class LootAntiClutterEngine : IDisposable
         if (cfg.MergeScrolls && ScrollIds.Contains(id)) return true;
         if (cfg.MergeBasicCurrency && BasicCurrencyIds.Contains(id)) return true;
         return false;
-    }
-
-    /// <summary>
-    /// Returns true when Full Stack Drops actively governs this item (so merging skips it to avoid conflicting stack rules).
-    /// An explicit "0" per-item exclusion in Full Stack Drops returns false so merging may still handle it.
-    /// </summary>
-    internal static bool HasActiveFullStackRule(ItemCatalog.BaseType type, FullStackDropsConfig? fsCfg)
-    {
-        if (fsCfg is null || fsCfg.IsEmpty) return false;
-
-        if (fsCfg.Overrides is { Count: > 0 })
-        {
-            if (!string.IsNullOrEmpty(type.Name)
-                && fsCfg.Overrides.TryGetValue(type.Name, out var rawName)
-                && FullStackDropsConfig.TryParseOverride(rawName, out var ovName, FullStackDropsConfig.MaxItemStack))
-            {
-                return !ovName.Disabled;
-            }
-            if (!string.IsNullOrEmpty(type.Id)
-                && fsCfg.Overrides.TryGetValue(type.Id, out var rawId)
-                && FullStackDropsConfig.TryParseOverride(rawId, out var ovId, FullStackDropsConfig.MaxItemStack))
-            {
-                return !ovId.Disabled;
-            }
-        }
-
-        return fsCfg.Currency?.IsActive == true;
     }
 
     /// <summary>
@@ -295,7 +301,11 @@ public sealed class LootAntiClutterEngine : IDisposable
             return true;
         }
 
-        if (item.Rarity == ItemRarity.Unique) return true;
+        if (item.Rarity == ItemRarity.Unique || ItemDropPipeline.Guaranteed(item)) return true;
+        if (type.Id == AbyssJewels.StygianVise || id.EndsWith("/BeltAbyss", StringComparison.Ordinal)
+            || ItemCatalog.ResonatorSockets(type) > 0) return true;
+        for (int i = 0; i < item.Sockets.Count; ++i)
+            if (item.Sockets[i].Colour is SocketColour.Abyss or SocketColour.Delve || item.Sockets[i].Gem is not null) return true;
         if (item.Mirrored || item.FracturedCount > 0 || item.Synthesised) return true;
         if (item.MemoryStrands > 0 || item.Foulborn) return true;
 
@@ -545,14 +555,18 @@ public sealed class LootAntiClutterEngine : IDisposable
         }
     }
 
-    Item OnGroundItemPreparing(Player player, Item item)
+    internal Item OnGroundItemPreparing(Player player, Item item)
     {
-        // A source may call Prepare before Ground.Add calls it again. Cache even a
-        // pass-through, so a config change between the calls cannot alter the decision.
-        var entry = _state.Current.Loot.AntiClutter is { MergeSmallCurrency: true }
-            ? _prepared.GetValue(item, static _ => new())
-            : _prepared.GetValue(item, static _ => Passed);
-        if (ReferenceEquals(entry, Passed)) return item;
+        if (_disposed != 0) return item;
+        if (_state.Current.Loot.AntiClutter is not { MergeSmallCurrency: true })
+        {
+            if (_prepared.TryGetValue(item, out var prior) && prior.Decision is { } done) return done.Result;
+            _passes[Interlocked.Increment(ref _passCursor) & (PassWindow - 1)].SetTarget(item);
+            Volatile.Write(ref _passDirty, 1);
+            return item;
+        }
+        if (Volatile.Read(ref _passDirty) != 0) AdoptPasses();
+        var entry = _prepared.GetValue(item, static _ => new());
         lock (entry)
         {
             if (entry.Decision is { } done) return done.Result;
@@ -577,7 +591,7 @@ public sealed class LootAntiClutterEngine : IDisposable
         int areaLevel = AreaLevelOf(player);
         if (areaLevel < cfg.MinAreaLevel) return new(item, false);
         if (!IsEligibleForMerge(type, cfg)) return new(item, false);
-        if (HasActiveFullStackRule(type, snap.Loot.FullStackDrops)) return new(item, false);
+        if (_state.DropPipeline.Done(item, DropStage.IncreasedStack)) return new(item, false);
         if (_lootHooks.IsItemBlocked(snap.Loot, type.Id)) return new(item, false);
 
         // Do not buffer items that DeleteFilterHidden will immediately discard.
@@ -599,7 +613,7 @@ public sealed class LootAntiClutterEngine : IDisposable
         var buffer = owners.GetValue(player, static _ => new());
         ushort incoming = item.StackSize == 0 ? (ushort)1 : item.StackSize;
         var (suppress, emit) = buffer.Apply(item.TypeHash, incoming, cfg.MergeFactor, type.MaxStack);
-        var result = suppress || emit == incoming ? item : item with { StackSize = emit };
+        var result = suppress || emit == incoming ? item : _state.DropPipeline.Transfer(item, item with { StackSize = emit });
         return new(result, suppress);
     }
 
@@ -612,13 +626,36 @@ public sealed class LootAntiClutterEngine : IDisposable
         var snap = _state.Current;
         var cfg = snap.Loot.AntiClutter;
         if (cfg is null || cfg.IsEmpty) return false;
-        if (!cfg.DeleteFilterHidden) return false;
+        if (!cfg.DeleteFilterHidden && !cfg.DryRun) return false;
 
         var catalog = Game.ItemsFor(player);
         var type = catalog.ByHash(ground.Item.TypeHash);
         if (type is null) return false;
 
         int areaLevel = AreaLevelOf(player);
+        if (cfg.DryRun)
+        {
+            string action = "keep", rule = "", reason = "protected";
+            try
+            {
+                if (areaLevel < cfg.DeleteMinAreaLevel) reason = "area";
+                else if (!IsProtectedFromDeletion(ground.Item, type, ground.PlayerDropped, catalog))
+                {
+                    var decision = GetEvaluator(snap, cfg).Explain(BuildFilterDrop(ground.Item, type, areaLevel, LookupMapTier(type, catalog), catalog));
+                    action = decision.Show ? "show" : "hide";
+                    rule = decision.Rule;
+                    reason = decision.Reason;
+                }
+            }
+            catch (Exception ex)
+            {
+                reason = "error";
+                _log($"[anti-clutter] dry run failed: {ex.Message}");
+            }
+            _state.RecordFilter(new(DateTime.UtcNow, type.Name, areaLevel, cfg.FilterStrictness, cfg.UseBalanceFilterWeights,
+                action, rule, reason));
+            return false;
+        }
         if (areaLevel < cfg.DeleteMinAreaLevel) return false;
         if (IsProtectedFromDeletion(ground.Item, type, ground.PlayerDropped, catalog)) return false;
 
@@ -659,9 +696,7 @@ public sealed class LootAntiClutterEngine : IDisposable
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _state.LootChanged -= OnLootChanged;
         _registered = false;
-        if (_groundViewDelegate is not null && ReferenceEquals(Game.GroundItemViewCellsHook, _groundViewDelegate))
-            Game.GroundItemViewCellsHook = null;
-        _groundViewDelegate = null;
+        lock (_viewLock) ReleaseGroundView();
         foreach (var sub in _subscriptions)
         {
             try { sub.Dispose(); }

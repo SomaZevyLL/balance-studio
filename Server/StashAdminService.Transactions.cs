@@ -12,6 +12,9 @@ internal sealed record StashEditRequest
     public string? League { get; init; }
     public int Tab { get; init; } = -1;
     public bool DryRun { get; init; }
+    public bool IncludePriced { get; init; }
+    public bool IncludePublic { get; init; }
+    public bool IncludeSpecial { get; init; }
     public bool Confirm { get; init; }
     public string Expected { get; init; } = "";
 }
@@ -29,6 +32,10 @@ internal sealed record StashEditResult(bool Ok, string? Code = null)
     public int AffinityTabs { get; init; }
     public int Cells { get; init; }
     public int Capacity { get; init; }
+    public sealed record ProtectedSource(int Tab, string Name, bool Priced, bool Public, bool Special, bool Included, int Stacks);
+    public IReadOnlyList<ProtectedSource> ProtectedSources { get; init; } = [];
+    public int SkippedStacks { get; init; }
+    public bool DepositReset { get; init; }
     public int Listed { get; init; }
     public int OriginalStacks { get; init; }
     public int Stacks { get; init; }
@@ -123,14 +130,16 @@ public sealed partial class StashAdminService
         if (action == "organise")
         {
             _ = Fingerprint(before);
-            layout = Plan(before, catalog);
+            layout = Plan(before, catalog, req);
             string stamp = Fingerprint(new { Key = key.ToUpperInvariant(), before.Tabs, before.NextItemId,
+                req.IncludePriced, req.IncludePublic, req.IncludeSpecial,
                 layout.Capacity, layout.Groups, layout.Masks, layout.Cells, layout.Stacks });
             result = result with
             {
                 DryRun = req.DryRun, Stamp = stamp, Folders = Folders.Length, DumpTabs = layout.Dump.Count,
                 AffinityTabs = layout.Masks.Count, OriginalStacks = layout.OriginalStacks, Stacks = layout.Stacks,
                 Cells = layout.Cells, Capacity = layout.Capacity, Listed = layout.Listed,
+                ProtectedSources = layout.Protected, SkippedStacks = layout.Preserved,
             };
             if (req.DryRun) return result;
             if (req.Expected != stamp) throw new Refusal("stash_changed");
@@ -159,7 +168,10 @@ public sealed partial class StashAdminService
             result = result with { UniqueChildrenNote = stash.UniqueChildren(result.AddedTabs[0].Index).Count == 0 };
         }
         var after = Capture(key);
-        int expected = layout?.Stacks ?? before.Tabs.Sum(t => t.Items.Count);
+        int expected = layout is null ? before.Tabs.Sum(t => t.Items.Count) : layout.Stacks + layout.Preserved;
+        if (layout != null)
+            foreach (int i in layout.Keep)
+                if (Fingerprint(before.Tabs[i].Items) != Fingerprint(after.Tabs[i].Items)) throw new Refusal("stash_verify");
         if (after.Tabs.Sum(t => t.Items.Count) != expected) throw new Refusal("stash_verify");
         undo.Publish(after);
         return result;
@@ -175,6 +187,8 @@ public sealed partial class StashAdminService
             {
                 var result = Saves.Atomically(() => Change(key, request, action, grant, undo, catalog));
                 undo.Committed = true;
+                if (!request.DryRun && Deposit is { } deposit)
+                    result = result with { DepositReset = deposit.InvalidateStash(key) };
                 return result with { Account = account, League = league, StashKey = key };
             }
             catch
@@ -225,6 +239,7 @@ public sealed partial class StashAdminService
             if (players.Length == 0)
             {
                 if (Program.InGame.Keys.Any(p => !p.Closed && SameStash(p, key))) throw new Refusal("stash_busy");
+                if (action == "remove_tab" && ReadOfflineStashItemCounts(key) is null) throw new Refusal("stash_changed");
                 result = Transaction(account, league, key, req, action, grant, Program.Items);
             }
             else

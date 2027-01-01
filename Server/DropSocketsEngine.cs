@@ -92,7 +92,7 @@ internal static class DropSocketsEngine
             || item.Sockets.Count > 6 || catalog.ByHash(item.TypeHash) is not { Quest: null } type
             || type.HasOneSocket || ItemCatalog.ResonatorSockets(type) != 0
             || type.Id == AbyssJewels.StygianVise || type.Id.EndsWith("/BeltAbyss", StringComparison.Ordinal)
-            || type.Id.EndsWith("/BodyInt1", StringComparison.Ordinal)
+            || (item.Rarity == ItemRarity.Unique && type.Id.EndsWith("/BodyInt1", StringComparison.Ordinal))
             || !type.Components.Contains("Sockets")) return item;
         for (int i = 0; i < item.Sockets.Count; i++)
         {

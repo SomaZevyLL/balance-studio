@@ -65,6 +65,20 @@ public sealed record ChestLootConfig
 
 public sealed record GlobalLootMultipliers
 {
+    public const int MaxFactor = 1000, MinRandomBudget = 32, MaxRandomBudget = 1024, MaxGoldBudget = 5_000_000;
+    internal static object Limits => new
+    {
+        Factor = MaxFactor, RandomMin = MinRandomBudget, RandomMax = MaxRandomBudget,
+        GoldMax = MaxGoldBudget, RandomDefault = DefaultRandomBudget, GoldDefault = DefaultGoldBudget
+    };
+    internal bool InRange => Quantity is >= 0 and <= MaxFactor && Rarity is >= 0 and <= MaxFactor
+        && Maps is >= 0 and <= MaxFactor && Gold is >= 0 and <= MaxFactor && MaxGoldPerKill is >= 0 and <= MaxGoldBudget
+        && MaxRandomDropsPerKill is >= MinRandomBudget and <= MaxRandomBudget
+        && AreaIiqBonusPct is >= -90 and <= 500 && AreaIirBonusPct is >= -90 and <= 1000;
+    public const int DefaultRandomBudget = 256, DefaultGoldBudget = 50_000;
+    public bool GoldUsesGlobalQuantity { get; init; }
+    public int MaxRandomDropsPerKill { get; init; } = DefaultRandomBudget;
+    public int MaxGoldPerKill { get; init; } = DefaultGoldBudget;
     public double Quantity { get; init; } = 1.0;
     public double Rarity { get; init; } = 1.0;
     public double Gold { get; init; } = 1.0;
@@ -83,6 +97,7 @@ public sealed record GlobalLootMultipliers
         && Math.Abs(Gold - 1.0) < 1e-6
         && Math.Abs(Maps - 1.0) < 1e-6
         && Math.Abs(CurrencyMore - 1.0) < 1e-6
+        && !GoldUsesGlobalQuantity && MaxRandomDropsPerKill == DefaultRandomBudget && MaxGoldPerKill == DefaultGoldBudget
         && AreaIiqBonusPct == 0
         && AreaIirBonusPct == 0;
 }

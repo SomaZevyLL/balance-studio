@@ -2,7 +2,7 @@ using GameServer.Core.Protocol.Instance;
 
 namespace BalanceStudio;
 
-public sealed class LootBalanceHooks : IDisposable
+public sealed partial class LootBalanceHooks : IDisposable
 {
     static readonly string[] LeagueVarietyMarkers =
     [
@@ -51,6 +51,7 @@ public sealed class LootBalanceHooks : IDisposable
         _ownerId = ownerId;
         _registered = true;
         _subs.Add(GameEvents.Drops.Add(ownerId, OnDrops));
+        RegisterLimits(ownerId);
         _subs.Add(GameEvents.ChestDrops.Add(ownerId, OnChestDrops));
         _subs.Add(GameEvents.GroundItemPreparing.Add(ownerId, OnGroundItemPreparing));
         _subs.Add(GameEvents.GroundItemClaiming.Add(ownerId, OnGroundItemClaiming));
@@ -264,15 +265,22 @@ public sealed class LootBalanceHooks : IDisposable
         }
     }
 
-    internal readonly record struct Rates(double Quantity, double Rarity, double Gold, double Maps);
+    internal readonly record struct Rates(double Quantity, double Rarity, double Gold, double Maps, double SourceQuantity = 1);
 
-    void OnDrops(DropRoll drops)
+    internal void OnDrops(DropRoll drops)
     {
         var cfg = _state.Current.Loot;
-        if (cfg.IsEmpty) return;
+        if (_disposed != 0 || cfg.IsEmpty) return;
+        ApplyDrops(drops, cfg);
+    }
+
+    void ApplyDrops(DropRoll drops, LootBalanceConfig cfg)
+    {
         var source = Classify(drops, out var monster);
         double danger = DangerMultiplier(cfg.RareAffixScaling, monster);
         var rates = Apply(cfg, source, drops.Weights, danger);
+        if (cfg.Global.Quantity == 0 && !cfg.Global.GoldUsesGlobalQuantity)
+            drops.Gold *= rates.SourceQuantity * drops.Quantity;
         drops.Quantity *= rates.Quantity;
         drops.Rarity *= rates.Rarity;
         drops.Gold *= rates.Gold;
@@ -302,7 +310,7 @@ public sealed class LootBalanceHooks : IDisposable
                     ApplyIndependentMultipliers(list, ind, catalogs.Drops, catalogs.Uniques,
                         areaLevel, itemLevel, inMap, increasedRarity: 0, rarityMultiplier: effRarity,
                         baseChances: baseChances, ctx: ctx, weights: drops.Weights, rng: rng,
-                        applyCurrency: false, applyCardsAndScarabs: false);
+                        applyCurrency: false, applyCardsAndScarabs: false, maxEntries: cfg.Global.MaxRandomDropsPerKill);
                 if (hasFlaskSub) FilterFlaskSubPools(list, cfg.Categories, rng);
                 if (hasBlocks) FilterBlocked(list, cfg, ctx, catalogs, rng);
             });
@@ -327,7 +335,7 @@ public sealed class LootBalanceHooks : IDisposable
     internal Rates Apply(LootBalanceConfig cfg, Source source, DropWeights w, double danger = 1, bool preview = false)
     {
         var g = cfg.Global;
-        double quantity = g.Quantity, rarity = g.Rarity, gold = g.Gold, maps = g.Maps;
+        double quantity = 1, rarity = g.Rarity, gold = g.Gold, maps = g.Maps;
         var cat = cfg.Categories;
         var ind = EffectiveIndependent(cfg);
         bool syncedToSystemSettings = _settingsCoordinator is not null && _registered;
@@ -384,7 +392,7 @@ public sealed class LootBalanceHooks : IDisposable
         bool blockedTier = HasBlockedItemTier(tb);
         foreach (var (id, factor) in cfg.ItemWeights)
             if (factor > 0 && (!blockedTier || !BlockedItem(cfg, id))) w.Items[id] = w.Item(id) * factor;
-        return new(quantity * danger, rarity * danger, gold, maps);
+        return new(quantity * danger * g.Quantity, rarity * danger, gold, maps, quantity * danger);
     }
 
     static bool HasBlockedItemTier(TierBoostConfig tb) =>
@@ -684,7 +692,7 @@ public sealed class LootBalanceHooks : IDisposable
         DropWeights? weights,
         Random rng,
         bool applyCurrency,
-        bool applyCardsAndScarabs)
+        bool applyCardsAndScarabs, int maxEntries = int.MaxValue)
     {
         if (list.Count == 0 || ind.IsDefault) return;
         bool scaleCur = applyCurrency && Math.Abs(ind.Currency - 1.0) > 1e-6;
@@ -816,6 +824,19 @@ public sealed class LootBalanceHooks : IDisposable
             }
         }
 
+        int left = Math.Max(0, maxEntries - list.Count);
+        static void Reserve(ref int available, ref int requested)
+        {
+            requested = Math.Min(available, requested);
+            available -= requested;
+        }
+        Reserve(ref left, ref extraUniq);
+        Reserve(ref left, ref extraCur);
+        Reserve(ref left, ref extraGem);
+        Reserve(ref left, ref extraFlk);
+        Reserve(ref left, ref extraEq);
+        Reserve(ref left, ref extraCard);
+        Reserve(ref left, ref extraScb);
         int clampedLevel = Math.Clamp(areaLevel, 1, 100);
         int clampedIlvl = Math.Clamp(itemLevel, 1, 100);
 

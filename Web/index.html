@@ -638,6 +638,7 @@
                   <div>
                     <h3 id="lblLCatKindsTitle"></h3>
                     <div id="hlpLCatKinds" class="loot-rule-hint"></div>
+                    <div id="lootProcessScope" class="warn-banner"></div>
                   </div>
                 </div>
                 <button type="button" class="btn sm loot-card-base-btn" data-loot-group-reset="kinds" id="btnResetLootKinds" disabled></button>
@@ -2742,6 +2743,7 @@
               <span id="faustusStatusBadge" class="faustus-status muted"></span>
             </div>
             <div id="lblFaustusSub" class="gamba-card-sub"></div>
+                  <div id="fxProcessScope" class="warn-banner"></div>
           </div>
           <div class="faustus-actions">
             <button type="button" class="btn-sm primary" id="btnSaveFaustus"></button>
@@ -4173,6 +4175,12 @@
               </label>
             </div>
             <div class="loot-rule-hint" id="hlpLAcDelete"></div>
+                    <label class="chk-label"><input type="checkbox" id="lAcDryRun"><span id="lblLAcDryRun"></span></label>
+                    <details>
+                      <summary id="lblLAcJournal"></summary>
+                      <button type="button" class="btn btn-secondary" id="btnLAcJournal"></button>
+                      <ol id="lAcJournal" class="loot-rule-hint" aria-live="polite"></ol>
+                    </details>
             <div class="loot-ac-fields">
               <div class="loot-ac-field">
                 <label for="lAcStrictness" id="lblLAcStrictness"></label>
@@ -4289,7 +4297,15 @@
             <label for="lSiBaseline" id="lblLSiBaseline"></label>
             <input type="number" class="input-sm" id="lSiBaseline" min="0" max="1000000" step="any" value="50">
           </div>
-          <button type="button" class="btn sm" id="btnSimSmartId"></button>
+          <div class="loot-si-field" id="siThirdField">
+                      <label for="lSiThird" id="lblLSiThird"></label>
+                      <select id="lSiThird"><option value="locked"></option><option value="empty"></option><option value="occupied"></option></select>
+                    </div>
+                    <div class="loot-si-field hidden" id="siThirdScoreField">
+                      <label for="lSiThirdScore" id="lblLSiThirdScore"></label>
+                      <input type="number" class="input-sm" id="lSiThirdScore" min="0" max="1000000" step="any" value="50">
+                    </div>
+                    <button type="button" class="btn sm" id="btnSimSmartId"></button>
         </div>
         <div class="loot-rule-hint" id="hlpLSiSim"></div>
         <div class="loot-si-result" id="lootSiResult" role="status" aria-live="polite"></div>
@@ -4744,6 +4760,14 @@
               <label id="lblScGold" for="scStartingGold"></label>
               <input type="number" min="0" max="2000000000" step="1" id="scStartingGold" value="1000000">
               <small id="hlpScGold"></small>
+                  </div>
+                  <div class="field">
+                    <label id="lblScScope" for="scRewardScope"></label>
+                    <select id="scRewardScope">
+                      <option value="account"></option>
+                      <option value="character"></option>
+                    </select>
+                    <small id="hlpScScope"></small>
             </div>
             <div class="field">
               <label id="lblScRefund" for="scRefundPoints"></label>
@@ -6040,6 +6064,11 @@
           <div class="stash-actions-copy">
             <strong id="lblAStashOrganise"></strong>
             <div class="studio-explainer" id="hlpAStashOrganise"></div>
+                  <div class="stash-actions-buttons">
+                    <label><input type="checkbox" id="aStashIncludePriced"> <span id="lblStashPriced"></span></label>
+                    <label><input type="checkbox" id="aStashIncludePublic"> <span id="lblStashPublic"></span></label>
+                    <label><input type="checkbox" id="aStashIncludeSpecial"> <span id="lblStashSpecial"></span></label>
+                  </div>
           </div>
           <div class="stash-actions-buttons">
             <button type="button" class="btn primary" id="btnAStashOrganise" disabled></button>

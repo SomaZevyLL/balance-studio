@@ -2553,13 +2553,37 @@ public sealed class CosmeticsDropsEngine : IDisposable
         if (Cfg.Enabled && _cosmetics.Count != 0) OnConfirmedDrop(roll, AwardCosmetics);
     }
 
+    internal const int DrawNone = -1, DrawBox = -2, DrawMystery = -3;
+
+    // One uniform variate. The best source sets P(success), overlaps affect only the
+    // conditional distribution. An exhausted pool does not grant a second attempt.
+    internal static int MainDraw(List<(CosmeticSource Source, double OneIn)>? sources,
+        double box, double mystery, double quantity, double sample)
+    {
+        static double Weight(double oneIn) => oneIn > 0 && double.IsFinite(oneIn) ? 1 / oneIn : 0;
+        double b = Weight(box), m = Weight(mystery);
+        double total = b + m, best = Math.Max(b, m);
+        if (sources != null)
+            foreach (var entry in sources)
+            {
+                double w = Weight(entry.OneIn);
+                total += w;
+                best = Math.Max(best, w);
+            }
+        double chance = Math.Min(1, best * quantity);
+        if (!(sample >= 0 && sample < chance) || !double.IsFinite(total)) return DrawNone;
+        double ticket = sample / chance * total;
+        if (sources != null)
+            for (int i = 0; i < sources.Count; i++)
+                if ((ticket -= Weight(sources[i].OneIn)) < 0) return i;
+        return b > 0 && (ticket < b || m == 0) ? DrawBox : m > 0 ? DrawMystery : DrawNone;
+    }
     void AwardCosmetics(DropRoll roll)
     {
         if (Volatile.Read(ref _disposed) != 0) return;
-        bool mapBoss = IsMapBoss(roll);
         var d = Cfg;
         if (!d.Enabled || _cosmetics.Count == 0) return;
-
+        bool mapBoss = IsMapBoss(roll);
         var player = roll.Player;
         var rng = Random.Shared;
         double quantity = d.ScaleWithIiq ? Math.Max(0, roll.Quantity) : 1.0;
@@ -2568,52 +2592,36 @@ public sealed class CosmeticsDropsEngine : IDisposable
         bool uber = IsUberEncounter(player, roll.Monster);
         bool pinnacle = roll.Monster.Rarity == MonsterRarity.Unique && IsPinnacleVariety(roll.Monster.VarietyId);
 
-        if (targeting)
+        var targets = targeting ? SourcesFor(player, roll.Monster, d, mapBoss) : null;
+        int box = !boxes ? 0 : roll.Monster.Rarity switch
         {
-            foreach (var (source, oneIn) in SourcesFor(player, roll.Monster, d, mapBoss))
-            {
-                if (oneIn <= 0 || rng.NextDouble() * oneIn >= quantity) continue;
-                int code = PickFrom(player, source.Id, d.TargetOnlyNew, rng);
-                if (code != 0)
-                    _ = Task.Run(() => UnlockCodeAsync(player, code, $"from {source.Label}"));
-            }
-        }
-
-        if (boxes)
+            MonsterRarity.Unique => uber ? d.BoxUberBoss : pinnacle ? d.BoxPinnacle : mapBoss ? d.BoxMapBoss : d.BoxUnique,
+            MonsterRarity.Rare => d.BoxRare,
+            MonsterRarity.Magic => d.BoxMagic,
+            _ => d.BoxNormal,
+        };
+        var mb = d.MysteryBoxes;
+        int mystery = !d.AllowMysteryBoxes || _mysteryBoxes.Count == 0 || mb is null ? 0 : roll.Monster.Rarity switch
         {
-            int oneIn = roll.Monster.Rarity switch
-            {
-                MonsterRarity.Unique => uber ? d.BoxUberBoss : pinnacle ? d.BoxPinnacle : mapBoss ? d.BoxMapBoss : d.BoxUnique,
-                MonsterRarity.Rare => d.BoxRare,
-                MonsterRarity.Magic => d.BoxMagic,
-                _ => d.BoxNormal,
-            };
-            if (oneIn > 0 && rng.NextDouble() * oneIn < quantity)
-            {
-                int code = PickFrom(player, null, d.BoxOnlyNew, rng, hideouts: d.BoxIncludeHideouts, priced: true);
-                if (code != 0)
-                    _ = Task.Run(() => UnlockCodeAsync(player, code, $"from {roll.Monster.Name}"));
-            }
-        }
-
-        // Dedicated Mystery Box drop channel (strictly opt-in: AllowMysteryBoxes == false by default)
-        if (d.AllowMysteryBoxes && _mysteryBoxes.Count > 0 && quantity > 0)
+            MonsterRarity.Unique => uber ? mb.UberBoss : pinnacle ? mb.Pinnacle : mapBoss ? mb.MapBoss : mb.Unique,
+            MonsterRarity.Rare => mb.Rare,
+            MonsterRarity.Magic => mb.Magic,
+            _ => mb.Normal,
+        };
+        int draw = MainDraw(targets, box, mystery, quantity, rng.NextDouble());
+        if (draw >= 0)
         {
-            var mb = d.MysteryBoxes ?? new MysteryBoxConfig();
-            int mbOneIn = roll.Monster.Rarity switch
-            {
-                MonsterRarity.Unique => uber ? mb.UberBoss : pinnacle ? mb.Pinnacle : mapBoss ? mb.MapBoss : mb.Unique,
-                MonsterRarity.Rare => mb.Rare,
-                MonsterRarity.Magic => mb.Magic,
-                _ => mb.Normal,
-            };
-            if (mbOneIn > 0 && rng.NextDouble() * mbOneIn < quantity)
-            {
-                if (PickMysteryBox(rng) is { } droppedBox)
-                    _ = Task.Run(() => UnlockMysteryBoxAsync(player, droppedBox, $"from {roll.Monster.Name}"));
-            }
+            var source = targets![draw].Source;
+            int code = PickFrom(player, source.Id, d.TargetOnlyNew, rng);
+            if (code != 0) _ = Task.Run(() => UnlockCodeAsync(player, code, $"from {source.Label}"));
         }
-
+        else if (draw == DrawBox)
+        {
+            int code = PickFrom(player, null, d.BoxOnlyNew, rng, hideouts: d.BoxIncludeHideouts, priced: true);
+            if (code != 0) _ = Task.Run(() => UnlockCodeAsync(player, code, $"from {roll.Monster.Name}"));
+        }
+        else if (draw == DrawMystery && PickMysteryBox(rng) is { } droppedBox)
+            _ = Task.Run(() => UnlockMysteryBoxAsync(player, droppedBox, $"from {roll.Monster.Name}"));
         // First-Pet Boost: help new accounts get their first pet(s) quickly for auto-loot synergy
         var fpb = d.FirstPetBoost;
         if (fpb is { Enabled: true, TargetPetCount: > 0 } && quantity > 0)

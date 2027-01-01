@@ -6,6 +6,7 @@ public sealed class UniqueBalanceHooks : IDisposable
 
     readonly BalanceStudioState _state;
     readonly UniqueCatalogBridge _catalog;
+    internal UniqueCatalogBridge Catalog => _catalog;
     readonly LootCatalogBridge _lootCatalog;
     readonly Action<string> _log;
     readonly object _overlayLock = new();

@@ -66,11 +66,15 @@ public sealed partial class StashAdminService
     }
 
     sealed record Layout(Dictionary<int, int> Groups, Dictionary<int, uint> Masks, Dictionary<int, DumpGrid> Dump,
-        uint NextId, int Stacks, int Cells, int Capacity, int Listed, int OriginalStacks);
+        uint NextId, int Stacks, int Cells, int Capacity, int Listed, int OriginalStacks,
+        int Preserved, HashSet<int> Keep, StashEditResult.ProtectedSource[] Protected);
 
-    static Layout Plan(StashImage source, ItemCatalog catalog)
+    static Layout Plan(StashImage source, ItemCatalog catalog, StashEditRequest req)
     {
         var tabs = source.Tabs;
+        var keep = new HashSet<int>();
+        var protectedRows = new Dictionary<int, StashEditResult.ProtectedSource>();
+        int preserved = 0;
         var groups = new Dictionary<int, int>();
         var masks = new Dictionary<int, uint>();
         var grids = new List<DumpGrid>();
@@ -105,7 +109,32 @@ public sealed partial class StashAdminService
                     capacity = checked(capacity + w * h);
                 }
             }
-            if (tab.Public || PersonalStashRouter.IsPricedTabName(tab.Name)) listed += tab.Items.Count;
+            if (folder || tab.Hidden) continue;
+            int owner = tab.UniqueCategory != 0 && tab.Parent < tabs.Count ? tab.Parent : i;
+            var parent = tabs[owner];
+            bool priced = PersonalStashRouter.IsPricedTabName(parent.Name) || PersonalStashRouter.IsPricedTabName(tab.Name);
+            bool published = parent.Public || tab.Public;
+            bool special = !StashRules.IsGrid(parent.Type) || parent.Type == StashRules.Trade || tab.UniqueCategory != 0;
+            if (priced || published || special)
+            {
+                bool include = (!priced || req.IncludePriced) && (!published || req.IncludePublic)
+                    && (!special || req.IncludeSpecial);
+                if (tab.Items.Count > 0 || i == owner)
+                {
+                    var previous = protectedRows.GetValueOrDefault(owner);
+                    int target = previous is not null && (previous.Included != include || previous.Priced != priced ||
+                        previous.Public != published || previous.Special != special) ? i : owner;
+                    protectedRows[target] = new(target, tabs[target].Name, priced, published, special, include,
+                        (protectedRows.GetValueOrDefault(target)?.Stacks ?? 0) + tab.Items.Count);
+                }
+                if (!include)
+                {
+                    if (tab.Items.Count > 0) keep.Add(i);
+                    preserved += tab.Items.Count;
+                    continue;
+                }
+                if (priced || published) listed += tab.Items.Count;
+            }
             foreach (var p in tab.Items)
             {
                 var type = catalog.ByHash(p.Item.Type);
@@ -159,7 +188,8 @@ public sealed partial class StashAdminService
             groups[league.Index] = 2;
             masks[league.Index] = (1u << 7) | (1u << 10) | (1u << 11) | (1u << 21);
         }
-        return new(groups, masks, dump, next, stacks, (int)cells, capacity, listed, occupied.Count);
+        return new(groups, masks, dump, next, stacks, (int)cells, capacity, listed, occupied.Count,
+            preserved, keep, protectedRows.Values.ToArray());
     }
 
     static void ApplyPlan(string key, AccountStash stash, StashImage original, Layout plan)
@@ -198,7 +228,8 @@ public sealed partial class StashAdminService
         var image = Capture(key);
         var tabs = image.Tabs;
         for (int i = 0; i < tabs.Count; i++)
-            tabs[i] = tabs[i] with { Items = plan.Dump.TryGetValue(i, out var grid) ? grid.Items : [] };
+            tabs[i] = tabs[i] with { Items = plan.Keep.Contains(i) ? original.Tabs[i].Items
+                : plan.Dump.TryGetValue(i, out var grid) ? grid.Items : [] };
         // SetColour accepts premium inventories only. Folders carry RGB in their saved
         // headers and the native tab list includes these fields even for a folder.
         for (int g = 0; g < folders.Length; g++)

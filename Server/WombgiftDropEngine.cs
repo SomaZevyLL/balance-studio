@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 
 namespace BalanceStudio;
@@ -22,6 +23,7 @@ internal sealed class WombgiftDropEngine : IDisposable
         public required string TypeKey { get; init; }
         public required int AreaLevel { get; init; }
         public required bool Suppress { get; init; }
+        public bool ProtectedAncient { get; init; }
         public Func<Player, string, int, Random, Item?>? OriginalFactory { get; init; }
         int _consumed;
         public bool TryConsume() => Interlocked.Exchange(ref _consumed, 1) == 0;
@@ -147,9 +149,11 @@ internal sealed class WombgiftDropEngine : IDisposable
     internal static bool IsWombgiftConfigActive(LeagueMechanicsConfig cfg) =>
         cfg.Enabled && (cfg.GetValue("breach_wombgift", 0) > 1e-6 || cfg.Wombgifts is { IsDefault: false });
 
+    internal const int MaxPerSource = 10;
     internal static int RollCount(double factor, Random rng)
     {
         if (!double.IsFinite(factor) || factor <= 0) return 0;
+        if (factor >= MaxPerSource) return MaxPerSource;
         int whole = (int)Math.Floor(factor);
         double frac = factor - whole;
         return whole + (frac > 1e-9 && rng.NextDouble() < frac ? 1 : 0);
@@ -169,16 +173,40 @@ internal sealed class WombgiftDropEngine : IDisposable
         return desc.DropLevel <= areaLevel;
     }
 
+    // BreachAtlas.From prefers area stats over map stats. Retain the core's 5/3 floors
+    // and scale the effective weight by the ratio of the editor weight to the vanilla weight.
+    internal static double EffectiveWeight(WombgiftTypeDescriptor type, double configured, int area, int character)
+    {
+        double minimum = type.Key is "EquipmentFruit" or "CurrencyFruit" ? 5 : 3;
+        return configured <= 0 ? 0 : configured / type.VanillaWeight *
+            Math.Max(minimum, type.VanillaWeight * (1 + ((double)area + character) / 100));
+    }
+
+    static readonly (uint Atlas, uint Character)[] WeightStats =
+    [
+        (Stat.MapBreachProvisioningWombgiftChancePlusPct, Stat.BrequelEquipmentFruitFoundChancePlusPct),
+        (Stat.MapBreachLavishWombgiftChancePlusPct, Stat.BrequelCurrencyFruitFoundChancePlusPct),
+        (Stat.MapBreachAncientWombgiftChancePlusPct, Stat.BrequelUniqueFruitFoundChancePlusPct),
+        (Stat.MapBreachMysteriousWombgiftChancePlusPct, Stat.BrequelMiscFruitFoundChancePlusPct)
+    ];
+
     internal static WombgiftTypeDescriptor? RollWeightedType(WombgiftDropConfig wg, Player? player, int areaLevel, Random rng)
     {
         double total = 0;
         Span<double> weights = stackalloc double[4];
         var catalog = WombgiftDropConfig.Catalog;
+        var area = player is null ? null : player.Instance?.KeptAreaStats ?? Game.AreaLeagueStats(player);
+        var map = player is null ? null : Game.MapModsOf(player);
+        var ps = player is null ? null : Game.CharacterPlayerStats(player);
         for (int i = 0; i < catalog.Count; i++)
         {
             var desc = catalog[i];
             bool eligible = wg.IgnoreDropLevel || IsDropLevelEligible(player, desc, areaLevel);
-            double w = eligible ? wg.GetWeight(desc.Key) : 0;
+            var stat = WeightStats[i];
+            int levelBonus = area?.GetValueOrDefault(stat.Atlas) ?? 0;
+            if (levelBonus == 0) levelBonus = map?.Get(stat.Atlas) ?? 0;
+            double w = eligible ? EffectiveWeight(desc, wg.GetWeight(desc.Key), levelBonus,
+                ps?.GetValueOrDefault(stat.Character) ?? 0) : 0;
             weights[i] = w > 0 ? w : 0;
             total += weights[i];
         }
@@ -252,7 +280,9 @@ internal sealed class WombgiftDropEngine : IDisposable
         string chosenKey = origDesc?.Key ?? baseId;
         bool suppress = false;
 
-        if (wg.HasWeightOverrides || wg.IgnoreDropLevel)
+        // The core factory receives only the selected base id, including Hive Colony guarantees.
+        bool protectedAncient = origDesc?.Key == "UniqueItemFruit" && !wg.ReplaceAncient;
+        if (!protectedAncient && (wg.HasWeightOverrides || wg.IgnoreDropLevel))
         {
             var picked = RollWeightedType(wg, player, areaLevel, rng);
             if (picked is not null)
@@ -287,6 +317,7 @@ internal sealed class WombgiftDropEngine : IDisposable
                 TypeKey = chosenKey,
                 AreaLevel = areaLevel,
                 Suppress = suppress,
+            ProtectedAncient = protectedAncient,
                 OriginalFactory = originalFactory,
             });
         }
@@ -323,6 +354,7 @@ internal sealed class WombgiftDropEngine : IDisposable
 
         // Roll #1: the original item of type tag.TypeKey.
         int q1 = RollCount(wg.GetMultiplier(tag.TypeKey), rng);
+        if (tag.ProtectedAncient) q1 = Math.Max(1, q1);
         bool suppressOriginal = q1 <= 0;
         if (q1 > 1)
         {
@@ -335,11 +367,13 @@ internal sealed class WombgiftDropEngine : IDisposable
         }
 
         // Additional rolls 2..totalRolls: fresh independent weighted type rolls.
-        for (int r = 1; r < totalRolls; r++)
+        int remaining = MaxPerSource - q1;
+        for (int r = 1; r < totalRolls && remaining > 0; r++)
         {
             var rolled = RollWeightedType(wg, player, tag.AreaLevel, rng);
             if (rolled is null) continue;
-            int qk = RollCount(wg.GetMultiplier(rolled.Key), rng);
+            int qk = Math.Min(remaining, RollCount(wg.GetMultiplier(rolled.Key), rng));
+            remaining -= qk;
             if (qk <= 0) continue;
             extras ??= new List<Item>(qk);
             for (int c = 0; c < qk; c++)

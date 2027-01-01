@@ -463,7 +463,7 @@ internal static class SmartIdentifyEvaluator
         IReadOnlyDictionary<byte, EquippedSlotInfo> equipped,
         SmartIdentifyConfig cfg,
         out bool slotEmpty,
-        out double baselineScore)
+        out double baselineScore, bool? ring3Available = null)
     {
         slotEmpty = false;
         baselineScore = 0;
@@ -490,7 +490,9 @@ internal static class SmartIdentifyEvaluator
             {
                 bool has1 = equipped.TryGetValue(PlayerInventories.Ring1, out var r1);
                 bool has2 = equipped.TryGetValue(PlayerInventories.Ring2, out var r2);
-                if (!has1 || !has2)
+                bool has3 = equipped.TryGetValue(PlayerInventories.Ring3, out var r3);
+                bool third = ring3Available ?? has3;
+                if (!has1 || !has2 || (third && !has3))
                 {
                     slotEmpty = true;
                     return cfg.IdentifyIfSlotEmpty;
@@ -500,8 +502,8 @@ internal static class SmartIdentifyEvaluator
                 double minScore = double.MaxValue;
                 Consider(r1, cfg.CompareUniqueEquipped, ref found, ref minScore);
                 Consider(r2, cfg.CompareUniqueEquipped, ref found, ref minScore);
-                // Include Ring3 only when actually occupied (e.g. an unlocked third ring slot).
-                if (equipped.TryGetValue(PlayerInventories.Ring3, out var r3))
+                // A stranded item in a disabled slot must not lower the baseline.
+                if (third && has3)
                     Consider(r3, cfg.CompareUniqueEquipped, ref found, ref minScore);
 
                 if (!found) return false;
@@ -691,13 +693,13 @@ internal static class SmartIdentifyEvaluator
         IReadOnlyDictionary<byte, EquippedSlotInfo> equipped,
         ItemCatalog? catalog,
         SkillCatalog? skills,
-        double? precomputedDropScore = null)
+        double? precomputedDropScore = null, bool? ring3Available = null)
     {
         if (!IsEligibleCandidate(item, type, areaLevel, playerDropped, cfg))
             return false;
 
         if (item.Rarity == ItemRarity.Unique) return true;
-        if (!TryResolveBaseline(type.Class, equipped, cfg!, out bool slotEmpty, out double baselineScore))
+        if (!TryResolveBaseline(type.Class, equipped, cfg!, out bool slotEmpty, out double baselineScore, ring3Available))
             return false;
 
         if (slotEmpty)
@@ -716,8 +718,8 @@ internal static class SmartIdentifyEvaluator
         IReadOnlyDictionary<byte, EquippedSlotInfo> equipped,
         ItemCatalog? catalog,
         SkillCatalog? skills,
-        double? precomputedDropScore = null) =>
-        ShouldIdentify(item, type, areaLevel, playerDropped, cfg, equipped, catalog, skills, precomputedDropScore)
+        double? precomputedDropScore = null, bool? ring3Available = null) =>
+        ShouldIdentify(item, type, areaLevel, playerDropped, cfg, equipped, catalog, skills, precomputedDropScore, ring3Available)
             ? item with { Identified = true }
             : item;
 }
@@ -737,6 +739,8 @@ public sealed class SmartIdentifyEngine : IDisposable
         public readonly object Gate = new();
         public long Mutations = -1;
         public long TimestampMs;
+        public bool Ring3Available;
+        public long Version;
         public SmartIdentifyWeights Weights = new();
         public Dictionary<byte, EquippedSlotInfo> Slots = new();
     }
@@ -803,12 +807,12 @@ public sealed class SmartIdentifyEngine : IDisposable
             return;
         }
         var catalog = Game.ItemsFor(p);
-        if (!TryGetEquippedScores(p, catalog, cfg.Weights, out var slots)) return;
-        await who.Tell(ScoreText(cursor[0].Item, catalog, slots, cfg, ru));
+        if (!TryGetEquippedScores(p, catalog, cfg.Weights, out var slots, out var third)) return;
+        await who.Tell(ScoreText(cursor[0].Item, catalog, slots, cfg, ru, third));
     }
 
     internal static string ScoreText(Item item, ItemCatalog catalog, IReadOnlyDictionary<byte, EquippedSlotInfo> slots,
-        SmartIdentifyConfig cfg, bool ru)
+        SmartIdentifyConfig cfg, bool ru, bool? ring3Available = null)
     {
         string T(string r, string e) => InGameText.L(ru, r, e);
         if (!item.Identified && item.Rarity != ItemRarity.Normal)
@@ -819,9 +823,9 @@ public sealed class SmartIdentifyEngine : IDisposable
         var parts = new List<(string Ru, string En, double Points)>(14);
         double value = SmartIdentifyEvaluator.Evaluate(item, type, catalog, Program.Skills, cfg.Weights, parts);
         string first = $"{T("Курсор", "Cursor")} · {type.Name} · {value:0.##}";
-        bool accepted = SmartIdentifyEvaluator.TryResolveBaseline(type.Class, slots, cfg, out bool empty, out double baseline);
+        bool accepted = SmartIdentifyEvaluator.TryResolveBaseline(type.Class, slots, cfg, out bool empty, out double baseline, ring3Available);
         bool blockedUnique = !accepted && !empty && !cfg.CompareUniqueEquipped
-            && SmartIdentifyEvaluator.TryResolveBaseline(type.Class, slots, cfg with { CompareUniqueEquipped = true }, out empty, out baseline);
+            && SmartIdentifyEvaluator.TryResolveBaseline(type.Class, slots, cfg with { CompareUniqueEquipped = true }, out empty, out baseline, ring3Available);
         string compare;
         if (empty) compare = accepted ? T("Слот пуст · подходит", "Empty slot · eligible")
             : T("Пустые слоты пропускаются", "Empty slots are skipped");
@@ -844,9 +848,10 @@ public sealed class SmartIdentifyEngine : IDisposable
             ? run.Area.Level
             : ServerLevels.AreaLevel(player.Layout.Id);
 
-    bool TryGetEquippedScores(Player player, ItemCatalog catalog, SmartIdentifyWeights weights, out Dictionary<byte, EquippedSlotInfo> slots)
+    bool TryGetEquippedScores(Player player, ItemCatalog catalog, SmartIdentifyWeights weights, out Dictionary<byte, EquippedSlotInfo> slots, out bool ring3Available)
     {
         slots = EmptySlots;
+        ring3Available = false;
         string? charName = player.Character?.Name;
         if (string.IsNullOrEmpty(charName)) return false;
 
@@ -856,14 +861,16 @@ public sealed class SmartIdentifyEngine : IDisposable
         var cache = _slotCaches.GetValue(inv, static _ => new PlayerSlotCache());
         long nowMs = Environment.TickCount64;
         long mutations = inv.Mutations;
+        long version = _state.Version;
 
         lock (cache.Gate)
         {
-            if (cache.Mutations == mutations
+            if (cache.Mutations == mutations && cache.Version == version
                 && (nowMs - cache.TimestampMs) < EquipmentCacheTtlMs
                 && cache.Weights == weights)
             {
                 slots = cache.Slots;
+                ring3Available = cache.Ring3Available;
                 return true;
             }
 
@@ -881,6 +888,8 @@ public sealed class SmartIdentifyEngine : IDisposable
                 next[row] = new EquippedSlotInfo(bt.Class ?? "", isUnique, score);
             }
 
+            ring3Available = cache.Ring3Available = Game.Ring3Enabled(player, equipped);
+            cache.Version = version;
             cache.Mutations = mutations;
             cache.TimestampMs = nowMs;
             cache.Weights = weights;
@@ -921,8 +930,8 @@ public sealed class SmartIdentifyEngine : IDisposable
         try
         {
             double dropScore = SmartIdentifyEvaluator.Evaluate(item, type, catalog, Program.Skills, cfg.Weights);
-            if (TryGetEquippedScores(player, catalog, cfg.Weights, out var ownerSlots)
-                && SmartIdentifyEvaluator.ShouldIdentify(item, type, areaLevel, playerDropped: false, cfg, ownerSlots, catalog, Program.Skills, dropScore))
+            if (TryGetEquippedScores(player, catalog, cfg.Weights, out var ownerSlots, out var ownerThird)
+                && SmartIdentifyEvaluator.ShouldIdentify(item, type, areaLevel, playerDropped: false, cfg, ownerSlots, catalog, Program.Skills, dropScore, ownerThird))
             {
                 return item with { Identified = true };
             }
@@ -934,8 +943,8 @@ public sealed class SmartIdentifyEngine : IDisposable
                 {
                     if (ReferenceEquals(other, player)) continue;
                     var otherCatalog = Game.ItemsFor(other);
-                    if (TryGetEquippedScores(other, otherCatalog, cfg.Weights, out var otherSlots)
-                        && SmartIdentifyEvaluator.ShouldIdentify(item, type, areaLevel, playerDropped: false, cfg, otherSlots, otherCatalog, Program.Skills, dropScore))
+                    if (TryGetEquippedScores(other, otherCatalog, cfg.Weights, out var otherSlots, out var otherThird)
+                        && SmartIdentifyEvaluator.ShouldIdentify(item, type, areaLevel, playerDropped: false, cfg, otherSlots, otherCatalog, Program.Skills, dropScore, otherThird))
                     {
                         return item with { Identified = true };
                     }

@@ -13,6 +13,7 @@ public sealed partial class WebEditorServer
             {
                 Version = _state.Version,
                 Config = cfg,
+                Limits = _skipCampaign.RewardLimits(cfg),
                 Meta = new
                 {
                     BaseQuestFlagsCount = SkipCampaignService.ResolveBaseCampaignQuestFlags().Count + SkipCampaignService.LabyrinthCompletions(cfg.AscendancyPoints).Length,
@@ -33,6 +34,11 @@ public sealed partial class WebEditorServer
                 await WriteJsonAsync(ctx, 400, new { Error = "Invalid payload" }).ConfigureAwait(false);
                 return true;
             }
+            if (!_skipCampaign.ValidateRewards(req, out var limits, out int row))
+            {
+                await WriteJsonAsync(ctx, 400, new { Ok = false, Code = "skip_reward_invalid", Row = row }).ConfigureAwait(false);
+                return true;
+            }
             _state.SetSkipCampaignConfig(req);
             var saved = _state.Current.SkipCampaign;
             await WriteJsonAsync(ctx, 200, new
@@ -40,6 +46,7 @@ public sealed partial class WebEditorServer
                 Ok = true,
                 Version = _state.Version,
                 Config = saved,
+                Limits = _skipCampaign.RewardLimits(saved),
                 Meta = new
                 {
                     BaseQuestFlagsCount = SkipCampaignService.ResolveBaseCampaignQuestFlags().Count + SkipCampaignService.LabyrinthCompletions(saved.AscendancyPoints).Length,
@@ -61,6 +68,7 @@ public sealed partial class WebEditorServer
                 Ok = true,
                 Version = _state.Version,
                 Config = saved,
+                Limits = _skipCampaign.RewardLimits(saved),
                 Meta = new
                 {
                     BaseQuestFlagsCount = SkipCampaignService.ResolveBaseCampaignQuestFlags().Count + SkipCampaignService.LabyrinthCompletions(saved.AscendancyPoints).Length,
@@ -70,6 +78,18 @@ public sealed partial class WebEditorServer
                     ConfigFilePath = BalanceStudioState.SkipCampaignFilePath,
                 },
             }).ConfigureAwait(false);
+            return true;
+        }
+
+        if (method == "GET" && path == "/api/skipcampaign/reward")
+        {
+            var entry = new SkipCampaignRewardEntry
+            {
+                Target = ctx.Request.QueryString["target"] ?? "",
+                Kind = ctx.Request.QueryString["kind"] ?? "auto"
+            };
+            bool valid = _skipCampaign.ValidateRewards(new() { ExtraRewards = [entry] }, out var limits, out _);
+            await WriteJsonAsync(ctx, 200, new { Ok = valid, Maximum = valid ? limits[0] : 0 }).ConfigureAwait(false);
             return true;
         }
 

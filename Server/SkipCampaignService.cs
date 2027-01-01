@@ -15,7 +15,7 @@ namespace BalanceStudio;
 ///   via GameEvents.ClientReady, skipping the popup cleanly if the character already has an Ascendancy.
 /// - Grants configurable gold, refund points, ascendancy points, and extra currency/unique rewards (inventory -> stash overflow).
 /// </summary>
-public sealed class SkipCampaignService : IDisposable
+public sealed partial class SkipCampaignService : IDisposable
 {
     public const string FinalizedCharacterDataKey = "skip-campaign:applied";
     public const string ProgressCharacterDataKey = "skip-campaign:progress";
@@ -30,7 +30,8 @@ public sealed class SkipCampaignService : IDisposable
         bool PassivesTrimmed = false,
         bool AscendancyDone = false,
         bool GoldGranted = false,
-        List<SkipCampaignRewardEntry>? PendingRewards = null);
+        List<SkipCampaignRewardEntry>? PendingRewards = null,
+        bool? PerCharacterRewards = null);
 
     static readonly string[] BanditRewardFlags =
     [
@@ -758,7 +759,7 @@ public sealed class SkipCampaignService : IDisposable
         if (Program.Items is not null)
         {
             var baseMatches = Program.Items.All
-                .Where(b => b.Supported && !string.IsNullOrWhiteSpace(b.Name)
+                .Where(b => Grantable(b) && !string.IsNullOrWhiteSpace(b.Name)
                     && (b.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
                         || b.Id.Contains(q, StringComparison.OrdinalIgnoreCase)))
                 .OrderByDescending(b => b.Name.Equals(q, StringComparison.OrdinalIgnoreCase))
@@ -769,11 +770,11 @@ public sealed class SkipCampaignService : IDisposable
 
             foreach (var bt in baseMatches)
             {
-                string kind = bt.MaxStack > 1 ? "currency" : "item";
+                string kind = bt.Class == "StackableCurrency" ? "currency" : "item";
                 if (!seen.Add($"{kind}:{bt.Id}")) continue;
                 results.Add(new
                 {
-                    Target = bt.Name,
+                    Target = bt.Id,
                     Id = bt.Id,
                     Kind = kind,
                     MaxStack = bt.MaxStack,
@@ -799,7 +800,7 @@ public sealed class SkipCampaignService : IDisposable
                 if (!seen.Add($"unique:{u.Key}")) continue;
                 results.Add(new
                 {
-                    Target = u.Name,
+                    Target = u.Key,
                     Id = u.Key,
                     Kind = "unique",
                     MaxStack = 1,
@@ -813,178 +814,82 @@ public sealed class SkipCampaignService : IDisposable
         return results;
     }
 
-    static ItemCatalog.BaseType? ResolveBaseType(string target)
-    {
-        if (string.IsNullOrWhiteSpace(target) || Program.Items is null) return null;
-        string q = target.Trim();
-        return Program.Items.ById(q)
-            ?? Program.Items.Find(q)
-            ?? Program.Items.All.FirstOrDefault(b => b.Supported && b.Name.Equals(q, StringComparison.OrdinalIgnoreCase));
-    }
+    internal sealed record RewardResult(int InBag, int InStash, int Pending, List<string> Summary,
+        List<SkipCampaignRewardEntry> Remaining, uint Total, long Granted, bool Eligible);
 
-    UniqueDescriptor? ResolveUnique(string target)
-    {
-        if (string.IsNullOrWhiteSpace(target)) return null;
-        string q = target.Trim();
-        if (_uniqueCatalog.ByKey(q) is { } byKey) return byKey;
-        var (exact, matches) = _uniqueCatalog.SearchUniques(q);
-        return exact ?? matches.FirstOrDefault(m => m.Name.Equals(q, StringComparison.OrdinalIgnoreCase)) ?? matches.FirstOrDefault();
-    }
-
-    async Task<(int GrantedInv, int GrantedStash, int Overflow, List<string> Summary, List<SkipCampaignRewardEntry> RemainingPending)> GrantExtraRewardsAsync(
-        Player player, IReadOnlyList<SkipCampaignRewardEntry> rewards, Action<List<SkipCampaignRewardEntry>> commit)
+    internal async Task<RewardResult> GrantExtraRewardsAsync(Player player, IPlayerWorld world, string finalizeKey,
+        SkipCampaignConfig cfg, SkipCampaignProgress progress)
     {
         var summary = new List<string>();
-        var remainingPending = new List<SkipCampaignRewardEntry>();
-        if (rewards.Count == 0 || Program.Items is null)
-        {
-            if (Program.Items is null) remainingPending.AddRange(rewards);
-            Saves.Atomically(() => commit(remainingPending));
-            return (0, 0, 0, summary, remainingPending);
-        }
-
-        string charName = player.Character?.Name ?? Program.CharacterName(player);
-        var inv = PlayerInventories.For(charName, Program.Items);
-        var stash = Game.PersonalStashOf(player);
+        var pending = new List<SkipCampaignRewardEntry>();
+        var inventory = new List<(byte Row, PlayerInventories.Stacking Changes)>();
+        var deposits = new List<(int Tab, AccountStash.Stacking Changes)>();
+        var inv = Game.ItemsOf(player);
         var rng = Game.AreaRng(player);
-
-        var itemsToGrant = new List<(Item Item, string Label, string Kind, string Target)>();
+        bool expanded = Game.ExpandedInventoryGranted(player);
+        var prepared = new List<(SkipCampaignRewardEntry Entry, string Label, List<Item> Items)>();
+        var rewards = progress.PendingRewards ?? cfg.ExtraRewards;
         foreach (var entry in rewards)
         {
-            if (entry is null || string.IsNullOrWhiteSpace(entry.Target)) continue;
-            string target = entry.Target.Trim();
-            string kind = SkipCampaignConfig.NormalizeRewardKind(entry.Kind);
-            int amount = Math.Clamp(entry.Amount <= 0 ? 1 : entry.Amount, 1, 100_000);
-
-            ItemCatalog.BaseType? bt = null;
-            UniqueDescriptor? uniq = null;
-
-            if (kind == "unique")
+            if (!ResolveReward(entry, _uniqueCatalog, out var bt, out var unique, out int max)
+                || entry.Amount < 1 || entry.Amount > max)
             {
-                uniq = ResolveUnique(target);
+                pending.Add(entry);
+                _log($"[skip-campaign] pending invalid reward '{entry.Target}' ({entry.Kind}, {entry.Amount})");
+                continue;
             }
-            else if (kind is "currency" or "item")
+            // Generate outside the transaction. If a factory fails, defer the entire
+            // row. No part of that row was placed or acknowledged.
+            var items = new List<Item>();
+            for (int left = entry.Amount; left > 0;)
             {
-                bt = ResolveBaseType(target);
-            }
-            else
-            {
-                // Auto mode: prefer exact base type (currency/scrolls/items), then unique, then fuzzy base type
-                bt = ResolveBaseType(target);
-                if (bt is null)
-                    uniq = ResolveUnique(target);
-            }
-
-            if (uniq is not null)
-            {
-                int count = Math.Clamp(amount, 1, 20);
-                for (int i = 0; i < count; i++)
+                int count = max == 20 ? 1 : Math.Min(left, ushort.MaxValue);
+                var created = unique is null ? ItemCatalog.Create(bt!, random: rng) with { StackSize = (ushort)count }
+                    : _uniqueCatalog.CreateUniqueItem(unique, rng);
+                if (created is null)
                 {
-                    var uItem = _uniqueCatalog.CreateUniqueItem(uniq, rng);
-                    if (uItem is not null)
-                        itemsToGrant.Add((uItem, uniq.Name, "unique", target));
+                    items.Clear();
+                    pending.Add(entry);
+                    break;
                 }
+                items.Add(created);
+                left -= count;
             }
-            else if (bt is not null && bt.Supported)
-            {
-                int maxStack = Math.Max(1, (int)bt.MaxStack);
-                if (maxStack > 1)
-                {
-                    int remaining = amount;
-                    while (remaining > 0)
-                    {
-                        ushort chunk = (ushort)Math.Min(remaining, ushort.MaxValue);
-                        var stackItem = ItemCatalog.Create(bt, random: rng) with { StackSize = chunk };
-                        itemsToGrant.Add((stackItem, $"{chunk}× {bt.Name}", kind, target));
-                        remaining -= chunk;
-                    }
-                }
-                else
-                {
-                    int count = Math.Clamp(amount, 1, 20);
-                    for (int i = 0; i < count; i++)
-                        itemsToGrant.Add((ItemCatalog.Create(bt, random: rng), bt.Name, kind, target));
-                }
-            }
-            else
-            {
-                _log($"[skip-campaign] Could not resolve extra reward '{target}' (kind={kind}).");
-            }
+            if (items.Count > 0) prepared.Add((entry, unique?.Name ?? bt!.Name, items));
         }
-
-        int grantedInv = 0;
-        int grantedStash = 0;
-        int overflow = 0;
-        var invChanges = new List<PlayerInventories.Stacking>();
-
-        // Persist placements, remaining rewards, gold and the travel marker as one unit. Send only after commit.
-        Saves.Atomically(() =>
+        AccountStash? destination = null;
+        var receipt = Saves.Atomically(() => CommitRewardState(player, world, finalizeKey, cfg, progress, stash =>
         {
-            foreach (var (item, label, kind, target) in itemsToGrant)
+            destination = stash;
+            foreach (var (entry, label, items) in prepared)
             {
-                int left = item.StackSize;
-
-                // 1. Try Main Inventory first
-                var invRes = inv.AddStacked(PlayerInventories.MainInventory, item, Game.ShapeOf);
-                if (invRes.Any)
-                {
-                    invChanges.Add(invRes);
-                    int placed = left - invRes.Left;
-                    if (placed > 0) grantedInv++;
-                    left = invRes.Left;
-                }
-
-                // 2. Overflow into Personal Stash tabs (Currency tab, Normal/Premium/Quad tabs, etc.)
-                if (left > 0 && stash.Count > 0)
-                {
-                    bool anyStash = false;
-                    for (int tab = 0; tab < stash.Count && left > 0; tab++)
-                    {
-                        var stashChunk = item with { StackSize = (ushort)Math.Min(left, ushort.MaxValue) };
-                        var stRes = stash.AddStacked(tab, stashChunk, Game.ShapeOf, out _);
-                        if (stRes is not null && stRes.Any)
-                        {
-                            anyStash = true;
-                            left = stRes.Left;
-                        }
-                    }
-                    if (anyStash) grantedStash++;
-                }
-
-                if (left > 0)
-                {
-                    overflow++;
-                    remainingPending.Add(new SkipCampaignRewardEntry { Kind = kind, Target = target, Amount = left });
-                }
-                else
-                {
-                    summary.Add(label);
-                }
+                int left = 0;
+                foreach (var item in items)
+                    left += RouteReward(inv, stash, item, expanded, inventory, deposits);
+                if (left > 0) pending.Add(entry with { Amount = left });
+                if (left < entry.Amount) summary.Add($"{entry.Amount - left}× {label}");
             }
-
-            commit(remainingPending);
-        });
-
-        if (invChanges.Count > 0 && !player.Closed)
+            return pending;
+        }));
+        if (!receipt.Eligible) pending.Clear();
+        if (!player.Closed && player.Connection.PlayerSent)
         {
             try
             {
-                foreach (var change in invChanges)
-                {
-                    await Program.Send(player,
-                        InstanceItems.InventoryChange(
-                            PlayerInventories.InventoryId(PlayerInventories.MainInventory),
-                            inv.NextRevision(PlayerInventories.MainInventory),
-                            change.RemovedIds,
-                            change.AddedItems),
-                        "0x00bf skip-campaign extra reward");
-                }
-                await GameEvents.RunInventoryChanged(player, PlayerInventories.MainInventory);
+                foreach (var (row, change) in inventory)
+                    await Program.Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row),
+                        inv.NextRevision(row), change.RemovedIds, change.AddedItems), "0x00bf skip-campaign extra reward");
+                foreach (var row in inventory.Select(x => x.Row).Distinct()) await GameEvents.RunInventoryChanged(player, row);
+                foreach (var (tab, change) in deposits)
+                    await Game.SendTabChange(player, destination!, tab, [.. change.Changed.Select(i => i.Id)],
+                        [.. change.Changed, .. change.Added], "0x00bf skip-campaign stash reward");
             }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+            {
+                _log($"[skip-campaign] committed rewards awaiting client refresh: {ex.Message}");
+            }
         }
-
-        return (grantedInv, grantedStash, overflow, summary, remainingPending);
+        return new(inventory.Count, deposits.Count, pending.Count, summary, pending, receipt.Total, receipt.Granted, receipt.Eligible);
     }
 
     internal static bool HasBanditReward(Player player) =>
@@ -1060,12 +965,14 @@ public sealed class SkipCampaignService : IDisposable
                 + $"Настройки: ур. {cfg.TargetLevel}, {flagCount} квестовых флагов (вкл. вендоров камней Сиосу и Лилли Рот), бандиты: {FormatBanditLabel(cfg.DefaultBandit, true)}, "
                 + $"все {wpCount} вейпоинтов, {cfg.RefundPoints} очков сброса, {cfg.AscendancyPoints} очков Восхождения, {cfg.StartingGold:N0} золота"
                 + (cfg.ExtraRewards.Count > 0 ? $", доп. наград: {cfg.ExtraRewards.Count}" : "") + ". "
+                + (cfg.PerCharacterRewards ? "Золото и награды на персонажа. " : "Золото и награды раз на аккаунт и лигу. ")
                 + $"Выбор Восхождения: /skipcampaign ascend <Класс> ({FormatChoicesList(choices, true)}).";
         }
         return $"[Skip Campaign] Command: {(cfg.Enabled ? "ON" : "OFF")}. Character status: {(applied ? "already applied" : "not applied")}. "
             + $"Settings: lvl {cfg.TargetLevel}, {flagCount} quest flags (incl. gem vendors Siosa & Lilly Roth), bandits: {FormatBanditLabel(cfg.DefaultBandit, false)}, "
             + $"all {wpCount} waypoints, {cfg.RefundPoints} refund pts, {cfg.AscendancyPoints} Ascendancy pts, {cfg.StartingGold:N0} gold"
             + (cfg.ExtraRewards.Count > 0 ? $", extra rewards: {cfg.ExtraRewards.Count}" : "") + ". "
+            + (cfg.PerCharacterRewards ? "Gold and rewards per character. " : "Gold and rewards once per account and league. ")
             + $"Ascendancy: /skipcampaign ascend <Class> ({FormatChoicesList(choices, false)}).";
     }
 
@@ -1110,8 +1017,8 @@ public sealed class SkipCampaignService : IDisposable
     }
 
     // Called inside the same Saves.Atomically scope that places items in inventory and stash.
-    internal (uint Total, long Granted) CommitRewardState(Player player, IPlayerWorld world, string finalizeKey,
-        SkipCampaignConfig cfg, SkipCampaignProgress progress, List<SkipCampaignRewardEntry> remaining)
+    internal (uint Total, long Granted, bool Eligible) CommitRewardState(Player player, IPlayerWorld world, string finalizeKey,
+        SkipCampaignConfig cfg, SkipCampaignProgress progress, Func<AccountStash, List<SkipCampaignRewardEntry>> place)
     {
         if (!CanApply(player)) throw new InvalidOperationException("Skip Campaign interrupted before commit.");
         // AccountStash.Persist and CharacterSaves register their own cache rollback actions.
@@ -1120,11 +1027,14 @@ public sealed class SkipCampaignService : IDisposable
         var rollback = db.GetType().GetMethod("OnRollback", [typeof(Action)])
             ?? throw new MissingMethodException("SaveDatabase.OnRollback");
         rollback.Invoke(db, [(Action)(() => _finalizedKeys.TryRemove(finalizeKey, out _))]);
-        uint totalGold = world.Gold;
+        var stash = Game.PersonalStashOf(player);
+        if (IsPersistedFinalized(world)) return (stash.Gold, 0, false);
+        bool eligible = ReserveRewards(stash, finalizeKey, cfg, progress);
+        List<SkipCampaignRewardEntry> remaining = eligible ? place(stash) : [];
+        uint totalGold = stash.Gold;
         long goldGrantedThisRun = 0;
-        if (!progress.GoldGranted && cfg.StartingGold > 0)
+        if (eligible && !progress.GoldGranted && cfg.StartingGold > 0)
         {
-            var stash = Game.PersonalStashOf(player);
             uint before = stash.Gold;
             totalGold = stash.AddGold(cfg.StartingGold);
             goldGrantedThisRun = (long)totalGold - before;
@@ -1136,8 +1046,9 @@ public sealed class SkipCampaignService : IDisposable
             ClearProgress(world);
         }
         else
-            SaveProgress(world, progress with { GoldGranted = true, PendingRewards = remaining });
-        return (totalGold, goldGrantedThisRun);
+            SaveProgress(world, progress with { GoldGranted = true, PendingRewards = remaining,
+                PerCharacterRewards = progress.PerCharacterRewards ?? cfg.PerCharacterRewards });
+        return (totalGold, goldGrantedThisRun, eligible);
     }
 
     public async Task HandleCommandAsync(Player player, string[] args)
@@ -1386,13 +1297,8 @@ public sealed class SkipCampaignService : IDisposable
             }
 
             if (!CanApply(player)) return;
-            uint totalGold = world.Gold;
-            long goldGrantedThisRun = 0;
-            var (grantedInv, grantedStash, overflowCount, rewardSummary, remainingPending) =
-                await GrantExtraRewardsAsync(player, progress.PendingRewards ?? cfg.ExtraRewards, remaining =>
-                {
-                    (totalGold, goldGrantedThisRun) = CommitRewardState(player, world, finalizeKey, cfg, progress, remaining);
-                });
+            var (grantedInv, grantedStash, overflowCount, rewardSummary, remainingPending, totalGold, goldGrantedThisRun, eligible) =
+                await GrantExtraRewardsAsync(player, world, finalizeKey, cfg, progress);
             if (goldGrantedThisRun > 0 && !player.Closed && player.Connection.PlayerSent)
                 await Program.Send(player, InstanceEntities.Gold(totalGold), "0x02aa skip-campaign gold");
 
@@ -1410,7 +1316,9 @@ public sealed class SkipCampaignService : IDisposable
                     $" (очков пассивок: {totalPassivesAfter}, свободно {unallocatedAfter})",
                     $" (passive pts: {totalPassivesAfter}, unallocated {unallocatedAfter})");
 
-            string rewardsNote = "";
+            string rewardsNote = eligible ? "" : InGameText.L(ru,
+                " Золото и дополнительные награды в этой лиге уже получены аккаунтом.",
+                " This account already claimed gold and extra rewards in this league.");
             if (rewardSummary.Count > 0)
             {
                 string where = grantedStash > 0
@@ -1423,8 +1331,8 @@ public sealed class SkipCampaignService : IDisposable
             if (overflowCount > 0)
             {
                 rewardsNote += InGameText.L(ru,
-                    $" Внимание: {overflowCount} предм. не поместились в инвентарь и стеш — сохранены в очереди; освободите место и введите /skipcampaign снова.",
-                    $" Warning: {overflowCount} item(s) could not fit in inventory or stash — saved as pending; free up space and run /skipcampaign again.");
+                    $" В очереди осталось строк: {overflowCount}. Проверьте доступность наград и место в инвентаре или тайнике, затем повторите /skipcampaign.",
+                    $" Pending reward entries: {overflowCount}. Check item availability and free inventory or stash space, then run /skipcampaign again.");
             }
 
             _log($"[skip-campaign] Applied for '{charName}': Lv.{finalLevel}, {flagsToGrant.Count} flags ({newFlagsCount} new), {banditLog}, {waypointsGranted}/{allWaypoints.Count} waypoints (+{newlyVisited.Count} pins), passives={totalPassivesAfter} (trimmedExtra={trimmedExtraPoints}), {refundPoints} refund pts, {ascendancyPoints} ascendancy pts, +{goldGrantedThisRun:N0} gold (total {totalGold:N0}), extraRewards={rewardSummary.Count} (inv={grantedInv}, stash={grantedStash}, overflow={overflowCount}).");

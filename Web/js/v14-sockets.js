@@ -5,7 +5,7 @@ const V14_SOCKETS_I18N = {
     btn: 'Гнёзда и свойства',
     title: 'Гнёзда и свойства',
     dropTitle: 'Гнёзда и связи при выпадении', dropEnabled: 'Изменять новые предметы',
-    dropHint: 'Включите раздел и это правило. Действует на добычу с монстров. Особые базы, фиксированные гнёзда и вставленные камни защищены.',
+    dropHint: "Для новых предметов с монстров. Обычная Simple Robe допускается. Уникальные на этой базе (включая Tabula), Stygian Vise, резонаторы, фиксированные гнёзда и вставленные камни защищены.",
     dropMode: 'Число гнёзд', dropLinkMode: 'Связи', dropMinItemLevel: 'Мин. уровень предмета',
     dropMinSockets: 'Мин. гнёзд', dropMaxSockets: 'Макс. гнёзд', dropMinLinks: 'Мин. в группе', dropMaxLinks: 'Макс. в группе',
     dropNormal: 'Обычные', dropMagic: 'Магические', dropRare: 'Редкие', dropUnique: 'Уникальные',
@@ -14,7 +14,7 @@ const V14_SOCKETS_I18N = {
     dropRetail: 'Обычный бросок', dropRange: 'Размер наибольшей группы', dropFull: 'Связать все', dropNone: 'Без связей',
     dropBadRange: 'Проверьте диапазоны. Гнёзда и группы от 1 до 6, уровень от 1 до 100. Минимум не должен превышать максимум.',
     dropRarity: 'Редкость', dropExtras: 'Дополнительно',
-    dropKeep: 'При повышении сохраняются лучшие результаты. Верхнее ограничение только уменьшает число гнёзд и размер группы. В режиме «Только связи» сохраняются число и цвет гнёзд.',
+    dropKeep: "«Связать все» и «Без связей» задают результат принудительно, даже при повышении и ограничении. «Только связи» сохраняет число и цвет гнёзд.",
     main: 'Цветные гнёзда',
     second: 'Префиксы',
     more: 'Суффиксы',
@@ -108,7 +108,7 @@ const V14_SOCKETS_I18N = {
     btn: 'Sockets and affixes',
     title: 'Sockets and affixes',
     dropTitle: 'Sockets and links on drop', dropEnabled: 'Modify new drops',
-    dropHint: 'Enable this section and the rule. Monster drops are included. Special bases, fixed sockets and socketed gems are protected.',
+    dropHint: "For new monster drops. Ordinary Simple Robes are eligible. Uniques on that base (including Tabula), Stygian Vise, resonators, fixed sockets and socketed gems are protected.",
     dropMode: 'Socket count', dropLinkMode: 'Links', dropMinItemLevel: 'Minimum item level',
     dropMinSockets: 'Min sockets', dropMaxSockets: 'Max sockets', dropMinLinks: 'Min group size', dropMaxLinks: 'Max group size',
     dropNormal: 'Normal', dropMagic: 'Magic', dropRare: 'Rare', dropUnique: 'Unique',
@@ -117,7 +117,7 @@ const V14_SOCKETS_I18N = {
     dropRetail: 'Standard roll', dropRange: 'Largest group size', dropFull: 'Fully linked', dropNone: 'Unlinked',
     dropBadRange: 'Check the ranges. Use 1 to 6 for sockets and group sizes, 1 to 100 for item level. Minimum cannot exceed maximum.',
     dropRarity: 'Rarity', dropExtras: 'Additional options',
-    dropKeep: 'Raise preserves better results. Cap only lowers socket counts and group sizes. Links only preserves socket count and colours.',
+    dropKeep: "Fully linked and Unlinked override Raise and Cap for link groups. Links only preserves socket count and colours.",
     main: 'Coloured sockets',
     second: 'Prefixes',
     more: 'Suffixes',
@@ -319,6 +319,16 @@ const v14Sockets = (() => {
         || (mode === 'cap' && ['minSockets','minLinks'].includes(key))
         || (draftFlat.dropLinkMode !== 'range' && ['minLinks','maxLinks'].includes(key))));
     }
+    const preview = byId('v1420DropPriority');
+    if (preview) {
+      const links = draftFlat.dropLinkMode;
+      const forced = links === 'full' || links === 'none';
+      preview.hidden = !forced;
+      const n = mode === 'cap' ? Math.min(4, Number(draftFlat.dropMaxSockets) || 4) : 4;
+      const sample = links === 'none' ? Array(n).fill('1').join('+') : n + 'L';
+      preview.textContent = mode === 'cap' ? '1+1+1+1 → ' + sample
+        : (curLang() === 'ru' ? 'При 4 итоговых гнёздах · ' : 'With 4 final sockets · ') + '4L → ' + sample;
+    }
     const error = byId('v1420DropError');
     if (error) {
       error.textContent = fieldErrors.drops || '';
@@ -387,7 +397,9 @@ const v14Sockets = (() => {
       row.append(text('strong', '', label), ...keys.map(field));
       body.append(row);
     }
-    body.append(text('p', 'bsu-param-hint', 'dropKeep'));
+    const priority = BSUI.el('p', 'bsu-param-hint');
+    priority.id = 'v1420DropPriority';
+    body.append(text('p', 'bsu-param-hint', 'dropKeep'), priority);
     card.append(summary, body);
     return card;
   }

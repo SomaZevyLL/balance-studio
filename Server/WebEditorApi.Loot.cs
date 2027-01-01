@@ -51,6 +51,8 @@ public sealed partial class WebEditorServer
                 Ok = true,
                 Version = _state.Version,
                 ProfileKeys = LootBalanceConfig.ProfileKeys,
+                GlobalLimits = GlobalLootMultipliers.Limits,
+                ProcessScope = ProcessSettingsScope.Labels(),
                 Config = cfg,
                 Counts = new
                 {
@@ -73,7 +75,7 @@ public sealed partial class WebEditorServer
         if (method == "POST" && path == "/api/loot/save")
         {
             var req = await ReadJsonAsync<LootBalanceConfig>(ctx).ConfigureAwait(false);
-            if (req is null)
+            if (req is null || req.Global is { InRange: false })
             {
                 await WriteJsonAsync(ctx, 400, new { Error = "Invalid payload" }).ConfigureAwait(false);
                 return true;
@@ -167,6 +169,12 @@ public sealed partial class WebEditorServer
                 Version = _state.Version,
                 FullStackDrops = _state.Current.Loot.FullStackDrops,
             }).ConfigureAwait(false);
+            return true;
+        }
+
+        if (method == "GET" && path == "/api/loot/anticlutter/dry-run")
+        {
+            await WriteJsonAsync(ctx, 200, new { Ok = true, Rows = _state.FilterJournal() }).ConfigureAwait(false);
             return true;
         }
 

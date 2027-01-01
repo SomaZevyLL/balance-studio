@@ -30,6 +30,73 @@ internal sealed class RatesEngine : IDisposable
     internal static bool IsStale(ExchangeRates doc, long now, double days) =>
         doc.Current != "Baseline" && now - doc.SourceHour > days * 86400d;
 
+    internal sealed record Binding(string League, string Table, bool? Available);
+    internal sealed record Availability(string Status, long? SourceHour, string? Current, string? StandardTable,
+        string? LeagueTable, double MaxAgeDays, double GoldFee, Binding[] Bindings, string[] UnusedTables);
+    readonly object _documentLock = new();
+    ExchangeRates? _document;
+    DateTime _written;
+
+    // Match CurrencyExchangeModule.MarketOf, including an absent file (built-in Baseline).
+    internal static string TableFor(string league, string current, ExchangeOptions options) =>
+        (league == ExchangeRates.Standard ? options.StandardPrices : options.LeaguePrices) == ExchangeRatesLeague.Standard
+            ? ExchangeRates.Standard : current;
+
+    internal static Availability Describe(ExchangeRates? doc, ExchangeOptions options, long now, IEnumerable<string> leagues)
+    {
+        string current = doc?.Current ?? "Baseline";
+        bool stale = doc is not null && IsStale(doc, now, options.MaxRateAgeDays);
+        string status = stale ? "stale" : current == "Baseline" ? "baseline" : "fresh";
+        var rows = leagues.Select(league =>
+        {
+            string table = TableFor(league, current, options);
+            return new Binding(league, table, !stale && (doc == null || doc.Leagues.GetValueOrDefault(table) != null));
+        }).ToArray();
+        return new(status, doc?.SourceHour, current, TableFor(ExchangeRates.Standard, current, options),
+            TableFor("", current, options), options.MaxRateAgeDays, options.GoldFee, rows,
+            doc == null ? [] : doc.Leagues.Keys.Except(rows.Select(x => x.Table), StringComparer.Ordinal).ToArray());
+    }
+
+    internal static Availability Unknown(ExchangeOptions options) =>
+        new("unknown", null, null, null, null, options.MaxRateAgeDays, options.GoldFee, [], []);
+
+    bool TryDocument(out ExchangeRates? doc)
+    {
+        doc = null;
+        if (stopped) return false;
+        lock (_documentLock)
+        {
+            try
+            {
+                var written = File.GetLastWriteTimeUtc(path);
+                if (_document != null && written == _written) { doc = _document; return true; }
+                string? json = Current();
+                if (json is null) { _document = null; return true; }
+                if (ExchangeRates.Parse(json) is not { Leagues: not null, Current: not null } parsed) return false;
+                _written = written;
+                _document = doc = parsed;
+                return true;
+            }
+            catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException or StudioOperationError)
+            {
+                // The core may keep an earlier snapshot on read errors. Do not claim availability.
+                return false;
+            }
+        }
+    }
+
+    internal Availability Market(ExchangeOptions options) => TryDocument(out var doc)
+        ? Describe(doc, options, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), ProcessSettingsScope.Names()) : Unknown(options);
+
+    internal bool? HasMarket(string league)
+    {
+        if (!TryDocument(out var doc)) return null;
+        if (doc is null) return true;
+        var options = ExchangeRateStore.Options;
+        return !IsStale(doc, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), options.MaxRateAgeDays)
+            && doc.Leagues.GetValueOrDefault(TableFor(league, doc.Current, options)) != null;
+    }
+
     internal RatesEngine() : this(ExchangeRateStore.File, "data/mods/balance-studio-rate-history",
         () => LivePublisher() != null,
         ExchangeRateStore.Publish, () => Program.Items.All
@@ -116,13 +183,14 @@ internal sealed class RatesEngine : IDisposable
         return versions;
     }
 
-    internal object Read(string? league, string q, int page)
+    internal object Read(string? league, string q, int page, string? gameLeague = null)
     {
         lock (Gate)
         {
             string? json = Current();
             var doc = json == null ? Initial() : Parse(json);
-            league ??= ExchangeRates.Standard;
+            var options = ExchangeRateStore.Options;
+            league ??= TableFor(gameLeague ?? ExchangeRates.Standard, doc.Current, options);
             if (!doc.Leagues.TryGetValue(league, out var table)) throw new StudioOperationError(422);
             var names = catalog();
             var all = names.Where(x => x.Value.Contains(q, StringComparison.OrdinalIgnoreCase))
@@ -130,14 +198,15 @@ internal sealed class RatesEngine : IDisposable
                 .Select(x => new { baseId = x.Key, name = x.Value, chaos = table.GetValueOrDefault(x.Key)?.Chaos,
                     volume = table.GetValueOrDefault(x.Key)?.Volume }).ToArray();
             long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-            double maxAgeDays = ExchangeRateStore.Options.MaxRateAgeDays;
+            double maxAgeDays = options.MaxRateAgeDays;
+            var market = Describe(json == null ? null : doc, options, now, ProcessSettingsScope.Names());
             string stamp = Stamp(json);
             string? blocker = publisherName?.Invoke() ?? (external() ? "external" : File.Exists(path + ".new") ? "writing" : null);
             string source = json == null || doc.Current == "Baseline" ? "baseline"
                 : File.Exists(Journal) && File.ReadLines(Journal).LastOrDefault()?.EndsWith(" " + stamp, StringComparison.Ordinal) == true
                     ? "balance-studio" : "file";
             string status = source == "baseline" ? "baseline" : IsStale(doc, now, maxAgeDays) ? "stale" : "fresh";
-            return new { ok = true, stamp, exists = json != null, doc.SourceHour, league, source, status, blocker,
+            return new { ok = true, stamp, market, exists = json != null, doc.SourceHour, league, source, status, blocker,
                 currentLeague = doc.Current, ageSeconds = json is null ? (long?)null : Math.Max(0, now - doc.SourceHour), maxAgeDays,
                 leagues = doc.Leagues.Keys, restoreIds = Versions().Keys.ToArray(), blocked = blocker != null,
                 page, total = all.Length, rows = all.Skip((page-1)*12).Take(12) };

@@ -266,14 +266,24 @@ public sealed partial class WebEditorServer
 
             if (string.Equals(grp.Id, "breach", StringComparison.OrdinalIgnoreCase) && cfg.Wombgifts is { IsDefault: false } wg)
             {
+                if (wg.ReplaceAncient)
+                {
+                    totalParams++;
+                    items.Add(new
+                    {
+                        Key = "breach_wombgift_replace_ancient", NameRu = "Wombgift · замена гарантированного Ancient",
+                        NameEn = "Wombgift · replace guaranteed Ancient", ControlType = "toggle", Unit = "",
+                        Value = 1.0, DefaultValue = 0.0, FormattedRu = "ВКЛ", FormattedEn = "ON", Mechanism = "WombgiftEngine"
+                    });
+                }
                 if (wg.IgnoreDropLevel)
                 {
                     totalParams++;
                     items.Add(new
                     {
                         Key = "breach_wombgift_ignore_level",
-                        NameRu = "Wombgifts: игнорировать уровень локации",
-                        NameEn = "Wombgifts: ignore area level",
+                        NameRu = "Wombgift · игнорировать уровень при замене",
+                        NameEn = "Wombgift · ignore level for replacements",
                         ControlType = "toggle",
                         Unit = "",
                         Value = 1.0,
@@ -384,8 +394,9 @@ public sealed partial class WebEditorServer
             }
             if (string.Equals(grp.Id, "breach", StringComparison.OrdinalIgnoreCase) && cfg.Wombgifts is { IsDefault: false } wg)
             {
+                if (wg.ReplaceAncient) items.Add(ru ? "Wombgift · замена Ancient разрешена" : "Wombgift · Ancient replacement enabled");
                 if (wg.IgnoreDropLevel)
-                    items.Add(ru ? "Wombgifts: игнорировать уровень локации: ВКЛ" : "Wombgifts: ignore area level: ON");
+                    items.Add(ru ? "Wombgift · игнорировать уровень при замене: ВКЛ" : "Wombgift · ignore level for replacements: ON");
                 foreach (var w in WombgiftDropConfig.Catalog)
                 {
                     double weight = wg.GetWeight(w.Key);

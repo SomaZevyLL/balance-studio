@@ -259,6 +259,9 @@ public sealed class PresetManager
         bool syncDifficulty = false, syncCampaign = false, syncFast = false;
 
         data = Project(norm, data);
+        if (data.SkipCampaign is { } skip &&
+            !SkipCampaignService.ValidateRewards(skip, _uniqueHooks.Catalog, out _, out int row))
+            throw new ArgumentException($"skip_reward_invalid #{row}");
         _state.ApplyBatch(candidate =>
         {
             if (data.Trees is not null)

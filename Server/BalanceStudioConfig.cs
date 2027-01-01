@@ -262,6 +262,23 @@ public sealed record BalanceSnapshot(
 
 public sealed class BalanceStudioState
 {
+    internal readonly record struct DryRunRow(DateTime Utc, string Base, int Level, int Strictness,
+        bool Weights, string Action, string Rule, string Reason);
+    readonly Queue<DryRunRow> _dryRun = new();
+    internal void RecordFilter(DryRunRow row)
+    {
+        lock (_dryRun)
+        {
+            if (_dryRun.Count >= 64) _dryRun.Dequeue();
+            _dryRun.Enqueue(row);
+        }
+    }
+
+    internal DryRunRow[] FilterJournal()
+    {
+        lock (_dryRun) return _dryRun.ToArray();
+    }
+
     internal ItemDropPipeline DropPipeline { get; } = new();
 
     public static readonly string GemsFilePath = Path.Combine("data", "mods", "balance-studio-gems.json");
@@ -859,10 +876,13 @@ public sealed class BalanceStudioState
 
         var cleanGlobal = new GlobalLootMultipliers
         {
-            Quantity = ClampNum(g.Quantity, 0, 1000, 3),
-            Rarity = ClampNum(g.Rarity, 0, 1000, 3),
-            Gold = ClampNum(g.Gold, 0, 1000, 3),
-            Maps = ClampNum(g.Maps, 0, 1000, 3),
+            Quantity = ClampNum(g.Quantity, 0, GlobalLootMultipliers.MaxFactor, 3),
+            GoldUsesGlobalQuantity = g.GoldUsesGlobalQuantity,
+            MaxRandomDropsPerKill = Math.Clamp(g.MaxRandomDropsPerKill, GlobalLootMultipliers.MinRandomBudget, GlobalLootMultipliers.MaxRandomBudget),
+            MaxGoldPerKill = Math.Clamp(g.MaxGoldPerKill, 0, GlobalLootMultipliers.MaxGoldBudget),
+            Rarity = ClampNum(g.Rarity, 0, GlobalLootMultipliers.MaxFactor, 3),
+            Gold = ClampNum(g.Gold, 0, GlobalLootMultipliers.MaxFactor, 3),
+            Maps = ClampNum(g.Maps, 0, GlobalLootMultipliers.MaxFactor, 3),
             CurrencyMore = 1.0,
             AreaIiqBonusPct = Math.Clamp(g.AreaIiqBonusPct, -90, 500),
             AreaIirBonusPct = Math.Clamp(g.AreaIirBonusPct, -90, 1000),
@@ -3297,6 +3317,7 @@ public sealed class BalanceStudioState
             RequireLeagueCompletion = cfg.RequireLeagueCompletion,
             CompletionMinLevel = Math.Clamp(cfg.CompletionMinLevel, 1, 100),
             TargetLevel = Math.Clamp(cfg.TargetLevel, 1, 100),
+            PerCharacterRewards = cfg.PerCharacterRewards,
             StartingGold = Math.Clamp(cfg.StartingGold, 0, 2_000_000_000L),
             RefundPoints = (ushort)Math.Clamp((int)cfg.RefundPoints, 0, 500),
             AscendancyPoints = SkipCampaignConfig.NormalizeAscendancyPoints(cfg.AscendancyPoints),

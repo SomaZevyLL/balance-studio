@@ -576,6 +576,12 @@ internal sealed class LootFilterEngine
         return blocks[^1];
     }
 
+    internal (bool Show, string Rule, string Reason) Explain(FilterDrop drop)
+    {
+        var b = FindBlock(drop);
+        return (b.Show, b.Name, !b.Show && b.Reason == "auto" && b.Tier < FilterRow.Off ? "strictness" : b.Reason);
+    }
+
     internal bool EvaluateShow(FilterDrop drop) => FindBlock(drop).Show;
 
     internal object Evaluate(FilterDrop drop)

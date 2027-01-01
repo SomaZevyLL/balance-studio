@@ -252,9 +252,10 @@ const DC_I18N = {
     cNoDoors: 'Отключить двери в актах (нужна новая зона)',
     cNoDropPen: 'Отключить штраф дропа за высокий уровень в актах',
     questGems: 'Квестовые камни для всех классов',
-    questGemsHint: 'Выбор наград при разговоре с NPC объединён по цветам камней. Наборы обычного режима и Ruthless разделены.',
+    questGemsHint: "Для NPC объединяются только камни с GemColour 1–4. У остальных наград сохраняются классы. Обычный режим и Ruthless разделены.",
     questGemsActive: 'Активно', questGemsOff: 'Выключено',
-    questGemsConflict: 'Таблицу наград меняет другой мод',
+    questGemsConflict: 'Запрошено · таблицей владеет другой мод',
+    questGemsRequested: 'Запрошено', questGemsOverwritten: 'Запрошено · таблица перезаписана', questGemsDraft: 'Черновик',
     questGemsError: 'Не удалось обновить таблицу наград',
     cAutoWp: 'Открывать путевые точки актов и Площади претендентов при входе (нужна смена зоны / перезаход)',
     cStartLvl: 'Стартовый уровень новых персонажей (1–100, только новые)',
@@ -441,9 +442,10 @@ const DC_I18N = {
     cNoDoors: 'Disable campaign doors (requires new zone)',
     cNoDropPen: 'Disable high-level drop penalty in Acts',
     questGems: 'Quest gems for all classes',
-    questGemsHint: 'NPC reward choices are grouped by gem colour. Normal and Ruthless retain separate pools.',
+    questGemsHint: "NPC offers combine only gems with GemColour 1–4. Other rewards retain their class restrictions. Normal and Ruthless remain separate.",
     questGemsActive: 'Active', questGemsOff: 'Off',
-    questGemsConflict: 'Another mod controls the reward table',
+    questGemsConflict: 'Requested · another mod owns the table',
+    questGemsRequested: 'Requested', questGemsOverwritten: 'Requested · table overwritten', questGemsDraft: 'Draft',
     questGemsError: 'Failed to update the reward table',
     cAutoWp: 'Auto-unlock all campaign waypoints on login (requires zone change / relog)',
     cStartLvl: 'New Character Starting Level (1–100, new chars only)',
@@ -658,7 +660,29 @@ async function discardDifficulty() {
   return true;
 }
 
+function showQuestPublication() {
+  const tag = $('dcQuestGemsStatus'), input = $('dcQuestGems');
+  if (!tag || !input || !difficultyState) return;
+  const t = dcT(), status = difficultyState.questGemsStatus;
+  const draft = input.checked !== !!difficultyState.questGemsRequested;
+  const labels = { active: t.questGemsActive, conflict: t.questGemsConflict, error: t.questGemsError,
+    requested: t.questGemsRequested, overwritten: t.questGemsOverwritten };
+  tag.className = 'badge' + (status === 'active' ? ' ok' : status === 'disabled' ? '' : ' warn');
+  tag.textContent = (draft ? t.questGemsDraft + ' · ' : '') + (labels[status] || t.questGemsOff);
+}
+async function refreshQuestPublication() {
+  const state = difficultyState;
+  if (!state || !$('dcQuestGemsStatus')?.getClientRects().length) return;
+  const result = await apiRequest('/api/difficulty/quest-gems', {cache:'no-store', silentError:true});
+  if (state !== difficultyState) return;
+  state.questGemsStatus = result.ok ? result.data.status : 'error';
+  if (result.ok) state.questGemsRequested = result.data.requested;
+  showQuestPublication();
+}
+window.addEventListener('focus', refreshQuestPublication);
+
 function switchDifficultySubtab(sub, persist = true) {
+  if (sub === 'campaign' || sub === 'acts') requestAnimationFrame(refreshQuestPublication);
   const mapped = (sub === 'monsters' || sub === 'private_league') ? 'base'
     : (sub === 'acts') ? 'campaign'
     : (sub === 'fastcampaign' || sub === 'fast') ? 'fast'
@@ -2077,16 +2101,20 @@ function renderDifficultyAll(scope = 'all') {
     title.id = 'dcQuestGemsTitle';
     title.textContent = t.questGems;
     const badge = document.createElement('span');
-    const status = difficultyState.questGemsStatus;
-    badge.className = 'badge' + (status === 'active' ? ' ok' : status === 'conflict' || status === 'error' ? ' warn' : '');
+    toggle.addEventListener('change', showQuestPublication);
+    badge.className = 'badge';
     badge.id = 'dcQuestGemsStatus';
-    badge.textContent = ({ active: t.questGemsActive, conflict: t.questGemsConflict, error: t.questGemsError })[status] || t.questGemsOff;
+
     line.append(toggle, title, badge);
     const hint = document.createElement('div');
     hint.className = 'dc-door-hint';
     hint.textContent = t.questGemsHint;
-    box.append(line, hint);
+    const reach = document.createElement('div');
+    reach.className = 'warn-banner';
+    reach.textContent = difficultyState.processScope?.[lang] || (lang === 'ru' ? 'Все лиги процесса' : 'All leagues in this process');
+    box.append(line, hint, reach);
     $('dcAutoWp')?.closest('label')?.after(box);
+    showQuestPublication();
   }
 
   // ---- Paragon 101-120 ----

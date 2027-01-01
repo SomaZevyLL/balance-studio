@@ -29,6 +29,7 @@ public sealed record LootAntiClutterConfig
 
     // Block 2: delete ground drops hidden by the active Loot Filter Studio configuration.
     public bool DeleteFilterHidden { get; init; } = false;
+    public bool DryRun { get; init; }
     public int FilterStrictness { get; init; } = DefaultStrictness;
     public bool UseBalanceFilterWeights { get; init; } = true;
     public int DeleteMinAreaLevel { get; init; } = DefaultDeleteMinAreaLevel;
@@ -37,10 +38,10 @@ public sealed record LootAntiClutterConfig
     public int GroundItemViewCells { get; init; } = 0;
 
     [JsonIgnore]
-    public bool IsEmpty => !MergeSmallCurrency && !DeleteFilterHidden && GroundItemViewCells == 0;
+    public bool IsEmpty => !MergeSmallCurrency && !DeleteFilterHidden && !DryRun && GroundItemViewCells == 0;
 
     [JsonIgnore]
-    public int ActiveCount => (MergeSmallCurrency ? 1 : 0) + (DeleteFilterHidden ? 1 : 0) + (GroundItemViewCells > 0 ? 1 : 0);
+    public int ActiveCount => (MergeSmallCurrency ? 1 : 0) + (DeleteFilterHidden || DryRun ? 1 : 0) + (GroundItemViewCells > 0 ? 1 : 0);
 
     public static LootAntiClutterConfig Normalize(LootAntiClutterConfig? cfg)
     {
@@ -55,7 +56,8 @@ public sealed record LootAntiClutterConfig
             MergeScrolls = cfg.MergeScrolls,
             MergeBasicCurrency = cfg.MergeBasicCurrency,
             MinAreaLevel = Math.Clamp(cfg.MinAreaLevel, MinAreaLevelLimit, MaxAreaLevelLimit),
-            DeleteFilterHidden = cfg.DeleteFilterHidden,
+            DeleteFilterHidden = cfg.DeleteFilterHidden && !cfg.DryRun,
+            DryRun = cfg.DryRun,
             FilterStrictness = Math.Clamp(cfg.FilterStrictness, MinStrictness, MaxStrictness),
             UseBalanceFilterWeights = cfg.UseBalanceFilterWeights,
             DeleteMinAreaLevel = Math.Clamp(cfg.DeleteMinAreaLevel, MinAreaLevelLimit, MaxAreaLevelLimit),
