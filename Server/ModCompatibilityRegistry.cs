@@ -57,6 +57,7 @@ public sealed record StudioSubsystemState(
     [property: System.Text.Json.Serialization.JsonIgnore] bool Namesmith = false,
     [property: System.Text.Json.Serialization.JsonIgnore] bool StashAffinities = false)
 {
+    [System.Text.Json.Serialization.JsonIgnore] internal StashAction Commands { get; init; }
     public static StudioSubsystemState FromSnapshot(BalanceSnapshot snap)
     {
         var activeV14Subs = V14Registry.Shared.GetActiveCompatibilitySubsystems(snap.EffectiveV14);
@@ -115,7 +116,8 @@ public sealed record StudioSubsystemState(
         AtlasTree: snap.Trees?.AtlasNodes is { Count: > 0 },
         NaturalMapTierDrops: snap.EffectiveConvenience.FixNaturalMapTierDrops,
         V14Rules: V14Registry.Shared.CountActiveSections(snap.EffectiveV14) > 0,
-        ActiveV14Subsystems: activeV14Subs.Length > 0 ? activeV14Subs : null);
+        ActiveV14Subsystems: activeV14Subs.Length > 0 ? activeV14Subs : null)
+        { Commands = snap.EffectiveStashCommands.Requested };
     }
 
     public bool IsActive(string key) => key switch
@@ -131,6 +133,9 @@ public sealed record StudioSubsystemState(
         "outfits" => Outfits,
         "namesmith" => Namesmith,
         "stashAffinities" => StashAffinities,
+        "stashDeposit" => Commands.HasFlag(StashAction.Deposit),
+        "stashSort" => Commands.HasFlag(StashAction.Sort),
+        "stashMaps" => Commands.HasFlag(StashAction.Maps),
         "skipCampaign" => SkipCampaign,
         "difficulty" => Difficulty,
         "ladder" => Ladder,
@@ -655,7 +660,23 @@ internal static class ModCompatibilityRegistry
             ActiveEn: "BS rules and tab priorities are paused while stashaffinities is loaded.",
             InactiveRu: "Оставьте один обработчик распределения предметов по вкладкам.",
             InactiveEn: "Use one handler for stash tab routing.",
-            Subsystems: ["stashAffinities"], PeerMods: []),
+            Subsystems: ["stashAffinities", "stashDeposit"], PeerMods: []),
+        new(
+            ModId: "stashqol",
+            Category: "qol", ActiveSeverity: Conflict, InactiveSeverity: Info,
+            ActiveRu: "stashqol приостанавливает перенос, сортировку и обмен карт в BS.",
+            ActiveEn: "stashqol pauses BS deposits, sorting and map upgrades.",
+            InactiveRu: "Добавляет команды тайника, сортировки и обмена карт.",
+            InactiveEn: "Adds stash, sorting and map upgrade commands.",
+            Subsystems: ["stashDeposit", "stashSort", "stashMaps"], PeerMods: []),
+        new(
+            ModId: "deposit",
+            Category: "qol", ActiveSeverity: Conflict, InactiveSeverity: Info,
+            ActiveRu: "Пока загружен deposit, команда /bs_deposit приостановлена.",
+            ActiveEn: "The deposit mod pauses /bs_deposit.",
+            InactiveRu: "Добавляет перенос предметов в тайник.",
+            InactiveEn: "Adds inventory deposits to the stash.",
+            Subsystems: ["stashDeposit"], PeerMods: []),
         new(
             ModId: "namesmith",
             Category: "qol", ActiveSeverity: Conflict, InactiveSeverity: Info,
@@ -841,7 +862,8 @@ internal static class ModCompatibilityRegistry
         _ => 2,
     };
 
-    internal static bool AdminOnly(string id) => id.ToLowerInvariant() is "mercenaries326" or "sentinel" or "namesmith" or "stashaffinities";
+    internal static bool AdminOnly(string id) => id.ToLowerInvariant() is "mercenaries326" or "sentinel" or "namesmith"
+        or "stashaffinities" or "stashqol" or "deposit";
 
     public static ModCompatibilityReport Evaluate(IEnumerable<string> loadedModIds, StudioSubsystemState subsystems, bool publicOnly = false)
     {
@@ -860,14 +882,16 @@ internal static class ModCompatibilityRegistry
             if (publicOnly && AdminOnly(entry.ModId)) continue;
             bool loaded = loadedSet.Contains(entry.ModId);
             bool wardrobe = !publicOnly && entry.ModId == "transmog-outfits" && subsystems.Outfits;
-            bool subsystemActive = wardrobe || entry.Subsystems.Any(subsystems.IsActive);
+            bool stash = !publicOnly && entry.ModId == "qol" && subsystems.Commands != StashAction.None;
+            bool subsystemActive = stash || wardrobe || entry.Subsystems.Any(subsystems.IsActive);
             bool peerConflict = loaded && entry.PeerMods.Any(loadedSet.Contains);
             bool active = subsystemActive || peerConflict;
             bool coins = entry.ModId == "qolcheats" && subsystems.SkillCoinReroll;
             bool extras = entry.ModId == "excitingitems" && subsystems.ExcitingExtras;
-            string severity = coins || extras || wardrobe ? Conflict : active ? entry.ActiveSeverity : entry.InactiveSeverity;
+            string severity = coins || extras || wardrobe || stash ? Conflict : active ? entry.ActiveSeverity : entry.InactiveSeverity;
             string[] activeSubs = entry.Subsystems.Where(subsystems.IsActive).ToArray();
             if (wardrobe) activeSubs = [.. activeSubs, "outfits"];
+            if (stash) activeSubs = [.. activeSubs, "stashCommands"];
             string[] activePeers = loaded ? entry.PeerMods.Where(loadedSet.Contains).ToArray() : [];
 
             all.Add(new ModCompatibilityFinding(
@@ -877,10 +901,12 @@ internal static class ModCompatibilityRegistry
                 Loaded: loaded,
                 SubsystemActive: subsystemActive,
                 PeerConflict: peerConflict,
-                MessageRu: wardrobe ? "Образы BS приостановлены, пока загружен transmog-outfits."
+                MessageRu: stash ? "qol приостанавливает команды инвентаря и Shift в BS. " + entry.ActiveRu
+                    : wardrobe ? "Образы BS приостановлены, пока загружен transmog-outfits."
                     : extras ? "Пока загружен excitingitems, Balance Studio приостанавливает самоцветы Восхождения, усиленные камни, джекпот и парные предметы."
                     : coins ? "При загруженном qolcheats встроенный повторный ролл Skill Coins приостановлен. Выберите один обработчик монет." : active ? entry.ActiveRu : entry.InactiveRu,
-                MessageEn: wardrobe ? "BS outfits are paused while transmog-outfits is loaded."
+                MessageEn: stash ? "qol pauses BS inventory commands and the Shift shortcut. " + entry.ActiveEn
+                    : wardrobe ? "BS outfits are paused while transmog-outfits is loaded."
                     : extras ? "While excitingitems is loaded, Balance Studio suspends Ascendant Jewels, Empowered Gems, Jackpot and Symbiotic Pairs."
                     : coins ? "While qolcheats is loaded, Balance Studio suspends Skill Coin rerolls. Choose one coin handler." : active ? entry.ActiveEn : entry.InactiveEn,
                 Subsystems: activeSubs.Length > 0 ? activeSubs : entry.Subsystems,

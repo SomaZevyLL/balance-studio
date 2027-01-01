@@ -412,6 +412,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         var outfits = new CosmeticOutfitsService(state, id);
         mod.Lifetime.Own(outfits);
         mod.Lifetime.Own(new NamesmithEngine(state, id, mod.Folder, mod.Log));
+        mod.Lifetime.Own(new StashCommandsEngine(state, id, _v14Engine.Deposit, access, mod.Log));
         mod.Lifetime.Own(new UniqueTrackerEngine(state, id, mod.Log));
         mod.Lifetime.Own(new GroundToolsEngine(state, id, mod.Log));
         mod.Lifetime.Own(new BonusDropsEngine(state, id, mod.Log, _v14Engine.Rates, _lootHooks));

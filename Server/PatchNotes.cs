@@ -1591,6 +1591,20 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         if (adminItems != null && s.StashAffinitiesActive)
             AddAdmin("campaign", "qol", "deposit", "v1448Title", L("Правила личного тайника", "Personal stash rules"),
                 L("Активны правила распределения предметов", "Item routing rules are enabled"), "new");
+        if (adminItems != null && s.EffectiveStashCommands is { Requested: not StashAction.None } commands)
+        {
+            var selected = new List<string>();
+            if (commands.EnableDeposit) selected.Add("/bs_deposit");
+            if (commands.EnableSort) selected.Add("/bs_sort");
+            if (commands.EnableIdentify) selected.Add("/bs_id " + (commands.FreeIdentify
+                ? L("(бесплатно)", "(free)") : L("(1 свиток мудрости)", "(1 Scroll of Wisdom)")));
+            if (commands.EnableMapUpgrade) selected.Add("/bs_maps_upgrade");
+            if (commands.EnablePortal) selected.Add("/bs_portal " + (commands.FreePortal
+                ? L("(бесплатно)", "(free)") : L("(платный режим заблокирован)", "(paid mode blocked)")));
+            if (commands.EnableShiftCurrencyTab) selected.Add(L("Shift для валюты", "Shift for currency"));
+            AddAdmin("campaign", "qol", "deposit", "v1448Title", L("Команды инвентаря", "Inventory commands"),
+                string.Join(", ", selected), "new");
+        }
         if (adminItems != null && s.EffectiveNamesmith is { Enabled: true } names)
         {
             if (names.AllowItemRename) AddAdmin("campaign", "qol", "qol", "bsNamesmith", "Namesmith · /rename",
@@ -2698,11 +2712,16 @@ public sealed partial class WebEditorServer
     {
         var access = _access.Current;
         var notes = new PatchNotes(ru, ru && !string.IsNullOrWhiteSpace(access.PortalTitle) ? access.PortalTitle : PatchNotes.EnglishLabel(access.PortalTitle, "LocalExile"), _state.Version, _webRoot, QuestStatus(_state.Current.Difficulty), _state.Current.EffectiveCadiroFated.CadiroEnabled ? EffectiveCadiroFatedCatalog : null);
-        var payload = notes.BuildAdminChanges(_state.Current, access, _catalog, _uniqueCatalog, _lootCatalog, _idolCatalog);
+        ctx.Response.Headers["Cache-Control"] = "no-store";
+        var payload = notes.BuildAdminChanges(StashSummary(ctx), access, _catalog, _uniqueCatalog, _lootCatalog, _idolCatalog);
         return WriteJsonAsync(ctx, 200, payload);
     }
 
     readonly Dictionary<bool, (BalanceSnapshot State, AccessConfig Access, bool External, PatchNotes Notes)> patchCache = new();
+
+    static bool SamePublicSnapshot(BalanceSnapshot a, BalanceSnapshot b) =>
+        ReferenceEquals(a, b) || a == (b with { StashAffinitiesActive = a.StashAffinitiesActive,
+            StashCommands = a.StashCommands, StashCommandsVersion = a.StashCommandsVersion });
 
     internal PatchNotes OnlineNotes(bool ru)
     {
@@ -2713,9 +2732,13 @@ public sealed partial class WebEditorServer
             long revision = _state.Version;
             bool external = AfflictionEngine.External;
             string currentQuest = QuestStatus(state.Difficulty);
-            if (patchCache.TryGetValue(ru, out var hit) && hit.Notes.QuestStatus == currentQuest && ReferenceEquals(state, hit.State)
-                && ReferenceEquals(access, hit.Access) && hit.External == external && hit.Notes.Revision == revision)
+            if (patchCache.TryGetValue(ru, out var hit) && hit.Notes.QuestStatus == currentQuest
+                && ReferenceEquals(access, hit.Access) && hit.External == external && hit.Notes.Revision == revision
+                && SamePublicSnapshot(state, hit.State))
+            {
+                if (!ReferenceEquals(state, hit.State)) patchCache[ru] = (state, access, external, hit.Notes);
                 return hit.Notes;
+            }
             var notes = new PatchNotes(ru, ru && !string.IsNullOrWhiteSpace(access.PortalTitle) ? access.PortalTitle : PatchNotes.EnglishLabel(access.PortalTitle, "LocalExile"), revision, _webRoot, currentQuest, state.EffectiveCadiroFated.CadiroEnabled ? EffectiveCadiroFatedCatalog : null);
             notes.Build(state, access, _catalog, _uniqueCatalog, _lootCatalog, _idolCatalog);
             patchCache[ru] = (state, access, external, notes);

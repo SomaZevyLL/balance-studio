@@ -949,6 +949,8 @@ function apiErrorMessage(status, body) {
     stash_type: ['Выберите допустимый тип вкладки.', 'Choose a valid stash tab type.'],
     stash_count: ['Можно выдать от 1 до 20 вкладок за раз.', 'Grant between 1 and 20 tabs at a time.'],
     stash_color: ['Укажите цвет вкладки в формате #RRGGBB.', 'Use #RRGGBB for the stash tab color.'],
+    stash_owner_required: ['Подтвердите владельца в разделе «Тайник и команды» и повторите восстановление.',
+      'Verify ownership in Stash and commands, then retry the restore.'],
     console_invalid: ['Введите одну команду.', 'Enter a single command.'],
     console_offline: ['Персонаж вышел из игры. Обновите список.', 'Character offline. Refresh the player list.'],
     console_busy: ['Предыдущая команда ещё выполняется.', 'A previous command is still running.'],

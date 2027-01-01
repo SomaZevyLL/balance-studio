@@ -28,6 +28,18 @@ internal static class StashRouteExplainer
     internal static bool Busy(Player player, PlayerInventories items) => player.Trade != null || player.Sale != null
         || player.ForesightRequest != null || items.Items(PlayerInventories.Cursor).Count != 0 || items.Offered().Count != 0;
 
+    // Full shards can change type during AddStacked, or later during SendTransfer for Currency.
+    // Refuse just that destination before the move. Manual affinity clicks retain core behaviour.
+    internal static bool Converts(byte type, Item item, IReadOnlyList<InventoryItem> contents)
+    {
+        var shape = Game.ShapeOf(item);
+        if (shape is { FullStack: not null, MaxStack: > 1 } s && (item.StackSize >= s.MaxStack ||
+            contents.Any(i => i.Item.TypeHash == item.TypeHash && i.Item.StackSize + item.StackSize >= s.MaxStack)))
+            return true;
+        return type == StashRules.Currency && contents.Any(i => Game.ShapeOf(i.Item) is { FullStack: not null, MaxStack: > 1 } old
+            && i.Item.StackSize >= old.MaxStack);
+    }
+
     // No movement, reservation, page creation or trial insertion. In hook mode
     // the client/core supplies the fallback, and Keep deliberately has no effect.
     internal static Plan Build(Player player, AccountStash stash, Item item, StashAffinityStore.Book book,
@@ -42,6 +54,9 @@ internal static class StashRouteExplainer
             plan.Stop = "protected";
             return plan;
         }
+        // Native map destination/affinity checks also inspect item rolls.
+        if (!item.Identified && item.Mods.Any(m => m.Section is ModSection.Explicit or ModSection.Hidden))
+            item = item with { Mods = [.. item.Mods.Where(m => m.Section is not (ModSection.Explicit or ModSection.Hidden))] };
         bool keep = !hook && book.Keep.Any(k => StashAffinityRules.BaseMatches(type, k));
         var seen = new HashSet<int>();
         var changed = new HashSet<int>();
@@ -79,6 +94,9 @@ internal static class StashRouteExplainer
                 if (tabType is StashRules.Map or StashRules.Unique or StashRules.Breach && !budget.Spend(stash.Count)) return;
                 physical = PersonalStashRouter.ResolvePhysicalTab(stash, tab, item, Game.ShapeOf);
                 if (physical < 0) reason = "incompatible";
+                else if (!hook && (tabType == StashRules.Currency || Game.ShapeOf(item)?.FullStack != null)
+                    && stash.Inventory(physical).Items is var contents
+                    && (!budget.Spend(contents.Count) || Converts(tabType!.Value, item, contents))) reason = "conversion";
                 else
                 {
                     seen.Add(tab);

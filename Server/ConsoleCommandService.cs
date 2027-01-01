@@ -119,7 +119,8 @@ public sealed class ConsoleCommandService
             usages = [];
         }
 
-        var commands = usages.Select(u => BuildInfo(u.Name, u.Usage, u.Arguments)).ToList();
+        var commands = usages.Where(u => !StashCommandsEngine.IsGameOnly(u.Name))
+            .Select(u => BuildInfo(u.Name, u.Usage, u.Arguments)).ToList();
         return new ConsoleMeta(selected is null ? null : Program.CharacterName(selected), players, commands);
     }
 
@@ -287,6 +288,8 @@ public sealed class ConsoleCommandService
         if (name.Length == 0 || line.Length > 2048 || line.Any(char.IsControl))
             return new(false, line, playerName, [], "Enter a single command.", "console_invalid");
 
+        if (StashCommandsEngine.IsGameOnly(name))
+            return new(false, line, playerName, [], "Run this command in game.", "console_blocked");
         var player = FindPlayer(playerName);
         if (player is null || player.Closed)
             return new(false, line, playerName, [], "Player is not online.", "console_offline");

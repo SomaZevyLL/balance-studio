@@ -1192,6 +1192,18 @@ async function checkStash({ js, until, send, shot, issues }) {
         await js("document.querySelector('#v1448Body input[type=password]').value=" + JSON.stringify(pin)
           + ";document.querySelector('#v1448Confirm').click()");
         await need(selector('add-rule'), 'confirm');
+        await need(selector('command-enabled') + "?.matches(':enabled')", 'load command defaults');
+        assert(await js("document.querySelectorAll('.bs68-commands input').length===10&&!document.querySelector('.bs68-commands input:checked')"),
+          'All server switches default off');
+        for (const key of ['enabled','enableSort','enableDeposit','enableIdentify','enableMapUpgrade','enablePortal','enableShiftCurrencyTab','includeBackpackRow84'])
+          await click('command-' + key);
+        await click('command-freePortal');
+        assert(await js("document.querySelector('.bs68-paid').hidden&&!" + selector('command-freeIdentify') + '.checked'), 'independent scroll policy');
+        await click('command-freePortal');
+        await click('save-commands');
+        await need(selector('command-enabled') + "?.matches(':enabled:checked')&&document.querySelector('.bs68-command-state.bs68-match')", 'save commands');
+        await need(selector('enabled') + "?.matches(':enabled')&&" + selector('item') + "?.options.length===2&&" +
+          selector('command-includeBackpackRow84') + "?.checked", 'locked backpack stays private');
         await click('enabled');
         await click('add-rule');
         await click('rule-on');
@@ -1203,6 +1215,11 @@ async function checkStash({ js, until, send, shot, issues }) {
         await js("document.querySelectorAll('#v1448Body .v14-tools button')[1].click()");
         await need(selector('preview') + "?.matches(':enabled')", 'load binding');
       }
+      await need(selector('command-enabled') + "?.checked&&" + selector('command-enableDeposit') + "?.checked", 'commands after reload');
+      await need("document.querySelectorAll('.bs68-commands .bs-sprite img').length===2&&" +
+        "[...document.querySelectorAll('.bs68-commands .bs-sprite img')].every(i=>i.naturalWidth>0)", 'local scroll sprites');
+      assert(await js("!document.querySelector('.bs68-paid').hidden&&!" + selector('command-freeIdentify') + '.checked&&!' +
+        selector('command-freePortal') + '.checked'), 'paid defaults and blocked portal visible');
       await click('preview');
       await need("document.querySelector('.bs68-result')?.innerText.includes('#0')", 'explain route');
       assert(await js("document.querySelector('.bs68-verdict .bs68-match')!=null"), tag + ' rule verdict');
@@ -1214,18 +1231,26 @@ async function checkStash({ js, until, send, shot, issues }) {
           await js("bsTheme.setTheme(" + JSON.stringify(theme) + ",false);document.querySelector('.bs68-root').scrollIntoView({block:'start'})");
           await js('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))');
           const view = await js(`(()=>{
-            const root=document.documentElement, panel=document.querySelector('.bs68-root');
+            const root=document.documentElement, panel=document.querySelector('#v1448Body');
             const controls=[...panel.querySelectorAll('input,button,textarea,select')];
             return {width:innerWidth, height:innerHeight, theme:root.dataset.theme, rail:root.dataset.rail, lang:root.lang,
               flash:p68Flash, hash:location.hash, ru:/[\u0400-\u04ff]/.test(panel.innerText),
-              wide:[...panel.querySelectorAll('.bs68-rule,.bs68-row,.bs68-panel,.bs68-split')].filter(x=>x.scrollWidth>x.clientWidth+2).map(x=>x.className),
+              tab:document.body.innerText.includes(root.lang==='ru'?'Тайник и команды':'Stash and commands'),
+              wide:[...panel.querySelectorAll('.bs68-rule,.bs68-row,.bs68-panel,.bs68-split,.bs68-choice,.bs68-command-grid')].filter(x=>x.scrollWidth>x.clientWidth+2).map(x=>x.className),
+              misplaced:[...panel.querySelectorAll('.bs68-choice')].filter(x=>Math.abs(x.getBoundingClientRect().right -
+                x.querySelector('input').getBoundingClientRect().right)>8).length,
               clipped:controls.filter(x=>{const r=x.getBoundingClientRect();return r.left<0||r.right>innerWidth+1||!r.width;}).map(x=>x.dataset.stash||x.tagName),
               dup:[...document.querySelectorAll('[id]')].filter(x=>document.getElementById(x.id)!==x).length};
           })()`);
           assert(view.width === width && view.height === height && view.theme === theme && view.rail === rail
             && view.lang === locale && view.hash === '#qol/deposit' && !view.dup && !view.flash && view.ru === (locale === 'ru')
-            && !view.wide.length && !view.clipped.length, label + ' ' + JSON.stringify(view));
-          if (rail === 'full' && ['obsidian','parchment'].includes(theme)) await shot('p68-' + label);
+            && view.tab && !view.wide.length && !view.clipped.length && !view.misplaced, label + ' ' + JSON.stringify(view));
+          if (rail === 'full' && ['obsidian','parchment'].includes(theme)) {
+            await shot('p68-' + label);
+            await js("document.querySelector('.bs68-commands').scrollIntoView({block:'center'})");
+            await js('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))');
+            await shot('p68-commands-' + label);
+          }
           tested++;
         }
       }
@@ -1245,6 +1270,12 @@ async function checkStash({ js, until, send, shot, issues }) {
   await need("document.readyState==='complete'&&document.querySelector('#v1448Title')?.offsetWidth&&!document.querySelector('.bs68-root')", 'reload');
   await js("document.querySelectorAll('#v1448Body .v14-tools button')[1].click()");
   await need(selector('delete') + "?.matches(':enabled')", 'rebind after reload');
+  await need(selector('command-enabled') + "?.checked", 'commands persisted after F5');
+  await js("[...document.querySelectorAll('.bs68-commands input:checked')].forEach(x=>x.click())");
+  await click('save-commands');
+  await need(selector('command-enabled') + "?.matches(':enabled')&&!document.querySelector('.bs68-commands input:checked')&&" +
+    selector('save-commands') + ".disabled&&!document.querySelector('.bs68-commands .bsu-state-panel--error')", 'restore switches OFF');
+  await need(selector('delete') + "?.matches(':enabled')", 'rule editor ready after inventory refresh');
   await click('delete');
   await need("document.querySelector('#bsConfirmOk')?.offsetWidth", 'confirm delete');
   await js("document.querySelector('#bsConfirmOk').click()");

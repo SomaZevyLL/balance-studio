@@ -35,10 +35,11 @@ public sealed partial class WebEditorServer
     async Task<bool> TryHandlePrivateV14Async(StudioHttpContext ctx, string method, string path)
     {
         bool read = path is "/api/v14/inspect" or "/api/v14/inspect/targets" or "/api/v14/trade" or "/api/v14/rates"
-            or "/api/v14/deposit" or "/api/v14/deposit/rules";
+            or "/api/v14/deposit" or "/api/v14/deposit/rules" or "/api/v14/deposit/commands";
         bool write = path is "/api/v14/rates/preview" or "/api/v14/rates/publish" or "/api/v14/deposit"
             or "/api/v14/deposit/request" or "/api/v14/deposit/confirm" or "/api/v14/deposit/rules"
-            or "/api/v14/deposit/rules/delete" or "/api/v14/deposit/explain" or "/api/v14/deposit/unbind";
+            or "/api/v14/deposit/rules/delete" or "/api/v14/deposit/explain" or "/api/v14/deposit/unbind"
+            or "/api/v14/deposit/commands";
         if (!read && !write) return false;
         ctx.Response.Headers["Cache-Control"] = "no-store";
         int status;

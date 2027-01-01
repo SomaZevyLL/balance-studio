@@ -11,6 +11,7 @@ const v14Deposit = (() => {
   function clear() {
     generation++;
     if (typeof v14StashAffinities !== 'undefined') v14StashAffinities.clear();
+    if (typeof v14StashCommands !== 'undefined') v14StashCommands.clear();
     sent = busy = false;
     errorMsg = '';
     draft = accepted = null;
@@ -48,6 +49,7 @@ const v14Deposit = (() => {
         clear();
       } else if (path === 'deposit/request') {
         if (typeof v14StashAffinities !== 'undefined') v14StashAffinities.clear();
+        if (typeof v14StashCommands !== 'undefined') v14StashCommands.clear();
         draft = accepted = null;
         sent = true;
       } else {
@@ -113,9 +115,9 @@ const v14Deposit = (() => {
     const root = document.getElementById('v1448Body');
     if (!root) return;
     const btnEl = document.getElementById('v1448Btn');
-    if (btnEl) btnEl.textContent = tr('Приоритет вкладок', 'Tab priority');
+    if (btnEl) btnEl.textContent = tr('Тайник и команды', 'Stash and commands');
     const titleEl = document.getElementById('v1448Title');
-    if (titleEl) titleEl.textContent = tr('Личный тайник и маршруты предметов', 'Personal stash and item routing');
+    if (titleEl) titleEl.textContent = tr('Личный тайник и команды инвентаря', 'Personal stash and inventory commands');
 
     const form = node('fieldset');
     form.disabled = busy;
@@ -145,7 +147,7 @@ const v14Deposit = (() => {
     for (const [num, ruTxt, enTxt] of [
       [1, '1. Выбор владельца', '1. Select owner'],
       [2, '2. Код в игре (2 мин)', '2. In-game code (2 min)'],
-      [3, '3. Порядок вкладок', '3. Tab order'],
+      [3, '3. Правила и команды', '3. Rules and commands'],
     ]) {
       const cls = 'bsu-step-pill' + (step > num ? ' bsu-step-pill--done' : step === num ? ' bsu-step-pill--active' : '');
       stepsRow.append(node('span', tr(ruTxt, enTxt), null, cls));
@@ -153,8 +155,11 @@ const v14Deposit = (() => {
     form.append(stepsRow);
 
     form.append(node('p',
-      tr('Откройте личный тайник в игре и подтвердите одноразовый код (действует две минуты). При выходе из админки привязка автоматически очищается.',
-        'Open your personal stash in game and confirm the one-time code (expires in two minutes). Local binding is cleared automatically on sign out.'),
+      isBound
+        ? tr('Порядок вкладок и правила относятся к выбранному тайнику. Настройки команд действуют на всём сервере.',
+          'Tab order and rules apply to the selected stash. Command settings apply to the entire server.')
+        : tr('Откройте личный тайник в игре и подтвердите одноразовый код. После этого станут доступны приоритеты вкладок, правила и команды. При выходе из админки привязка сбрасывается.',
+          'Open your personal stash in game and confirm the one-time code to access tab priorities, rules and commands. Signing out clears the binding.'),
       null, 'muted'));
 
     if (errorMsg) {
@@ -170,7 +175,7 @@ const v14Deposit = (() => {
 
     const top = tools(
       button(tr('Обновить', 'Refresh'), refresh),
-      button(tr('Загрузить мои приоритеты', 'Load my priorities'), () => {
+      button(tr('Загрузить настройки', 'Load settings'), () => {
         clear();
         index = -1;
         busy = true;
@@ -236,12 +241,14 @@ const v14Deposit = (() => {
       return;
     }
 
-    if (draft.binding && typeof v14StashAffinities !== 'undefined') {
-      v14StashAffinities.mount(form, draft.binding, () => {
+    if (draft.binding) {
+      const expired = () => {
         clear();
         errorMsg = tr('Подтвердите владельца заново.', 'Verify the owner again.');
         localize();
-      });
+      };
+      if (typeof v14StashAffinities !== 'undefined') v14StashAffinities.mount(form, draft.binding, expired);
+      if (typeof v14StashCommands !== 'undefined') v14StashCommands.mount(form, draft.binding, expired);
     }
     form.append(node('h3', tr('Приоритет вкладок при Ctrl+Click', 'Ctrl+Click tab priority')), orderCard);
     const types = [...new Set((draft.eligible || []).flatMap(t => t.affinities || []))].sort((a, b) => a - b);

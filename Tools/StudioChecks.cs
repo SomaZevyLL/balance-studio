@@ -14726,7 +14726,12 @@ internal static class StudioChecks
                 Console.Write(await browserError);
                 Check(chromeChecks.ExitCode == 0, "P6 Chrome verification on temporary production listeners");
             }
-            await P68HttpChecks(qolV14, qolState, adminUrl, guestUrl, () => ChromeP6(stash: true));
+            await P68HttpChecks(qolV14, qolState, listeners.Revisions, adminUrl, guestUrl, () => ChromeP6(stash: true));
+            var commandRevs = listeners.Revisions.ListSummaries().Where(r => r.Section == "stashcommands").ToArray();
+            Check(commandRevs.Length >= 2 && listeners.Revisions.TryLoadRevision(commandRevs[^1].Id, out var savedCommands, out _)
+                && savedCommands is { SchemaVersion: 6 } && savedCommands.Files["stashCommands"] != null
+                && !JsonSerializer.Serialize(savedCommands).Contains("P68 private"), "P6.8b records server config without owner rules");
+            await P68CommandChecks(qolState, qolAccess);
             if (p6Browser || Environment.GetEnvironmentVariable("BS_P69_BROWSER") == "1")
             {
                 var original = qolState.Current.EffectiveOutfits;
@@ -14753,7 +14758,9 @@ internal static class StudioChecks
                     $"P6.2c Mirage catalog HTTP {catalog.StatusCode} " +
                     (jsonCatalog.TryGetProperty("error", out var problem) ? problem.ToString() : ""));
                 await ChromeP6();
-                // These clicks create real revisions. Keep them separate from the following empty-history fixture.
+            }
+            // Both owner HTTP and Chrome create real revisions. Keep the next empty-history fixture independent.
+            {
                 var sandbox = new DirectoryInfo(Environment.CurrentDirectory);
                 string history = Path.GetFullPath(listeners.Revisions.HistoryDirectory);
                 string browserHistory = Path.Combine(sandbox.FullName, "p6-browser-history");
@@ -14761,7 +14768,7 @@ internal static class StudioChecks
                     || history != Path.Combine(sandbox.FullName, "data", "mods", "balance-studio-history")
                     || (File.GetAttributes(history) & FileAttributes.ReparsePoint) != 0)
                     throw new InvalidOperationException("Unexpected temporary browser fixture");
-                Check(listeners.Revisions.ListSummaries().Count > 1, "Chrome made real changes on the isolated listener");
+                Check(listeners.Revisions.ListSummaries().Count > 1, "Owner HTTP created revisions on the isolated listener");
                 Directory.Move(history, browserHistory);
             }
         }
@@ -34042,17 +34049,19 @@ internal static class StudioChecks
         {
             Directory.CreateDirectory(root);
             foreach (string path in new[] { "trade","inspect","inspect/targets","rates","rates/preview","rates/publish",
-                "deposit","deposit/request","deposit/confirm","deposit/rules","deposit/rules/delete","deposit/explain","deposit/unbind" })
+                "deposit","deposit/request","deposit/confirm","deposit/rules","deposit/rules/delete","deposit/explain","deposit/unbind","deposit/commands" })
             {
                 using var get = await http.GetAsync(guest+"/api/v14/"+path);
                 using var post = await http.PostAsync(guest+"/api/v14/"+path,new StringContent("{}"));
                 Check((int)get.StatusCode==403 && (int)post.StatusCode==403, $"V14 private GET/POST 403 {mode} {path}");
             }
-            foreach (string slug in new[] {"inspect","trade","rates","deposit","stash-affinities"})
+            foreach (string slug in new[] {"inspect","trade","rates","deposit","stash-affinities","stash-commands"})
             {
                 using var denied = await http.GetAsync(guest+"/js/v14-"+slug+".js");
                 Check((int)denied.StatusCode==403, $"V14 private JS denied {mode} {slug}");
             }
+            using (var denied = await http.GetAsync(guest + "/js/quick-search.js"))
+                Check((int)denied.StatusCode == 403, $"P6.8b admin search stays private {mode}");
             var targets = await Call("inspect/targets",200);
             string secret = targets.GetProperty("rows")[0].GetProperty("token").GetString()!;
             using var stranger = new HttpClient(new HttpClientHandler { UseProxy=false });
@@ -35063,7 +35072,8 @@ internal static class StudioChecks
         _ = sentPackets;
     }
 
-    static async Task P68HttpChecks(V14Engine v14, BalanceStudioState state, string admin, string guest, Func<Task> chrome)
+    static async Task P68HttpChecks(V14Engine v14, BalanceStudioState state, RevisionHistoryService history,
+        string admin, string guest, Func<Task> chrome)
     {
         var previousInspect = v14.Inspect;
         var previousDeposit = v14.Deposit;
@@ -35087,6 +35097,7 @@ internal static class StudioChecks
         var items = Game.ItemsOf(player);
         var slot = items.Add(0, 0, 0, ItemCatalog.Create(Program.Items.All.First(t => t.Name == "Chaos Orb")));
         items.Add(0, 1, 0, ItemCatalog.Create(Program.Items.All.First(t => t.Name == "Portal Scroll")));
+        var locked = items.Add(PlayerInventories.ExpandedInventory, 0, 0, slot.Item);
         var saved = JsonSerializer.Serialize(Saves.LoadStash(account));
         using var inspect = new InspectEngine(source: () => [target]);
         string code = "";
@@ -35112,11 +35123,16 @@ internal static class StudioChecks
             v14.Inspect = inspect;
             v14.Deposit = deposit;
             await Call("deposit/rules", 403);
+            await Call("deposit/commands", 403);
+            await Call("deposit/commands", 403, new { });
             var token = (await Call("inspect/targets")).GetProperty("rows")[0].GetProperty("token").GetString();
             await Call("deposit/request", 200, new { token });
             await Call("deposit/confirm", 200, new { code });
             var data = await Call("deposit/rules");
             string binding = data.GetProperty("binding").GetString()!;
+            var publicBefore = new Dictionary<string, string>();
+            foreach (string path in new[] { "portal/summary", "portal/patchnotes", "portal/v14/rules", "filter/version" })
+                publicBefore[path] = await http.GetStringAsync(guest + path);
             var book = StashAffinityStore.Book.Empty with
             {
                 Enabled = true, Keep = ["P68 private Keep", "Portal Scroll", "Scroll of Wisdom"],
@@ -35131,18 +35147,79 @@ internal static class StudioChecks
             var report = await Call("deposit/explain", 200, new { binding, version = 1, id = slot.Id });
             Check(report.GetProperty("physical").GetInt32() == 0 && !report.GetProperty("spaceGuaranteed").GetBoolean(),
                 "P6.8a bound owner HTTP report");
+            var initial = await Call("deposit/commands");
+            var defaults = initial.GetProperty("config");
+            Check(defaults.EnumerateObject().Count() == 10 && defaults.EnumerateObject().All(p => p.Value.ValueKind == JsonValueKind.False)
+                && !initial.GetProperty("paidPortalAvailable").GetBoolean(), "P6.8b command flags default off, paid portal unavailable");
+            long version = initial.GetProperty("version").GetInt64();
+            var config = new StashCommandsConfig { Enabled = true, EnableDeposit = true, EnablePortal = true,
+                EnableIdentify = true, EnableSort = true, IncludeBackpackRow84 = true, FreeIdentify = true };
+            await Call("deposit/commands", 403, new { binding = "other", version, config });
+            await Call("deposit/commands", 400, new { binding, version, config, account });
+            await Call("deposit/commands", 400, new { binding, version, config = new { enabled = true, unknown = true } });
+            using (var other = new HttpClient(new HttpClientHandler { UseProxy = false }))
+            {
+                using var denied = await other.GetAsync(admin + "v14/deposit/commands");
+                Check((int)denied.StatusCode == 403 && denied.Headers.CacheControl?.NoStore == true, "P6.8b another session denied");
+            }
+            var enabled = await Call("deposit/commands", 200, new { binding, version, config });
+            await Call("deposit/commands", 409, new { binding, version, config });
+            var inventory = (await Call("deposit/rules")).GetProperty("inventory");
+            Check(inventory.GetArrayLength() == 2 && inventory.EnumerateArray().All(i => i.GetProperty("row").GetInt32() == 0),
+                "P6.8b no pack rows without an active grant");
+            await Call("deposit/explain", 409, new { binding, version = 1, id = locked.Id });
+            Check(state.Current.EffectiveStashCommands == config && enabled.GetProperty("config").GetProperty("enableSort").GetBoolean()
+                && File.Exists(BalanceStudioState.StashCommandsFilePath), "P6.8b versioned server config persisted");
+            using var stranger = new HttpClient(new HttpClientHandler { UseProxy = false });
+            foreach (string locale in new[] { "ru", "en" })
+            {
+                string path = admin + "changes?lang=" + locale;
+                using var notes = await http.GetAsync(path);
+                string json = await notes.Content.ReadAsStringAsync();
+                string otherNotes = await stranger.GetStringAsync(path);
+                Check(notes.IsSuccessStatusCode && notes.Headers.CacheControl?.NoStore == true
+                    && json.Contains("/bs_deposit") && json.Contains("/bs_id") && json.Contains("/bs_portal")
+                    && !otherNotes.Contains("bs_deposit") && !otherNotes.Contains("bs_portal")
+                    && !json.Contains("P68 private"), "P6.8b command notes only for a bound owner " + locale);
+            }
             foreach (string path in new[] { "core-status/mods", "core-status/overview", "portal/summary",
                 "portal/patchnotes", "portal/v14/rules", "filter/version", "filter/catalog" })
             {
                 using var response = await http.GetAsync(guest + path);
                 string json = await response.Content.ReadAsStringAsync();
+                if (publicBefore.TryGetValue(path, out var baseline))
+                    Check(baseline == json, "P6.8b public payload unchanged byte for byte " + path);
                 Check(response.IsSuccessStatusCode && !json.Contains("P68 private", StringComparison.OrdinalIgnoreCase)
                     && !json.Contains("stashAffinities", StringComparison.OrdinalIgnoreCase)
+                    && !json.Contains("stashCommands", StringComparison.OrdinalIgnoreCase)
+                    && !json.Contains("freeIdentify", StringComparison.OrdinalIgnoreCase)
+                    && !json.Contains("enableMapUpgrade", StringComparison.OrdinalIgnoreCase)
+                    && !json.Contains("includeBackpackRow84", StringComparison.OrdinalIgnoreCase)
+                    && !json.Contains("bs_deposit") && !json.Contains("bs_portal")
                     && !json.Contains(binding) && !json.Contains("P68Owner"), "P6.8 guest projection " + path);
             }
+            await Call("deposit/commands", 200, new { binding, version = enabled.GetProperty("version"), config = defaults });
+            var active = history.ListSummaries().Last(r => r.Section == "stashcommands");
+            using var restore = await stranger.PostAsync(admin + "revisions/restore",
+                new StringContent(JsonSerializer.Serialize(new { id = active.Id }), System.Text.Encoding.UTF8, "application/json"));
+            Check((int)restore.StatusCode == 403 && restore.Headers.CacheControl?.NoStore == true
+                && state.Current.EffectiveStashCommands == StashCommandsConfig.Default,
+                "P6.8b unbound restore cannot enable a private command");
+            Check(history.TryLoadRevision(active.Id, out var record, out _) && record is { SchemaVersion: 6 },
+                "P6.8b private command revision exists");
+            var backup = history.CaptureFilesInMemory();
+            var legacy = new Dictionary<string, string?>(backup);
+            legacy.Remove("stashCommands");
+            history.RestoreFilesToDisk(record!, balanceOnly: true);
+            Check(state.Current.EffectiveStashCommands == config, "P6.8b restore active settings from revision 6");
+            history.RestoreFilesToDisk(new() { SchemaVersion = 5, Files = legacy }, balanceOnly: true);
+            Check(state.Current.EffectiveStashCommands == config, "P6.8b old revisions preserve command settings");
+            history.RestoreFilesToDisk(new() { SchemaVersion = 6, Files = backup }, balanceOnly: true);
+            Check(state.Current.EffectiveStashCommands == StashCommandsConfig.Default, "P6.8b restore OFF before Chrome");
             await Call("deposit/rules/delete", 200, new { binding, version = 1 });
             await Call("deposit/unbind", 200, new { binding });
             await Call("deposit/rules", 403);
+            await Call("deposit/commands", 403);
             if (Environment.GetEnvironmentVariable("BS_P68_BROWSER") == "1")
             {
                 // Use a fresh test service to avoid reusing the HTTP challenge throttle.
@@ -35155,7 +35232,8 @@ internal static class StudioChecks
                 v14.Deposit = ui;
                 await chrome();
             }
-            Check(JsonSerializer.Serialize(Saves.LoadStash(account)) == saved && items.Items(0).Count == 2,
+            Check(JsonSerializer.Serialize(Saves.LoadStash(account)) == saved && items.Items(0).Count == 2
+                && items.Items(PlayerInventories.ExpandedInventory).Single() == locked,
                 "P6.8a HTTP and browser leave stash and inventory intact");
             Console.WriteLine("[OK] P6.8 private owner HTTP, no-store and guest isolation.");
         }
@@ -35166,6 +35244,624 @@ internal static class StudioChecks
             v14.Deposit = previousDeposit;
             state.StashAffinitiesChanged(false);
         }
+    }
+
+    static async Task P68CommandChecks(BalanceStudioState state, AccessControl access)
+    {
+        int before = _count;
+        Game.Ascendancies ??= new();
+        Game.Descendancies ??= new();
+        Game.LoadCampaignCombatAreas();
+        Game.LoadWornGrantedSkillsData();
+        const string owner = "studio-check-p68";
+        var original = state.Current.EffectiveStashCommands;
+        var all = new StashCommandsConfig { Enabled = true, EnableDeposit = true, EnableSort = true,
+            EnableIdentify = true, EnableMapUpgrade = true, EnablePortal = true, EnableShiftCurrencyTab = true };
+        void Set(StashCommandsConfig cfg) => Check(state.SetStashCommands(cfg, state.Current.StashCommandsVersion), "P6.8b set command switches");
+        try { await WithOutfitPlayer(p => P68PackPreview(p, state, access, all, Set), listed: true); }
+        finally { Set(original); }
+        var store = new StashAffinityStore("data/p68-commands");
+        using var deposit = new DepositEngine(owner);
+        deposit.StartAffinities(store);
+        using var engine = new StashCommandsEngine(state, owner, deposit, access, Console.WriteLine);
+        try
+        {
+            await WithOutfitPlayer(p => p.Frames.Run(async () =>
+            {
+                p.Character.League = "Standard";
+                p.StashObject = 13579;
+                p.StashAt = p.Walk.Position(Game.AreaTime(p));
+                p.StashOpen = true;
+                p.Clock.Start();
+                int Uses() => GameEvents.ObjectUse.For(p).Count();
+                int Commands() => GameEvents.RunCommandsBuilding(p, new ChatCommands
+                {
+                    Send = (_, _) => Task.CompletedTask, Reply = _ => Task.CompletedTask
+                }).Usages.Count(u => StashCommandsEngine.IsGameOnly(u.Name));
+                int uses = Uses();
+                Check(original == StashCommandsConfig.Default && Commands() == 0 && engine.Active == StashAction.None
+                    && (await engine.Execute(p, StashAction.Sort)).Code == "off", "P6.8b OFF registers no work");
+                Set(all);
+                Check(engine.Active == StashAction.All && Commands() == 5 && Uses() == uses + 1,
+                    "P6.8b ON registers five commands and one Shift hook");
+                Set(all);
+                Check(Commands() == 5 && Uses() == uses + 1 && new BalanceStudioState(Console.WriteLine).Current.EffectiveStashCommands == all,
+                    "P6.8b repeated configuration and disk reload preserve single subscriptions");
+                foreach (var (id, blocked) in new[] { ("deposit", StashAction.Deposit), ("stashaffinities", StashAction.Deposit),
+                    ("stashqol", StashAction.Deposit | StashAction.Sort | StashAction.Maps), ("qol", StashAction.All) })
+                {
+                    GameEvents.RunModLoaded(id, ".", 0);
+                    Check(engine.Active == (StashAction.All & ~blocked) && Commands() == (id == "qol" ? 0 : id == "stashqol" ? 2 : 4)
+                        && Uses() == uses + (id == "qol" ? 0 : 1), "P6.8b suspend only conflicting subsystem " + id);
+                    GameEvents.RunModUnloaded(id, 0);
+                    Check(engine.Active == StashAction.All && Commands() == 5 && Uses() == uses + 1, "P6.8b restore once " + id);
+                }
+                string[] donors = ["deposit", "stashaffinities", "stashqol", "qol"];
+                var subs = StudioSubsystemState.FromSnapshot(state.Current);
+                var admin = ModCompatibilityRegistry.Evaluate(donors, subs);
+                var guest = ModCompatibilityRegistry.Evaluate(donors, subs, publicOnly: true);
+                Check(admin.Detected.Length == 4 && admin.Detected.All(d => d.SubsystemActive)
+                    && guest.Detected.Length == 1 && guest.Detected[0].ModId == "qol"
+                    && !guest.Detected[0].Subsystems.Contains("stashCommands"), "P6.8b donor warnings private");
+                var console = new ConsoleCommandService(access, Console.WriteLine);
+                var menu = console.GetMeta(null).Commands;
+                Check(menu.Any(c => c.Name == "commands") && !menu.Any(c => StashCommandsEngine.IsGameOnly(c.Name)),
+                    "P6.8b game-only commands are absent from console autocomplete");
+                foreach (string name in new[] { "BS_DEPOSIT", "bs_sort", "bs_id", "bs_maps_upgrade", "bs_portal" })
+                    Check((await console.ExecuteAsync(new() { Player = p.Character.Name, Command = "/" + name })).Code == "console_blocked",
+                        "P6.8b no web command dispatch " + name);
+                await P68InventoryChecks(p, engine, all, Set);
+                await P68MoveChecks(p, engine, deposit, store);
+                await P68MapChecks(p, engine);
+                await P68PortalChecks(p, engine, all, Set);
+                Set(original);
+                Check(engine.Active == StashAction.None && Commands() == 0 && Uses() == uses, "P6.8b OFF detaches all handlers");
+                Set(all);
+                engine.Dispose();
+                Set(original);
+                Check(Commands() == 0 && Uses() == uses && engine.Active == 0, "P6.8b lifetime disposal is final");
+            }));
+        }
+        finally
+        {
+            Saves.FailWrite = null;
+            Set(original);
+        }
+        Console.WriteLine($"[OK] {_count - before} P6.8b server command and rollback checks passed.");
+    }
+
+    static async Task P68PackPreview(Player p, BalanceStudioState state, AccessControl access,
+        StashCommandsConfig all, Action<StashCommandsConfig> set)
+    {
+        const string owner = "studio-check-p68";
+        const byte pack = PlayerInventories.ExpandedInventory;
+        string pin = "";
+        using var preview = new DepositEngine(owner, _ => p, (_, code) => { pin = code; return Task.CompletedTask; });
+        preview.StartAffinities(new("data/p68-pack-preview"), state);
+        using var engine = new StashCommandsEngine(state, owner, preview, access, Console.WriteLine);
+        var session = new InspectEngine.Session("pack", () => true);
+        var opts = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var slot = await p.Frames.Run(() =>
+        {
+            p.Character.League = "Standard";
+            p.StashObject = 13579;
+            p.StashAt = p.Walk.Position(Game.AreaTime(p));
+            p.StashOpen = true;
+            p.Clock.Start();
+            var chaos = ItemCatalog.Create(Game.ItemsFor(p).All.First(t => t.Name == "Chaos Orb"));
+            return Task.FromResult(Game.ItemsOf(p).Add(pack, 0, 0, chaos));
+        });
+        await preview.Request(session, new(p.Character.Account!, "Standard", PersonalStashRouter.PlayerStashKey(p)));
+        string token = JsonSerializer.SerializeToElement(preview.Confirm(session, pin), opts).GetProperty("binding").GetString()!;
+        var stash = Game.PersonalStashOf(p);
+        var book = StashAffinityStore.Book.Empty with
+        {
+            Enabled = true,
+            Rules = [new("pack", "Second grid", 1, true, [new("baseType", "Chaos Orb", null, null, false)],
+                [new(1, stash.NameOf(1), stash.TabType(1)!.Value)])]
+        };
+        await preview.WriteRules(session, token, 0, book);
+        async Task<JsonElement> List() => JsonSerializer.SerializeToElement(await preview.ReadRules(session), opts).GetProperty("inventory");
+        async Task<bool> Hidden()
+        {
+            if ((await List()).GetArrayLength() != 0) return false;
+            try { await preview.Explain(session, token, 1, slot.Id); return false; }
+            catch (StudioOperationError e) { return e.Status == 409; }
+        }
+        bool granted = true, offFrame = false;
+        using var grant = GameEvents.Stats.Add(owner, sheet =>
+        {
+            if (p.Frames.Area?.Owned != true) offFrame = true;
+            if (granted) sheet.Add(Stat.PrimalistAscendancyExpandedMainInventory, 1);
+        });
+        set(all);
+        Check(await Hidden(), "P6.8b pack preview requires opt-in");
+        set(all with { IncludeBackpackRow84 = true });
+        granted = false;
+        Check(await Hidden(), "P6.8b pack preview requires current grant");
+        granted = true;
+        using (GameEvents.RowHoldsItems.Add(owner, (_, row) => row == pack))
+            Check(await Hidden(), "P6.8b held pack has no preview");
+        var shown = await List();
+        Check(shown.GetArrayLength() == 1 && shown[0].GetProperty("row").GetInt32() == pack
+            && shown[0].GetProperty("id").GetUInt32() == slot.Id, "P6.8b pack exposed only to bound owner");
+        var route = JsonSerializer.SerializeToElement(await preview.Explain(session, token, 1, slot.Id), opts);
+        int target = route.GetProperty("physical").GetInt32();
+        Check(target == 1 && route.GetProperty("steps")[0].GetProperty("rule").GetString() == "pack",
+            "P6.8b pack preview selects the custom physical destination");
+        granted = false;
+        Check(await Hidden() && !offFrame && Game.ItemsOf(p).Items(pack).Single() == slot,
+            "P6.8b pack preview rechecks rights on game frame without moving");
+        granted = true;
+        var moved = await p.Frames.Run(() => engine.Execute(p, StashAction.Deposit));
+        Check(moved.Done == 1 && Game.ItemsOf(p).Items(pack).Count == 0
+            && Game.PersonalStashOf(p).Inventory(target).Items.Single().Item == slot.Item,
+            $"P6.8b row 84 lands exactly on previewed physical tab ({moved})");
+        await preview.WriteRules(session, token, 1, null);
+        preview.Unbind(session, token);
+    }
+
+    static async Task P68InventoryChecks(Player p, StashCommandsEngine engine, StashCommandsConfig all, Action<StashCommandsConfig> set)
+    {
+        const string owner = "studio-check-p68";
+        const byte pack = PlayerInventories.ExpandedInventory;
+        var catalog = Game.ItemsFor(p);
+        Item Create(string id) => ItemCatalog.Create(catalog.ById(id)!);
+        var wisdom = Create("Metadata/Items/Currency/CurrencyIdentification");
+        var rare = ItemCatalog.Create(catalog.All.First(t => t.Supported && t.Class == "Helmet" && t.Components.Contains("Mods")
+            && !ItemDrops.IsRetired(t.Id))) with { Rarity = ItemRarity.Rare, Identified = false, ItemLevel = 51 };
+        var items = Game.ItemsOf(p);
+        void Empty()
+        {
+            foreach (byte row in new byte[] { 0, pack, PlayerInventories.Cursor })
+            {
+                var seeded = items.Items(row).Select(it => (row, it.Id)).ToArray();
+                items.RemoveMany(seeded, includeReserved: true);
+                Check(items.Items(row).Count == 0, "P6.8b empty synthetic row between scenarios");
+            }
+        }
+        Task<StashCommandsEngine.Outcome> Sort() => engine.Execute(p, StashAction.Sort);
+        Task<StashCommandsEngine.Outcome> Id() => engine.Execute(p, StashAction.Identify);
+        string Signature(byte row) => JsonSerializer.Serialize(items.Items(row).OrderBy(i => i.Id)
+            .Select(i => new { i.Id, Saved = CharacterSaves.ToSaved(i.Item), Size = Game.ShapeOf(i.Item)!.Value.Width * Game.ShapeOf(i.Item)!.Value.Height }));
+        var events = new List<byte>();
+        using var sub = GameEvents.InventoryChanged.Add(owner, (_, row) => { events.Add(row); return Task.CompletedTask; });
+        items.Add(0, 8, 1, rare);
+        items.Add(0, 11, 4, wisdom with { StackSize = 2 });
+        items.Add(pack, 3, 4, wisdom with { StackSize = 4 });
+        var savedPack = items.Items(pack).Single();
+        var sig = Signature(0);
+        var packSig = Signature(pack);
+        Check(Saves.Atomically(() => Sort().GetAwaiter().GetResult()).Code == "nested"
+            && items.Items(0).First().X == 8, "P6.8b nested transaction refused before writes");
+        uint rev = items.NextRevision(0), packRev = items.NextRevision(pack);
+        var first = await Sort();
+        Check(items.NextRevision(0) == rev + 2 && items.NextRevision(pack) == packRev + 1,
+            "P6.8b one inventory delta for main, none for disabled pack");
+        Check(first is { Code: "ok", Done: 2 } && Signature(0) == sig && items.Items(pack).Single() == savedPack
+            && events.SequenceEqual(new byte[] { 0 }), $"P6.8b main sort, pack off and one signal ({first})");
+        set(all with { IncludeBackpackRow84 = true });
+        Check(!Game.ExpandedInventoryGranted(p) && (await Sort()) is { Done: 0, Code: "ok" }
+            && items.Items(pack).Single() == savedPack, "P6.8b row 84 requires a grant");
+        using (GameEvents.Stats.Add(owner, sheet => sheet.Add(Stat.PrimalistAscendancyExpandedMainInventory, 1)))
+        {
+            var main = items.Items(0).First(i => i.Item.TypeHash == wisdom.TypeHash);
+            items.Remove(0, main.Id);
+            items.Put(0, main with { X = 11, Y = 4 });
+            events.Clear();
+            rev = items.NextRevision(0);
+            packRev = items.NextRevision(pack);
+            var sorted = await Sort();
+            Check(items.NextRevision(0) == rev + 2 && items.NextRevision(pack) == packRev + 2,
+                "P6.8b exactly one 0xBF revision per sorted row");
+            Check(sorted is { Done: 2, Code: "ok" } && events.SequenceEqual(new byte[] { 0, pack })
+                && Signature(0) == sig && Signature(pack) == packSig && items.Items(pack).Single().X == 0
+                && items.Items(0).Single(i => i.Id == main.Id).X == 2, $"P6.8b separate grids, fields, areas, IDs, no merge ({sorted})");
+            items.Put(pack, main with { X = 2, Y = 2 });
+            long stamp = items.Mutations;
+            Check((await Sort()).Code == "changed" && items.Mutations == stamp, "P6.8b duplicate ID across rows refused");
+            items.Remove(pack, main.Id);
+            using (GameEvents.RowHoldsItems.Add(owner, (_, row) => row == pack))
+            {
+                stamp = items.Mutations;
+                Check((await Sort()).Code == "protected" && items.Mutations == stamp, "P6.8b held row blocks sort");
+            }
+            Empty();
+            var third = items.Add(pack, 1, 1, rare);
+            items.Add(0, 0, 0, wisdom);
+            var paidPack = await Id();
+            Check(paidPack.Done == 1 && items.Items(pack).Single() == (third with { Item = rare with { Identified = true } })
+                && items.Items(0).Count == 0, $"P6.8b one scroll across unlocked rows ({paidPack})");
+            Empty();
+            var packItem = items.Add(pack, 2, 1, wisdom);
+            bool held = false;
+            using (GameEvents.RowHoldsItems.Add(owner, (_, row) => held && row == pack))
+            {
+                Saves.FailWrite = who => { if (who == p.Character.Name) held = true; return false; };
+                StashCommandsEngine.Outcome interrupted;
+                try { interrupted = await Sort(); }
+                finally { Saves.FailWrite = null; }
+                items = Game.ItemsOf(p);
+                Check(held && interrupted.Code == "rollback" && items.Items(pack).Single() is { X: 2, Y: 1 } kept
+                    && kept.Id == packItem.Id, "P6.8b held row during sort aborts all positions");
+            }
+            Empty();
+        }
+        var noGrant = items.Add(pack, 3, 3, wisdom);
+        bool granted = true;
+        using (GameEvents.Stats.Add(owner, sheet => { if (granted) sheet.Add(Stat.PrimalistAscendancyExpandedMainInventory, 1); }))
+        {
+            Saves.FailWrite = who => { if (who == p.Character.Name) granted = false; return false; };
+            StashCommandsEngine.Outcome revoked;
+            try { revoked = await Sort(); }
+            finally { Saves.FailWrite = null; }
+            items = Game.ItemsOf(p);
+            Check(!granted && revoked.Code == "rollback" && items.Items(pack).Single() is { X: 3, Y: 3 } intact
+                && intact.Id == noGrant.Id, "P6.8b backpack grant revoked mid-sort, source restored");
+        }
+        Empty();
+        var chat = GameEvents.RunCommandsBuilding(p, new ChatCommands
+        {
+            Send = (_, _) => Task.CompletedTask, Reply = _ => Task.CompletedTask
+        });
+        var inPack = items.Add(pack, 1, 1, ItemCatalog.Create(catalog.All.First(t => t.Name == "Orb of Alchemy")));
+        Check(await chat.RunAsync("/bs_deposit") && items.Items(pack).Single().Id == inPack.Id,
+            "P6.8b chat deposit does not touch inaccessible backpack");
+        using (GameEvents.Stats.Add(owner, sheet => sheet.Add(Stat.PrimalistAscendancyExpandedMainInventory, 1)))
+        {
+            var stash = Game.PersonalStashOf(p);
+            Check(await chat.RunAsync("/bs_deposit") && items.Items(pack).Count == 0
+                && stash.CountOf(inPack.Item.TypeHash) == 1, "P6.8b game chat deposits row 84 exactly once with a grant");
+            int tab = Enumerable.Range(0, stash.Count).First(t => stash.Inventory(t).Items.Any(it => it.Item.TypeHash == inPack.Item.TypeHash));
+            stash.Take(tab, stash.Inventory(tab).Items.Single(it => it.Item.TypeHash == inPack.Item.TypeHash).Id);
+        }
+        set(all);
+        foreach (var bad in new[] { rare with { MercenaryLocked = true }, rare with { HeaderFlags = 2 }, rare with { Foreseeing = true },
+            rare.WithStolen(true), rare with { ContentData = new Dictionary<string, string> { ["ItemReservation"] = "qa" } },
+            rare with { Components = ["Quest", "Mods"] } })
+        {
+            items.Add(0, 4, 2, bad);
+            items.Add(0, 0, 0, wisdom);
+            long stamp = items.Mutations;
+            Check((await Sort()).Code == "protected" && (await Id()).Done == 0 && items.Mutations == stamp,
+                "P6.8b protected item blocks sort and consumes no wisdom");
+            Empty();
+        }
+        items.Add(0, 11, 4, rare);
+        long initial = items.Mutations;
+        var outside = await Sort();
+        Check(outside.Code == "pack" && initial == items.Mutations,
+            $"P6.8b out of bounds cannot partially sort ({outside}, {initial}/{items.Mutations}, {Game.ShapeOf(rare)}, count={items.Items(0).Count})");
+        Empty();
+        items.Add(0, 1, 1, rare);
+        items.Add(0, 1, 1, wisdom);
+        initial = items.Mutations;
+        var overlap = await Sort();
+        Check(overlap.Code == "pack" && initial == items.Mutations, $"P6.8b overlapping cells cannot partially sort ({overlap})");
+        Empty();
+        items.Add(0, 5, 2, rare);
+        items.Add(0, 8, 2, rare);
+        items.Add(0, 0, 0, wisdom with { StackSize = 2 });
+        sig = Signature(0);
+        foreach (var action in new[] { StashAction.Sort, StashAction.Identify })
+        {
+            int writes = 0;
+            Saves.FailWrite = who => who == p.Character.Name && ++writes == 2;
+            StashCommandsEngine.Outcome fail;
+            try { fail = await engine.Execute(p, action); }
+            finally { Saves.FailWrite = null; }
+            var old = items;
+            items = Game.ItemsOf(p);
+            Check(fail.Code == "rollback" && writes == 2 && !ReferenceEquals(items, old)
+                && Signature(0) == sig && items.Items(0).First().X == 5, $"P6.8b {action} real second-write rollback ({fail})");
+        }
+        var paid = await Id();
+        Check(paid.Done == 2 && items.Items(0).Count == 2 && items.Items(0).All(x => x.Item.Identified)
+            && (await Id()).Done == 0, $"P6.8b two identifications consume exactly two scrolls ({paid})");
+        Empty();
+        items.Add(0, 0, 0, rare);
+        items.Add(0, 3, 0, rare);
+        Check((await Id()).Code == "wisdom" && !items.Items(0).Any(x => x.Item.Identified), "P6.8b no scroll, no identify");
+        items.Add(0, 9, 0, wisdom);
+        var partial = await Id();
+        Check(partial is { Done: 1, Code: "wisdom" } && items.Items(0).Count(x => x.Item.Identified) == 1
+            && items.Items(0).Count == 2, "P6.8b insufficient wisdom only identifies paid subset");
+        set(all with { FreeIdentify = true });
+        var untouched = items.Add(0, 8, 1, wisdom with { StackSize = 3 });
+        Check((await Id()).Done == 1 && items.Items(0).Contains(untouched), "P6.8b free identify preserves wisdom");
+        Empty();
+        set(all);
+    }
+
+    static async Task P68MoveChecks(Player p, StashCommandsEngine engine, DepositEngine deposit, StashAffinityStore store)
+    {
+        var catalog = Game.ItemsFor(p);
+        var chaosType = catalog.All.First(t => t.Name == "Chaos Orb");
+        var chaos = ItemCatalog.Create(chaosType);
+        var wisdom = ItemCatalog.Create(catalog.ById("Metadata/Items/Currency/CurrencyIdentification")!);
+        var portal = ItemCatalog.Create(catalog.All.First(t => t.Name == "Portal Scroll"));
+        var items = Game.ItemsOf(p);
+        var stash = Game.PersonalStashOf(p);
+        Task<StashCommandsEngine.Outcome> Move() => engine.Execute(p, StashAction.Deposit);
+        var book = StashAffinityStore.Book.Empty with
+        {
+            Enabled = true,
+            Rules = [new("slot", "Grid", 1, true, [new("baseType", "Chaos Orb", null, null, false)],
+                [new(1, stash.NameOf(1), stash.TabType(1)!.Value), new(0, stash.NameOf(0), stash.TabType(0)!.Value)])]
+        };
+        store.Write(StashAffinityStore.Owner.Of(p), 0, book);
+        var source = items.Add(0, 1, 1, chaos with { StackSize = 3 });
+        var kept = items.Add(0, 2, 1, wisdom);
+        var travel = items.Add(0, 3, 1, portal);
+        var preview = deposit.Route(p, stash, source.Item, new(), explain: true);
+        var shard = ItemCatalog.Create(catalog.ById("Metadata/Items/Currency/CurrencyRerollRareShard")!);
+        var shardShape = Game.ShapeOf(shard)!.Value;
+        var stack = shard with { StackSize = shardShape.MaxStack };
+        var risk = deposit.Route(p, stash, stack, new(), explain: true);
+        Check(shardShape.FullStack != null && risk.Steps.Any(s => s.Reason == "conversion") && risk.Choices.Count == 0
+            && !StashRouteExplainer.Converts(0, shard, []), "P6.8b auto-conversion excluded only when units could change");
+        int dest = preview.Choices.First().Physical;
+        Check(dest == 1 && preview.Steps.First(s => s.Reason == null).Physical == dest
+            && deposit.Route(p, stash, travel.Item, new(), explain: true).Stop == "keep", "P6.8b verified 34 plan and Keep");
+        int writes = 0;
+        var cursor = items.Add(PlayerInventories.Cursor, 0, 0, wisdom);
+        try
+        {
+            Saves.FailWrite = _ => { writes++; return false; };
+            Check((await Move()).Code == "busy" && (await engine.Execute(p, StashAction.Sort)).Code == "busy"
+                && writes == 0, "P6.8b cursor blocks sort and deposit without writes");
+            Saves.FailWrite = null;
+            items.Remove(PlayerInventories.Cursor, cursor.Id);
+            Saves.FailWrite = _ => { writes++; return false; };
+            p.Trade = new PlayerTrade(p, new Player(p.Layout, 4, 4));
+            Check((await Move()).Code == "busy", "P6.8b open trade blocked");
+            p.Trade = null;
+            p.Sale = new NpcSale(null!, 1, 2);
+            Check((await Move()).Code == "busy", "P6.8b sale blocked");
+            p.Sale = null;
+            p.ForesightRequest = (1, 1, 1, 1, 1, 1, chaos);
+            Check((await Move()).Code == "busy", "P6.8b preview blocked");
+            p.ForesightRequest = null;
+            p.Character.Hardcore = p.Character.HardcoreDeathRecorded = true;
+            Check((await Move()).Code == "session", "P6.8b hardcore progress blocked");
+            p.Character.Hardcore = p.Character.HardcoreDeathRecorded = false;
+            p.Connection.PlayerSent = false;
+            Check((await Move()).Code == "session", "P6.8b not yet sent blocked");
+            p.Connection.PlayerSent = true;
+            p.PlayerLife = 0;
+            Check((await Move()).Code == "session", "P6.8b dead player blocked");
+            p.PlayerLife = 100;
+            p.StashOpen = false;
+            Check((await Move()).Code == "stash", "P6.8b closed stash blocked");
+            p.StashOpen = p.GuildStashOpen = true;
+            Check((await Move()).Code == "stash", "P6.8b guild stash blocked");
+            p.GuildStashOpen = false;
+            p.TradeStashOpen = true;
+            Check((await Move()).Code == "stash", "P6.8b trade stash blocked");
+            p.TradeStashOpen = false;
+            var at = p.StashAt;
+            p.StashAt = (5000, 5000);
+            Check((await Move()).Code == "stash" && writes == 0 && items.Items(0).Contains(source), "P6.8b distance blocked, no writes");
+            p.StashAt = at;
+        }
+        finally { Saves.FailWrite = null; }
+        uint invRev = items.NextRevision(0), tabRev = stash.NextRevision(dest);
+        var result = await Move();
+        Check(items.NextRevision(0) == invRev + 2 && stash.NextRevision(dest) == tabRev + 2,
+            "P6.8b one inventory and one stash delta per committed deposit");
+        Check(result is { Code: "ok", Done: 1, Skipped: 2 } && items.Items(0).SequenceEqual(new[] { kept, travel })
+            && stash.Inventory(dest).Items.Single().Item.StackSize == 3 && stash.Inventory(0).Items.Count == 0,
+            $"P6.8b deposit matches preview, both kept scrolls intact ({result})");
+
+        var existing = stash.Inventory(dest).Items.Single();
+        stash.Take(dest, existing.Id);
+        var disabled = items.Add(0, 7, 3, chaos with { MercenaryLocked = true });
+        var reserved = items.Add(0, 8, 3, chaos.WithStolen(true, "qa"));
+        long initial = items.Mutations;
+        Check((await Move()).Done == 0 && items.Mutations == initial && stash.Inventory(dest).Items.Count == 0,
+            "P6.8b deposit skips protected sources and leaves Keep items");
+        items.Remove(0, disabled.Id);
+        items.RemoveMany([(0, reserved.Id)], includeReserved: true);
+        var filler = ItemCatalog.Create(catalog.All.First(t => t.Width == 1 && t.Height == 1 && t.MaxStack == 1
+            && !t.Class.Contains("Quest") && t.Supported && !ItemDrops.IsRetired(t.Id)));
+        var grid = stash.Inventory(dest).Slot;
+        int max = Game.ShapeOf(chaos)!.Value.MaxStack;
+        Saves.Atomically(() =>
+        {
+            for (byte y = 0; y < grid.Height; y++)
+                for (byte x = 0; x < grid.Width; x++)
+                {
+                    var item = x + y == 0 ? chaos with { StackSize = (ushort)(max - 2) } : filler;
+                    Check(stash.Place(dest, x, y, new(0, x, y, item), Game.ShapeOf, out _) != null, "P6.8b prepare partial grid");
+                }
+        });
+        var partial = items.Add(0, 4, 0, chaos with { StackSize = 7 });
+        var later = items.Add(0, 5, 0, chaos);
+        int Total() => stash.Inventory(dest).Items.Single(i => i.Item.TypeHash == chaos.TypeHash).Item.StackSize;
+        foreach (bool corruptSource in new[] { true, false })
+        {
+            bool injected = false;
+            Saves.FailWrite = key =>
+            {
+                if (key != p.Character.Name || injected) return false;
+                injected = true;
+                if (corruptSource) items.SetStackSize(0, partial.Id, 4);
+                else stash.Take(dest, stash.Inventory(dest).Items.Single(i => i.Item.TypeHash == chaos.TypeHash).Id);
+                return false;
+            };
+            StashCommandsEngine.Outcome failed;
+            try { failed = await Move(); }
+            finally { Saves.FailWrite = null; }
+            var oldInventory = items;
+            var oldStash = stash;
+            items = Game.ItemsOf(p);
+            stash = Game.PersonalStashOf(p);
+            Check(injected && failed is { Code: "rollback", Done: 0 } && !ReferenceEquals(oldInventory, items)
+                && !ReferenceEquals(oldStash, stash) && Total() == max - 2 && items.Items(0).Single(i => i.Id == partial.Id).Item.StackSize == 7
+                && items.Items(0).Any(i => i.Id == later.Id) && stash.Inventory(0).Items.Count == 0,
+                $"P6.8b rollback and stop on {(corruptSource ? "LeftInInventory" : "actual target gain")} divergence ({failed})");
+        }
+        invRev = items.NextRevision(0);
+        tabRev = stash.NextRevision(dest);
+        var part = await Move();
+        Check(items.NextRevision(0) == invRev + 2 && stash.NextRevision(dest) == tabRev + 2,
+            "P6.8b one inventory and one stash delta per committed partial transfer");
+        Check(part is { Code: "partial", Done: 1 } && Total() == max && items.Items(0).Single(i => i.Id == partial.Id).Item.StackSize == 5
+            && items.Items(0).Any(i => i.Id == later.Id), $"P6.8b partial fill conserves units and IDs ({part})");
+        invRev = items.NextRevision(0);
+        tabRev = stash.NextRevision(dest);
+        uint fallbackRev = stash.NextRevision(0);
+        var fallback = await Move();
+        Check(items.NextRevision(0) == invRev + 3 && stash.NextRevision(dest) == tabRev + 1
+            && stash.NextRevision(0) == fallbackRev + 3, "P6.8b full target sends nothing and two retries send two deltas");
+        Check(fallback.Done == 2 && stash.Inventory(0).Items.Sum(i => (int)i.Item.StackSize) == 6
+            && Total() == max && items.Items(0).Count == 2, $"P6.8b full first choice retries allowed grid once ({fallback})");
+        foreach (var it in items.Items(0)) items.Remove(0, it.Id);
+    }
+
+    static async Task P68MapChecks(Player p, StashCommandsEngine engine)
+    {
+        var catalog = Game.ItemsFor(p);
+        var stash = Game.PersonalStashOf(p);
+        stash.EnsureMapChildren();
+        int parent = Enumerable.Range(0, stash.Count).First(i => stash.TabType(i) == StashRules.Map && stash.IsShownTab(i));
+        var map = ItemCatalog.Create(catalog.ById("Metadata/Items/Maps/MapKeyTier15")!);
+        var next = ItemCatalog.Create(catalog.ById("Metadata/Items/Maps/MapKeyTier16")!);
+        int source = stash.MapDestination(parent, map, Game.ShapeOf);
+        int dest = stash.MapDestination(parent, next, Game.ShapeOf);
+        int Add(int page, Item item)
+        {
+            if (stash.AddStacked(page, item, Game.ShapeOf, out string why) is not { Added.Count: 1, Left: 0 })
+                throw new InvalidOperationException("P6.8b prepare map page " + why);
+            return stash.Inventory(page).Items.Count;
+        }
+        Task<StashCommandsEngine.Outcome> Run() => engine.Execute(p, StashAction.Maps);
+        string key = PersonalStashRouter.PlayerStashKey(p);
+        string Snapshot() => JsonSerializer.Serialize(stash.Inventory(source).Items.OrderBy(i => i.Id)
+            .Select(i => new { i.Id, i.X, i.Y, Saved = CharacterSaves.ToSaved(i.Item) }));
+        Add(source, map);
+        Add(source, map);
+        Add(source, map with { ItemLevel = 60 });
+        Add(source, map with { Corrupted = true });
+        string original = Snapshot();
+        Check((await Run()).Code == "empty" && Snapshot() == original, "P6.8b no mixing levels or corrupted maps");
+        Add(source, map);
+        string triple = Snapshot();
+        foreach (int failAt in new[] { 2, 3 })
+        {
+            var stale = stash;
+            bool hit = false;
+            Saves.FailWrite = who => who == key && stash.Inventory(source).Items.Count == 5 - failAt && (hit = true);
+            StashCommandsEngine.Outcome failed;
+            try { failed = await Run(); }
+            finally { Saves.FailWrite = null; }
+            stash = Game.PersonalStashOf(p);
+            Check(hit && failed.Code == "rollback" && !ReferenceEquals(stale, stash)
+                && Snapshot() == triple && stash.Inventory(dest).Items.Count == 0,
+                $"P6.8b map debit {failAt} throws, all three restored with no output ({failed})");
+        }
+        foreach (bool retarget in new[] { true, false })
+        {
+            var stale = stash;
+            string originalName = stash.NameOf(parent);
+            bool hit = false;
+            Saves.FailWrite = who =>
+            {
+                if (hit || who != key) return false;
+                if (retarget && stash.Inventory(source).Items.Count == 4)
+                {
+                    hit = true;
+                    stash.Rename(parent, "P68 changed parent");
+                }
+                if (!retarget && stash.Inventory(dest).Items.Count == 1) return hit = true;
+                return false;
+            };
+            StashCommandsEngine.Outcome failed;
+            try { failed = await Run(); }
+            finally { Saves.FailWrite = null; }
+            stash = Game.PersonalStashOf(p);
+            Check(hit && failed.Code == "rollback" && !ReferenceEquals(stale, stash) && stash.NameOf(parent) == originalName
+                && Snapshot() == triple && stash.Inventory(dest).Items.Count == 0,
+                $"P6.8b parent change or result write failure restores entire map exchange ({retarget}, {failed})");
+        }
+        uint sourceRev = stash.NextRevision(source), destRev = stash.NextRevision(dest);
+        var upgraded = await Run();
+        Check(stash.NextRevision(source) == sourceRev + 2 && stash.NextRevision(dest) == destRev + 2,
+            "P6.8b map exchange sends one change for each affected page");
+        Check(upgraded is { Done: 1, Code: "ok" } && stash.Inventory(source).Items.Count == 2
+            && stash.Inventory(dest).Items.Count == 1 && stash.Inventory(dest).Items.Single().Item.TypeHash == next.TypeHash
+            && catalog.Stash.MapTier(next.TypeHash) == catalog.Stash.MapTier(map.TypeHash) + 1,
+            $"P6.8b exact three confirmed before one tier+1 result ({upgraded})");
+        Saves.Atomically(() =>
+        {
+            for (int i = 0; i < 3; i++) Add(source, map);
+            foreach (int page in stash.MapChildren(parent).Where(t => AccountStash.MapTypeHashOf(stash.PageKeyOf(t)) == next.TypeHash))
+            {
+                var grid = stash.Inventory(page).Slot;
+                for (int i = stash.Inventory(page).Items.Count; i < grid.Width * grid.Height; i++) Add(page, next);
+            }
+        });
+        triple = Snapshot();
+        var before = stash;
+        int count = stash.CountOf(next.TypeHash);
+        var full = await Run();
+        stash = Game.PersonalStashOf(p);
+        Check(full.Code == "rollback" && !ReferenceEquals(stash, before) && Snapshot() == triple
+            && count == stash.CountOf(next.TypeHash), $"P6.8b all map destinations full rolls back three debits ({full})");
+    }
+
+    static async Task P68PortalChecks(Player p, StashCommandsEngine engine, StashCommandsConfig all, Action<StashCommandsConfig> set)
+    {
+        const string owner = "studio-check-p68";
+        var stash = Game.PersonalStashOf(p);
+        int tab = Enumerable.Range(0, stash.Count).First(i => stash.TabType(i) == StashRules.Currency && stash.IsShownTab(i));
+        stash.SetLastTab(0);
+        p.StashOpen = false;
+        p.StashOpened = true;
+        Task<bool> Click(uint target, ushort flags) => GameEvents.AnyObjectUse(p, new(target, 0x0266, 1, flags), Game.AreaTime(p));
+        Check(!await Click(p.StashObject + 1, 1) && !await Click(p.StashObject, 0)
+            && stash.LastTab == 0 && p.StashOpened, "P6.8b ordinary click and other objects stay native");
+        Check(!await Click(p.StashObject, 1) && stash.LastTab == tab && !p.StashOpened,
+            "P6.8b Shift sets currency tab then delegates native open");
+        string name = stash.NameOf(tab);
+        stash.Rename(tab, "~price 1 chaos");
+        stash.SetLastTab(0);
+        Check(!await Click(p.StashObject, 1) && stash.LastTab == 0, "P6.8b Shift excludes priced currency tab");
+        stash.Rename(tab, name);
+
+        int requests = 0;
+        var items = Game.ItemsOf(p);
+        var scroll = items.Add(0, 0, 0, ItemCatalog.Create(Game.ItemsFor(p).All.First(t => t.Name == "Portal Scroll")) with { StackSize = 2 });
+        bool allow = false;
+        using var hook = GameEvents.PortalRequested.Add(owner, (player, x, y, reason) =>
+        {
+            requests++;
+            if (allow) player.ReturnPortal = (123, x, y);
+            return Task.FromResult(true);
+        });
+        Task<StashCommandsEngine.Outcome> Run() => engine.Execute(p, StashAction.Portal);
+        Check((await Run()).Code == "paid" && requests == 0 && items.Items(0).Single() == scroll,
+            "P6.8b paid portal fails closed before debit or request, no atomic receipt on ff78341afe");
+        set(all with { FreePortal = true });
+        using (GameEvents.PortalBlocked.Add(owner, _ => true))
+        {
+            Check((await Run()).Code == "zone" && requests == 0 && items.Items(0).Single() == scroll,
+                "P6.8b free portal honours module zone refusal");
+        }
+        Check((await Run()).Code == "cooldown" && requests == 0, "P6.8b rate limit after refusal");
+        await Task.Delay(2050);
+        var noObject = await Run();
+        Check(noObject.Code == "zone" && requests == 1 && p.ReturnPortal == null && items.Items(0).Single() == scroll,
+            $"P6.8b true portal result without a world object rejected ({noObject}, requests={requests})");
+        await Task.Delay(2050);
+        allow = true;
+        var free = await Run();
+        Check(free.Done == 1 && requests == 2 && p.ReturnPortal?.Id == 123 && items.Items(0).Single() == scroll,
+            $"P6.8b explicit free portal only on confirmed creation ({free})");
+        set(all);
+        set(all with { FreePortal = true });
+        Check((await Run()).Code == "cooldown" && requests == 2, "P6.8b granted portal rate limit survives config updates");
+        set(all);
     }
 
     static async Task P68AffinityChecks(Player player, Player collection, Item map, Item unique)
@@ -35203,9 +35899,9 @@ internal static class StudioChecks
         var opts = new JsonSerializerOptions(JsonSerializerDefaults.Web);
         var linked = JsonSerializer.SerializeToElement(engine.Confirm(session, pin), opts);
         string token = linked.GetProperty("binding").GetString()!;
-        static bool Denied(Action work, int status)
+        static async Task<bool> Denied(Func<Task<object>> work, int status)
         {
-            try { work(); return false; }
+            try { await work(); return false; }
             catch (StudioOperationError e) { return e.Status == status; }
         }
         StashAffinityRules.Target Tab(int i) => new(i, stash.NameOf(i), stash.TabType(i)!.Value);
@@ -35213,22 +35909,22 @@ internal static class StudioChecks
             [new("baseType", "Chaos Orb", null, null, false)], [Tab(1), Tab(0)]);
         var book = defaults with { Enabled = true, Rules = [baseRule, baseRule with
             { Id = "a", Priority = 1, Tabs = [Tab(2), Tab(1)] }] };
-        Check(Denied(() => engine.WriteRules(session, "other", 0, book), 403)
-            && Denied(() => engine.ReadRules(new("other", () => true)), 403), "P6.8a foreign binding");
-        Check(Denied(() => engine.WriteRules(session, token, 0, book with { Rules = [baseRule, baseRule] }), 422)
-            && Denied(() => engine.WriteRules(session, token, 0, book with { Rules = [baseRule with
+        Check(await Denied(() => engine.WriteRules(session, "other", 0, book), 403)
+            && await Denied(() => engine.ReadRules(new("other", () => true)), 403), "P6.8a foreign binding");
+        Check(await Denied(() => engine.WriteRules(session, token, 0, book with { Rules = [baseRule, baseRule] }), 422)
+            && await Denied(() => engine.WriteRules(session, token, 0, book with { Rules = [baseRule with
                 { Tabs = [new(9999, "missing", 0)] }] }), 409), "P6.8a duplicate IDs and unavailable tabs");
         var initial = JsonSerializer.Serialize(Saves.LoadStash(key));
         int writes = 0;
         Saves.FailWrite = _ => { writes++; return false; };
         try
         {
-            engine.WriteRules(session, token, 0, book);
+            await engine.WriteRules(session, token, 0, book);
             Check(store.Read(account) is { Schema: 1, Version: 1, Rules: [{ Id: "a" }, { Id: "b" }] }
                 && store.Read(account with { Account = "other" }) == defaults
                 && store.Read(account with { League = "Hardcore" }) == defaults, "P6.8a schema, ordering and account/league isolation");
-            Check(Denied(() => engine.WriteRules(session, token, 0, book), 409)
-                && Denied(() => engine.WriteRules(session, token, 0, null), 409), "P6.8a save and delete compare versions");
+            Check(await Denied(() => engine.WriteRules(session, token, 0, book), 409)
+                && await Denied(() => engine.WriteRules(session, token, 0, null), 409), "P6.8a save and delete compare versions");
             var plan = engine.Route(player, stash, chaos, new(), true);
             Check(plan.Choices.Take(3).Select(t => t.Tab).SequenceEqual([2, 1, 0])
                 && plan.Choices.Select(t => t.Tab).Distinct().Count() == plan.Choices.Count
@@ -35236,7 +35932,7 @@ internal static class StudioChecks
                 "P6.8a dry run allows ordinary targets, deduplicates and explains");
             Check(engine.ChooseTabs(player, stash, chaos)?.SequenceEqual([(1, (byte)3), (0, (byte)3)]) == true,
                 "P6.8a hook only returns compatible real masks");
-            var report = JsonSerializer.SerializeToElement(engine.Explain(session, token, 1, slot.Id), opts);
+            var report = JsonSerializer.SerializeToElement(await engine.Explain(session, token, 1, slot.Id), opts);
             Check(report.GetProperty("physical").GetInt32() == 2 && !report.GetProperty("spaceGuaranteed").GetBoolean(),
                 "P6.8a inspector physical tab, no space promise");
             var budget = new StashRouteBudget(3);
@@ -35258,13 +35954,13 @@ internal static class StudioChecks
             engine.StartAffinities(reload, state);
             Check(!engine.Conflict && reload.Read(account).Version == 1 &&
                 GameEvents.DepositTabsFor(player, stash, chaos).Select(t => t.Tab).SequenceEqual([1, 0]), "P6.8a single hook after reload");
-            engine.WriteRules(session, token, 1, book with { Keep = ["Chaos Orb"] });
+            await engine.WriteRules(session, token, 1, book with { Keep = ["Chaos Orb"] });
             Check(engine.ChooseTabs(player, stash, chaos)?.Count == 2 &&
                 engine.Route(player, stash, chaos, new(), true) is { Stop: "keep", Choices.Count: 0 }, "P6.8a Keep never changes manual click");
-            engine.WriteRules(session, token, 2, null);
+            await engine.WriteRules(session, token, 2, null);
             Check(reload.Read(account) is { Version: 3, Enabled: false, Rules.Length: 0 } && !state.Current.StashAffinitiesActive
-                && Denied(() => engine.WriteRules(session, token, 0, book), 409)
-                && Denied(() => store.Write(account, 1, book), 409)
+                && await Denied(() => engine.WriteRules(session, token, 0, book), 409)
+                && await Denied(() => Task.FromResult<object>(store.Write(account, 1, book)), 409)
                 && engine.ChooseTabs(player, stash, chaos) == null, "P6.8a tombstone rejects stale writes across reload");
             engine.Dispose();
             engine.Dispose();
@@ -39912,7 +40608,7 @@ internal static class StudioChecks
         Check(new BalanceStudioState(_ => { }).Current.EffectiveItemRules.ActiveCount == 3, "P6.5a reload");
         var recorded = history.ListSummaries()[0];
         Check(recorded.Section == "itemrules" && history.TryLoadRevision(recorded.Id, out var revision, out _)
-            && revision?.SchemaVersion == 5, $"P6.5a revision ({recorded.Section})");
+            && revision?.SchemaVersion == 6, $"P6.5a revision ({recorded.Section})");
         var report = ModCompatibilityRegistry.Evaluate(["itemforge", "excitingitems"], StudioSubsystemState.FromSnapshot(current));
         Check(report.Detected.Count(x => x.SubsystemActive) == 2, "P6.5a compatibility");
         foreach (bool ru in new[] { false, true })
@@ -40829,7 +41525,7 @@ internal static class StudioChecks
         }
     }
 
-    static async Task WithOutfitPlayer(Func<Player, Task> test)
+    static async Task WithOutfitPlayer(Func<Player, Task> test, bool listed = false)
     {
         var previousLogic = Program.GameLogicOrNull;
         var previousLifetime = Game.CombatLifetime;
@@ -40838,7 +41534,7 @@ internal static class StudioChecks
         {
             Instance = new(),
             LeagueModule = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
-                new HashSet<string> { "studio-check-outfits", "Cosmetics" })
+                new HashSet<string> { "studio-check-outfits", "studio-check-p68", "Cosmetics" })
         };
         using var stop = new CancellationTokenSource();
         try
@@ -40848,7 +41544,7 @@ internal static class StudioChecks
             Game.Mtx ??= new MtxCatalog();
             Game.MtxEffects ??= new CosmeticEffects();
             Game.Cosmetics ??= new CosmeticCatalog();
-            Program.DriveByServer(p, "outfit-check", new ServerDriven(EarnsProgress: true));
+            Program.DriveByServer(p, "outfit-check", new ServerDriven(EarnsProgress: true, Listed: listed));
             p.Connection.PlayerSent = true;
             p.Character.Id = Guid.NewGuid();
             string hero = p.Character.Name = "OutfitQA" + Guid.NewGuid().ToString("N")[..6];

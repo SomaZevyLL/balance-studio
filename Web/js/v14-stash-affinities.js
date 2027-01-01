@@ -22,6 +22,7 @@ const v14StashAffinities = (() => {
     mask: ['Нет совместимого назначения', 'No compatible affinity'], duplicate: ['Уже в списке', 'Already listed'],
     incompatible: ['Не принимает предмет', 'Cannot hold this item'], none: ['Нет подходящих вкладок', 'No eligible tabs'],
     protected: ['Предмет или инвентарь заблокирован', 'Item or inventory locked'],
+    conversion: ['Полная стопка может сменить тип предмета', 'A full stack could change item type'],
     keep: ['Останется в инвентаре по списку Keep', 'Stays in inventory due to Keep'],
     budget: ['Лимит вычислений исчерпан', 'Evaluation limit reached'],
     conflict: ['Маршрутизация BS приостановлена из-за stashaffinities.', 'BS routing is paused while stashaffinities is loaded.']
@@ -231,7 +232,7 @@ const v14StashAffinities = (() => {
       li.append(node('span', title + ' · #' + s.tab + (s.name ? ' ' + s.name : '') +
         (s.physical != null && s.physical !== s.tab ? ' → #' + s.physical : '')));
       if (s.reason) li.append(node('small', text(s.reason)));
-      else if (!s.affinity) li.append(node('small', tr('Только команда BS', 'BS command only')));
+      else if (!s.affinity) li.append(node('small', tr('Только /bs_deposit', '/bs_deposit only')));
       list.append(li);
     }
     el.append(list);
@@ -245,7 +246,7 @@ const v14StashAffinities = (() => {
     const select = node('select');
     select.dataset.stash = 'item';
     for (const i of model.inventory) {
-      const n = i.baseType || text('unknown');
+      const n = (i.row === 84 ? tr('Рюкзак · ', 'Backpack · ') : '') + (i.baseType || text('unknown'));
       option(select, n + ' ×' + i.stackSize + ' · (' + (i.x + 1) + ', ' + (i.y + 1) + ')', String(i.id));
     }
     const item = model.inventory.find(i => i.id === selected);
@@ -300,8 +301,8 @@ const v14StashAffinities = (() => {
     keep.value = draft.keep.join('\n');
     keep.oninput = () => { draft.keep = keep.value.split(/\r?\n/).map(x => x.trim()).filter(Boolean); mark(); };
     panel.append(label(tr('Keep · оставить в инвентаре', 'Keep · leave in inventory'), keep),
-      hint('До 32 баз, по одной в строке. Действует только для команды BS. Ctrl+Click не меняется.',
-           'Up to 32 base names or IDs, one per line. Only affects the BS command. Ctrl+Click is unchanged.'));
+      hint('До 32 названий или ID баз, по одному в строке. Список действует только для /bs_deposit. Ctrl+Click не меняется.',
+           'Up to 32 base names or IDs, one per line. Only affects /bs_deposit. Ctrl+Click is unchanged.'));
     panel.append(row(action(tr('Сохранить правила', 'Save rules'), save, 'save', false, true),
       action(tr('Отменить', 'Discard'), () => change(() => { draft = structuredClone(model.book); }), 'discard'),
       action(tr('Удалить все', 'Delete all'), async () => {
@@ -335,5 +336,11 @@ const v14StashAffinities = (() => {
     if (model) shell.append(box('split', editor(), inspector()));
   }
 
-  return { mount, clear, invalidate: () => { report = null; } };
+  function refreshInventory() {
+    if (!host || !model || busy) return;
+    if (dirty()) mark();
+    else request('rules');
+  }
+
+  return { mount, clear, refreshInventory, invalidate: () => { report = null; } };
 })();

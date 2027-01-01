@@ -11,7 +11,7 @@ public sealed partial class WebEditorServer
         {
             ctx.Response.Headers["Cache-Control"] = "no-store";
             var read = ModCompatibilityRegistry.ReadLoaded(() => Volatile.Read(ref _disposed) != 0 || _shutdown.IsCancellationRequested);
-            var subsystems = StudioSubsystemState.FromSnapshot(_state.Current) with { Automation = null };
+            var subsystems = StudioSubsystemState.FromSnapshot(StashSummary(ctx)) with { Automation = null };
             await WriteJsonAsync(ctx, 200, ModCompatibilityRegistry.Evaluate(read.Ids, subsystems) with
             {
                 LastSuccessUtc = read.SuccessUtc, ReadFailed = read.Failed

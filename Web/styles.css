@@ -17010,6 +17010,53 @@ dialog#guideModal.bs-guide-dialog::backdrop {
   #v1448Card :is(.bs68-panel, .bs68-rule) { padding: 10px; }
 }
 
+#v1448Card .bs68-command-panel { margin-top: 12px; }
+#v1448Card .bs68-command-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 24px;
+}
+#v1448Card .bs68-choice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 0;
+  margin: 0;
+  cursor: pointer;
+  color: var(--text);
+}
+#v1448Card .bs68-choice > svg {
+  justify-self: center;
+  color: var(--accent);
+}
+#v1448Card .bs68-description {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  line-height: 1.4;
+}
+#v1448Card .bs68-description small { font-size: .84rem; }
+#v1448Card .bs68-command-list { border-bottom: 1px solid var(--edge); }
+#v1448Card .bs68-command-list .bs68-choice {
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  border-top: 1px solid var(--edge);
+}
+#v1448Card .bs68-command-list strong {
+  font-family: var(--font-mono);
+  color: var(--accent);
+}
+#v1448Card .bs68-warn { color: var(--accent); }
+#v1448Card .bs68-paid {
+  padding-left: 12px;
+  border-left: 2px solid currentColor;
+  font-size: .875rem;
+}
+#v1448Card .bs68-paid[hidden] { display: none; }
+@container routing (max-width: 720px) {
+  #v1448Card .bs68-command-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
 /* V14-41 Economy Flows separated cards */
 .bsu-flows-section {
   padding: 14px;

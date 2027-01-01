@@ -82,27 +82,63 @@ internal sealed partial class DepositEngine
         }
     }
 
-    internal object ReadRules(InspectEngine.Session session)
+    internal string OwnerToken(InspectEngine.Session session) => RequireBinding(session, null).Token;
+
+    // A grant is a game stat. Evaluate it on the player's frame, never on an HTTP thread.
+    // Never wait on the frame with the binding lock held, or send it an old inventory.
+    const byte Pack = PlayerInventories.ExpandedInventory;
+    async Task<IReadOnlyList<InventoryItem>> Backpack(Player player, PlayerInventories items)
+    {
+        var config = state?.Current.EffectiveStashCommands;
+        if (config is not { Enabled: true, EnableDeposit: true, IncludeBackpackRow84: true }
+            || items.Items(Pack).Count == 0) return [];
+        var frames = player.Frames;
+        var area = frames.Area;
+        if (!frames.Running || area == null) return [];
+        long stamp = items.Mutations;
+        bool Allowed() => area.Owned && frames.Running && ReferenceEquals(frames, player.Frames)
+            && ReferenceEquals(area, frames.Area) && !player.Closed && !player.LeavingArea && Open(player)
+            && ReferenceEquals(items, Game.ItemsOf(player)) && Game.ExpandedInventoryGranted(player)
+            && !GameEvents.HoldsItems(player, Pack);
+        bool allowed;
+        if (area.Owned) allowed = Allowed();
+        else
+        {
+            if (SynchronizationContext.Current is AreaFrames.FrameContext) return [];
+            try { allowed = await frames.Run(() => Task.FromResult(Allowed())).WaitAsync(TimeSpan.FromSeconds(2)); }
+            catch (TimeoutException) { return []; }
+        }
+        if (!allowed) return [];
+        var row = items.Items(Pack);
+        return stamp == items.Mutations && ReferenceEquals(config, state?.Current.EffectiveStashCommands)
+            && ReferenceEquals(items, Game.ItemsOf(player)) && ReferenceEquals(area, player.Frames.Area) ? row : [];
+    }
+
+    internal async Task<object> ReadRules(InspectEngine.Session session)
     {
         var b = RequireBinding(session, null);
         var owner = new Owner(b.Target.Account, b.Target.League);
+        var items = Game.ItemsOf(b.Player);
+        var pack = await Backpack(b.Player, items);
         var stash = b.Stash!;
         var catalog = Game.ItemsFor(b.Player);
         var tabs = Enumerable.Range(0, stash.Count)
             .Where(i => PersonalStashRouter.IsEligibleTab(stash, i))
             .Select(i => new StashAffinityRules.Target(i, stash.NameOf(i), stash.TabType(i)!.Value)).ToArray();
         // Never return raw Item data, names generated from affixes or unique art.
-        var inventory = Game.ItemsOf(b.Player).Items(0).Select(i =>
+        object ViewItem(InventoryItem i, byte row)
         {
             var type = catalog.ByHash(i.Item.TypeHash);
             return new
             {
-                i.Id, i.X, i.Y, i.Item.Identified, i.Item.StackSize, baseType = type?.Name,
+                row, i.Id, i.X, i.Y, i.Item.Identified, i.Item.StackSize, baseType = type?.Name,
                 itemClass = type?.Class, rarity = i.Item.Rarity.ToString(),
                 iconArt = type == null ? null : IconCatalog.NormalizeArt(IconCatalog.ByBaseId(type.Id))
             };
-        }).ToArray();
+        }
+        var inventory = items.Items(0).Select(i => ViewItem(i, 0)).Concat(pack.Select(i => ViewItem(i, Pack))).ToArray();
         RequireBinding(session, b.Token);
+        if (!ReferenceEquals(items, Game.ItemsOf(b.Player))) throw new StudioOperationError(409);
         return new { ok = true, binding = b.Token, book = affinities?.Read(owner) ?? Book.Empty, tabs, inventory, conflict = Conflict };
     }
 
@@ -119,7 +155,7 @@ internal sealed partial class DepositEngine
         }
     }
 
-    internal object WriteRules(InspectEngine.Session session, string binding, long version, Book? book)
+    internal Task<object> WriteRules(InspectEngine.Session session, string binding, long version, Book? book)
     {
         var b = RequireBinding(session, binding);
         var store = affinities ?? throw new StudioOperationError(503);
@@ -139,22 +175,30 @@ internal sealed partial class DepositEngine
         return ReadRules(session);
     }
 
-    internal object Explain(InspectEngine.Session session, string binding, long version, uint id)
+    internal async Task<object> Explain(InspectEngine.Session session, string binding, long version, uint id)
     {
         var b = RequireBinding(session, binding);
         var book = BookFor(b.Player);
         var items = Game.ItemsOf(b.Player);
-        if (version != book.Version || items.Items(0).FirstOrDefault(i => i.Id == id) is not { } slot)
+        if (version != book.Version) throw new StudioOperationError(409);
+        byte row = items.RowOf(id) ?? throw new StudioOperationError(409);
+        var sources = row switch
+        {
+            0 => items.Items(0),
+            Pack => await Backpack(b.Player, items),
+            _ => throw new StudioOperationError(409)
+        };
+        if (sources.FirstOrDefault(i => i.Id == id) is not { } slot)
             throw new StudioOperationError(409);
         var plan = Route(b.Player, b.Stash!, slot.Item, new(), explain: true);
-        if (StashRouteExplainer.Busy(b.Player, items) || items.IsOffered(id) || GameEvents.HoldsItems(b.Player, 0))
+        if (StashRouteExplainer.Busy(b.Player, items) || items.IsOffered(id) || row == 0 && GameEvents.HoldsItems(b.Player, 0))
         {
             plan.Choices.Clear();
             plan.Stop = "protected";
         }
         RequireBinding(session, binding);
         if (!ReferenceEquals(book, BookFor(b.Player)) || !ReferenceEquals(items, Game.ItemsOf(b.Player))
-            || !items.Items(0).Contains(slot)) throw new StudioOperationError(409);
+            || items.RowOf(id) != row || !items.Items(row).Contains(slot)) throw new StudioOperationError(409);
         return plan.Report();
     }
 }

@@ -220,7 +220,7 @@ const ACCESS_I18N = {
     revConfirmRestore: (ts, sec) => `Восстановить конфиг от ${ts} (${sec})? Текущее состояние будет сохранено как страховочная ревизия.`,
     revRestoredToast: 'Конфиг восстановлен из ревизии! Создана страховочная ревизия текущего состояния.',
     revRestoreErr: err => `Ошибка восстановления ревизии: ${err}`,
-    revSections: { itemrules: 'Правила предметов', automation: 'Автоматизация', gems: 'Камни', uniques: 'Уники', idols: 'Идолы', loot: 'Лут', exciting: 'Особые моды', gamba: 'Гэмбл', cosmetics: 'Косметика', crafting: 'Крафт', leagues: 'Лиги', difficulty: 'Сложность и кампания', affliction: 'Affliction', cadiro: 'Cadiro и Fated', mirage: 'Мираж (Faridun)', fastcampaign: 'Ускорение актов', skipcampaign: 'Пропуск актов', challenges: 'Испытания', ladder: 'Ладдер', chathub: 'Игровой чат', access: 'Доступ и сервер', presets: 'Пресеты', system: 'Система' },
+    revSections: { stashcommands: 'Команды инвентаря', itemrules: 'Правила предметов', automation: 'Автоматизация', gems: 'Камни', uniques: 'Уники', idols: 'Идолы', loot: 'Лут', exciting: 'Особые моды', gamba: 'Гэмбл', cosmetics: 'Косметика', crafting: 'Крафт', leagues: 'Лиги', difficulty: 'Сложность и кампания', affliction: 'Affliction', cadiro: 'Cadiro и Fated', mirage: 'Мираж (Faridun)', fastcampaign: 'Ускорение актов', skipcampaign: 'Пропуск актов', challenges: 'Испытания', ladder: 'Ладдер', chathub: 'Игровой чат', access: 'Доступ и сервер', presets: 'Пресеты', system: 'Система' },
     revReasons: { before_profile: 'до применения профиля', save: 'сохранение', reset: 'сброс', awakened_save: 'awakened', mod_save: 'свойство идола', mod_reset: 'сброс идола', item_save: 'предмет', unique_save: 'уник', copy_from_loot: 'копия из лута', preset_apply: 'применение пресета', preset_clear: 'снятие пресета', preset_import: 'импорт пресета', safety_before_restore: 'страховка перед откатом', initial: 'до правки' },
   },
   en: {
@@ -443,7 +443,7 @@ const ACCESS_I18N = {
     revConfirmRestore: (ts, sec) => `Restore config snapshot from ${ts} (${sec})? Current settings will be saved as a safety revision first.`,
     revRestoredToast: 'Config restored from revision! Safety snapshot of previous state created.',
     revRestoreErr: err => `Failed to restore revision: ${err}`,
-    revSections: { itemrules: 'Item rules', automation: 'Automation', gems: 'Gems', uniques: 'Uniques', idols: 'Idols', loot: 'Loot', exciting: 'Special Drops', gamba: 'Gamba', cosmetics: 'Cosmetics', crafting: 'Crafting', leagues: 'Leagues', difficulty: 'Difficulty & Campaign', affliction: 'Affliction', cadiro: 'Cadiro & Fated', mirage: 'Mirage (Faridun)', fastcampaign: 'Fast Campaign', skipcampaign: 'Skip Campaign', challenges: 'Challenges', ladder: 'Ladder', chathub: 'In-Game Chat', access: 'Access & Server', presets: 'Presets', system: 'System' },
+    revSections: { stashcommands: 'Inventory commands', itemrules: 'Item rules', automation: 'Automation', gems: 'Gems', uniques: 'Uniques', idols: 'Idols', loot: 'Loot', exciting: 'Special Drops', gamba: 'Gamba', cosmetics: 'Cosmetics', crafting: 'Crafting', leagues: 'Leagues', difficulty: 'Difficulty & Campaign', affliction: 'Affliction', cadiro: 'Cadiro & Fated', mirage: 'Mirage (Faridun)', fastcampaign: 'Fast Campaign', skipcampaign: 'Skip Campaign', challenges: 'Challenges', ladder: 'Ladder', chathub: 'In-Game Chat', access: 'Access & Server', presets: 'Presets', system: 'System' },
     revReasons: { before_profile: 'before profile application', save: 'save', reset: 'reset', awakened_save: 'awakened', mod_save: 'idol mod', mod_reset: 'idol reset', item_save: 'item', unique_save: 'unique', copy_from_loot: 'copy from loot', preset_apply: 'preset apply', preset_clear: 'preset removal', preset_import: 'preset import', safety_before_restore: 'safety before restore', initial: 'baseline' },
   },
 };
@@ -948,7 +948,8 @@ async function restoreRevisionById(id) {
       body: JSON.stringify({ id }),
     });
     if (!r.ok) {
-      toast(t.revRestoreErr(window.bsItemRules?.error(r.code) || r.data?.error || 'HTTP ' + (r.status || '?')));
+      if (r.code !== 'stash_owner_required')
+        toast(t.revRestoreErr(window.bsItemRules?.error(r.code) || r.data?.error || 'HTTP ' + (r.status || '?')));
       return;
     }
     accessRevisions = r.data?.revisions || [];

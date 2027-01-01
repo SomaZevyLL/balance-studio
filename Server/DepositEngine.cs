@@ -53,6 +53,8 @@ internal sealed partial class DepositEngine(string owner, Func<InspectEngine.Tar
     IDisposable? subscription;
     Timer? cleanup;
     volatile bool stopped;
+    long routeRevision;
+    internal long RouteRevision => Interlocked.Read(ref routeRevision);
     volatile bool active;
 
     internal static bool Personal(bool open, bool trade, bool guild) => open && !trade && !guild;
@@ -127,8 +129,8 @@ internal sealed partial class DepositEngine(string owner, Func<InspectEngine.Tar
         {
             if (deliver != null) await deliver(check.Player, check.Code);
             else await Program.PlayerOf(check.Player).Tell(InGameText.L(
-                $"Приоритет вкладок: {check.Code}. Введите код только в своей панели. Никому не сообщайте код.",
-                $"Tab priority: {check.Code}. Enter only in your own panel. Never share this code."));
+                $"Код для раздела «Тайник и команды» — {check.Code}. Введите код только в своей панели. Никому не сообщайте код.",
+                $"Your code for Stash and commands is {check.Code}. Enter only in your own panel. Never share this code."));
             return new { ok = true };
         }
         catch
@@ -181,7 +183,7 @@ internal sealed partial class DepositEngine(string owner, Func<InspectEngine.Tar
             if (version != null && !enabled)
             {
                 b.Order = []; b.Rows = []; b.Version = InspectEngine.RandomId();
-                confirmedByKey.Remove(b.Target.Key);
+                if (confirmedByKey.Remove(b.Target.Key)) Interlocked.Increment(ref routeRevision);
                 Maintain();
                 return View(b);
             }
@@ -190,7 +192,7 @@ internal sealed partial class DepositEngine(string owner, Func<InspectEngine.Tar
             if (stash.Count != b.TabCount || !ReferenceEquals(stash,b.Stash) ||
                 !Snapshot(stash).SequenceEqual(b.Snapshot.Select(o => o.Tab)))
             {
-                confirmedByKey.Remove(b.Target.Key);
+                if (confirmedByKey.Remove(b.Target.Key)) Interlocked.Increment(ref routeRevision);
                 Refresh(b, stash);
                 Maintain();
             }
@@ -217,6 +219,7 @@ internal sealed partial class DepositEngine(string owner, Func<InspectEngine.Tar
                 b.TabCount,
                 b.Snapshot.Select(o => o.Tab).ToArray(),
                 order);
+            Interlocked.Increment(ref routeRevision);
             Maintain();
             return View(b);
         }
@@ -277,6 +280,7 @@ internal sealed partial class DepositEngine(string owner, Func<InspectEngine.Tar
         lock (gate)
         {
             bool changed = confirmedByKey.Remove(key);
+            if (changed) Interlocked.Increment(ref routeRevision);
             foreach (var b in bindings.Values)
             {
                 if (!string.Equals(b.Target.Key, key, StringComparison.OrdinalIgnoreCase)) continue;
@@ -316,7 +320,7 @@ internal sealed partial class DepositEngine(string owner, Func<InspectEngine.Tar
             if (!b.Valid) bindings.Remove(id);
         }
         foreach (var (key, saved) in confirmedByKey.ToArray())
-            if (!saved.Stash.TryGetTarget(out _)) confirmedByKey.Remove(key);
+            if (!saved.Stash.TryGetTarget(out _) && confirmedByKey.Remove(key)) Interlocked.Increment(ref routeRevision);
         foreach (var (id, c) in challenges.ToArray())
             if (time >= c.Until || c.Attempts >= 3 || !c.Target.Matches(c.Player)) challenges.Remove(id);
         foreach (var (id, until) in throttle.ToArray()) if (until <= time) throttle.Remove(id);
@@ -328,6 +332,7 @@ internal sealed partial class DepositEngine(string owner, Func<InspectEngine.Tar
         lock (gate)
         {
             stopped = true;
+            Interlocked.Increment(ref routeRevision);
             bindings.Clear(); challenges.Clear(); throttle.Clear(); confirmedByKey.Clear();
             affinities = null;
             Maintain();

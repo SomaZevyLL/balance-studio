@@ -32,7 +32,7 @@ public sealed record ConfigRevisionRecord
 /// </summary>
 public sealed class RevisionHistoryService
 {
-    const int CurrentSchema = 5;
+    const int CurrentSchema = 6;
     public const int MaxRevisions = 20;
     public static readonly string DefaultHistoryDir = Path.Combine("data", "mods", "balance-studio-history");
 
@@ -64,6 +64,7 @@ public sealed class RevisionHistoryService
         ("sentinel", BalanceStudioState.SentinelFilePath),
         ("outfits", BalanceStudioState.OutfitsFilePath),
         ("namesmith", BalanceStudioState.NamesmithFilePath),
+        ("stashCommands", BalanceStudioState.StashCommandsFilePath),
         ("targetedDrops", BalanceStudioState.TargetedFilePath),
         ("faustus", BalanceStudioState.CurrencyExchangeFilePath),
         ("laborb", BalanceStudioState.LabEnchantOrbFilePath),
@@ -295,6 +296,7 @@ public sealed class RevisionHistoryService
         if (snap.EffectiveSentinel.Enabled) total++;
         if (snap.EffectiveOutfits.Enabled) total++;
         if (snap.EffectiveNamesmith.Enabled) total++;
+        if (snap.EffectiveStashCommands.Requested != StashAction.None) total++;
         // Count the feature, never snapshot account/league books into global revisions.
         if (snap.StashAffinitiesActive) total++;
         // Mercenary exile belongs to the existing v14 section, counted once by CountActiveSections.
@@ -443,6 +445,13 @@ public sealed class RevisionHistoryService
         }
     }
 
+    internal bool ChangesStashCommands(ConfigRevisionRecord target)
+    {
+        if (!target.Files.TryGetValue("stashCommands", out string? raw)) return false;
+        var commands = raw == null ? null : JsonSerializer.Deserialize<StashCommandsConfig>(raw, JsonOptions);
+        return (commands ?? StashCommandsConfig.Default) != _state.Current.EffectiveStashCommands;
+    }
+
     public RevisionSummary RestoreWithSafety(ConfigRevisionRecord target)
     {
         RevisionSummary safety;
@@ -474,6 +483,7 @@ public sealed class RevisionHistoryService
             || (record.SchemaVersion >= 2 && ManagedFiles.Any(f =>
                 (f.Key != "automation" || record.SchemaVersion >= 3) && (f.Key != "itemRules" || record.SchemaVersion >= 4)
                 && (f.Key != "targetedDrops" || record.SchemaVersion >= 5)
+                && (f.Key != "stashCommands" || record.SchemaVersion >= 6)
                 && !record.Files.ContainsKey(f.Key))))
             throw new InvalidDataException("Invalid or incomplete revision.");
     }
@@ -536,6 +546,9 @@ public sealed class RevisionHistoryService
         if (changes.TryGetValue(BalanceStudioState.NamesmithFilePath, out var namesmith) && namesmith != null)
             changes[BalanceStudioState.NamesmithFilePath] = JsonSerializer.Serialize(
                 NamesmithConfig.Normalize(JsonSerializer.Deserialize<NamesmithConfig>(namesmith, JsonOptions)), JsonOptions);
+        if (changes.TryGetValue(BalanceStudioState.StashCommandsFilePath, out var commands) && commands != null)
+            changes[BalanceStudioState.StashCommandsFilePath] = JsonSerializer.Serialize(
+                JsonSerializer.Deserialize<StashCommandsConfig>(commands, JsonOptions) ?? StashCommandsConfig.Default, JsonOptions);
         if (changes.TryGetValue(BalanceStudioState.SentinelFilePath, out var sentinel) && sentinel != null)
             changes[BalanceStudioState.SentinelFilePath] = JsonSerializer.Serialize(
                 SentinelConfig.Normalize(JsonSerializer.Deserialize<SentinelConfig>(sentinel, JsonOptions)), JsonOptions);

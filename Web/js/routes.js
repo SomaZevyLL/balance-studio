@@ -75,7 +75,7 @@ const studioRoutes = (() => {
     'campaign/progression': ['Прогрессия', 'Progression'],
     'campaign/limits': ['Лимиты и золото', 'Limits and gold'],
     'campaign/qol': ['QoL', 'QoL'],
-    'campaign/deposit': ['Приоритет тайника', 'Stash priority'],
+    'campaign/deposit': ['Тайник и команды', 'Stash and commands'],
     'access#group': ['Доступ', 'Access'],
     'access/stash#group': ['Тайники', 'Stashes'],
     'access/backups#group': ['Резервные копии', 'Backups'],

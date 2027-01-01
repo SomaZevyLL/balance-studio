@@ -74,6 +74,7 @@ public sealed partial class WebEditorServer
         ["/api/admin/sentinel"] = ("sentinel", "save"),
         ["/api/admin/outfits"] = ("outfits", "save"),
         ["/api/admin/namesmith"] = ("namesmith", "save"),
+        ["/api/v14/deposit/commands"] = ("stashCommands", "save"),
         ["/api/admin/targeted-drops"] = ("targetedDrops", "save"),
         ["/api/death-recap/reset"] = ("deathrecap", "reset"),
         ["/api/challenges/save"] = ("challenges", "save"),
@@ -183,6 +184,12 @@ public sealed partial class WebEditorServer
                 return true;
             }
 
+            if (_revisions.ChangesStashCommands(target!) && !HasStashOwner(ctx))
+            {
+                ctx.Response.Headers["Cache-Control"] = "no-store";
+                await WriteJsonAsync(ctx, 403, new { Ok = false, Code = "stash_owner_required" });
+                return true;
+            }
             bool prevExternal = _access.Current.ListenExternal;
             bool prevPortalEnabled = _access.Current.PortalPortEnabled;
             int prevPortalPort = _access.Current.PortalPort;
