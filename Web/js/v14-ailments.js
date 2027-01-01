@@ -359,7 +359,10 @@ const v14Ailments = (() => {
   function ensureStudioNavRegistered() {
     if (navRegistered || typeof studioNav === 'undefined' || typeof studioNav.register !== 'function') return;
     navRegistered = true;
-    studioNav.register(VIEW_KEY, { save, discard });
+    studioNav.register(VIEW_KEY, {
+      save, discard,
+      snapshots: () => bsAdmin.formulaSnapshots(VIEW_KEY, ROWS, at(), savedFlat, draftFlat)
+    });
   }
 
   function syncNav() {

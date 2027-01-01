@@ -1,68 +1,54 @@
-# Balance Studio Design System (`Web/DESIGN_SYSTEM.md`)
+# Дизайн-система Balance Studio v1.4
 
-Unified desktop-grade dark UI specification for both **Admin Studio (`7075` / `index.html`)** and **Guest Portal (`7076` / `portal.html`)**.
+Админка использует `index.html` на порту 7075, гостевой портал — `portal.html` на 7076. В обоих случаях браузер загружает стили, скрипты и графику с того же сервера. Интерфейс использует системные шрифты.
 
----
+## Темы и раскладки
 
-## 1. Semantic Design Tokens (`Web/styles.css` `:root`)
+После `styles.css` и стилей разделов подключаются `themes.css`, общие роли из `design.css` и стили нужной оболочки (`admin.css` или `portal.css`). Цвета задаются в `:root` и блоках `html[data-theme]`. Новый компонент должен работать со всеми восемью наборами ролей.
 
-### Surfaces (Strictly 3 Dark Levels)
-| Token | Legacy Alias | Value | Usage |
-|---|---|---|---|
-| `--surface-0` | `--bg` | `#0d1016` | Page canvas, recessed inputs, code blocks |
-| `--surface-1` | `--panel` | `#151922` | Cards, sticky header, modals, dialogs, floating bars |
-| `--surface-2` | `--panel2` | `#1d222e` | Nested fields, table headers, secondary buttons, chips |
-
-### Accents & Functional Status
-| Token | Role | Usage |
+| Идентификатор | Тема | Начальный выбор |
 |---|---|---|
-| `--accent` / `--accent-hi` | Warm Gold (`#d8a956` / `#e7bc6d`) | Sole interactive accent (primary CTA, active tabs, focus rings) |
-| `--ok` / `--ok-hi` | Functional Green (`#3fb950` / `#56d364`) | Buffs, online status, saved/success indicators |
-| `--danger` / `--danger-hi` | Functional Red (`#e5534b` / `#ff7b72`) | Nerfs, destructive actions, validation errors |
-| `--info` (`--accent2`) | Neutral Blue (`#6aa9f8`) | Informational chips, neutral diffs |
+| `default` | Стандарт | Сохраняется прежний выбор |
+| `newyear-2027` | Новый год 2027 | Сохраняется прежний выбор |
+| `obsidian` | Обсидиан · старое золото | Гостевой портал |
+| `atlas` | Звёздный Атлас | |
+| `faridun` | Фаридун | |
+| `vaal` | Кровь ваал | |
+| `slate` | Северный сланец | Админка |
+| `parchment` | Пергамент | Светлая тема |
 
-### PoE Domain Colors (Strictly for items, gems, sockets, monsters)
-- `--poe-normal`, `--poe-magic`, `--poe-rare`, `--poe-unique`, `--poe-gem`, `--poe-currency`
-- `--str`, `--dex`, `--int`, `--white`
+`js/theme-manager.js` читает `bs_theme` и `bs_theme_fx` в localStorage. Браузер разделяет хранилища по источнику, включая порт. Ранее сохранённое значение имеет приоритет. Для нового эффекта учитывайте `prefers-reduced-motion` и отключение эффектов.
 
-### Concentric Radii (`outer − padding = inner`)
-- `--r-lg` (`12px`, `--radius-card`): Cards, modals, dialogs, floating docks
-- `--r-md` (`8px`, `--radius-ctrl`): Nested fields, standard buttons/inputs (`34px`), subtab tracks
-- `--r-sm` (`5px`): Compact buttons (`.btn-sm`), `.input-sm`, `.subtab`, badges
-- `--r-pill` (`999px`): Filter pills, counters, status dots
+Раскладка портала хранится отдельно в `bs_portal_layout`. Затмение (`eclipse`) открывается по умолчанию. Атлас (`atlas`) и Хроника (`chronicle`) используют те же данные, фильтры, маршруты и обработчики. Например, в раскладке «Атлас» можно включить тему «Пергамент».
 
-### Depth & Shadows
-- `--highlight-top`: `inset 0 1px 0 rgba(255, 255, 255, 0.05)`
-- `--shadow-card`: Multi-layer subtle elevation + `--highlight-top`
-- `--shadow-pop`: Popovers, toasts, autocomplete dropdowns
-- `--shadow-modal`: Modals and top-layer dialogs
+## Роли оформления
 
----
+| Назначение | Переменные |
+|---|---|
+| Холст, панель, вложенная область, приподнятая область | `--bg`, `--panel`, `--level`, `--lift` |
+| Разделители и видимые границы полей | `--edge`, `--field` |
+| Основной и поясняющий текст | `--text`, `--muted` |
+| Действие, текст на заливке, второй акцент | `--accent`, `--on-accent`, `--second` |
+| Успех и ошибка | `--good`, `--bad` |
+| Уникальный предмет, валюта, камень, редкий предмет | `--unique`, `--currency`, `--gem`, `--rare` |
+| Карточка, поле, малая кнопка, метка | `--r-lg`, `--r-md`, `--r-sm`, `--r-pill` |
 
-## 2. Core Primitives & Utilities
+Старые классы продолжают получать `--surface-0`, `--surface-1`, `--surface-2`, статусы, тени и переменные `--poe-*`. Для числовых колонок используйте табличные цифры и выравнивание по правому краю. Дублируйте значимый цвет подписью или значком. Проверяйте контраст обычного текста и подсказок на реальном фоне, особенно в таблицах и полях светлой темы. Целевой минимум равен 4,5 к 1.
 
-- **Buttons (3 Tiers):** `.btn.primary` (gold CTA), `.btn` (secondary `--surface-2`), `.btn.ghost` (transparent), plus `.danger` and `.btn-sm` / `.btn.sm` (`28px`).
-- **KPI Tiles:** `.kpi-tile` (`.kpi-lbl`, `.kpi-val`) with `font-variant-numeric: tabular-nums`.
-- **Headings:** `text-wrap: balance` applied to section, card, and modal headings.
-- **Zero CLS:** `.bs-ico` (`28×28`, `.sm` `22×22`, `.lg` `40×40`, `.xl` `64×64`), `.pn-icon`, `.cs-curr-frame`, `.pd-slot` reserve fixed `aspect-ratio: 1 / 1` and explicit `width`/`height` on `<img>`.
-- **Layout Utilities:** `.u-row`, `.u-between`, `.u-col`, `.u-wrap`, `.u-gap-4/6/10/12`, `.u-flex-1`, `.u-muted`, `.u-xs`, `.u-sm`, `.u-right`, `.u-nowrap`, `.u-mt-4/8/12`, `.u-mb-6/8/12`.
+## Навигация и черновики
 
----
+- Админка сохраняет 12 верхнеуровневых `section`, их ID и маршруты. В `#studioRail` три группы по 5, 4 и 3 вкладки. Состояние узкого сайдбара хранится в `bs_admin_rail`. В мобильном режиме меню открывается поверх рабочей области и закрывается по Escape.
+- Шапка, прокручиваемый `main` и `#studioFooter` занимают отдельные строки сетки. При прокрутке таблицы вместе с формой вычисляйте отступ заголовка от `--bs-subnav-h`. Во вложенном контейнере прокрутки используйте `top: 0`. Уведомления редактора остаются в пределах рабочей области.
+- `Ctrl+K` открывает поиск. Вкладка должна раскрыть нужную группу и показать найденное поле перед установкой фокуса. `Ctrl+S` и кнопка сохранения используют обработчик текущего представления. Регистрируйте состояние формы в `studioNav`, включая снимки значений для сравнения. Для диалога сравнения исключайте секреты. Сохраняйте защиту от повторной отправки и учитывайте особые действия, например предварительный просмотр курсов.
+- `js/portal.js` сохраняет девять исходных разделов и прямые ссылки. Семь пунктов верхнего меню определены в `js/portal-shell.js`. Проверяйте также Обзор, Ладдер, Правила (`#patchnotes/rules`), Мираж, Уники и Ещё. Гостевые представления используют только чтение публичных данных. При отключённом Мираже обзор показывает лигу и переход к правилам.
 
-## 3. Shared Polish APIs (`Web/js/ui-polish.js`)
+## Компоненты и графика
 
-- `bsToast(msg, tone?)`: Bottom-right stacked toast (`ok` / `err` / `warn` / `info`).
-- `bsConfirm(message, opts?)`: Async dark `<dialog>` confirmation modal (`Esc` / `Enter` / backdrop).
-- `bsView(key, renew = false)` returns the visible tab's AbortSignal. Switch tabs synchronously and use the signal for reads, timers and observers. Keep writes independent of tab changes.
-- `bsDelayedSkeleton(host, kind, delayMs = 120)`: Delayed pulsing skeleton (`ladder`, `mtx`, `character`, `builder`) that never flashes on fast local responses.
-- **Forgiving Inputs:** Automatic comma-to-dot decimal conversion and non-destructive `blur` validation.
-- **7075 Admin QoL:** Floating `#bsUnsavedBar` (`studioNav.discard` / `studioNav.save`) and single default density across all screens.
+- `bsUI.node`, `bsUI.button` и `bsUI.disclosure` создают элементы DOM. Для пользовательских строк используйте `textContent`. Добавляйте подписи, описания ошибок и доступные имена в обе части словаря RU/EN.
+- `bsSprites.frame(art, {kind, size, tier})` резервирует место под изображение. `bsSprites.classArt` и `bsSprites.leagueArt` подбирают локальный ресурс для персонажа и лиги. Для действий интерфейса предусмотрен `bsSprites.glyph`. У декоративной графики нет отдельного озвучивания, поэтому кнопке нужна собственная подпись.
+- Маршрут `/api/portal/icon` обслуживает локальные ресурсы. Для недоступного изображения есть SVG-замена. Личный пакет `Tools/Sprites.local.pack` исключён из Git. Для сборки на другой машине с установленным клиентом используйте `pwsh -File Tools/Build-SpritePack.ps1` из каталога мода. Локальные зависимости перечислены в начале скрипта.
+- `bsToast(message, tone)` показывает статус, `await bsConfirm(message, options)` запрашивает подтверждение. `bsView(key, renew)` выдаёт сигнал отмены чтения для текущего представления. Не прерывайте запись по этому сигналу. `bsDelayedSkeleton(host, kind)` показывает индикатор только при задержке загрузки.
 
----
+## Проверка изменений
 
-## 4. Strict Rules (Enforced by `Tools/verify-web.js`)
-
-1. **No native dialogs:** Never call `alert(...)` or `confirm(...)` in `Web/js/*.js`. Always use `await bsConfirm(...)` or `bsToast(...)`.
-2. **No serif fonts:** Never use `Georgia`, `Times New Roman`, or `serif` in `Web/*.css` (use `var(--font-sans)` or `var(--font-mono)`).
-3. **Tokens only:** New surfaces, borders, radii, and shadows must reference `:root` tokens.
-4. **100% Offline & Tab Counts:** Zero external URLs/CDNs; keep exactly **16** tabs on `7075` and **7** tabs on `7076` (`GET`-only).
+Из каталога мода выполните `node Tools/verify-web.js` и `pwsh -File Tools/verify-mod.ps1`. Для локального HTTP и сценариев Headless Chrome установите на время запуска `BS_CHECK_HTTP=1` и `BS_P6_BROWSER=1`. Проверяйте операции записи на изолированном стенде. Пройдите RU и EN с клавиатурой и указателем. Убедитесь, что на ширинах 390, 1024, 1366 и 1920 пикселей не обрезаны действия и подписи, а последняя строка видна над панелью сохранения.

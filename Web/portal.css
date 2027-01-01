@@ -187,7 +187,14 @@ html[data-surface="portal"] body {
 }
 .pl-hero::before {
   content: "";
-  background: linear-gradient(90deg, var(--panel) 0%, color-mix(in srgb, var(--panel) 97%, var(--clear)) 27%, color-mix(in srgb, var(--panel) 80%, var(--clear)) 40%, var(--clear) 59%);
+  /* Cover the full metric row on tablets, including the last label over the ridge. */
+  background: linear-gradient(90deg,
+    var(--panel),
+    color-mix(in srgb, var(--panel) 97%, var(--clear)) 27%,
+    color-mix(in srgb, var(--panel) 80%, var(--clear)) 40%,
+    color-mix(in srgb, var(--panel) 70%, var(--clear)) 52%,
+    var(--clear) 64%
+  );
   z-index: -1;
 }
 .pl-intro, .pl-metrics { width: min(49%, 650px); }

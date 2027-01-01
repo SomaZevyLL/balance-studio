@@ -352,7 +352,20 @@ try {
     }
     Write-Pass 'Shared local assets, three guest layouts and eight initial themes checked on both listeners.'
 
-    # Mask HTML comments and <script>...</script> bodies while preserving line numbers
+    foreach ($asset in @('/js/admin-shell.js','/admin.css')) {
+    if (($rawHtml.Split([string[]]@('"' + $asset + '"'), [StringSplitOptions]::None)).Count -ne 2 -or
+        $guestHtml.Contains('"' + $asset + '"') -or
+        -not (Test-Path -LiteralPath (Join-Path $ModDir ('Web' + $asset)) -PathType Leaf)) {
+        throw "Missing or misplaced local admin asset $asset."
+    }
+}
+if (([regex]::Matches($rawHtml, 'class="ad-nav-group"')).Count -ne 3 -or
+    -not $rawHtml.Contains('aria-orientation="vertical"') -or -not $rawHtml.Contains('id="studioFooter"')) {
+    throw 'Expected the grouped admin tablist and its own footer row.'
+}
+Write-Pass 'Three admin tab groups, separate action row and local admin assets checked.'
+
+# Mask HTML comments and <script>...</script> bodies while preserving line numbers
     $maskPreservingLines = {
         param([System.Text.RegularExpressions.Match]$m)
         return ([regex]::Replace($m.Value, '[^\r\n]', ' '))

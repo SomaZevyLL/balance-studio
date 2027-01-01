@@ -310,6 +310,7 @@ async function loadDropFeedAdmin() {
   if (!r || !r.ok) return;
   const prevCat = dropFeedState?.catalog || null;
   dropFeedState = r.data;
+  globalThis.bsAdmin?.rememberConfig(dropFeedState);
   if (!dropFeedState.catalog && prevCat) dropFeedState.catalog = prevCat;
   dropFeedLoaded = true;
   dropFeedDirty = false;
@@ -740,6 +741,7 @@ async function saveDropFeedConfig() {
   }
   const prevCat = dropFeedState?.catalog || null;
   dropFeedState = r.data;
+  globalThis.bsAdmin?.rememberConfig(dropFeedState);
   if (!dropFeedState.catalog && prevCat) dropFeedState.catalog = prevCat;
   dropFeedDirty = false;
   dropFeedLastVersion = 0;
@@ -759,6 +761,7 @@ async function resetDropFeedConfig() {
   }
   const prevCat = dropFeedState?.catalog || null;
   dropFeedState = r.data;
+  globalThis.bsAdmin?.rememberConfig(dropFeedState);
   if (!dropFeedState.catalog && prevCat) dropFeedState.catalog = prevCat;
   dropFeedDirty = false;
   dropFeedLastVersion = 0;

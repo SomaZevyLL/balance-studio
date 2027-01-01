@@ -144,8 +144,8 @@ window.filterStudio = async (host, lang, request, signal) => {
     return n;
   };
   const filterUI = {
-    ru: { profile: 'Профиль фильтра', group: 'Тир группы', tier: 'Тир предмета', more: 'Управление профилем', colors: 'Цвет в игре' },
-    en: { profile: 'Filter profile', group: 'Group tier', tier: 'Item tier', more: 'Profile actions', colors: 'In-game colour' }
+    ru: { profile: 'Профиль фильтра', group: 'Тир группы', tier: 'Тир предмета', more: 'Управление профилем', colors: 'Цвет в игре', opacity: 'Непрозрачность' },
+    en: { profile: 'Filter profile', group: 'Group tier', tier: 'Item tier', more: 'Profile actions', colors: 'In-game colour', opacity: 'Opacity' }
   }[lang === 'en' ? 'en' : 'ru'];
   const select = (options, value, fn, names = options, name = '') => {
     const n = el('select', '');
@@ -426,18 +426,21 @@ window.filterStudio = async (host, lang, request, signal) => {
     showPane(0, false);
     root.replaceChildren(top, status, steps, workspace);
 
+    const editorViewport = isAdmin ? window.bsViewport : null;
     function syncGridHeight() {
       if (!root.isConnected || !workspace.isConnected) return;
       const rect = workspace.getBoundingClientRect();
       if (rect.width <= 0 && !workspace.offsetParent) return;
-      const pad = isAdmin ? 14 : 16;
-      const h = Math.max(360, Math.floor(window.innerHeight - rect.top - pad));
+      const bottom = editorViewport?.getBoundingClientRect().bottom ?? window.innerHeight;
+      const pad = editorViewport ? parseFloat(getComputedStyle(editorViewport).paddingBottom) || 0 : 16;
+      const h = Math.max(360, Math.floor(bottom - rect.top - pad));
       root.style.setProperty('--lf-grid-h', h + 'px');
     }
     const gridObservers = [];
     if (typeof ResizeObserver !== 'undefined') {
       const ro = new ResizeObserver(() => syncGridHeight());
       ro.observe(top);
+      if (editorViewport) ro.observe(editorViewport);
       const studioHdr = document.getElementById('studioHeader');
       if (studioHdr) ro.observe(studioHdr);
       gridObservers.push(ro);
@@ -545,15 +548,14 @@ window.filterStudio = async (host, lang, request, signal) => {
         t('До A и T11–T16', 'Through A & T11–T16'),
         t('S + Chaos/Divine/Mirror', 'S + Chaos/Divine/Mirror')
       ];
+      actions.append(themeStrip());
       top.replaceChildren(
         actions,
         row(
           el('div', 'lf-levels', ...levels.map((x, i) => button(x, () => { cfg.strictness = i; render(); }, cfg.strictness === i ? 'lf-active' : ''))),
           note(hint[cfg.strictness]),
           label(t('Только временные лучи', 'Temporary beams only'), input('checkbox', cfg.temporary, v => { cfg.temporary = v; render(); })),
-          label(t('Учитывать изменённые веса дропа', 'Reflect custom drop weights'), toggle)),
-        row(
-          themeStrip()));
+          label(t('Учитывать изменённые веса дропа', 'Reflect custom drop weights'), toggle)));
     }
 
     function navigate(g, view = '') {
@@ -730,9 +732,17 @@ window.filterStudio = async (host, lang, request, signal) => {
       const shapeNames = lang === 'ru'
         ? ['Круг', 'Ромб', 'Шестиугольник', 'Квадрат', 'Звезда', 'Треугольник', 'Крест', 'Луна', 'Капля', 'Змей', 'Пятиугольник', 'Домик'] : data.shapes;
       const sizeNames = lang === 'ru' ? ['Крупная', 'Средняя', 'Малая'] : ['Large', 'Medium', 'Small'];
-      const picker = (k, name) => label(name, row(input('color', '#' + s[k].slice(0, 3).map(x => x.toString(16).padStart(2, '0')).join(''), v => {
-        s[k] = [...v.slice(1).match(/../g).map(x => parseInt(x, 16)), s[k][3]]; update();
-      }), input('range', s[k][3], v => { s[k][3] = v; update(); }, { min: 0, max: 255, title: 'Alpha' })));
+      const picker = (k, name) => {
+        const rgb = '#' + s[k].slice(0, 3).map(x => x.toString(16).padStart(2, '0')).join('');
+        const color = input('color', rgb, v => {
+          s[k] = [...v.slice(1).match(/../g).map(x => parseInt(x, 16)), s[k][3]];
+          update();
+        });
+        const title = name + ' · ' + filterUI.opacity;
+        const opacity = input('range', s[k][3], v => { s[k][3] = v; update(); }, { min: 0, max: 255, title });
+        opacity.setAttribute('aria-label', title);
+        return el('div', 'lf-channel', label(name, color), opacity);
+      };
       const lockedInspectorHidden = !rule && list.length > 0 && list.every(r => r.auto === 11);
       const curShow = rule ? !!rule.show : visible(g, tier);
       const inspectorVisNode = lockedInspectorHidden ? note(t('Скрыто', 'Hidden')) : rule ? select([true, false], curShow, v => { rule.show = v; save(); center(); }, [t('Виден', 'Shown'), t('Скрыт', 'Hidden')]) : (() => {
@@ -745,7 +755,7 @@ window.filterStudio = async (host, lang, request, signal) => {
         el('h3', '', (rule?.name || groups[g]) + ' · ' + names[tier]),
         preview,
         row(inspectorVisNode, button(t('Стиль темы', 'Theme style'), () => { if (rule) delete rule.style; else delete cfg.looks[focus]; render(); })),
-        row(picker('text', t('Текст', 'Text')), picker('border', t('Рамка', 'Border')), picker('background', t('Фон', 'Background')),
+        el('div', 'lf-ink', picker('text', t('Текст', 'Text')), picker('border', t('Рамка', 'Border')), picker('background', t('Фон', 'Background')),
           label(t('Шрифт', 'Font'), input('range', s.font, v => { s.font = v; update(); }, { min: 18, max: 45 }))),
         row(label(t('Луч', 'Beam'), select(colors, s.beam, v => { s.beam = v; update(); }, colorNames)),
           label(t('Временный', 'Temp'), input('checkbox', s.temp, v => { s.temp = v; update(); }))),
@@ -811,7 +821,9 @@ window.filterStudio = async (host, lang, request, signal) => {
             const pills = el('div', 'lf-member-pills',
               ...pillSpecs.map(([lbl, tv]) => {
                 const active = tv === -1 ? curOv === undefined : tier === tv && curOv !== undefined;
-                return button(lbl, () => moveItem(r, tv), 'lf-pill' + (active ? ' is-cur' : '') + (tv === 11 ? ' is-hide' : ''));
+                const pill = button(lbl, () => moveItem(r, tv), 'lf-pill' + (active ? ' is-cur' : '') + (tv === 11 ? ' is-hide' : ''));
+                pill.setAttribute('aria-pressed', String(active));
+                return pill;
               }));
             itemEl.append(pills);
           }

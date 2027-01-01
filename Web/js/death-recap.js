@@ -92,7 +92,7 @@ const DEATH_RECAP_I18N = {
     v1424PrivacyBadge: 'Лично в чат · скрыто на :7076',
     v1424SampleLangRu: 'Язык сообщения: Русский',
     v1424SampleLangEn: 'Язык сообщения: Английский',
-    v1424LangMismatch: msgLang => `Язык примера (${msgLang}) отличается от языка интерфейса`,
+    v1424LangMismatch: msgLang => `Язык сообщения (${msgLang}) отличается от языка панели. Ниже показан перевод.`,
     v1424PreviewLine: 'Последний удар — Kitava · Урон за окно 5420 · Потеря опыта 12500',
     rarities: { Normal: 'Обычный', Magic: 'Магический', Rare: 'Редкий', Unique: 'Уникальный' },
   },
@@ -169,7 +169,7 @@ const DEATH_RECAP_I18N = {
     v1424PrivacyBadge: 'Private whisper · hidden on :7076',
     v1424SampleLangRu: 'Message language: Russian',
     v1424SampleLangEn: 'Message language: English',
-    v1424LangMismatch: msgLang => `Sample language (${msgLang}) differs from UI language`,
+    v1424LangMismatch: msgLang => `Message language (${msgLang}) differs from UI language. A translation is shown below.`,
     v1424PreviewLine: 'Last hit — Kitava · Window damage 5420 · XP lost 12500',
     rarities: { Normal: 'Normal', Magic: 'Magic', Rare: 'Rare', Unique: 'Unique' },
   },
@@ -242,6 +242,7 @@ async function loadDeathRecapAdmin() {
       return;
     }
     deathRecapState = r.data;
+    globalThis.bsAdmin?.rememberConfig(deathRecapState);
     deathRecapLoaded = true;
     deathRecapDirty = false;
     deathRecapLastVersion = 0;
@@ -417,8 +418,8 @@ function updateV1424PreviewDom(chatLang, t) {
   const trDict = t || drT();
   const prevEl = $('v1424Preview');
   if (prevEl) {
-    prevEl.textContent = getV1424PreviewText(norm);
-    prevEl.setAttribute('lang', norm);
+    prevEl.textContent = getV1424PreviewText(uiLang);
+    prevEl.setAttribute('lang', uiLang);
     prevEl.setAttribute('data-v1424-sample-lang', norm);
   }
   const langBadge = $('v1424LangBadge');
@@ -619,6 +620,7 @@ async function saveDeathRecapConfig() {
     return;
   }
   deathRecapState = r.data;
+  globalThis.bsAdmin?.rememberConfig(deathRecapState);
   deathRecapDirty = false;
   if (typeof studioNav !== 'undefined') {
     studioNav.refresh('challenges');
@@ -640,6 +642,7 @@ async function resetDeathRecapConfig() {
     return;
   }
   deathRecapState = r.data;
+  globalThis.bsAdmin?.rememberConfig(deathRecapState);
   deathRecapDirty = false;
   if (typeof studioNav !== 'undefined') {
     studioNav.refresh('challenges');

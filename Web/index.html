@@ -13,51 +13,78 @@
 <link rel="stylesheet" href="/trees.css">
 <link rel="stylesheet" href="/themes.css">
 <link rel="stylesheet" href="/design.css">
+  <link rel="stylesheet" href="/admin.css">
 </head>
 <body>
 <header id="studioHeader">
-  <div class="brand">
-    <h1>Balance Studio</h1>
-    <div class="bs-chg-wrap">
-      <button type="button" id="hdrModified" class="badge bs-chg-btn" aria-expanded="false" aria-controls="changeNavPopover">0</button>
-      <div id="changeNavPopover" class="bs-chg-popover hidden" role="dialog" aria-label="Change Navigator"></div>
+  <button type="button" id="adScrim" hidden tabindex="-1" aria-hidden="true"></button>
+  <div class="ad-rail" id="studioRail" role="navigation">
+    <div class="brand">
+      <svg class="ad-emblem" aria-hidden="true" width="36" height="38" viewBox="0 0 52 56" preserveAspectRatio="xMidYMid meet"><path fill="none" stroke="var(--accent)" stroke-linejoin="round" stroke-width="1.5" d="m26 1 23 27-23 27L3 28Z"/><path fill="none" stroke="var(--accent)" stroke-linejoin="round" stroke-width="1.2" d="m6 23-3-9 12 3m31 6 3-9-12 3M6 33l-3 9 12-3m31-6 3 9-12-3" opacity=".8"/><circle cx="26" cy="28" r="16" fill="none" stroke="var(--accent)" opacity=".8"/><circle cx="26" cy="28" r="12" fill="var(--panel)" stroke="var(--accent)" stroke-width=".9"/><path fill="var(--accent)" d="m26 6 3 17 11 5-11 3-3 18-3-18-11-3 11-5Z"/><path fill="var(--panel)" d="m26 15 2 10 5 3-7 8-2-6-5-2 5-3Z"/><circle cx="26" cy="28" r="2" fill="var(--accent)"/><circle cx="3" cy="28" r="2" fill="var(--accent)"/><circle cx="49" cy="28" r="2" fill="var(--accent)"/></svg>
+      <h1>Balance Studio<small>LocalExile</small></h1>
+      <button type="button" class="ad-tool" id="adCloseRail"></button>
+    </div>
+    <div class="tabs" role="tablist" aria-orientation="vertical">
+      <div class="ad-nav-group" role="presentation">
+        <div class="ad-group-label" id="adGroup-balance" aria-hidden="true"></div>
+        <button class="tab" data-tab="balance" id="tabBtnBalance" type="button" role="tab" aria-describedby="adGroup-balance" aria-controls="pageBalance"></button>
+        <button class="tab" data-tab="combat" id="tabBtnCombat" type="button" role="tab" aria-describedby="adGroup-balance" aria-controls="pageCombat"></button>
+        <button class="tab" data-tab="difficulty" id="tabBtnDifficulty" type="button" role="tab" aria-describedby="adGroup-balance" aria-controls="pageDifficulty"></button>
+        <button class="tab" data-tab="loot" id="tabBtnLoot" type="button" role="tab" aria-describedby="adGroup-balance" aria-controls="pageLoot"></button>
+        <button class="tab" data-tab="crafting" id="tabBtnCrafting" type="button" role="tab" aria-describedby="adGroup-balance" aria-controls="pageCrafting"></button>
+      </div>
+      <div class="ad-nav-group" role="presentation">
+        <div class="ad-group-label" id="adGroup-world" aria-hidden="true"></div>
+        <button class="tab" data-tab="economy" id="tabBtnEconomy" type="button" role="tab" aria-describedby="adGroup-world" aria-controls="pageEconomy"></button>
+        <button class="tab" data-tab="leagues" id="tabBtnLeagues" type="button" role="tab" aria-describedby="adGroup-world" aria-controls="pageLeagues"></button>
+        <button class="tab" data-tab="content" id="tabBtnContent" type="button" role="tab" aria-describedby="adGroup-world" aria-controls="pageContent"></button>
+        <button class="tab" data-tab="campaign" id="tabBtnCampaign" type="button" role="tab" aria-describedby="adGroup-world" aria-controls="pageCampaign"></button>
+      </div>
+      <div class="ad-nav-group" role="presentation">
+        <div class="ad-group-label" id="adGroup-manage" aria-hidden="true"></div>
+        <button class="tab" data-tab="cosmetics" id="tabBtnCosmetics" type="button" role="tab" aria-describedby="adGroup-manage" aria-controls="pageCosmetics"></button>
+        <button class="tab" data-tab="players" id="tabBtnPlayers" type="button" role="tab" aria-describedby="adGroup-manage" aria-controls="pagePlayers"></button>
+        <button class="tab" data-tab="server" id="tabBtnServer" type="button" role="tab" aria-describedby="adGroup-manage" aria-controls="pageServer"></button>
+      </div>
+    </div>
+    <div class="ad-rail-foot">
+      <a id="adGuest" href="/portal#home" target="_blank" rel="noopener"></a>
     </div>
   </div>
-  <div class="tabs" role="tablist">
-    <button class="tab" data-tab="balance" id="tabBtnBalance" type="button" role="tab" aria-controls="pageBalance"></button>
-    <button class="tab" data-tab="combat" id="tabBtnCombat" type="button" role="tab" aria-controls="pageCombat"></button>
-    <button class="tab" data-tab="difficulty" id="tabBtnDifficulty" type="button" role="tab" aria-controls="pageDifficulty"></button>
-    <button class="tab" data-tab="loot" id="tabBtnLoot" type="button" role="tab" aria-controls="pageLoot"></button>
-    <button class="tab" data-tab="crafting" id="tabBtnCrafting" type="button" role="tab" aria-controls="pageCrafting"></button>
-    <button class="tab" data-tab="economy" id="tabBtnEconomy" type="button" role="tab" aria-controls="pageEconomy"></button>
-    <button class="tab" data-tab="leagues" id="tabBtnLeagues" type="button" role="tab" aria-controls="pageLeagues"></button>
-    <button class="tab" data-tab="content" id="tabBtnContent" type="button" role="tab" aria-controls="pageContent"></button>
-    <button class="tab" data-tab="campaign" id="tabBtnCampaign" type="button" role="tab" aria-controls="pageCampaign"></button>
-    <button class="tab" data-tab="cosmetics" id="tabBtnCosmetics" type="button" role="tab" aria-controls="pageCosmetics"></button>
-    <button class="tab" data-tab="players" id="tabBtnPlayers" type="button" role="tab" aria-controls="pagePlayers"></button>
-    <button class="tab" data-tab="server" id="tabBtnServer" type="button" role="tab" aria-controls="pageServer"></button>
-  </div>
-  <button id="studioFind" aria-keyshortcuts="Control+k Meta+k" aria-haspopup="dialog">
-    <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M12 12l5 5"/></svg>
-    <span id="studioFindLabel"></span><kbd>Ctrl K</kbd>
-  </button>
-  <div class="hdr-right">
-    <button class="btn" id="btnCopyPatchHdr"></button>
-    <button class="btn" id="btnLeagueProfiles"></button>
-    <button type="button" class="btn bs-info-toggle-btn hidden" id="btnHeaderClientNotice" aria-controls="bsClientTooltipNotice" aria-expanded="false">
-      <span class="bs-info-toggle-ico" aria-hidden="true">i</span>
-    </button>
-    <button type="button" class="btn bs-guide-btn" id="btnQuickGuide" aria-haspopup="dialog">
-      <span class="bs-guide-q" aria-hidden="true">?</span>
-      <span id="btnQuickGuideLabel"></span>
-      <span class="bs-guide-dot hidden" id="guideUnseenDot" aria-hidden="true"></span>
-    </button>
-    <button class="btn danger hidden" id="btnLogoutHdr"></button>
-    <div class="bs-theme-wrap" id="bsThemeWrap">
-      <button type="button" class="btn bs-theme-btn" id="bsThemeBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="bsThemePopover"></button>
-      <div id="bsThemePopover" class="bs-theme-popover hidden" role="dialog" aria-labelledby="bsThemePopTitle"></div>
+  <div class="ad-toolbar" id="studioToolbar">
+    <button type="button" class="ad-tool" id="adNavToggle" aria-controls="studioRail"></button>
+    <div class="ad-crumb" id="adCrumb">
+      <span id="adSections"></span>
+      <strong id="adCurrent"></strong>
+      <span id="adSub"></span>
     </div>
-    <button class="lang-btn" id="langBtn">RU / EN</button>
+    <span id="adConnection" role="status"></span>
+    <button id="studioFind" aria-keyshortcuts="Control+k Meta+k" aria-haspopup="dialog">
+      <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M12 12l5 5"/></svg>
+      <span id="studioFindLabel"></span><kbd>Ctrl K</kbd>
+    </button>
+    <div class="hdr-right">
+      <div class="bs-chg-wrap">
+        <button type="button" id="hdrModified" class="badge bs-chg-btn" aria-expanded="false" aria-controls="changeNavPopover">0</button>
+        <div id="changeNavPopover" class="bs-chg-popover hidden" role="dialog" aria-label="Change Navigator"></div>
+      </div>
+      <button class="btn" id="btnCopyPatchHdr"></button>
+      <button class="btn" id="btnLeagueProfiles"></button>
+      <button type="button" class="btn bs-info-toggle-btn hidden" id="btnHeaderClientNotice" aria-controls="bsClientTooltipNotice" aria-expanded="false">
+        <span class="bs-info-toggle-ico" aria-hidden="true">i</span>
+      </button>
+      <button type="button" class="btn bs-guide-btn" id="btnQuickGuide" aria-haspopup="dialog">
+        <span class="bs-guide-q" aria-hidden="true"></span>
+        <span id="btnQuickGuideLabel"></span>
+        <span class="bs-guide-dot hidden" id="guideUnseenDot" aria-hidden="true"></span>
+      </button>
+      <button class="btn danger hidden" id="btnLogoutHdr"></button>
+      <div class="bs-theme-wrap" id="bsThemeWrap">
+        <button type="button" class="btn bs-theme-btn" id="bsThemeBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="bsThemePopover"></button>
+        <div id="bsThemePopover" class="bs-theme-popover hidden" role="dialog" aria-labelledby="bsThemePopTitle"></div>
+      </div>
+      <button class="lang-btn" id="langBtn">RU / EN</button>
+    </div>
   </div>
 </header>
 
@@ -144,14 +171,14 @@
           <div class="filters" id="colourFilters"></div>
           <div class="filters" id="catFilters"></div>
           <div class="filter-row">
-            <select id="tagFilter" style="flex:1;min-width:0"></select>
+            <select id="tagFilter"></select>
             <label class="chk-label">
               <input type="checkbox" id="onlyModified">
               <span id="lblOnlyModified"></span>
             </label>
           </div>
           <div id="gemListMeta" class="gems-list-meta"></div>
-          <div class="gem-list" id="gemList" tabindex="0" aria-labelledby="gemListMeta"></div>
+          <div class="gem-list" id="gemList" role="region" tabindex="0" aria-labelledby="gemListMeta"></div>
         </div>
 
         <div class="card" id="gemEditorCard">
@@ -403,7 +430,7 @@
             <span id="lblUniqueOnlyModified"></span>
           </label>
         </div>
-        <div class="gem-list" id="uniqueList" tabindex="0" aria-labelledby="uniqueCountInfo"></div>
+        <div class="gem-list" id="uniqueList" role="region" tabindex="0" aria-labelledby="uniqueCountInfo"></div>
       </div>
 
       <div class="card" id="uniqueEditorCard">
@@ -706,15 +733,15 @@
               <div class="loot-tier-head">
                 <div class="loot-tier-title-group">
                   <span class="loot-tier-ico is-currency" data-loot-ico="currency" aria-hidden="true"></span>
-                  <label for="lTierCurrThresh" id="lblLTierRareCurr" class="loot-tier-lbl"></label>
+                  <span id="lblLTierRareCurr" class="loot-tier-lbl"></span>
                   <span class="badge loot-tier-count" id="tierCountCurr"></span>
                 </div>
                 <div class="chip-row loot-tier-presets" id="tierPresetsCurr"></div>
               </div>
               <div class="loot-tier-inputs">
                 <label class="loot-tier-field" for="lTierCurrThresh">
-                  <span class="lt-field-lbl" data-tier-lbl="thresh"></span>
-                  <input type="number" class="loot-tier-inp" min="0" max="2000" step="0.000001" id="lTierCurrThresh" value="5">
+                  <span class="lt-field-lbl" id="lTierCurrThreshLabel" data-tier-lbl="thresh"></span>
+                  <input aria-labelledby="lblLTierRareCurr lTierCurrThreshLabel" type="number" class="loot-tier-inp" min="0" max="2000" step="0.000001" id="lTierCurrThresh" value="5">
                 </label>
                 <div class="loot-tier-mult-ctrl">
                   <label class="lt-field-lbl" for="lTierCurrMult" data-tier-lbl="mult"></label>
@@ -732,15 +759,15 @@
               <div class="loot-tier-head">
                 <div class="loot-tier-title-group">
                   <span class="loot-tier-ico is-card" data-loot-ico="card" aria-hidden="true"></span>
-                  <label for="lTierCardThresh" id="lblLTierRareCard" class="loot-tier-lbl"></label>
+                  <span id="lblLTierRareCard" class="loot-tier-lbl"></span>
                   <span class="badge loot-tier-count" id="tierCountCard"></span>
                 </div>
                 <div class="chip-row loot-tier-presets" id="tierPresetsCard"></div>
               </div>
               <div class="loot-tier-inputs">
                 <label class="loot-tier-field" for="lTierCardThresh">
-                  <span class="lt-field-lbl" data-tier-lbl="thresh"></span>
-                  <input type="number" class="loot-tier-inp" min="0" max="100000" step="any" id="lTierCardThresh" value="100">
+                  <span class="lt-field-lbl" id="lTierCardThreshLabel" data-tier-lbl="thresh"></span>
+                  <input aria-labelledby="lblLTierRareCard lTierCardThreshLabel" type="number" class="loot-tier-inp" min="0" max="100000" step="any" id="lTierCardThresh" value="100">
                 </label>
                 <div class="loot-tier-mult-ctrl">
                   <label class="lt-field-lbl" for="lTierCardMult" data-tier-lbl="mult"></label>
@@ -758,15 +785,15 @@
               <div class="loot-tier-head">
                 <div class="loot-tier-title-group">
                   <span class="loot-tier-ico is-scarab" data-loot-ico="scarab" aria-hidden="true"></span>
-                  <label for="lTierScarabThresh" id="lblLTierRareScarab" class="loot-tier-lbl"></label>
+                  <span id="lblLTierRareScarab" class="loot-tier-lbl"></span>
                   <span class="badge loot-tier-count" id="tierCountScarab"></span>
                 </div>
                 <div class="chip-row loot-tier-presets" id="tierPresetsScarab"></div>
               </div>
               <div class="loot-tier-inputs">
                 <label class="loot-tier-field" for="lTierScarabThresh">
-                  <span class="lt-field-lbl" data-tier-lbl="thresh"></span>
-                  <input type="number" class="loot-tier-inp" min="0" max="100000" step="0.000001" id="lTierScarabThresh" value="100">
+                  <span class="lt-field-lbl" id="lTierScarabThreshLabel" data-tier-lbl="thresh"></span>
+                  <input aria-labelledby="lblLTierRareScarab lTierScarabThreshLabel" type="number" class="loot-tier-inp" min="0" max="100000" step="0.000001" id="lTierScarabThresh" value="100">
                 </label>
                 <div class="loot-tier-mult-ctrl">
                   <label class="lt-field-lbl" for="lTierScarabMult" data-tier-lbl="mult"></label>
@@ -784,15 +811,15 @@
               <div class="loot-tier-head">
                 <div class="loot-tier-title-group">
                   <span class="loot-tier-ico is-unique" data-loot-ico="unique" aria-hidden="true"></span>
-                  <label for="lTierUniqThresh" id="lblLTierRareUnique" class="loot-tier-lbl"></label>
+                  <span id="lblLTierRareUnique" class="loot-tier-lbl"></span>
                   <span class="badge loot-tier-count" id="tierCountUniq"></span>
                 </div>
                 <div class="chip-row loot-tier-presets" id="tierPresetsUniq"></div>
               </div>
               <div class="loot-tier-inputs">
                 <label class="loot-tier-field" for="lTierUniqThresh">
-                  <span class="lt-field-lbl" data-tier-lbl="thresh"></span>
-                  <input type="number" class="loot-tier-inp" min="0" max="1" step="0.000001" id="lTierUniqThresh" value="0.02">
+                  <span class="lt-field-lbl" id="lTierUniqThreshLabel" data-tier-lbl="thresh"></span>
+                  <input aria-labelledby="lblLTierRareUnique lTierUniqThreshLabel" type="number" class="loot-tier-inp" min="0" max="1" step="0.000001" id="lTierUniqThresh" value="0.02">
                 </label>
                 <div class="loot-tier-mult-ctrl">
                   <label class="lt-field-lbl" for="lTierUniqMult" data-tier-lbl="mult"></label>
@@ -1012,11 +1039,11 @@
             <div class="loot-zone">
               <span id="lblLootZone"></span>
               <span id="lootZoneBtns"></span>
-              <input type="number" id="lootZoneInput" min="1" max="100" step="1" value="83">
+              <input type="number" id="lootZoneInput" aria-labelledby="lblLootZone" min="1" max="100" step="1" value="83">
             </div>
           </div>
 
-          <div id="lootItemList" class="loot-catalog-wrap"></div>
+          <div id="lootItemList" role="tabpanel" tabindex="0" class="loot-catalog-wrap"></div>
         </div>
       </div>
     </div>
@@ -3307,7 +3334,7 @@
 
       <div class="idol-preview-block">
         <div class="idol-preview-title" id="lblIdolPreviewTitle"></div>
-        <div class="idol-table-wrap">
+        <div class="idol-table-wrap" role="region" tabindex="0" aria-labelledby="lblIdolPreviewTitle">
           <table class="awk-table">
             <thead>
               <tr>
@@ -3667,12 +3694,8 @@
 
     <!-- RESTORED MIRAGE (FARIDUN) -->
     <div id="panelMirage" class="bs-page hidden" data-view="mirage">
-      <div class="bs-page-header">
-        <div class="bs-page-header-top">
-          <div>
-            <h2 class="bs-page-title"><span data-mr-i18n="title"></span> <span id="mirageStatus" class="mr-status is-off" role="status"></span></h2>
-            <div class="bs-page-sub" data-mr-i18n="sub"></div>
-          </div>
+      <div class="bs-page-header mr-head">
+          <h2 class="bs-page-title"><span data-mr-token="mirage"></span><span data-mr-i18n="title"></span></h2>
           <div class="bs-page-actions">
             <div class="preset-bar" id="presetBarMirage"></div>
             <button type="button" class="btn" id="mirageOpenLeaguesHub" data-mr-i18n="openLeaguesHub"></button>
@@ -3681,141 +3704,248 @@
             <button type="button" class="btn primary" id="mirageSave" data-mr-i18n="save" disabled></button>
           </div>
         </div>
-      </div>
-
-      <div class="grid-2 mr-top-grid">
-        <div class="card mr-card">
-          <h3 class="mr-card-title" data-mr-i18n="spawnCardTitle"></h3>
-          <label class="aff-toggle mr-master-toggle">
-            <input class="bs-toggle" type="checkbox" id="mirageEnabled">
-            <span data-mr-i18n="enabled"></span>
-          </label>
-          <p class="bs-page-sub" data-mr-i18n="enabledHint"></p>
-          <div class="mr-num-grid">
-            <div class="field">
-              <label for="mirageBaseChancePct" data-mr-i18n="baseChancePct"></label>
-              <input type="number" id="mirageBaseChancePct" min="0" max="100" step="any" value="12">
-            </div>
-            <div class="field">
-              <label for="mirageMinAreaLevel" data-mr-i18n="minAreaLevel"></label>
-              <input type="number" id="mirageMinAreaLevel" min="1" max="100" step="1" value="68">
-            </div>
-            <div class="field">
-              <label for="mirageWishChoicesCount" data-mr-i18n="wishChoicesCount"></label>
-              <input type="number" id="mirageWishChoicesCount" min="1" max="5" step="1" value="3">
-            </div>
-            <div class="field">
-              <label for="mirageAstralChainCount" data-mr-i18n="astralChainCount"></label>
-              <input type="number" id="mirageAstralChainCount" min="1" max="3" step="1" value="2">
-            </div>
-            <div class="field">
-              <label for="mirageZarokhAnomaliesCount" data-mr-i18n="zarokhAnomaliesCount"></label>
-              <input type="number" id="mirageZarokhAnomaliesCount" min="0" max="30" step="1" value="8">
-            </div>
-            <div class="field">
-              <label for="mirageZarokhCacheChancePct" data-mr-i18n="zarokhCacheChancePct"></label>
-              <input type="number" id="mirageZarokhCacheChancePct" min="0" max="100" step="any" value="50">
-            </div>
-            <div class="field">
-              <label for="mirageSigilWeightBonusPct" data-mr-i18n="sigilWeightBonusPct"></label>
-              <input type="number" id="mirageSigilWeightBonusPct" min="0" max="300" step="5" value="50">
-            </div>
-            <div class="field">
-              <label for="mirageRidanBossChancePct" data-mr-i18n="ridanBossChancePct"></label>
-              <input type="number" id="mirageRidanBossChancePct" min="0" max="100" step="5" value="100">
-            </div>
+        <div class="mr-forecast">
+          <div class="mr-forecast-status">
+            <span data-mr-token="wish"></span>
+            <div><span data-mr-i18n="forecast"></span><span id="mirageStatus" class="mr-status is-off" role="status"></span></div>
           </div>
-          <label class="aff-toggle">
-            <input class="bs-toggle" type="checkbox" id="mirageGuaranteeOnMaps">
-            <span data-mr-i18n="guaranteeOnMaps"></span>
-          </label>
-          <label class="aff-toggle">
-            <input class="bs-toggle" type="checkbox" id="mirageEnableExtendedWishes" checked>
-            <span data-mr-i18n="enableExtendedWishes"></span>
-          </label>
-          <label class="aff-toggle">
-            <input class="bs-toggle" type="checkbox" id="mirageEnableSpecialEncounters" checked>
-            <span data-mr-i18n="enableSpecialEncounters"></span>
-          </label>
-          <label class="aff-toggle">
-            <input class="bs-toggle" type="checkbox" id="mirageEncounterJewels">
-            <span data-mr-i18n="allowEncounterOnlyJewels"></span>
-          </label>
-          <label class="aff-toggle">
-            <input class="bs-toggle" type="checkbox" id="mirageEnableFaridunDaemon" checked>
-            <span data-mr-i18n="enableFaridunDaemon"></span>
-          </label>
-          <label class="aff-toggle">
-            <input class="bs-toggle" type="checkbox" id="mirageApplyLeagueVariants" checked>
-            <span data-mr-i18n="applyFaridunLeagueVariants"></span>
-          </label>
+          <div><span data-mr-i18n="chance"></span><strong id="mrForecastChance">—</strong></div>
+          <div><span data-mr-i18n="wishes"></span><strong id="mrForecastWishes">—</strong></div>
+          <div><span data-mr-i18n="rewards"></span><strong id="mrForecastReward">—</strong></div>
+          <a id="mrPortal" href="/portal#mirage" target="_blank" rel="noopener"><span data-mr-i18n="visit"></span></a>
         </div>
-
-        <div class="card mr-card">
-          <h3 class="mr-card-title" data-mr-i18n="rewardsCardTitle"></h3>
-          <p class="bs-page-sub" data-mr-i18n="rewardsCardHint"></p>
-          <div class="mr-num-grid">
-            <div class="field">
-              <label for="mirageBlackBaryaChance" data-mr-i18n="blackBaryaChance"></label>
-              <input type="number" id="mirageBlackBaryaChance" min="0" max="100" step="any" value="15">
+        <div class="mr-opts">
+          <div id="mrFilters" role="group">
+            <button type="button" data-mr-filter="all" aria-pressed="true" data-mr-i18n="all"></button>
+            <button type="button" data-mr-filter="spawn" aria-pressed="false" data-mr-i18n="spawn"></button>
+            <button type="button" data-mr-filter="wishGroup" aria-pressed="false" data-mr-i18n="wishGroup"></button>
+            <button type="button" data-mr-filter="rewards" aria-pressed="false" data-mr-i18n="rewards"></button>
+          </div>
+          <details id="mrHelp">
+            <summary data-mr-i18n="how"></summary>
+            <div class="mr-doc">
+              <p data-mr-i18n="sub"></p>
+              <p data-mr-i18n="enabledHint"></p>
+              <p data-mr-i18n="rewardsCardHint"></p>
+              <ul class="mr-info-list">
+                <li data-mr-i18n="infoLine1"></li>
+                <li data-mr-i18n="infoLine2"></li>
+                <li data-mr-i18n="infoLine3"></li>
+                <li data-mr-i18n="infoLine4"></li>
+              </ul>
+              <p id="mrBudgetPreview" class="mr-card-hint"></p>
             </div>
-            <div class="field">
-              <label for="mirageRewardMultiplier" data-mr-i18n="rewardMultiplier"></label>
-              <input type="number" id="mirageRewardMultiplier" min="0.1" max="10" step="any" value="1">
-            </div>
-            <div class="field">
-              <label for="mirageWishCoinsMult" data-mr-i18n="wishCoinsMult"></label>
-              <input type="number" id="mirageWishCoinsMult" min="0" max="10" step="any" value="1">
-            </div>
-            <div class="field">
-              <label for="mirageDjinnVaalMult" data-mr-i18n="djinnVaalMult"></label>
-              <input type="number" id="mirageDjinnVaalMult" min="0" max="10" step="any" value="1">
-            </div>
-            <div class="field">
-              <label for="mirageHarvestSeedMult" data-mr-i18n="harvestSeedMult"></label>
-              <input type="number" id="mirageHarvestSeedMult" min="0" max="10" step="any" value="1">
-            </div>
-            <div class="field">
-              <label for="mirageAstrolabeMult" data-mr-i18n="astrolabeMult"></label>
-              <input type="number" id="mirageAstrolabeMult" min="0" max="10" step="any" value="1">
-            </div>
-            <div class="field">
-              <label for="mirageAfarudUniqueMult" data-mr-i18n="afarudUniqueMult"></label>
-              <input type="number" id="mirageAfarudUniqueMult" min="0" max="10" step="any" value="1">
+          </details>
+        </div>
+        <div class="mr-top-grid" id="mrEditor" data-filter="all">
+          <div class="mr-card" data-mr-group="spawn">
+            <h3 class="mr-card-title"><span data-mr-token="maps"></span><span data-mr-i18n="spawnHeading"></span></h3>
+            <div class="mr-fields">
+              <label class="mr-control mr-switch" data-mr-hint="enabled">
+                <span data-mr-i18n="shortEnabled"></span>
+                <span class="mr-switch-state" aria-hidden="true"></span>
+                <input class="bs-toggle" type="checkbox" id="mirageEnabled" data-mr-key="enabled" aria-describedby="mrHintEnabled">
+                <span id="mrHintEnabled" data-mr-i18n="enabled" hidden></span>
+              </label>
+              <div class="mr-control" data-mr-hint="baseChancePct">
+                <div>
+                  <label for="mirageBaseChancePct" data-mr-i18n="shortBaseChancePct"></label>
+                  <small id="mrRangeBaseChancePct" data-mr-range="%"></small>
+                  <span id="mrHintBaseChancePct" data-mr-i18n="baseChancePct" hidden></span>
+                </div>
+                <div class="mr-value"><input type="number" required id="mirageBaseChancePct" min="0" max="100" step="any" value="12" data-mr-key="baseChancePct" aria-describedby="mrHintBaseChancePct mrRangeBaseChancePct"><span aria-hidden="true">%</span></div>
+              </div>
+              <div class="mr-control" data-mr-hint="minAreaLevel">
+                <div>
+                  <label for="mirageMinAreaLevel" data-mr-i18n="shortMinAreaLevel"></label>
+                  <small id="mrRangeMinAreaLevel" data-mr-range=""></small>
+                  <span id="mrHintMinAreaLevel" data-mr-i18n="minAreaLevel" hidden></span>
+                </div>
+                <div class="mr-value"><input type="number" required id="mirageMinAreaLevel" min="1" max="100" step="1" value="68" data-mr-key="minAreaLevel" aria-describedby="mrHintMinAreaLevel mrRangeMinAreaLevel"></div>
+              </div>
+              <label class="mr-control mr-switch" data-mr-hint="guaranteeOnMaps">
+                <span data-mr-i18n="shortGuaranteeOnMaps"></span>
+                <span class="mr-switch-state" aria-hidden="true"></span>
+                <input class="bs-toggle" type="checkbox" id="mirageGuaranteeOnMaps" data-mr-key="guaranteeOnMaps" aria-describedby="mrHintGuaranteeOnMaps">
+                <span id="mrHintGuaranteeOnMaps" data-mr-i18n="guaranteeOnMaps" hidden></span>
+              </label>
+              <div class="mr-control" data-mr-hint="astralChainCount">
+                <div>
+                  <label for="mirageAstralChainCount" data-mr-i18n="shortAstralChainCount"></label>
+                  <small id="mrRangeAstralChainCount" data-mr-range=""></small>
+                  <span id="mrHintAstralChainCount" data-mr-i18n="astralChainCount" hidden></span>
+                </div>
+                <div class="mr-value"><input type="number" required id="mirageAstralChainCount" min="1" max="3" step="1" value="2" data-mr-key="astralChainCount" aria-describedby="mrHintAstralChainCount mrRangeAstralChainCount"></div>
+              </div>
+              <div class="mr-control" data-mr-hint="zarokhAnomaliesCount">
+                <div>
+                  <label for="mirageZarokhAnomaliesCount" data-mr-i18n="shortZarokhAnomaliesCount"></label>
+                  <small id="mrRangeZarokhAnomaliesCount" data-mr-range=""></small>
+                  <span id="mrHintZarokhAnomaliesCount" data-mr-i18n="zarokhAnomaliesCount" hidden></span>
+                </div>
+                <div class="mr-value"><input type="number" required id="mirageZarokhAnomaliesCount" min="0" max="30" step="1" value="8" data-mr-key="zarokhAnomaliesCount" aria-describedby="mrHintZarokhAnomaliesCount mrRangeZarokhAnomaliesCount"></div>
+              </div>
+              <div class="mr-control" data-mr-hint="zarokhCacheChancePct">
+                <div>
+                  <label for="mirageZarokhCacheChancePct" data-mr-i18n="shortZarokhCacheChancePct"></label>
+                  <small id="mrRangeZarokhCacheChancePct" data-mr-range="%"></small>
+                  <span id="mrHintZarokhCacheChancePct" data-mr-i18n="zarokhCacheChancePct" hidden></span>
+                </div>
+                <div class="mr-value"><input type="number" required id="mirageZarokhCacheChancePct" min="0" max="100" step="any" value="50" data-mr-key="zarokhCacheChancePct" aria-describedby="mrHintZarokhCacheChancePct mrRangeZarokhCacheChancePct"><span aria-hidden="true">%</span></div>
+              </div>
             </div>
           </div>
-          <label class="aff-toggle">
-            <input class="bs-toggle" type="checkbox" id="mirageEnableWishCoins" checked>
-            <span data-mr-i18n="enableWishCoins"></span>
-          </label>
-          <div class="field mr-gem-lvl-field">
-            <label for="mirageMinGemLevel" data-mr-i18n="minGemLevelForWishCoin"></label>
-            <input type="number" id="mirageMinGemLevel" min="1" max="20" step="1" value="1">
+          <div class="mr-card" data-mr-group="wishGroup">
+            <h3 class="mr-card-title"><span data-mr-token="wish"></span><span data-mr-i18n="wishHeading"></span></h3>
+            <div class="mr-fields">
+              <label class="mr-control mr-switch" data-mr-hint="enableExtendedWishes">
+                <span data-mr-i18n="shortEnableExtendedWishes"></span>
+                <span class="mr-switch-state" aria-hidden="true"></span>
+                <input class="bs-toggle" type="checkbox" id="mirageEnableExtendedWishes" checked data-mr-key="enableExtendedWishes" aria-describedby="mrHintEnableExtendedWishes">
+                <span id="mrHintEnableExtendedWishes" data-mr-i18n="enableExtendedWishes" hidden></span>
+              </label>
+              <div class="mr-control" data-mr-hint="wishChoicesCount">
+                <div>
+                  <label for="mirageWishChoicesCount" data-mr-i18n="shortWishChoicesCount"></label>
+                  <small id="mrRangeWishChoicesCount" data-mr-range=""></small>
+                  <span id="mrHintWishChoicesCount" data-mr-i18n="wishChoicesCount" hidden></span>
+                </div>
+                <div class="mr-value"><input type="number" required id="mirageWishChoicesCount" min="1" max="5" step="1" value="3" data-mr-key="wishChoicesCount" aria-describedby="mrHintWishChoicesCount mrRangeWishChoicesCount"></div>
+              </div>
+              <label class="mr-control mr-switch" data-mr-hint="applyFaridunLeagueVariants">
+                <span data-mr-i18n="shortApplyLeagueVariants"></span>
+                <span class="mr-switch-state" aria-hidden="true"></span>
+                <input class="bs-toggle" type="checkbox" id="mirageApplyLeagueVariants" checked data-mr-key="applyFaridunLeagueVariants" aria-describedby="mrHintApplyLeagueVariants">
+                <span id="mrHintApplyLeagueVariants" data-mr-i18n="applyFaridunLeagueVariants" hidden></span>
+              </label>
+              <div class="mr-control" data-mr-hint="sigilWeightBonusPct">
+                <div>
+                  <label for="mirageSigilWeightBonusPct" data-mr-i18n="shortSigilWeightBonusPct"></label>
+                  <small id="mrRangeSigilWeightBonusPct" data-mr-range="%"></small>
+                  <span id="mrHintSigilWeightBonusPct" data-mr-i18n="sigilWeightBonusPct" hidden></span>
+                </div>
+                <div class="mr-value"><input type="number" required id="mirageSigilWeightBonusPct" min="0" max="300" step="5" value="50" data-mr-key="sigilWeightBonusPct" aria-describedby="mrHintSigilWeightBonusPct mrRangeSigilWeightBonusPct"><span aria-hidden="true">%</span></div>
+              </div>
+              <div class="mr-control" data-mr-hint="ridanBossChancePct">
+                <div>
+                  <label for="mirageRidanBossChancePct" data-mr-i18n="shortRidanBossChancePct"></label>
+                  <small id="mrRangeRidanBossChancePct" data-mr-range="%"></small>
+                  <span id="mrHintRidanBossChancePct" data-mr-i18n="ridanBossChancePct" hidden></span>
+                </div>
+                <div class="mr-value"><input type="number" required id="mirageRidanBossChancePct" min="0" max="100" step="5" value="100" data-mr-key="ridanBossChancePct" aria-describedby="mrHintRidanBossChancePct mrRangeRidanBossChancePct"><span aria-hidden="true">%</span></div>
+              </div>
+              <label class="mr-control mr-switch" data-mr-hint="enableSpecialEncounters">
+                <span data-mr-i18n="shortEnableSpecialEncounters"></span>
+                <span class="mr-switch-state" aria-hidden="true"></span>
+                <input class="bs-toggle" type="checkbox" id="mirageEnableSpecialEncounters" checked data-mr-key="enableSpecialEncounters" aria-describedby="mrHintEnableSpecialEncounters">
+                <span id="mrHintEnableSpecialEncounters" data-mr-i18n="enableSpecialEncounters" hidden></span>
+              </label>
+              <label class="mr-control mr-switch" data-mr-hint="allowEncounterOnlyJewels">
+                <span data-mr-i18n="shortEncounterJewels"></span>
+                <span class="mr-switch-state" aria-hidden="true"></span>
+                <input class="bs-toggle" type="checkbox" id="mirageEncounterJewels" data-mr-key="allowEncounterOnlyJewels" aria-describedby="mrHintEncounterJewels">
+                <span id="mrHintEncounterJewels" data-mr-i18n="allowEncounterOnlyJewels" hidden></span>
+              </label>
+              <label class="mr-control mr-switch" data-mr-hint="enableFaridunDaemon">
+                <span data-mr-i18n="shortEnableFaridunDaemon"></span>
+                <span class="mr-switch-state" aria-hidden="true"></span>
+                <input class="bs-toggle" type="checkbox" id="mirageEnableFaridunDaemon" checked data-mr-key="enableFaridunDaemon" aria-describedby="mrHintEnableFaridunDaemon">
+                <span id="mrHintEnableFaridunDaemon" data-mr-i18n="enableFaridunDaemon" hidden></span>
+              </label>
+            </div>
+          </div>
+          <div class="mr-card" data-mr-group="rewards">
+            <h3 class="mr-card-title"><span data-mr-token="reward"></span><span data-mr-i18n="rewards"></span></h3>
+            <div class="mr-fields">
+              <div class="mr-control" data-mr-hint="rewardMultiplier">
+                <div>
+                  <label for="mirageRewardMultiplier" data-mr-i18n="shortRewardMultiplier"></label>
+                  <small id="mrRangeRewardMultiplier" data-mr-range="×"></small>
+                  <span id="mrHintRewardMultiplier" data-mr-i18n="rewardMultiplier" hidden></span>
+                </div>
+                <div class="mr-value"><input type="number" required id="mirageRewardMultiplier" min="0.1" max="10" step="any" value="1" data-mr-key="rewardMultiplier" aria-describedby="mrHintRewardMultiplier mrRangeRewardMultiplier"><span aria-hidden="true">×</span></div>
+              </div>
+              <div class="mr-control" data-mr-hint="blackBaryaChance">
+                <div>
+                  <label for="mirageBlackBaryaChance" data-mr-i18n="shortBlackBaryaChance"></label>
+                  <small id="mrRangeBlackBaryaChance" data-mr-range="%"></small>
+                  <span id="mrHintBlackBaryaChance" data-mr-i18n="blackBaryaChance" hidden></span>
+                </div>
+                <div class="mr-value"><input type="number" required id="mirageBlackBaryaChance" min="0" max="100" step="any" value="15" data-mr-key="blackBaryaDropChancePct" aria-describedby="mrHintBlackBaryaChance mrRangeBlackBaryaChance"><span aria-hidden="true">%</span></div>
+              </div>
+              <label class="mr-control mr-switch" data-mr-hint="enableWishCoins">
+                <span data-mr-i18n="shortEnableWishCoins"></span>
+                <span class="mr-switch-state" aria-hidden="true"></span>
+                <input class="bs-toggle" type="checkbox" id="mirageEnableWishCoins" checked data-mr-key="enableWishCoins" aria-describedby="mrHintEnableWishCoins">
+                <span id="mrHintEnableWishCoins" data-mr-i18n="enableWishCoins" hidden></span>
+              </label>
+              <div class="mr-control" data-mr-hint="wishCoinsMult">
+                <div>
+                  <label for="mirageWishCoinsMult" data-mr-i18n="shortWishCoinsMult"></label>
+                  <small id="mrRangeWishCoinsMult" data-mr-range="×"></small>
+                  <span id="mrHintWishCoinsMult" data-mr-i18n="wishCoinsMult" hidden></span>
+                </div>
+                <div class="mr-value"><input type="number" required id="mirageWishCoinsMult" min="0" max="10" step="any" value="1" data-mr-key="wishCoinsDropMultiplier" aria-describedby="mrHintWishCoinsMult mrRangeWishCoinsMult"><span aria-hidden="true">×</span></div>
+              </div>
+              <div class="mr-control" data-mr-hint="minGemLevelForWishCoin">
+                <div>
+                  <label for="mirageMinGemLevel" data-mr-i18n="shortMinGemLevel"></label>
+                  <small id="mrRangeMinGemLevel" data-mr-range=""></small>
+                  <span id="mrHintMinGemLevel" data-mr-i18n="minGemLevelForWishCoin" hidden></span>
+                </div>
+                <div class="mr-value"><input type="number" required id="mirageMinGemLevel" min="1" max="20" step="1" value="1" data-mr-key="minGemLevelForWishCoin" aria-describedby="mrHintMinGemLevel mrRangeMinGemLevel"></div>
+              </div>
+              <div class="mr-control" data-mr-hint="djinnVaalMult">
+                <div>
+                  <label for="mirageDjinnVaalMult" data-mr-i18n="shortDjinnVaalMult"></label>
+                  <small id="mrRangeDjinnVaalMult" data-mr-range="×"></small>
+                  <span id="mrHintDjinnVaalMult" data-mr-i18n="djinnVaalMult" hidden></span>
+                </div>
+                <div class="mr-value"><input type="number" required id="mirageDjinnVaalMult" min="0" max="10" step="any" value="1" data-mr-key="djinnVaalOrbDropMultiplier" aria-describedby="mrHintDjinnVaalMult mrRangeDjinnVaalMult"><span aria-hidden="true">×</span></div>
+              </div>
+              <div class="mr-control" data-mr-hint="harvestSeedMult">
+                <div>
+                  <label for="mirageHarvestSeedMult" data-mr-i18n="shortHarvestSeedMult"></label>
+                  <small id="mrRangeHarvestSeedMult" data-mr-range="×"></small>
+                  <span id="mrHintHarvestSeedMult" data-mr-i18n="harvestSeedMult" hidden></span>
+                </div>
+                <div class="mr-value"><input type="number" required id="mirageHarvestSeedMult" min="0" max="10" step="any" value="1" data-mr-key="harvestSeedDropMultiplier" aria-describedby="mrHintHarvestSeedMult mrRangeHarvestSeedMult"><span aria-hidden="true">×</span></div>
+              </div>
+              <div class="mr-control" data-mr-hint="astrolabeMult">
+                <div>
+                  <label for="mirageAstrolabeMult" data-mr-i18n="shortAstrolabeMult"></label>
+                  <small id="mrRangeAstrolabeMult" data-mr-range="×"></small>
+                  <span id="mrHintAstrolabeMult" data-mr-i18n="astrolabeMult" hidden></span>
+                </div>
+                <div class="mr-value"><input type="number" required id="mirageAstrolabeMult" min="0" max="10" step="any" value="1" data-mr-key="astrolabeDropMultiplier" aria-describedby="mrHintAstrolabeMult mrRangeAstrolabeMult"><span aria-hidden="true">×</span></div>
+              </div>
+              <div class="mr-control" data-mr-hint="afarudUniqueMult">
+                <div>
+                  <label for="mirageAfarudUniqueMult" data-mr-i18n="shortAfarudUniqueMult"></label>
+                  <small id="mrRangeAfarudUniqueMult" data-mr-range="×"></small>
+                  <span id="mrHintAfarudUniqueMult" data-mr-i18n="afarudUniqueMult" hidden></span>
+                </div>
+                <div class="mr-value"><input type="number" required id="mirageAfarudUniqueMult" min="0" max="10" step="any" value="1" data-mr-key="afarudUniqueDropMultiplier" aria-describedby="mrHintAfarudUniqueMult mrRangeAfarudUniqueMult"><span aria-hidden="true">×</span></div>
+              </div>
+            </div>
           </div>
         </div>
-      </div>
-
-      <div class="card mr-info-card">
-        <h3 class="mr-card-title" data-mr-i18n="infoTitle"></h3>
-        <ul class="mr-info-list">
-          <li data-mr-i18n="infoLine1"></li>
-          <li data-mr-i18n="infoLine2"></li>
-          <li data-mr-i18n="infoLine3"></li>
-          <li data-mr-i18n="infoLine4"></li>
-        </ul>
-      </div>
-
-      <div class="mr-kpis">
+        <div class="mr-kpis">
         <div class="kpi-tile"><span class="kpi-lbl" data-mr-i18n="kpiWishes"></span><span class="kpi-val" id="mrKpiWishes">0</span></div>
         <div class="kpi-tile"><span class="kpi-lbl" data-mr-i18n="kpiPairs"></span><span class="kpi-val" id="mrKpiPairs">0</span></div>
         <div class="kpi-tile"><span class="kpi-lbl" data-mr-i18n="kpiAstrolabes"></span><span class="kpi-val" id="mrKpiAstrolabes">11</span></div>
         <div class="kpi-tile"><span class="kpi-lbl" data-mr-i18n="kpiBarya"></span><span class="kpi-val" id="mrKpiBarya"></span></div>
       </div>
 
-      <p class="mr-card-hint" id="mrBudgetPreview"></p>
-      <div class="grid-2 mr-tables-grid">
+      <div class="mr-tables-grid">
         <div class="card mr-card">
-          <h3 id="mr-wishesTitle" class="mr-card-title" data-mr-i18n="wishesTitle"></h3>
+          <div class="mr-table-tools">
+              <h3 id="mr-wishesTitle" class="mr-card-title" data-mr-i18n="wishesTitle"></h3>
+              <input type="search" id="mrSearch" autocomplete="off">
+              <label><input type="checkbox" id="mrEligible"><span data-mr-i18n="onlyEligible"></span></label>
+              <output id="mrVisible" for="mrSearch mrEligible"></output>
+              <button type="button" class="btn sm" id="mrClear" data-mr-i18n="resetQuery"></button>
+            </div>
           <div class="mr-table-wrap" role="region" tabindex="0" aria-labelledby="mr-wishesTitle">
             <table class="tbl mr-table" id="mrWishesTable">
               <thead>
@@ -4964,7 +5094,7 @@
               <div id="hlpCTierSysDesc" class="cosm-card-desc"></div>
             </div>
           </div>
-          <div class="cosm-table-wrap">
+          <div class="cosm-table-wrap" role="region" tabindex="0" aria-labelledby="lblCTierSysTitle">
             <table class="cosm-tier-rules-table">
               <thead>
                 <tr>
@@ -5512,6 +5642,7 @@
     </div>
 
     <div id="chContent"></div>
+    <div id="adminLdModalHost"></div>
   </div>
   </section>
 
@@ -5572,7 +5703,7 @@
             </label>
           </details>
         </div>
-        <div class="bsu-inline-prot" id="v1403Card" aria-labelledby="v1403Title">
+        <div class="bsu-inline-prot" id="v1403Card" role="region" aria-labelledby="v1403Title">
           <div class="bsu-inline-prot-top">
             <div class="bsu-inline-prot-meta">
               <h2 id="v1403Title" tabindex="-1" class="bsu-inline-prot-title"></h2>
@@ -6093,7 +6224,7 @@
         </div>
         <div id="aStashActionStatus" role="status" aria-live="polite" class="hidden"></div>
         <div id="aStashEmptyNote" class="studio-empty-note"></div>
-        <div id="aStashTableWrap" class="hidden" style="overflow-x:auto">
+        <div id="aStashTableWrap" role="region" tabindex="0" aria-labelledby="lblAStashListTitle" class="hidden" style="overflow-x:auto">
           <table class="stat-table" style="width:100%">
             <thead>
               <tr>
@@ -6540,18 +6671,38 @@
   </div>
 </div>
 
-<div id="bsUnsavedBar" class="bs-unsaved-bar hidden" inert aria-hidden="true" role="status" aria-live="polite">
-  <div class="bs-unsaved-info">
-    <span class="bs-unsaved-dot" aria-hidden="true"></span>
-    <span id="bsUnsavedText"></span>
-    <span id="bsUnsavedCount" class="bs-unsaved-count">0</span>
+<footer id="studioFooter">
+  <div id="bsUnsavedBar" class="bs-unsaved-bar hidden" inert aria-hidden="true" role="status" aria-live="polite">
+    <div class="bs-unsaved-info">
+      <span class="bs-unsaved-dot" aria-hidden="true"></span>
+      <span id="bsUnsavedText"></span>
+      <span id="bsUnsavedCount" class="bs-unsaved-count">0</span>
+    </div>
+    <div class="bs-unsaved-actions">
+      <button type="button" class="btn sm ghost" id="btnUnsavedCompare" aria-haspopup="dialog"></button>
+      <button type="button" class="btn sm ghost" id="btnUnsavedDiscard"></button>
+      <button type="button" class="btn sm primary" id="btnUnsavedSave" aria-keyshortcuts="Control+s Meta+s"></button>
+    </div>
   </div>
-  <div class="bs-unsaved-actions">
-    <button type="button" class="btn sm ghost" id="btnUnsavedDiscard"></button>
-    <button type="button" class="btn sm primary" id="btnUnsavedSave"></button>
+  <div id="adClean" class="ad-clean">
+    <div class="bs-unsaved-info">
+      <span class="ad-saved-dot" aria-hidden="true"></span>
+      <span id="adSaved" role="status"></span>
+    </div>
+    <div class="bs-unsaved-actions">
+      <button type="button" class="btn sm ghost" id="adCleanCompare" disabled></button>
+      <button type="button" class="btn sm ghost" id="adCleanDiscard" disabled></button>
+      <button type="button" class="btn sm primary" id="adCleanSave" disabled></button>
+    </div>
   </div>
-</div>
-
+</footer>
+<dialog id="adCompare" aria-labelledby="adCompareTitle">
+  <div class="ad-compare-head">
+    <h2 id="adCompareTitle"></h2>
+    <button type="button" class="ad-tool" id="adCompareClose" autofocus></button>
+  </div>
+  <div id="adChanges"></div>
+</dialog>
 <div id="toast" class="toast"></div>
 
 <script src="/js/ui-polish.js"></script>
@@ -6641,6 +6792,7 @@
 <script src="/js/patchnotes.js"></script>
 <script src="/js/moderation.js"></script>
 <script src="/js/tab-console.js"></script>
+<script src="/js/admin-shell.js"></script>
 <script>initApp();</script>
 </body>
 </html>

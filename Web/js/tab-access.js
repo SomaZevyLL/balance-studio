@@ -520,6 +520,7 @@ async function checkAuthStatus() {
 
 function updateAuthUI(st) {
   lastAuthStatus = st;
+  globalThis.bsAdmin?.connection(st);
   const t = AT();
   const overlay = $('authOverlay');
   const logoutBtn = $('btnLogoutHdr');

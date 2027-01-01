@@ -1820,27 +1820,7 @@ button:not([class]) { background: var(--panel2); color: var(--text); border: 1px
 .bs-base-hint:hover { color: var(--accent); border-color: var(--accent); }
 .bs-base-hint.is-base { color: var(--ok); border-color: rgba(63, 185, 80, .4); cursor: default; }
 
-/* ===== Unified top bar (centered 12 tabs with local item art) ===== */
-header { padding: 6px 18px; gap: 6px 10px; }
-header .brand { order: 1; }
-header .hdr-right { order: 2; margin-left: auto; }
-header .tabs {
-  order: 3; flex: 1 1 100%;
-  justify-content: center;
-  gap: 3px; flex-wrap: nowrap;
-  border-top: 1px solid var(--border); padding-top: 5px;
-}
-header .tab {
-  flex: 0 0 auto;
-  height: 30px; padding: 0 9px; font-size: 12.5px;
-  gap: 5px; white-space: nowrap;
-}
-header .tab .tab-ico {
-  width: 20px; height: 20px;
-  flex: 0 0 auto;
-  object-fit: contain;
-  display: block;
-}
+/* Shared header commands */
 header .btn, header .lang-btn { height: 30px; font-size: 12px; padding: 0 11px; }
 #btnHeaderClientNotice.bs-info-toggle-btn {
   display: inline-flex;
@@ -4614,54 +4594,6 @@ main .preset-bar.no-presets select { border-color: transparent; color: var(--mut
 :is(#panelLeagues, #groupCampaign, #panelDifficulty, #panelChallenges, #panelAccess) tbody tr:hover {
   background-color: var(--accent-soft);
 }
-#studioHeader .tabs {
-  flex: 0 0 100%;
-  box-sizing: border-box;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: nowrap;
-  gap: 3px;
-  padding: 5px 0 0;
-  overflow-x: visible;
-}
-#studioHeader .tab {
-  height: 30px;
-  flex: 0 0 auto;
-  justify-content: center;
-  gap: 5px;
-  padding: 0 9px;
-  font: 600 12.5px/1 var(--font-sans);
-  border-radius: var(--r-md);
-  white-space: nowrap;
-}
-#studioHeader .tab-label {
-  display: inline-block;
-  line-height: 1;
-}
-@media (min-width: 1051px) {
-  #studioHeader { padding: 6px 18px; gap: 5px 8px; }
-  #studioHeader .brand h1 { font-size: 15.5px; }
-  #studioFind { width: clamp(165px, 16vw, 240px); }
-}
-@media (max-width: 1440px) and (min-width: 1051px) {
-  #studioHeader { padding: 6px 10px; gap: 4px 6px; }
-  #studioHeader .tabs { gap: 2px; max-width: 100%; overflow-x: auto; }
-  #studioHeader .tab { height: 28px; padding: 0 5px; gap: 3px; font-size: 11.5px; }
-  #studioHeader .tab .tab-ico { width: 17px; height: 17px; }
-  #studioHeader .tab .tab-cnt,
-  #studioHeader .tab .badge { font-size: 10px; padding: 1px 4px; min-width: 16px; }
-}
-@media (max-width: 1050px) {
-  #studioHeader .tabs { justify-content: flex-start; flex-wrap: nowrap; overflow-x: auto; }
-  #studioHeader .tab { flex-shrink: 0; }
-  #studioHeader { position: relative; }
-  #studioHeader .hdr-right { margin-left: auto; }
-  #studioFind { width: auto; }
-  #studioFind kbd { display: none; }
-}
-
 :is(#panelGamba, #panelLeagues, #panelSkipCampaign) .bs-page-header-top > :first-child {
   flex: 1 1 500px;
   min-width: 0;
@@ -5743,7 +5675,7 @@ main :is(.bs-page, .grid-2, .grid-3, .grid-4, .field) { min-width: 0; }
   #panelAffliction .field input { width: 100%; }
 }
 @media (min-width: 960px) and (max-height: 800px) {
-  #panelAffliction .card, #panelAffliction .bs-page-header { padding: 10px 14px; gap: 7px; }
+  #panelAffliction .card { padding: 10px 14px; gap: 7px; }
   #panelAffliction .aff-options { column-gap: 28px; }
 }
 
@@ -7870,8 +7802,6 @@ body:has(#bsUnsavedBar:not(.hidden)) .bs-toast-stack {
 }
 
 #groupLoot .bs-page-header {
-  padding: 11px 14px;
-  gap: 8px;
   overflow-anchor: none;
   scroll-margin-top: 112px;
 }
@@ -8670,9 +8600,6 @@ body:has(#bsUnsavedBar:not(.hidden)) .bs-toast-stack {
 :is(#groupLoot, #panelQol) .loot-card-base-btn {
   flex-shrink: 0;
   white-space: nowrap;
-}
-:is(#groupLoot, #panelQol) .loot-card-base-btn:disabled {
-  opacity: 0.48;
 }
 
 /* Monster Profile Full-Width Balanced Grid Rows */
@@ -12345,8 +12272,8 @@ main > section[data-page] > .route-nav {
   color: var(--poe-influence);
 }
 #lootSubBosses .boss-chip-cnt {
-  font-size: 10.5px;
-  opacity: 0.85;
+    font-size: 12px;
+    color: var(--text);
   font-variant-numeric: tabular-nums;
 }
 #lootSubBosses .boss-filter-count {
@@ -13897,16 +13824,7 @@ main > section[data-page] > .route-nav {
 .bs-guide-q {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  width: 17px;
-  height: 17px;
-  border-radius: var(--r-pill);
-  border: 1px solid var(--accent-border);
-  background: var(--accent-soft);
   color: var(--accent-hi);
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1;
 }
 .bs-guide-dot {
   width: 7px;

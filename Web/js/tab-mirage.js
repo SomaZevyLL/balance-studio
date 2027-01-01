@@ -1,6 +1,6 @@
 const MIRAGE_I18N = {
   ru: {
-    title: 'Восстановленный Мираж (Faridun)',
+    title: "Мираж Фаридун",
     sub: 'Полный цикл энкаунтера Миража на картах Атласа: Варашта и Желания 2.0 (49 желаний), 3 сигила Джиннов (Келари/Навира/Ружан), Nameless Seer, Reflecting Mist, минибосс Ridan, Астральные цепи, The Black Barya (Saresh) и 5 монет CurrencyWish*. Команды: /saresh (/barya), /bs_mirage.',
     refresh: 'Обновить',
     reset: 'Сбросить',
@@ -51,20 +51,72 @@ const MIRAGE_I18N = {
     infoLine2: "Цепь с тремя якорями открывает тайник. На последней цепи бонус желания получает только первый из трёх тайников. Отдельные тайники могут появиться у аномалий.",
     infoLine3: "Nameless Seer дарит один уникальный предмет. Reflecting Mist даёт выбор отражения или сферу. При отказе размещения награда сохраняется за персонажем. Только Rust гарантирует усиленного Ridan.",
     infoLine4: "Для возврата используйте навык возврата или /bs_mirage leave. The Black Barya открывает Saresh через /saresh. Запреты выпадения и доступность предметов действуют после генерации.",
-    wishesTitle: 'Каталог Желаний 2.0 Варашты (49 каноничных желаний и 3 сигила)',
+    wishesTitle: "Каталог желаний",
     thWishName: 'Желание',
     thWishSigil: 'Сигил Джинна',
     sigilNone: 'Особое',
     thWishFamily: 'Семейство',
+    wishMap: 'Вся карта',
+    wishCache: 'Тайник джинна',
+    wishUnavailable: 'Нет строки или веса',
+    extendedOff: 'Расширенный пул выключен',
+    specialOff: 'Спецвстречи выключены',
+    wishAt: 'Доступно на ур.',
+    wishFrom: 'С ур.',
     thWishEffect: 'Игровой эффект в Мираже',
     pairsTitle: 'Пары конвертации монет Coin of Restoration / Coin of Desecration',
     thAfarud: 'Афаруд-уник (Coin of Restoration →)',
     thMaraketh: 'Маракет-уник (Coin of Desecration →)',
     thBaseType: 'Базовый тип',
-    openLeaguesHub: 'Открыть карточку в Хабе лиг ↗',
+    openLeaguesHub: "К лигам ↗",
+    forecast: "Прогноз по черновику",
+    chance: "На картах",
+    wishes: "Желания",
+    rewards: "Награды",
+    visit: "Мираж на портале",
+    all: "Все поля",
+    spawn: "Появление",
+    wishGroup: "Желания",
+    how: "Как работают желания",
+    filters: "Группы параметров",
+    spawnHeading: "Появление на картах",
+    wishHeading: "Желания и встречи",
+    guaranteeNote: "Гарантия заменяет обычный шанс на 100%. Введённое значение сохранено.",
+    offNote: "Когда Мираж выключен, шанс на карте равен нулю.",
+    onShort: "Вкл.",
+    offShort: "Выкл.",
+    onlyEligible: "Доступные на мин. уровне",
+    searchWishes: "Желание, сигил или эффект",
+    noWishes: "Подходящих желаний нет",
+    resetQuery: "Очистить фильтры",
+    badField: "Введите число в указанном диапазоне",
+    shortEnabled: "Включить Мираж",
+    shortBaseChancePct: "Шанс появления",
+    shortMinAreaLevel: "Мин. уровень области",
+    shortGuaranteeOnMaps: "На каждой карте",
+    shortAstralChainCount: "Астральные цепи",
+    shortZarokhAnomaliesCount: "Аномалии Зароха",
+    shortZarokhCacheChancePct: "Шанс тайника Джинна",
+    shortEnableExtendedWishes: "Расширенный пул желаний",
+    shortWishChoicesCount: "Вариантов на выбор",
+    shortApplyLeagueVariants: "Варианты лиг Фаридун",
+    shortSigilWeightBonusPct: "Вес при совпадении сигила",
+    shortRidanBossChancePct: "Шанс появления Ридана",
+    shortEnableSpecialEncounters: "Особые встречи",
+    shortEncounterJewels: "Самоцветы особых встреч",
+    shortEnableFaridunDaemon: "Астральный демон",
+    shortRewardMultiplier: "Множитель наград",
+    shortBlackBaryaChance: "Шанс The Black Barya",
+    shortEnableWishCoins: "Монеты желаний",
+    shortWishCoinsMult: "Множитель монет",
+    shortMinGemLevel: "Мин. уровень камня",
+    shortDjinnVaalMult: "Сферы джинна",
+    shortHarvestSeedMult: "Crystallised Rancour",
+    shortAstrolabeMult: "Астролябии",
+    shortAfarudUniqueMult: "Уники Афаруд и Маракет",
   },
   en: {
-    title: 'Restored Mirage (Faridun)',
+    title: "Faridun Mirage",
     sub: 'Full Mirage map encounter loop: Varashta & Wishes 2.0 (49 wishes), 3 Djinn Sigils (Kelari/Navira/Ruzhan), Nameless Seer, Reflecting Mist, miniboss Ridan, Astral Chains, The Black Barya (Saresh), and 5 CurrencyWish* coins. Commands: /saresh (/barya), /bs_mirage.',
     refresh: 'Refresh',
     reset: 'Reset',
@@ -115,17 +167,69 @@ const MIRAGE_I18N = {
     infoLine2: "A chain with three anchors opens a cache. Only the first of three caches on the last chain receives the wish bonus. Anomalies may spawn separate caches.",
     infoLine3: "Nameless Seer gives one Unique. Reflecting Mist offers a reflection or currency. A failed placement reserves the reward for the character. Only Rust guarantees empowered Ridan.",
     infoLine4: "Return via the granted skill or /bs_mirage leave. Use The Black Barya with /saresh. Drop restrictions and item availability apply after generation.",
-    wishesTitle: 'Varashta Wishes 2.0 Catalog (49 Canonical Wishes & 3 Sigils)',
+    wishesTitle: "Wish catalogue",
     thWishName: 'Wish',
     thWishSigil: 'Djinn Sigil',
     sigilNone: 'Special',
     thWishFamily: 'Family',
+    wishMap: 'Whole map',
+    wishCache: 'Djinn cache',
+    wishUnavailable: 'Missing row or weight',
+    extendedOff: 'Extended pool off',
+    specialOff: 'Special encounters off',
+    wishAt: 'Eligible at level',
+    wishFrom: 'From level',
     thWishEffect: 'Actual Mirage Effect',
     pairsTitle: 'Coin of Restoration / Coin of Desecration Unique Pairs',
     thAfarud: 'Afarud Unique (Coin of Restoration ->)',
     thMaraketh: 'Maraketh Unique (Coin of Desecration ->)',
     thBaseType: 'Base Type',
-    openLeaguesHub: 'Open card in Leagues Hub ↗',
+    openLeaguesHub: "Leagues ↗",
+    forecast: "Draft forecast",
+    chance: "Map chance",
+    wishes: "Wishes",
+    rewards: "Rewards",
+    visit: "View Mirage on the portal",
+    all: "All fields",
+    spawn: "Spawning",
+    wishGroup: "Wishes",
+    how: "How wishes work",
+    filters: "Setting groups",
+    spawnHeading: "Map encounters",
+    wishHeading: "Wishes & encounters",
+    guaranteeNote: "Guaranteed encounters use a 100% chance. Your base value is preserved.",
+    offNote: "Map chance is zero while Mirage is off.",
+    onShort: "On",
+    offShort: "Off",
+    onlyEligible: "Eligible at minimum level",
+    searchWishes: "Wish, sigil or effect",
+    noWishes: "No matching wishes",
+    resetQuery: "Clear filters",
+    badField: "Enter a number in the indicated range",
+    shortEnabled: "Enable Mirage",
+    shortBaseChancePct: "Spawn chance",
+    shortMinAreaLevel: "Min. area level",
+    shortGuaranteeOnMaps: "Guarantee on every map",
+    shortAstralChainCount: "Astral chains",
+    shortZarokhAnomaliesCount: "Zarokh anomalies",
+    shortZarokhCacheChancePct: "Djinn cache chance",
+    shortEnableExtendedWishes: "Extended wish pool",
+    shortWishChoicesCount: "Wish choices",
+    shortApplyLeagueVariants: "Faridun league variants",
+    shortSigilWeightBonusPct: "Matching sigil bonus",
+    shortRidanBossChancePct: "Ridan encounter chance",
+    shortEnableSpecialEncounters: "Special encounters",
+    shortEncounterJewels: "Encounter-only jewels",
+    shortEnableFaridunDaemon: "Astral daemon",
+    shortRewardMultiplier: "Reward multiplier",
+    shortBlackBaryaChance: "The Black Barya chance",
+    shortEnableWishCoins: "Wish coins",
+    shortWishCoinsMult: "Coin multiplier",
+    shortMinGemLevel: "Min. gem level",
+    shortDjinnVaalMult: "Djinn Vaal orbs",
+    shortHarvestSeedMult: "Crystallised Rancour",
+    shortAstrolabeMult: "Astrolabes",
+    shortAfarudUniqueMult: "Afarud & Maraketh uniques",
   },
 };
 window.MIRAGE_I18N = MIRAGE_I18N;
@@ -265,6 +369,77 @@ function countMirageActive() {
   return n;
 }
 
+function selectMirageGroup(key) {
+  const editor = $('mrEditor');
+  if (!editor) return;
+  editor.dataset.filter = key;
+  for (const button of $('mrFilters').querySelectorAll('button'))
+    button.setAttribute('aria-pressed', String(button.dataset.mrFilter === key));
+  for (const group of editor.querySelectorAll('[data-mr-group]'))
+    group.hidden = key !== 'all' && group.dataset.mrGroup !== key;
+}
+
+function filterMirageWishes() {
+  if (!$('mrSearch') || !$('mrWishesBody')?.rows) return;
+  const query = $('mrSearch').value.trim().toLocaleLowerCase();
+  const onlyEligible = $('mrEligible').checked;
+  const rows = $('mrWishesBody').rows;
+  let shown = 0;
+  for (const row of rows) {
+    row.hidden = (onlyEligible && row.cells[2].classList.contains('muted')) ||
+      (!!query && !row.textContent.toLocaleLowerCase().includes(query));
+    if (!row.hidden) shown++;
+  }
+  $('mrVisible').textContent = shown || !rows.length ? shown + ' / ' + rows.length : mrT().noWishes;
+  $('mrClear').disabled = !query && !onlyEligible;
+}
+
+function mirageControls(d) {
+  const editor = $('mrEditor');
+  if (!editor) return;
+  const t = mrT();
+  const fmt = n => Number(n).toLocaleString(lang, { maximumFractionDigits: 4 });
+  for (const el of editor.querySelectorAll('input[type=checkbox]')) {
+    el.previousElementSibling.textContent = el.checked ? t.onShort : t.offShort;
+  }
+  for (const el of editor.querySelectorAll('input[type=number]')) {
+    const invalid = !el.disabled && !el.validity.valid;
+    if (invalid) el.setAttribute('aria-invalid', 'true');
+    else el.removeAttribute('aria-invalid');
+    const label = $(el.getAttribute('aria-describedby').split(' ')[1]);
+    const range = fmt(el.min) + '–' + fmt(el.max) + label.dataset.mrRange;
+    const hint = el.id === 'mirageBaseChancePct' && d.guaranteeOnMaps ? t.guaranteeNote : '';
+    label.textContent = invalid ? t.badField + ' · ' + range : hint || range;
+  }
+  if (!mirageLoaded) return;
+  const chance = $('mrForecastChance');
+  chance.textContent = fmt(d.enabled ? (d.guaranteeOnMaps ? 100 : d.baseChancePct) : 0) + '%';
+  chance.title = !d.enabled ? t.offNote : d.guaranteeOnMaps ? t.guaranteeNote : t.baseChancePct;
+  $('mrForecastReward').textContent = fmt(d.rewardMultiplier) + '×';
+}
+
+function initMirageControls() {
+  const editor = $('mrEditor');
+  if (!editor) return;
+  const root = $('panelMirage');
+  for (const host of root.querySelectorAll('[data-mr-token]')) {
+    const size = host.closest('.mr-forecast') ? 38 : host.closest('h2') ? 30 : 22;
+    host.replaceChildren(window.bsSprites.token(host.dataset.mrToken, size));
+  }
+  $('mrPortal').append(window.bsSprites.glyph('link', 16));
+  for (const button of $('mrFilters').querySelectorAll('button')) {
+    button.addEventListener('click', () => selectMirageGroup(button.dataset.mrFilter));
+  }
+  $('mrSearch').addEventListener('input', filterMirageWishes);
+  $('mrEligible').addEventListener('change', filterMirageWishes);
+  $('mrClear').addEventListener('click', () => {
+    $('mrSearch').value = '';
+    $('mrEligible').checked = false;
+    filterMirageWishes();
+    $('mrSearch').focus();
+  });
+}
+
 function updateMirageStatusBadge() {
   const st = $('mirageStatus');
   const d = mirageDraft || MIRAGE_DEFAULTS;
@@ -283,6 +458,7 @@ function updateMirageStatusBadge() {
   if (chanceInput) chanceInput.disabled = !!d.guaranteeOnMaps;
   const minGemInput = $('mirageMinGemLevel');
   if (minGemInput) minGemInput.disabled = !d.enableWishCoins;
+  mirageControls(d);
 }
 
 function fillMirageForm(payload) {
@@ -316,13 +492,20 @@ function fillMirageForm(payload) {
   updateMirageStatusBadge();
 }
 
+function mirageFamilyLabel(w, t) {
+  if (w.family === 'FaridunFullMap') return t.wishMap;
+  if (w.family === 'JewelCache') return t.wishCache;
+  return w.family || '';
+}
+
 function updateMiragePreview(d, payload) {
+  const t = mrT();
   const ru = lang === 'ru';
   const all = payload?.wishes || [];
   const reason = w => {
-    if (!w.eligibleRow) return ru ? 'Нет строки или веса' : 'Missing row or weight';
-    if (!d.enableExtendedWishes && !w.isClassicCore) return ru ? 'Расширенный пул выключен' : 'Extended pool off';
-    if (!d.enableSpecialEncounters && w.isSpecial) return ru ? 'Спецвстречи выключены' : 'Special encounters off';
+    if (!w.eligibleRow) return t.wishUnavailable;
+    if (!d.enableExtendedWishes && !w.isClassicCore) return t.extendedOff;
+    if (!d.enableSpecialEncounters && w.isSpecial) return t.specialOff;
     return '';
   };
   const pool = all.filter(w => !reason(w));
@@ -340,13 +523,17 @@ function updateMiragePreview(d, payload) {
   if ($('mrBudgetPreview')) $('mrBudgetPreview').textContent = ru
     ? `Вес ×${weight} · резонанс ×${resonance} · Келари, отдельный бросок золота ×${gold} с R · Ружан, ${n} → ${total} аномалий до прибавки желания (всего до 40). The Black Barya — первая подходящая смерть босса ${base}%, главный тайник ${base}%, остальные ${minor}% каждый. R на ключ не влияет.`
     : `Weight ×${weight} · resonance ×${resonance} · Kelari separate Gold roll ×${gold} including R · Ruzhan ${n} → ${total} anomalies before wishes (40 total cap). The Black Barya — first eligible boss ${base}%, main cache ${base}%, other caches ${minor}% each. R does not affect keys.`;
+  if ($('mrForecastWishes')) {
+    $('mrForecastWishes').textContent = String(pool.length);
+    $('mrForecastWishes').title = mrT().kpiWishes + ' · ' + [all.length, pool.length, active.length].join(' / ');
+  }
   const rows = $('mrWishesBody')?.rows;
   if (!rows) return;
   all.forEach((w, i) => {
     const cell = rows[i]?.cells[2];
     if (!cell) return;
-    const why = reason(w) || (w.minAreaLevel > d.minAreaLevel ? 'L' + w.minAreaLevel + '+' : '');
-    cell.textContent = [w.family, why || (ru ? 'Доступно от L' : 'Eligible at L') + d.minAreaLevel].join(' · ');
+    const why = reason(w) || (w.minAreaLevel > d.minAreaLevel ? t.wishFrom + ' ' + w.minAreaLevel : '');
+    cell.textContent = [mirageFamilyLabel(w, t), why || t.wishAt + ' ' + d.minAreaLevel].join(' · ');
     cell.classList.toggle('muted', !!why);
     const effect = rows[i].cells[3];
     if (effect && w.id === 'MapModWishGoldFind') {
@@ -355,7 +542,9 @@ function updateMiragePreview(d, payload) {
         : w.effectEn + ' Matching sigil adds ' + points + ' pp in total.';
     }
   });
+  filterMirageWishes();
 }
+
 function renderMirageCatalogTables(payload) {
   const t = mrT();
   const cat = payload?.catalog || {};
@@ -369,17 +558,20 @@ function renderMirageCatalogTables(payload) {
     for (const w of payload.wishes) {
       const tr = document.createElement('tr');
       const tdName = document.createElement('td');
-      tdName.textContent = lang === 'ru' ? (w.nameRu || w.nameEn) : (w.nameEn || w.nameRu);
-      if (window.bsSprites && w.iconArt)
-        tdName.prepend(window.bsSprites.frame(w.iconArt, { kind: 'mirage', size: 24 }));
+      tdName.textContent = lang === 'ru' ? (w.nameRu || w.nameEn) : (w.nameEn || w.id);
+      if (window.bsSprites)
+        tdName.prepend(window.bsSprites.frame(w.iconArt || w.coinArt, { kind: w.iconArt ? 'mirage' : 'currency', size: 24 }));
       const tdSigil = document.createElement('td');
       tdSigil.textContent = lang === 'ru'
         ? (w.sigilNameRu || t.sigilNone)
         : (w.sigilNameEn || t.sigilNone);
       const tdFam = document.createElement('td');
-      tdFam.textContent = w.family || '';
+      tdFam.textContent = mirageFamilyLabel(w, t);
       const tdEff = document.createElement('td');
       tdEff.textContent = lang === 'ru' ? (w.effectRu || w.effectEn) : w.effectEn;
+      tdSigil.dataset.caption = t.thWishSigil;
+      tdFam.dataset.caption = t.thWishFamily;
+      tdEff.dataset.caption = t.thWishEffect;
       tr.append(tdName, tdSigil, tdFam, tdEff);
       wishBody.appendChild(tr);
     }
@@ -400,6 +592,8 @@ function renderMirageCatalogTables(payload) {
         tdA.prepend(window.bsSprites.frame(p.afarudIconArt, { kind: 'unique', size: 26 }));
         tdM.prepend(window.bsSprites.frame(p.marakethIconArt, { kind: 'unique', size: 26 }));
       }
+      tdM.dataset.caption = t.thMaraketh;
+      tdB.dataset.caption = t.thBaseType;
       tr.append(tdA, tdM, tdB);
       pairsBody.appendChild(tr);
     }
@@ -414,6 +608,12 @@ function applyLangMirage() {
     const key = el.dataset.mrI18n;
     if (key && typeof t[key] === 'string') el.textContent = t[key];
   });
+  if ($('mrEditor')) {
+    $('mrFilters').setAttribute('aria-label', t.filters);
+    $('mrSearch').placeholder = t.searchWishes;
+    $('mrSearch').setAttribute('aria-label', t.searchWishes);
+    for (const field of root.querySelectorAll('[data-mr-hint]')) field.title = t[field.dataset.mrHint];
+  }
   if (mirageData) renderMirageCatalogTables(mirageData);
   updateMirageStatusBadge();
 }
@@ -457,6 +657,7 @@ async function loadMirageRestored(force = false) {
 
 async function saveMirageRestored(opts = {}) {
   if (mirageBusy) return { ok: false, error: 'busy' };
+  if (!opts.fromBatch && globalThis.bsAdmin?.focusInvalid('mirage')) return { ok: false, error: mrT().badField };
   const root = $('panelMirage');
   mirageBusy = true;
   const ticket = ++mirageRequest;
@@ -529,6 +730,7 @@ function wireMirageEvents() {
   const root = $('panelMirage');
   if (!root) return;
   mirageWired = true;
+  initMirageControls();
 
   if (typeof studioNav !== 'undefined') {
     studioNav.register('mirage', {
@@ -548,8 +750,8 @@ function wireMirageEvents() {
     if (typeof openLeagueCard === 'function') openLeagueCard('faridun');
   });
 
-  const onFieldMutated = () => {
-    if (!mirageLoaded || mirageBusy) return;
+  const onFieldMutated = event => {
+    if (!mirageLoaded || mirageBusy || event?.target?.id === 'mrSearch' || event?.target?.id === 'mrEligible') return;
     ++mirageRequest;
     syncMirageDraftFromDom();
     if (typeof studioNav !== 'undefined') studioNav.refresh('mirage');

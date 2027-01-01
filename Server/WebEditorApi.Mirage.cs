@@ -42,6 +42,7 @@ public sealed partial class WebEditorServer
                 w.BonusCacheKind,
                 w.GuaranteedItemId,
                 IconArt = IconCatalog.ByBaseId(w.GuaranteedItemId),
+                CoinArt = IconCatalog.ByBaseId(sigilInfo?.CoinItemId),
                 Sigil = sigilInfo?.Id ?? "none",
                 SigilNameRu = sigilInfo?.NameRu ?? "",
                 SigilNameEn = sigilInfo?.NameEn ?? "",

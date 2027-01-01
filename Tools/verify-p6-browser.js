@@ -201,6 +201,7 @@ async function p62cAdmin({ js, until, send, width, height, lang, theme, label })
   } finally { await js('window.fetch=p62Fetch;toast=p62OldToast'); }
   await js("studioNav.discard('mirage')");
   await need("!studioNav.dirty('mirage')", 'discard Mirage');
+  if (theme === 'default') await p62dEditor({ js, send, need, fire, click, label, theme });
   await visit('content/cadiro','#cfPriceMultiplier','cadiroLoaded');
   await fire('#cfPriceMultiplier', 20);
   await fire('#cfTierP_T0', 4500000);
@@ -235,6 +236,8 @@ async function p62cAdmin({ js, until, send, width, height, lang, theme, label })
   await hit('#faustusEnabled');
   await need("studioNav.currentView()==='faustus' && studioNav.dirty('faustus') && $('btnUnsavedDiscard').getClientRects().length", 'Faustus unsaved changes');
   await hit('#btnUnsavedDiscard');
+  await need(visible('#bsConfirmOk'), 'confirmation before Faustus discard');
+  await click('#bsConfirmOk');
   await need("!studioNav.dirty('faustus') && $('faustusEnabled').checked===" + initial, 'Faustus discard');
   const market = id => "$('" + id + "')?.dataset.marketStatus && $('" + id + "').textContent.includes('Standard →')";
   await need(market('faustusMarketStatus'), 'Faustus market and bindings');
@@ -250,6 +253,73 @@ async function p62cAdmin({ js, until, send, width, height, lang, theme, label })
     q(lang === 'ru' ? 'До выдачи на землю' : 'Before ground delivery') +
     ") && $('simSeries').textContent.includes('Perfect Rolls')", 'generator stage and exclusions');
   if (width === 1366 && theme === 'default') await p62cWrites({ js, need, visit, hit, fire, label });
+}
+
+// Only called by the isolated StudioChecks process. Exercise real keyboard
+// events and a held response so duplicate saves are observable, even locally.
+async function p62dEditor({ js, send, need, fire, click, label, theme }) {
+  const chord = async letter => {
+    for (const type of ['rawKeyDown','keyUp']) {
+      await send('Input.dispatchKeyEvent', { type, modifiers: 2, key: letter.toLowerCase(),
+        code: 'Key' + letter, windowsVirtualKeyCode: letter.charCodeAt(0) });
+    }
+  };
+  const layout = `(() => {
+    const b = el => el.getBoundingClientRect();
+    const main = b(document.querySelector('body > main')), bar = b($('studioFooter'));
+    return document.querySelectorAll('#studioRail .ad-nav-group').length === 3 &&
+      document.querySelectorAll('#studioRail .tab').length === 12 &&
+      main.top >= b($('studioHeader')).bottom && main.bottom <= bar.top && bar.bottom <= innerHeight &&
+      (!$('bsToastStack')?.childElementCount || b($('bsToastStack')).bottom <= bar.top) &&
+      $('adConnection').dataset.state === 'connected' && $('adSub').textContent.trim() &&
+      $('mrWishesBody').rows.length === 49 && !!$('adClean').offsetHeight;
+  })()`;
+  await need(layout, 'three groups, active breadcrumb and dedicated save area');
+  await click('#adNavToggle', false);
+  await need("document.documentElement.dataset.rail==='compact'", 'collapse sidebar');
+  await click('#adNavToggle', false);
+  await need("document.documentElement.dataset.rail==='full'", 'expand sidebar');
+  for (const id of ['parchment',theme]) {
+    await click('#bsThemeBtn', false);
+    await need("document.querySelectorAll('#bsThemePopover [data-theme-option]').length===8", 'all themes');
+    await click('[data-theme-option="' + id + '"]');
+    await need("document.documentElement.dataset.theme==='" + id + "' && localStorage.getItem('bs_theme')==='" + id + "'", 'saved theme');
+  }
+  await click('[data-mr-filter="spawn"]');
+  await need("!$('mirageBlackBaryaChance').getClientRects().length", 'filter down to encounters');
+  await chord('K');
+  await need("$('studioJump').open && document.activeElement===$('jumpQuery')", 'Ctrl+K');
+  await send('Input.insertText', {text:'Black Barya'});
+  await need("$('jumpOption0')?.innerText.includes('Black Barya')", 'Mirage search match');
+  for (const type of ['rawKeyDown','keyUp'])
+    await send('Input.dispatchKeyEvent', {type, key:'Enter', code:'Enter', windowsVirtualKeyCode:13});
+  await need("!$('studioJump').open && document.activeElement===$('mirageBlackBaryaChance') && $('mrEditor').dataset.filter==='all'",
+    'keyboard search reveals a filtered field');
+  const original = await js("$('mirageMinAreaLevel').valueAsNumber");
+  const changed = original === 79 ? 78 : 79;
+  await fire('#mirageMinAreaLevel', changed);
+  await need("studioNav.dirty('mirage') && $('bsUnsavedBar').offsetHeight && !$('adClean').offsetHeight", 'dirty save row');
+  await click('#btnUnsavedCompare', false);
+  await need("$('adCompare').open && $('adChanges').innerText.includes('" + changed + "')", 'saved vs draft');
+  await chord('S');
+  await need("$('adCompare').open && studioNav.dirty('mirage') && !mirageBusy", 'modal isolation');
+  await click('#adCompareClose', false);
+  await js("window.p62Writes=0;window.p62Wait=new Promise(r=>window.p62Finish=r);" +
+    "window.fetch=async (url,o)=>{if(o?.method==='POST'&&String(url).endsWith('/api/restored/mirage/config'))" +
+    "{p62Writes++;await p62Wait}return p62Fetch(url,o)}");
+  try {
+    await chord('S');
+    await need("p62Writes===1 && $('btnUnsavedSave').disabled", 'one pending Ctrl+S');
+    await chord('S');
+    await js('p62Finish()');
+    await need("!mirageBusy && !studioNav.dirty('mirage') && mirageSaved.minAreaLevel===" + changed, 'Ctrl+S saved once');
+    assert.equal(await js('p62Writes'), 1, label + ' duplicate Ctrl+S');
+  } finally { await js('p62Finish();window.fetch=p62Fetch'); }
+  await fire('#mirageMinAreaLevel', original);
+  await need("!$('btnUnsavedSave').disabled && $('btnUnsavedSave').offsetWidth", 'restore enabled');
+  await click('#btnUnsavedSave', false);
+  await need("!mirageBusy && !studioNav.dirty('mirage') && mirageSaved.minAreaLevel===" + original, 'restore original level');
+  await need(layout, 'clean row after save');
 }
 
 async function p62cWrites({js, need, visit, hit, fire, label}) {
@@ -284,6 +354,10 @@ async function p62cWrites({js, need, visit, hit, fire, label}) {
       await need('!!document.querySelector(' + q(chaos) + ')', 'Chaos Orb catalog');
       priorWeight = await js('document.querySelector(' + q(chaos) + ').valueAsNumber');
       await fire(chaos, 7.75);
+      await hit('#btnUnsavedCompare');
+      await need("$('adCompare').open && $('adChanges').innerText.includes('Chaos Orb') && $('adChanges').innerText.includes('7.75')",
+        'batch comparison includes the item weight');
+      await hit('#adCompareClose');
     } else await hit('#'+field);
     const b = '$('+q(button)+')';
     await need('!'+b+'.disabled',button+' enabled');
@@ -443,8 +517,29 @@ async function p62cPortal({js, until, send, lang, label}) {
     await send('Input.dispatchKeyEvent', { type, key:'Enter', code:'Enter', windowsVirtualKeyCode:13, text:type === 'keyDown' ? '\r' : '' });
   }
   assert(await until("document.querySelector('#pTabs')?.dataset.active==='uniques' && !document.querySelector('#studioJump').open"), label + ' Enter accepts a single result');
+  // The active tab changes before its catalogue arrives. Exercise the actual cards
+  // and let Chrome finish their requests before leaving this view.
+  assert(await until("!!document.querySelector('.pl-uniques .pl-unique .pl-star')", 15000), label + ' unique catalogue');
+  const galleryReady = await js(`(async () => {
+    const cards = [...document.querySelectorAll('.pl-uniques .pl-unique')];
+    if (!cards.length || !cards.every(card => card.querySelector('h3')?.textContent.trim()
+      && card.querySelector('.bs-sprite > :is(img, svg)'))) return false;
+    const images = [...document.querySelectorAll('.pl-unique .bs-sprite > img')];
+    if (!images.length || !images.every(img => img.loading === 'lazy' && new URL(img.src).origin === location.origin
+      && new URL(img.src).pathname === '/api/portal/icon' && getComputedStyle(img).objectFit === 'contain')) return false;
+    for (const img of images) img.loading = 'eager';
+    await Promise.all(images.map(img => img.decode()));
+    const star = cards[0].querySelector('.pl-star');
+    const initial = star.getAttribute('aria-pressed');
+    star.click();
+    const changed = initial !== star.getAttribute('aria-pressed');
+    star.click();
+    return changed && star.getAttribute('aria-pressed') === initial &&
+      images.every(img => img.isConnected && img.naturalWidth > 0 && img.naturalHeight > 0);
+  })()`);
+  assert(galleryReady, label + ' local unique sprites and favourite round trip');
   await js("document.querySelector('#pTabs [data-ptab=patchnotes]').click()");
-  await waitFor('patchnotes',null,'initial');
+  await waitFor('patchnotes', null, 'initial');
   const original = await js(pane('patchnotes')+'.dataset.snapshot');
   try {
     if (!await js("!!document.querySelector('[data-pn-search]')")) {
@@ -485,6 +580,7 @@ async function p62cPortal({js, until, send, lang, label}) {
     await js("document.querySelector('#pTabs [data-ptab=more]').click()");
     await js("document.querySelector('.pl-directory [data-ptab=core]').click()");
     assert(await until("!document.querySelector('[data-portal-changes-pane=patchnotes]')"),label+' left patchnotes');
+    assert(await until("!!document.querySelector('#pContent [data-core=check][aria-pressed=true]')"), label + ' guest compatibility form');
     await js("document.querySelector('[data-ptab=patchnotes]').click()");
     await waitFor('patchnotes',d,'tab resume');
   } finally {
@@ -513,6 +609,7 @@ async function main() {
     const targets = await (await fetch('http://127.0.0.1:' + port + '/json/list')).json();
     ws = new WebSocket(targets.find(t => t.type === 'page').webSocketDebuggerUrl);
     await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
+    const origins = new Set([admin, portal].map(port => 'http://localhost:' + port));
     const calls = new Map();
     let count = 0;
     ws.onmessage = event => {
@@ -524,6 +621,11 @@ async function main() {
       } else if (method === 'Runtime.exceptionThrown') {
         const detail = params.exceptionDetails;
         issues.push(current + ' ' + (detail.exception?.description || detail.text).slice(0, 220));
+      } else if (method === 'Runtime.consoleAPICalled' && params.type === 'error') {
+        issues.push(current + ' console.error');
+      } else if (method === 'Network.requestWillBeSent' && /^https?:/.test(params.request.url)) {
+        const origin = new URL(params.request.url).origin;
+        if (!origins.has(origin)) issues.push(current + ' request outside the test servers: ' + origin);
       } else if (method === 'Network.responseReceived' && params.response.status >= 500) {
         issues.push(current + ' HTTP ' + params.response.status + ' ' + new URL(params.response.url).pathname);
       }
@@ -687,6 +789,7 @@ async function main() {
     assert.equal(problems.length + issues.length, 0, [...new Set([...problems, ...issues])].slice(0, 20).join('\n'));
     assert.equal(examined, routeChecks.length * configs.length);
     console.log('[OK] P6.2c preset round trips including menus at 1610x970, Mirage draft and outage, Cadiro, Recombinator focus, Faustus, duplicate clicks, receipt, Q=101, change links, portal revision and search.');
+    console.log('[OK] P6.2d sidebar, themes, keyboard search, draft comparison, Ctrl+S, Loot batch diff, portal layouts, local sprites, favourites, history and offline requests.');
     console.log('[OK] P6 Headless Chrome ' + examined + ' admin views + 8 guest views, RU/EN, default/newyear-2027, 1366x768/1920x1080.');
   } finally {
     if (ws && ws.readyState === WebSocket.OPEN) {

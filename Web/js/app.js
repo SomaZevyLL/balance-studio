@@ -2,7 +2,7 @@
 const I18N = {
   ru: {
     tabBuilder: 'Конструктор предметов', tabCore: 'Совместимость', tabTrees: 'Деревья', tabConsole: 'Админка', tabLabOrb: 'Сфера Labyrinth', tabGems: 'Гемы', tabAwk: 'Пробуждённые камни', tabUniques: 'Уники', tabIdols: 'Восстановленный контент', restoredIdols: 'Идолы', tabAffliction: 'Affliction и чармы', tabCadiro: 'Cadiro и Fated-уники', tabMirage: 'Мираж (Faridun)', tabLoot: 'Лут', tabExciting: 'Необычные и Умный лут', tabGamba: 'Экономика', tabCosmetics: 'Косметика и питомцы', tabCrafting: 'Крафт и пулы', tabLeagues: 'Лиговые механики', tabDifficulty: 'Сложность', tabCampaign: 'QoL', tabQol: 'QoL', campaignTab: 'Кампания',
-    clientTooltipNotice: 'Изменения применяются сервером, но клиент игры всегда показывает исходные описания. Актуальные значения и патчноут игроки видят на Гостевом портале :7076.',
+    clientTooltipNotice: 'В игре видны исходные описания. Актуальные значения — на портале :7076.',
     clientTooltipHide: 'Свернуть',
     clientTooltipShow: 'О подсказках в игре :7076',
     gemEditorTab: 'Редактор гемов', lootWeightsTab: 'Веса и дроп', tabLootGenerator: 'Генератор лута', lootFilterTab: 'Фильтр лута',
@@ -92,7 +92,7 @@ const I18N = {
     poolOrd: 'Обычный (35)', poolExc: 'Особый (3)',
     toastSaved: 'Сохранено и применено на лету!', toastReset: 'Гем сброшен в оригинал.',
     toastCopied: 'Патчноут скопирован в буфер обмена!', toastAwkSaved: 'Настройки Awakened сохранены!',
-    modCount: n => `Правок: ${n}`, awkOn: 'Awakened: ВКЛ', awkOff: 'Awakened: ВЫКЛ', lvl: 'Ур.',
+    modCount: n => `Применено · ${n}`, awkOn: 'Awakened: ВКЛ', awkOff: 'Awakened: ВЫКЛ', lvl: 'Ур.',
     uSearchPh: 'Поиск уника по названию или базе...', uEmpty: 'Выберите уникальный предмет в списке слева. Здесь появятся его свойства и требования к уровню.',
     uListEmpty: 'Ничего не найдено по текущим фильтрам.',
     uCatAll: 'Все', uCatWeapon: 'Оружие', uCatArmour: 'Броня', uCatJewellery: 'Бижутерия', uCatFlask: 'Флаконы', uCatJewel: 'Самоцветы', uCatMap: 'Карты', uCatOther: 'Прочее',
@@ -151,7 +151,7 @@ const I18N = {
     iModSearchPh: 'Поиск свойства Идола (например: Breach, Scarab, Harvest, ID)...',
     iSideLbl: 'Тип:', iSizeLbl: 'Размер:',
     iSideAll: 'Все', iSidePre: 'Префиксы', iSideSuf: 'Суффиксы', iSideImp: 'Имплиситы',
-    iSidePreSing: 'префикс', iSideSufSing: 'суффикс', iSideImpSing: 'имплицит',
+    iStatMin: 'Минимум', iStatMax: 'Максимум', iSidePreSing: 'префикс', iSideSufSing: 'суффикс', iSideImpSing: 'имплицит',
     iModListEmpty: 'Свойства Идолов не найдены по текущим фильтрам.',
     iModCount: (shown, filtered, total) => filtered === 0 ? `Найдено: 0 из ${total}` : (shown < filtered ? (filtered === total ? `Показано ${shown} из ${total} (уточните поиск)` : `Показано ${shown} из ${filtered} (всего ${total}, уточните поиск)`) : (filtered < total ? `Найдено: ${filtered} из ${total}` : `Всего: ${total}`)),
     iUniquesTitle: '41 уникальный Идол (Legacy of Phrecia)', iHlpUniques: 'Выберите идол, чтобы открыть его свойства в редакторе уникальных предметов.',
@@ -413,7 +413,7 @@ const I18N = {
   },
   en: {
     tabBuilder: 'Item Builder', tabCore: 'Compatibility', tabTrees: 'Trees', tabConsole: 'Admin', tabLabOrb: 'Labyrinth Enchant Orb', tabGems: 'Gems', tabAwk: 'Awakened Gems', tabUniques: 'Uniques', tabIdols: 'Restored Content', restoredIdols: 'Idols', tabAffliction: 'Wildwood & Charms', tabCadiro: 'Cadiro & Fated', tabMirage: 'Mirage (Faridun)', tabLoot: 'Loot', tabExciting: 'Exciting & Smart Loot', tabGamba: 'Economy', tabCosmetics: 'Cosmetics & Pets', tabCrafting: 'Crafting & Pools', tabLeagues: 'League Mechanics', tabDifficulty: 'Difficulty', tabCampaign: 'QoL', tabQol: 'QoL', campaignTab: 'Campaign',
-    clientTooltipNotice: 'Changes are applied server-side; the game client always displays original tooltips. Use the Guest Portal :7076 to view live changes and patch notes.',
+    clientTooltipNotice: 'The game shows original tooltips. See current values on the guest portal :7076.',
     clientTooltipHide: 'Hide',
     clientTooltipShow: 'About in-game tooltips :7076',
     gemEditorTab: 'Gem Editor', lootWeightsTab: 'Weights & Drops', tabLootGenerator: 'Loot Generator', lootFilterTab: 'Loot Filter',
@@ -503,7 +503,7 @@ const I18N = {
     poolOrd: 'Ordinary (35)', poolExc: 'Exceptional (3)',
     toastSaved: 'Saved & applied live!', toastReset: 'Gem reset to vanilla.',
     toastCopied: 'Patch notes copied to clipboard!', toastAwkSaved: 'Awakened settings saved!',
-    modCount: n => `Edited: ${n}`, awkOn: 'Awakened: ON', awkOff: 'Awakened: OFF', lvl: 'Lvl',
+    modCount: n => `Applied · ${n}`, awkOn: 'Awakened: ON', awkOff: 'Awakened: OFF', lvl: 'Lvl',
     uSearchPh: 'Search unique by name or base...', uEmpty: 'Choose a unique item on the left to edit its modifiers and level requirement.',
     uListEmpty: 'No uniques match the current filters.',
     uCatAll: 'All', uCatWeapon: 'Weapons', uCatArmour: 'Armour', uCatJewellery: 'Jewellery', uCatFlask: 'Flasks', uCatJewel: 'Jewels', uCatMap: 'Maps', uCatOther: 'Other',
@@ -562,7 +562,7 @@ const I18N = {
     iModSearchPh: 'Search Idol mod (e.g. Breach, Scarab, Harvest, ID)...',
     iSideLbl: 'Type:', iSizeLbl: 'Size:',
     iSideAll: 'All', iSidePre: 'Prefixes', iSideSuf: 'Suffixes', iSideImp: 'Implicits',
-    iSidePreSing: 'prefix', iSideSufSing: 'suffix', iSideImpSing: 'implicit',
+    iStatMin: 'Minimum', iStatMax: 'Maximum', iSidePreSing: 'prefix', iSideSufSing: 'suffix', iSideImpSing: 'implicit',
     iModListEmpty: 'No Idol affixes match the current filters.',
     iModCount: (shown, filtered, total) => filtered === 0 ? `Found: 0 of ${total}` : (shown < filtered ? (filtered === total ? `Showing ${shown} of ${total} (refine search)` : `Showing ${shown} of ${filtered} (${total} total, refine search)`) : (filtered < total ? `Found: ${filtered} of ${total}` : `Total: ${total}`)),
     iUniquesTitle: '41 Unique Idols (Legacy of Phrecia)', iHlpUniques: 'Click a card to edit it in the Uniques tab.',
@@ -1340,12 +1340,7 @@ function setTabButtonText(btn, text) {
       if (!ico) {
         const art = NAV_ITEM_ART[iconSpec.key];
         if (art) {
-          ico = document.createElement('img');
-          ico.alt = '';
-          ico.width = ico.height = iconSpec.size;
-          ico.loading = 'lazy';
-    ico.addEventListener('error', () => bsIconFail(ico), { once: true });
-    ico.src = '/icons/nav/' + art + '.png';
+          ico = window.bsSprites.image('', { nav: art, kind: 'item', size: iconSpec.size });
         } else {
           ico = document.createElement('span');
           const svg = createNavSvgElement(iconSpec.key, iconSpec.size);
@@ -1881,14 +1876,22 @@ function fitPresetPopover(wrap) {
   const edge = 10;
   const width = document.documentElement.clientWidth;
   const height = document.documentElement.clientHeight;
+  const view = window.bsViewport?.getBoundingClientRect?.();
+  const bounds = view?.width && view.height ? view : { left: 0, right: width, top: 0, bottom: height };
+  const inset = bounds.left + edge;
+  const end = Math.min(bounds.right, width) - edge;
+  pop.style.maxWidth = Math.max(0, end - inset) + 'px';
   pop.style.maxHeight = '';
   const rect = pop.getBoundingClientRect();
-  const candidate = trigger.left < width / 2 ? trigger.left : trigger.right - rect.width;
-  const left = Math.max(edge, Math.min(width - rect.width - edge, candidate));
+  // On narrow screens use the free space to the right of the trigger.
+  const opensRight = trigger.left < (inset + end) / 2 || (width < 1200 && trigger.left + rect.width <= end);
+  const candidate = opensRight ? trigger.left : trigger.right - rect.width;
+  const left = Math.max(inset, Math.min(end - rect.width, candidate));
   pop.style.left = (left - trigger.left) + 'px';
   pop.style.right = 'auto';
-  const below = height - trigger.bottom - edge - 6;
-  const above = trigger.top - edge - 6;
+  const below = Math.min(height, bounds.bottom) - trigger.bottom - edge - 6;
+  const sticky = parseFloat(document.documentElement.style.getPropertyValue('--bs-subnav-h')) || 0;
+  const above = trigger.top - bounds.top - sticky - edge - 6;
   const openUp = rect.height > below && above > below;
   pop.style.top = openUp ? 'auto' : 'calc(100% + 6px)';
   pop.style.bottom = openUp ? 'calc(100% + 6px)' : 'auto';
@@ -2945,14 +2948,17 @@ function wireAdminRoutes() {
       const buttons = [...row.querySelectorAll('button')];
       const index = buttons.indexOf(event.target);
       if (index < 0) return;
-      const next = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: buttons.length - 1 }[event.key];
+      const vertical = row.getAttribute('aria-orientation') === 'vertical';
+      const next = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: buttons.length - 1,
+        ...(vertical ? { ArrowDown: index + 1, ArrowUp: index - 1 } : {}) }[event.key];
       if (next !== undefined) {
         event.preventDefault();
         const target = buttons[(next + buttons.length) % buttons.length];
         target.focus({ preventScroll: true });
         target.click();
+        if (vertical) target.scrollIntoView({ block: 'nearest', behavior: 'instant' });
       } else if (event.key === 'Escape') {
-        document.querySelector('#studioHeader .tab.active')?.focus({ preventScroll: true });
+        if (!globalThis.bsAdmin?.focusRail()) document.querySelector('#studioHeader .tab.active')?.focus({ preventScroll: true });
       }
     };
   });
@@ -3065,6 +3071,7 @@ function switchTab(tab, requestedView, opts = {}) {
     if (typeof leaguesHubMirrors !== 'undefined') leaguesHubMirrors.unmountEmbeddedBreachTree();
   }
   if (tab !== 'challenges' || v14Entry) {
+    if (typeof closeAdminLadderInspector === 'function') closeAdminLadderInspector(false);
     if (typeof stopDropFeedAdminPolling === 'function') stopDropFeedAdminPolling();
     if (typeof stopDeathRecapAdminPolling === 'function') stopDeathRecapAdminPolling();
   }
@@ -3347,6 +3354,7 @@ function applyLang() {
 function initApp() {
   try {
     if ('scrollRestoration' in history) try { history.scrollRestoration = 'manual'; } catch {}
+    globalThis.bsAdmin?.init();
     studioNav.init();
     $('langBtn').onclick = () => {
       lang = lang === 'ru' ? 'en' : 'ru';

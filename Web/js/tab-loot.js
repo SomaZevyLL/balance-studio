@@ -136,6 +136,7 @@ const LOOT_UI_I18N = {
     resetParam: 'Сбросить',
     thItem: 'Предмет',
     thChance: 'Шанс и доля дропа',
+    sortItems: 'Порядок предметов', groupItems: 'Категория предметов', factor: 'Вес', rarityLabel: 'Редкость монстра',
     thControl: 'Вес и управление',
     liveTitle: "Примеры до лимитов, карты и группы",
     liveFormula: "Глобальные × профили × бонус за аффиксы. Без опасных модов и особых встреч.",
@@ -325,6 +326,7 @@ const LOOT_UI_I18N = {
     resetParam: 'Reset',
     thItem: 'Item',
     thChance: 'Drop Chance & Share',
+    sortItems: 'Item order', groupItems: 'Item category', factor: 'Weight', rarityLabel: 'Monster rarity',
     thControl: 'Weight & Actions',
     liveTitle: "Examples before caps, map and party modifiers",
     liveFormula: "Global × profiles × affix bonus. Excludes dangerous mods and special encounters.",
@@ -832,6 +834,8 @@ function applyLangLoot() {
   $('lblLootOnlyDroppable').textContent = t.lOnlyDroppable;
   $('lblLootOnlyModified').textContent = t.onlyMod;
   $('lblLootShowIds').textContent = t.lShowIds;
+  $('lootItemSort').setAttribute('aria-label', ltu.sortItems);
+  $('lootItemCatFilters').setAttribute('aria-label', ltu.groupItems);
   $('optSortRare').textContent = t.lSortRare;
   $('optSortCommon').textContent = t.lSortCommon;
   $('optSortAlpha').textContent = t.lSortAlpha;
@@ -2391,15 +2395,43 @@ function renderLootItemCatPills() {
     ['scarab', t.lCatScarab, lootCounts.scarab || 0],
     ['unique', t.lCatUnique, lootCounts.unique || 0]
   ];
-  $('lootItemCatFilters').innerHTML = cats.map(([v, label, cnt]) => {
+  const host = $('lootItemCatFilters');
+  const focused = host.contains(document.activeElement);
+  const controls = cats.map(([v, label, cnt]) => {
     const active = lootItemCat === v;
-    return `<button type="button" class="loot-seg-btn ${active ? 'active' : ''}" data-licat="${v}" role="tab" aria-selected="${active}" aria-pressed="${active}"><span>${esc(label)}</span><span class="cnt">(${cnt})</span></button>`;
-  }).join('');
-  $('lootItemCatFilters').querySelectorAll('button').forEach(b => b.onclick = () => {
-    setLootItemCat(b.dataset.licat, true);
-    renderLootItemCatPills();
-    fetchLootCatalog();
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'loot-seg-btn' + (active ? ' active' : '');
+    button.dataset.licat = v;
+    button.id = 'lootCat-' + v;
+    if (active) $('lootItemList').setAttribute('aria-labelledby', button.id);
+    button.setAttribute('role', 'tab');
+    button.setAttribute('aria-selected', String(active));
+    button.setAttribute('aria-controls', 'lootItemList');
+    button.tabIndex = active ? 0 : -1;
+    const name = document.createElement('span');
+    const count = document.createElement('span');
+    name.textContent = label;
+    count.className = 'cnt';
+    count.textContent = '(' + cnt + ')';
+    button.append(name, count);
+    button.onclick = () => {
+      setLootItemCat(v, true);
+      renderLootItemCatPills();
+      host.querySelector('[aria-selected="true"]')?.focus({ preventScroll: true });
+      fetchLootCatalog();
+    };
+    return button;
   });
+  host.replaceChildren(...controls);
+  if (focused) controls.find(btn => btn.tabIndex === 0)?.focus({ preventScroll: true });
+  host.onkeydown = e => {
+    const i = controls.indexOf(e.target);
+    const next = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: controls.length - 1 }[e.key];
+    if (i === -1 || next === undefined) return;
+    e.preventDefault();
+    controls[(next + controls.length) % controls.length].click();
+  };
 }
 
 function scheduleLootCatalogSearch() {
@@ -2631,6 +2663,11 @@ function renderLootCatalogList() {
       const key = row.dataset.luKey;
       const srcRow = el.querySelector(`tr[data-lu-src-for="${CSS.escape(key)}"]`);
       const fields = [...row.querySelectorAll('[data-lu-f]'), ...(srcRow ? srcRow.querySelectorAll('[data-lu-f]') : [])];
+      const itemName = row.querySelector('.loot-item-name')?.textContent || key;
+      const names = { globalFactor: t.lSrcGlobalShort, monsterKillFactor: t.lSrcMonsters, strongboxFactor: t.lSrcStrongbox,
+        containerFactor: t.lSrcContainer, monsterRarity: ltu.rarityLabel };
+      for (const f of fields) f.setAttribute('aria-label', itemName + ' · ' + names[f.dataset.luF]);
+      if (globalThis.bsSprites) row.querySelector('[data-lu-save]')?.replaceChildren(bsSprites.glyph('check', 17));
       const draft = lootUniqueDrafts.get(key);
       if (draft) fields.forEach(fld => { if (draft[fld.dataset.luF] !== undefined) fld.value = draft[fld.dataset.luF]; });
       const mark = () => {
@@ -2646,6 +2683,10 @@ function renderLootCatalogList() {
           invalid: fields.some(fld => !fld.validity.valid)
         });
         else lootUniqueDrafts.delete(key);
+        globalThis.bsAdmin?.trackRow('loot', lootUniqueDrafts, key, item?.name || key, fields.map(field => {
+            const name = field.dataset.luF;
+            return [name, saved[name] ?? (name === 'monsterRarity' ? 'any' : ''), field.value];
+        }));
         row.classList.toggle('dirty', dirty);
         row.querySelector('[data-lu-save]')?.classList.toggle('is-dirty', dirty);
         studioNav.refresh('loot');
@@ -2722,6 +2763,9 @@ function renderLootCatalogList() {
   el.querySelectorAll('input[data-li-val]').forEach(inp => {
     const row = inp.closest('tr.loot-cat-row');
     const id = inp.dataset.liVal;
+    const name = row.querySelector('.loot-item-name')?.textContent || id;
+    inp.setAttribute('aria-label', name + ' · ' + ltu.factor);
+    if (globalThis.bsSprites) row.querySelector('[data-li-save]')?.replaceChildren(bsSprites.glyph('check', 17));
     const draft = lootItemDrafts.get(id);
     if (draft) inp.value = draft.value;
     const highlight = dirty => {
@@ -2733,6 +2777,8 @@ function renderLootCatalogList() {
       const dirty = inp.valueAsNumber !== Number(row.dataset.savedFactor);
       if (dirty) lootItemDrafts.set(id, { value: inp.value });
       else lootItemDrafts.delete(id);
+      globalThis.bsAdmin?.trackRow('loot', lootItemDrafts, id,
+          name, [['weight', row.dataset.savedFactor, inp.value]]);
       highlight(dirty);
       studioNav.refresh('loot');
     });

@@ -495,6 +495,10 @@ function renderIdolModList() {
 
   const list = $('idolModList');
   for (const row of list.querySelectorAll('[data-imod]')) {
+    for (const input of row.querySelectorAll('[data-im-min],[data-im-max]')) {
+      const stat = input.closest('.stat-range')?.querySelector('span')?.textContent || row.dataset.imod;
+      input.setAttribute('aria-label', stat + ' ' + (input.hasAttribute('data-im-min') ? t.iStatMin : t.iStatMax));
+    }
     const values = idolModDrafts.get(row.dataset.imod);
     if (!values) continue;
     row.classList.add('has-draft');
@@ -508,6 +512,8 @@ function renderIdolModList() {
     row.classList.toggle('has-draft', changed);
     if (changed) idolModDrafts.set(row.dataset.imod, fields.map(el => el.value));
     else idolModDrafts.delete(row.dataset.imod);
+    globalThis.bsAdmin?.trackRow('idols', idolModDrafts, row.dataset.imod, row.dataset.imod,
+        fields.map(input => [input.getAttribute('aria-label'), input.defaultValue, input.value]));
     studioNav.refresh('idols');
   };
 

@@ -3,7 +3,7 @@ const GUIDE_I18N = {
   ru: {
     btnLabel: 'Гайд',
     btnTitle: 'Быстрый старт и справка по Balance Studio',
-    bannerText: 'Впервые в Balance Studio? Короткая памятка: 0 правок при старте, изменения без перезапуска сервера и навигация по вкладкам.',
+    bannerText: 'Впервые в Balance Studio?',
     bannerOpen: 'Быстрый старт',
     bannerDismiss: 'Скрыть',
     modalTitle: 'Быстрый старт — Balance Studio',
@@ -30,7 +30,7 @@ const GUIDE_I18N = {
   en: {
     btnLabel: 'Guide',
     btnTitle: 'Quick Start and Balance Studio reference',
-    bannerText: 'New to Balance Studio? Quick overview: 0 edits on install, live hot-apply with no restart, and tab shortcuts.',
+    bannerText: 'New to Balance Studio?',
     bannerOpen: 'Quick Start',
     bannerDismiss: 'Dismiss',
     modalTitle: 'Quick Start — Balance Studio',

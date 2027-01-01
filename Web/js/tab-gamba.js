@@ -798,10 +798,13 @@ function renderGambaCatalogRows(sub, containerId, items) {
     const key = row.dataset.gkey;
     const inp = row.querySelector('[data-ginput]');
     const saveBtn = row.querySelector('[data-gsave]');
+    if (globalThis.bsSprites) saveBtn.replaceChildren(bsSprites.glyph('check', 17));
     const drafts = gambaRowDrafts[sub];
     const track = () => {
       if (!inp.validity.valid || !inp.value || Number(inp.value) !== Number(inp.defaultValue)) drafts.set(key, inp.value);
       else drafts.delete(key);
+      globalThis.bsAdmin?.trackRow('gamba', drafts, key, row.querySelector('.gamba-row-name')?.textContent || key,
+          [['weight', inp.defaultValue, inp.value]]);
       row.classList.toggle('has-draft', drafts.has(key));
       studioNav.refresh('gamba');
     };

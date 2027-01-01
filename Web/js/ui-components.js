@@ -660,7 +660,8 @@ const BSUI = (() => {
 
     const resetBtn = el('button', 'bsu-reset-btn');
     resetBtn.type = 'button';
-    resetBtn.textContent = '↺';
+    if (globalThis.bsSprites) resetBtn.append(bsSprites.glyph('undo', 16));
+    else resetBtn.textContent = '↺';
     resetBtn.disabled = true;
     ctrlRow.append(resetBtn);
 

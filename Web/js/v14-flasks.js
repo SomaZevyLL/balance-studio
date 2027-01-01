@@ -321,7 +321,10 @@ const v14Flasks = (() => {
   function ensureStudioNavRegistered() {
     if (navRegistered || typeof studioNav === 'undefined' || typeof studioNav.register !== 'function') return;
     navRegistered = true;
-    studioNav.register(VIEW_KEY, { save, discard });
+    studioNav.register(VIEW_KEY, {
+      save, discard,
+      snapshots: () => bsAdmin.formulaSnapshots(VIEW_KEY, ROWS, ft(), savedFlat, draftFlat)
+    });
   }
 
   function syncNav() {

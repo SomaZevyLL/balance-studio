@@ -629,6 +629,7 @@ const quickSearch = (() => {
       if (!item.selector && !node?.isConnected) node = build().find(entry => entry.key === item.key)?.node;
       if (node?.matches('button[data-core],button[data-cmode],button.sub-tab:not([id]),button[data-sub]:not([id])') &&
           !node.classList.contains('active')) node.click();
+      if (node?.closest?.('[data-mr-group][hidden]') && typeof selectMirageGroup === 'function') selectMirageGroup('all');
       for (let el = node; el; el = el.parentElement) {
         if (el.matches('details')) el.open = true;
         if (el.classList?.contains('bs-collapse-body') && el.classList.contains('hidden')) {

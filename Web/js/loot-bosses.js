@@ -689,6 +689,11 @@ const bossEditor = (() => {
         if (!draft.invalid && !draft.pityEnabled && !data.rule.pityEnabled && rows.every(r => (weights[r.rowKey] ?? r.weight) === r.value))
           drafts.delete(key());
         else drafts.set(key(), draft);
+        globalThis.bsAdmin?.trackRow('loot', drafts, key(), selected.displayName + (uber ? ' · Uber' : ''), [
+            ...rows.map((row, i) => [row.name, row.value, inputs[i].value]),
+            ...['pityEnabled', 'pityMode', 'pityTargetItem', 'pityDryKillsThreshold'].map(field =>
+                [field, field === 'pityTargetItem' ? data.rule[field] || data.pityTargets[0] : data.rule[field], draft[field]])
+        ]);
         studioNav.refresh('loot');
       }
       get('[data-save]').disabled = !drafts.has(key()) || !!get(':invalid');

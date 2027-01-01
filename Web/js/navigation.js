@@ -141,6 +141,8 @@ const studioNav = (() => {
   }
 
   function ownDirtyCount(tab) {
+    const customCount = handlers.get(tab)?.dirtyCount;
+    if (customCount) return customCount();
     if (tab === 'challenges') {
       const dfDirty = typeof dropFeedDirty !== 'undefined' && dropFeedDirty;
       const drDirty = typeof deathRecapDirty !== 'undefined' && deathRecapDirty;
@@ -199,18 +201,41 @@ const studioNav = (() => {
     if (!view || (typeof BS14 !== 'undefined' && typeof BS14.byId === 'function' && BS14.byId(view)?.readOnly) ||
         (view === 'challenges' && typeof chSubTab === 'string' && !['ladder', 'builder', 'milestones', 'dropfeed', 'deathrecap'].includes(chSubTab))) {
       setUnsavedBarHidden(bar, true);
+      globalThis.bsAdmin?.sync(view, 0);
       return;
     }
     const isDirtyHere = view === 'challenges' ? dirtyCount('challenges') > 0 : dirty(view);
     const count = isDirtyHere ? Math.max(1, dirtyCount(view)) : 0;
     setUnsavedBarHidden(bar, count === 0);
     $('bsUnsavedCount').textContent = String(count);
+    globalThis.bsAdmin?.sync(view, count, handlers.get(view)?.footer?.(), busy);
   }
 
   function setBarBusy(flag) {
     busy = flag;
     if ($('btnUnsavedSave')) $('btnUnsavedSave').disabled = flag;
     if ($('btnUnsavedDiscard')) $('btnUnsavedDiscard').disabled = flag;
+    if ($('btnUnsavedCompare')) $('btnUnsavedCompare').disabled = flag;
+  }
+
+  // Use the same readers and adapter boundaries as Save. A snapshot never enters storage.
+  function snapshots(view = currentView()) {
+    const result = [];
+    const append = (domain, before, after) => {
+      if (before != null && after != null) result.push({ domain, before, after });
+    };
+    for (const domain of new Set([view, ...extraLinkedDomains(view)])) {
+      const registered = handlers.get(domain);
+      const adapter = typeof bsSync !== 'undefined' && bsSync.has(domain) && bsSync.get(domain);
+      if (registered?.snapshots) result.push(...registered.snapshots());
+      else if (saved.has(domain) && readers[domain])
+        append(domain, JSON.parse(saved.get(domain)), readers[domain]());
+      else if (adapter) append(domain, adapter.getSaved?.(), adapter.getDraft?.());
+      for (const [name, parked] of suspended.get(domain) || []) {
+        if (parked.baseline) append(name, JSON.parse(parked.baseline), parked.payload);
+      }
+    }
+    return result;
   }
 
   async function discard(view = currentView()) {
@@ -311,6 +336,8 @@ const studioNav = (() => {
   }
 
   function ownDirty(tab) {
+    const customCount = handlers.get(tab)?.dirtyCount;
+    if (customCount) return customCount() > 0;
     if (tab === 'challenges') {
       return chDirty || ladderDirty
         || (typeof dropFeedDirty !== 'undefined' && dropFeedDirty)
@@ -379,7 +406,8 @@ const studioNav = (() => {
 
   function label(button) {
     const changed = button.classList.contains('has-draft');
-    button.title = changed ? draft() : '';
+    const title = button.dataset.tab ? tabText(button) : '';
+    button.title = [title, changed ? draft() : ''].filter(Boolean).join(' · ');
     button.setAttribute('aria-label', button.textContent.trim() + (changed ? ' · ' + draft() : ''));
     button.setAttribute('aria-selected', String(button.classList.contains('active')));
   }
@@ -415,6 +443,7 @@ const studioNav = (() => {
     $('jumpKeys').textContent = tr('↑ ↓ выбор · Enter открыть', '↑ ↓ select · Enter open');
     $('langBtn').title = tr('Переключить на английский', 'Switch to Russian');
     $('langBtn').textContent = lang.toUpperCase() + ' ⇄ ' + (lang === 'ru' ? 'EN' : 'RU');
+    globalThis.bsAdmin?.localize();
   }
 
   function health() {
@@ -470,8 +499,21 @@ const studioNav = (() => {
         pendingFrame = { tab, id: requestAnimationFrame(() => refresh(tab)) };
       }, true);
     }
-    if ($('btnUnsavedDiscard')) $('btnUnsavedDiscard').onclick = () => discard();
-    if ($('btnUnsavedSave')) $('btnUnsavedSave').onclick = () => save();
+    if ($('btnUnsavedDiscard')) $('btnUnsavedDiscard').onclick = async () => {
+      const view = currentView();
+      if (!busy && await globalThis.bsAdmin?.confirmDiscard(view) && view === currentView()) await discard(view);
+    };
+    if ($('btnUnsavedSave')) $('btnUnsavedSave').onclick = () => {
+      if (!busy && !globalThis.bsAdmin?.focusInvalid(currentView())) return save();
+    };
+    document.addEventListener('keydown', e => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.code !== 'KeyS' || e.defaultPrevented) return;
+      e.preventDefault();
+      if (e.repeat || e.isComposing || busy || document.querySelector('dialog[open], .modal-backdrop:not(.hidden):not([hidden])')) return;
+      syncUnsavedBar();
+      const btn = $('btnUnsavedSave');
+      if (btn?.getClientRects().length && !btn.disabled && !btn.closest('[inert]')) btn.click();
+    });
   }
 
   async function confirmPreset(scope, combined = false) {
@@ -488,5 +530,5 @@ const studioNav = (() => {
       'Applying this preset will replace unsaved changes. Continue?'));
   }
 
-  return { register, editor, dirty, dirtyCount, syncUnsavedBar, discard, save, currentView, confirmPreset, init, positions, activate, localize, canBaseline, baseline, patchBaseline, refresh, refreshLinked };
+  return { register, editor, dirty, dirtyCount, snapshots, syncUnsavedBar, discard, save, currentView, confirmPreset, init, positions, activate, localize, canBaseline, baseline, patchBaseline, refresh, refreshLinked };
 })();

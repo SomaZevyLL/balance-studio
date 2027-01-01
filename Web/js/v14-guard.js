@@ -404,7 +404,10 @@ const v14Guard = (() => {
   function ensureStudioNavRegistered() {
     if (navRegistered || typeof studioNav === 'undefined' || typeof studioNav.register !== 'function') return;
     navRegistered = true;
-    studioNav.register(VIEW_KEY, { save, discard });
+    studioNav.register(VIEW_KEY, {
+      save, discard,
+      snapshots: () => bsAdmin.formulaSnapshots(VIEW_KEY, ROWS, gt(), savedFlat, draftFlat)
+    });
   }
 
   function syncNav() {
@@ -672,7 +675,8 @@ const v14Guard = (() => {
           const rst = document.createElement('button');
           rst.type = 'button';
           rst.className = 'bsu-reset-btn' + (raw !== '' ? ' is-active' : '');
-          rst.textContent = '↺';
+          if (globalThis.bsSprites) rst.append(bsSprites.glyph('undo', 16));
+          else rst.textContent = '↺';
           rst.disabled = saving || raw === '';
           rst.setAttribute('aria-label', t.resetFieldAria(t.monsterCritTitle));
           rst.onclick = () => {
@@ -688,7 +692,8 @@ const v14Guard = (() => {
           const rst = document.createElement('button');
           rst.type = 'button';
           rst.className = 'bsu-reset-btn' + (changed ? ' is-active' : '');
-          rst.textContent = '↺';
+          if (globalThis.bsSprites) rst.append(bsSprites.glyph('undo', 16));
+          else rst.textContent = '↺';
           rst.disabled = saving || !changed;
           rst.setAttribute('aria-label', t.resetFieldAria(e.label));
           rst.onclick = () => resetRow(e.row);
@@ -771,6 +776,7 @@ const v14Guard = (() => {
       if (part.hasBase) num.value = String(part.def);
 
       const resetBtn = BSUI.el('button', 'bsu-reset-btn', '↺');
+      if (globalThis.bsSprites) resetBtn.replaceChildren(bsSprites.glyph('undo', 16));
       resetBtn.type = 'button';
       resetBtn.disabled = true;
 

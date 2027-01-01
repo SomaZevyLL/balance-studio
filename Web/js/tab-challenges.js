@@ -20,6 +20,7 @@ const ladderForm = { label: '', league: readSavedAdminLadderLeague(), account: '
 let chSubTab = 'ladder';   // 'ladder' | 'builder' | 'milestones' | 'players' | 'stats'
 let chStatsHideZeros = false;
 let adminLdChar = null;
+let adminLdRequest = 0;
 let adminLdSnap = 'live';
 let adminLdData = null;
 let adminLdLoading = false;
@@ -373,6 +374,7 @@ async function loadChallenges() {
     const r = await apiRequest('/api/challenges/state', { cache: 'no-store' }, chStateRequest.begin());
     if (!r.ok) return;
     challengesState = r.data;
+    globalThis.bsAdmin?.rememberConfig(challengesState);
     challengesLoaded = true;
     chDirty = false;
     if (chSubTab !== 'stats' && !(chSubTab === 'ladder' && ladderState)) renderChallenges();
@@ -399,6 +401,7 @@ async function fetchLadderState() {
       return;
     }
     ladderState = r.data;
+    globalThis.bsAdmin?.rememberConfig(ladderState);
     ladderLoaded = true;
     ladderDirty = false;
     if (['ladder','builds'].includes(chSubTab)) renderChallenges();
@@ -436,6 +439,7 @@ function switchChallengesSub(sub, opts = {}) {
     stopDropFeedAdminPolling();
   if (chSubTab === 'deathrecap' && valid !== 'deathrecap' && typeof stopDeathRecapAdminPolling === 'function')
     stopDeathRecapAdminPolling();
+  if (valid !== 'ladder') closeAdminLadderInspector(false);
   chSubTab = valid;
   if (opts.persist !== false && typeof bsStorage !== 'undefined') bsStorage.setSubtab('bs_admin_subtabs', 'challenges', valid);
   document.querySelectorAll('#panelChallenges .bs-subtab').forEach(b => b.classList.toggle('active', b.dataset.sub === chSubTab));
@@ -481,6 +485,7 @@ async function saveLadderConfig() {
   }, ldStateRequest.begin());
   if (!res.ok) return;
   ladderDirty = JSON.stringify(ladderState.config) !== payload;
+  globalThis.bsAdmin?.rememberConfig(res.data.state);
   if (ladderDirty) res.data.state.config = ladderState.config;
   ladderState = res.data.state;
   renderChallenges();
@@ -493,6 +498,7 @@ async function resetLadderConfig() {
   if (!res.ok) return;
   const data = res.data;
   ladderState = data.state;
+  globalThis.bsAdmin?.rememberConfig(ladderState);
   ladderDirty = false;
   renderChallenges();
   toast(chT().ldToastReset);
@@ -508,6 +514,7 @@ async function saveChallenges() {
   }, chStateRequest.begin());
   if (!res.ok) return;
   chDirty = JSON.stringify(challengesState.config) !== payload;
+  globalThis.bsAdmin?.rememberConfig(res.data.state);
   if (chDirty) res.data.state.config = challengesState.config;
   challengesState = res.data.state;
   renderChallenges();
@@ -520,6 +527,7 @@ async function resetChallenges() {
   if (!res.ok) return;
   const data = res.data;
   challengesState = data.state;
+  globalThis.bsAdmin?.rememberConfig(challengesState);
   chDirty = false;
   renderChallenges();
   toast(chT().toastReset);
@@ -1016,6 +1024,7 @@ function bindChallengesSubtabEvents(cfg) {
     });
     if (!res.ok) return;
     const data = res.data;
+    globalThis.bsAdmin?.rememberConfig(data.state);
     if (chDirty) data.state.config = challengesState.config;
     challengesState = data.state;
     renderChallenges();
@@ -1338,21 +1347,23 @@ function adminSlotNames() {
 }
 
 async function openAdminLadderInspector(charName, snapId = 'live', resetTab = true) {
+  const request = ++adminLdRequest;
   adminLdChar = charName;
   adminLdSnap = snapId || 'live';
   adminLdLoading = true;
   adminLdSelectedItem = 0;
   if (resetTab) adminLdModalTab = 'build';
-  renderChallenges();
+  drawAdminLadderInspector();
   const skelHost = document.querySelector('#adminLdModalHost [data-bs-skel="character"]');
   const stopSkel = skelHost && typeof bsDelayedSkeleton === 'function' ? bsDelayedSkeleton(skelHost, 'character') : () => {};
 
   const params = new URLSearchParams({ name: charName, snapshot: adminLdSnap });
   const res = await apiRequest('/api/ladder/character?' + params.toString(), { cache: 'no-store' });
   stopSkel();
+  if (request !== adminLdRequest) return;
   adminLdData = res.ok && res.data?.found ? res.data : null;
   adminLdLoading = false;
-  if (chSubTab === 'ladder') renderChallenges();
+  drawAdminLadderInspector(resetTab ? null : '[data-ld-snap].active');
 }
 
 async function copyAdminCharacterPob(charName, snapId = 'live') {
@@ -1382,7 +1393,7 @@ function renderAdminLadderModal() {
     if (/flask|gem|jewel|ring|amulet|belt/.test(c)) return c.includes('flask') ? 'item' : c.includes('gem') ? 'gem' : 'unique';
     return 'item';
   };
-  return bsCharacterModalHtml({
+  return renderPlayerInspector({
     charName: adminLdChar,
     loading: adminLdLoading,
     inspectData: adminLdData,
@@ -1390,8 +1401,6 @@ function renderAdminLadderModal() {
     modalTab: adminLdModalTab,
     selectedItemIdx: adminLdSelectedItem,
     language: lang,
-    escape: esc,
-    icoFn: bsIco,
     icoKindFn,
     hideZeros: chStatsHideZeros,
     labels: {
@@ -1649,7 +1658,6 @@ function renderLadderSubtab(st, t) {
         </div>
       </div>
     </div>
-    <div id="adminLdModalHost">${renderAdminLadderModal()}</div>
   `;
 }
 
@@ -1843,6 +1851,17 @@ function bindLadderSubtabEvents() {
     };
     extra('#panelChallenges .ld-settings', ['Период и лимит снимков', 'Period and snapshot limit']);
     extra('#ldInlinePobBar .bsu-pob-meta-grid', ['Параметры билда', 'Build parameters']);
+    for (const table of document.querySelectorAll('#chContent .card > table:not(.ld-ms-table)')) {
+      const headers = table.tHead?.rows[0]?.cells;
+      if (!headers || !table.tBodies[0]) continue;
+      table.classList.add('ad-records');
+      for (const row of table.tBodies[0].rows) {
+        for (const cell of row.cells) {
+          const title = headers[cell.cellIndex]?.textContent.trim();
+          if (title && title !== '#') cell.dataset.caption = title;
+        }
+      }
+    }
     const top = new Map((ladderState.topPreview || []).map(c => [c.name, c]));
     document.querySelectorAll('.ld-admin-row[data-ld-admin-open]').forEach(row => {
       const c = top.get(row.dataset.ldAdminOpen);
@@ -1962,6 +1981,7 @@ function bindLadderSubtabEvents() {
       });
       if (!res.ok) return;
       const data = res.data;
+      globalThis.bsAdmin?.rememberConfig(data.state);
       if (ladderDirty || cfg !== ladderState.config) data.state.config = ladderState.config;
       if (ladderForm.label.trim() === label) ladderForm.label = '';
       ladderState = data.state;
@@ -1986,6 +2006,7 @@ function bindLadderSubtabEvents() {
     });
     if (!res.ok) return;
     const data = res.data;
+    globalThis.bsAdmin?.rememberConfig(data.state);
     if (ladderDirty) data.state.config = ladderState.config;
     ladderState = data.state;
     renderChallenges();
@@ -2041,35 +2062,85 @@ function bindLadderSubtabEvents() {
       }
     };
   });
+}
 
-  const modalHost = $('adminLdModalHost');
-  if (modalHost) {
-    const close = () => { adminLdChar = null; adminLdData = null; renderChallenges(); };
-    const bd = modalHost.querySelector('.modal-backdrop');
-    if (bd) bd.onclick = e => { if (e.target === bd) close(); };
-    const cls = modalHost.querySelector('#btnAdminLdClose');
-    if (cls) cls.onclick = close;
-    const chk = modalHost.querySelector('#btnAdminLdCheckBuild');
-    if (chk) chk.onclick = () => {
-      const ch = adminLdChar;
-      close();
-      if (ch && typeof corePanel?.queueCharacterCheck === 'function') {
-        corePanel.queueCharacterCheck(ch, adminLdSnap);
-        if (typeof switchTab === 'function') switchTab('core');
-      }
-    };
-    const pob = modalHost.querySelector('#btnAdminLdCopyPob');
-    if (pob) pob.onclick = () => copyAdminCharacterPob(adminLdChar, adminLdSnap);
-    modalHost.querySelectorAll('[data-ld-mtab]').forEach(btn => {
-      btn.onclick = () => { adminLdModalTab = btn.dataset.ldMtab; renderChallenges(); };
-    });
-    modalHost.querySelectorAll('[data-ld-snap]').forEach(btn => {
-      btn.onclick = () => openAdminLadderInspector(adminLdChar, btn.dataset.ldSnap, false);
-    });
-    modalHost.querySelectorAll('[data-ld-item-idx]').forEach(card => {
-      card.onclick = () => { adminLdSelectedItem = Number(card.dataset.ldItemIdx); renderChallenges(); };
-    });
-    const zBtn = modalHost.querySelector('[data-cs-zeros]');
-    if (zBtn) zBtn.onclick = () => { chStatsHideZeros = !chStatsHideZeros; renderChallenges(); };
+// Keep the ladder, its current edits and the opener mounted while browsing a build.
+function closeAdminLadderInspector(restore = true) {
+  if (!adminLdChar) return;
+  ++adminLdRequest;
+  const name = adminLdChar;
+  adminLdChar = adminLdData = null;
+  adminLdLoading = false;
+  const dialog = $('adminLdModalBackdrop');
+  dialog?.close();
+  dialog?.remove();
+  if (restore) {
+    const opener = [...document.querySelectorAll('[data-ld-admin-inspect]')]
+      .find(button => button.dataset.ldAdminInspect === name);
+    (opener || $('chSubBtnLadder'))?.focus({ preventScroll: true });
   }
+}
+
+function drawAdminLadderInspector(focusSelector, preserve = false) {
+  if (!adminLdChar || chSubTab !== 'ladder') return;
+  const previous = $('adminLdModalBackdrop');
+  const scroll = previous?.querySelector('.ld-char-modal-body')?.scrollTop || 0;
+  const panelScroll = previous?.querySelector('.ld-char-modal')?.scrollTop || 0;
+  const listOpen = previous?.querySelector('.pd-list')?.open;
+  const next = renderAdminLadderModal();
+  const dialog = previous || next;
+  if (previous) {
+    previous.replaceChildren(...next.childNodes);
+  } else {
+    $('adminLdModalHost').append(dialog);
+    dialog.oncancel = e => { e.preventDefault(); closeAdminLadderInspector(); };
+    dialog.onclick = e => { if (e.target === dialog) closeAdminLadderInspector(); };
+    dialog.showModal();
+  }
+  $('btnAdminLdClose').onclick = () => closeAdminLadderInspector();
+  const check = $('btnAdminLdCheckBuild');
+  if (check) check.onclick = () => {
+    const name = adminLdChar;
+    closeAdminLadderInspector(false);
+    if (name && typeof corePanel?.queueCharacterCheck === 'function') {
+      corePanel.queueCharacterCheck(name, adminLdSnap);
+      switchTab('core');
+    }
+  };
+  const pob = $('btnAdminLdCopyPob');
+  if (pob) pob.onclick = () => copyAdminCharacterPob(adminLdChar, adminLdSnap);
+  const tabs = [...dialog.querySelectorAll('[data-ld-mtab]')];
+  for (const button of tabs) {
+    button.onclick = () => {
+      adminLdModalTab = button.dataset.ldMtab;
+      drawAdminLadderInspector('[data-ld-mtab].active');
+    };
+    button.onkeydown = e => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      tabs.find(tab => tab !== button)?.click();
+    };
+  }
+  for (const button of dialog.querySelectorAll('[data-ld-snap]')) {
+    button.onclick = () => openAdminLadderInspector(adminLdChar, button.dataset.ldSnap, false);
+  }
+  for (const item of dialog.querySelectorAll('[data-ld-item-idx]')) {
+    item.onclick = () => {
+      adminLdSelectedItem = Number(item.dataset.ldItemIdx);
+      drawAdminLadderInspector(item.classList.contains('pd-slot') ? '.pd-slot.selected' : '.ld-item-card.selected', true);
+    };
+  }
+  const zeros = dialog.querySelector('[data-cs-zeros]');
+  if (zeros) zeros.onclick = () => {
+    chStatsHideZeros = !chStatsHideZeros;
+    drawAdminLadderInspector('[data-cs-zeros]', true);
+  };
+  if (preserve) {
+    const list = dialog.querySelector('.pd-list');
+    if (list) list.open = !!listOpen;
+    dialog.querySelector('.ld-char-modal-body').scrollTop = scroll;
+    dialog.querySelector('.ld-char-modal').scrollTop = panelScroll;
+  }
+  const focus = focusSelector && dialog.querySelector(focusSelector);
+  (focus || $('btnAdminLdClose')).focus({ preventScroll: true });
 }

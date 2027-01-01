@@ -189,10 +189,21 @@ const UI_POLISH_I18N = {
       stack.className = 'bs-toast-stack';
       stack.setAttribute('aria-live', 'polite');
       stack.setAttribute('aria-atomic', 'false');
-      try { if ('popover' in stack) stack.setAttribute('popover', 'manual'); } catch {}
+      // In the editor, notifications belong to the workspace under the toolbar.
+      // Only a native modal needs them in the browser's top layer.
+      if (document.getElementById('studioFooter')) {
+        document.addEventListener('close', () => {
+          if (!document.querySelector('dialog:modal')) stack.removeAttribute('popover');
+        }, true);
+      }
       document.body.appendChild(stack);
     }
-    try { if (typeof stack.showPopover === 'function') { stack.hidePopover?.(); stack.showPopover(); } } catch {}
+    if (typeof stack.showPopover === 'function' &&
+        (!document.getElementById('studioFooter') || document.querySelector('dialog:modal'))) {
+      stack.setAttribute('popover', 'manual');
+      stack.hidePopover();
+      stack.showPopover();
+    }
     return stack;
   }
 
@@ -250,16 +261,21 @@ const UI_POLISH_I18N = {
     dlg.className = 'bs-confirm-dialog';
     dlg.setAttribute('aria-labelledby', 'bsConfirmTitle');
     dlg.setAttribute('aria-describedby', 'bsConfirmMsg');
-    dlg.innerHTML = `
-      <div class="bs-confirm-hdr">
-        <h3 class="bs-confirm-title" id="bsConfirmTitle"></h3>
-        <button type="button" class="btn-sm ghost" id="bsConfirmClose">×</button>
-      </div>
-      <div class="bs-confirm-body" id="bsConfirmMsg"></div>
-      <div class="bs-confirm-ftr">
-        <button type="button" class="btn" id="bsConfirmCancel"></button>
-        <button type="button" class="btn primary" id="bsConfirmOk"></button>
-      </div>`;
+    const part = (tag, attributes, ...children) => {
+      const el = Object.assign(document.createElement(tag), attributes);
+      if (tag === 'button') el.type = 'button';
+      el.append(...children);
+      return el;
+    };
+    dlg.append(
+      part('div', { className: 'bs-confirm-hdr' },
+        part('h3', { id: 'bsConfirmTitle', className: 'bs-confirm-title' }),
+        part('button', { id: 'bsConfirmClose', className: 'btn-sm ghost' }, '×')),
+      part('div', { id: 'bsConfirmMsg', className: 'bs-confirm-body' }),
+      part('div', { className: 'bs-confirm-ftr' },
+        part('button', { id: 'bsConfirmCancel', className: 'btn' }),
+        part('button', { id: 'bsConfirmOk', className: 'btn primary' }))
+    );
     document.body.appendChild(dlg);
     return dlg;
   }
@@ -329,38 +345,26 @@ const UI_POLISH_I18N = {
   };
 
   // ---- 4. Smart Delayed Skeleton Screens (~120ms threshold) ----
-  function skeletonMarkup(kind) {
-    if (kind === 'ladder') {
-      return `<div class="bs-skel-wrap" aria-busy="true">
-        <div class="bs-skel-kpis">${'<div class="bs-skel bs-skel-kpi"></div>'.repeat(5)}</div>
-        <div class="bs-skel bs-skel-row"></div>
-        ${'<div class="bs-skel bs-skel-row"></div>'.repeat(6)}
-      </div>`;
-    }
-    if (kind === 'mtx') {
-      return `<div class="bs-skel-wrap" aria-busy="true">
-        <div class="bs-skel bs-skel-row"></div>
-        ${'<div class="bs-skel bs-skel-row"></div>'.repeat(7)}
-      </div>`;
-    }
-    if (kind === 'character') {
-      return `<div class="bs-skel-wrap" aria-busy="true">
-        <div class="bs-skel-doll">
-          <div class="bs-skel bs-skel-box"></div>
-          <div class="bs-skel bs-skel-box"></div>
-        </div>
-      </div>`;
-    }
-    if (kind === 'builder') {
-      return `<div class="bs-skel-wrap" aria-busy="true">
-        <div class="bs-skel-builder">
-          <div class="bs-skel bs-skel-col"></div>
-          <div class="bs-skel bs-skel-col"></div>
-          <div class="bs-skel bs-skel-col"></div>
-        </div>
-      </div>`;
-    }
-    return `<div class="bs-skel-wrap" aria-busy="true"><div class="bs-skel bs-skel-row"></div><div class="bs-skel bs-skel-row"></div></div>`;
+  function loadingSkeleton(kind) {
+    const div = cls => {
+      const el = document.createElement('div');
+      el.className = cls;
+      return el;
+    };
+    const wrap = div('bs-skel-wrap');
+    wrap.setAttribute('aria-busy', 'true');
+    const bars = (where, cls, n) => {
+      for (let i = 0; i < n; i++) where.append(div('bs-skel bs-skel-' + cls));
+    };
+    if (kind === 'character' || kind === 'builder' || kind === 'ladder') {
+      const group = div('bs-skel-' + (kind === 'ladder' ? 'kpis' : kind === 'character' ? 'doll' : 'builder'));
+      if (kind === 'character') bars(group, 'box', 2);
+      if (kind === 'builder') bars(group, 'col', 3);
+      if (kind === 'ladder') bars(group, 'kpi', 5);
+      wrap.append(group);
+      if (kind === 'ladder') bars(wrap, 'row', 7);
+    } else bars(wrap, 'row', kind === 'mtx' ? 8 : 2);
+    return wrap;
   }
 
   window.bsDelayedSkeleton = function bsDelayedSkeleton(host, kind, delayMs = 120, signal = activeView?.controller.signal) {
@@ -369,8 +373,14 @@ const UI_POLISH_I18N = {
     const timer = setTimeout(() => {
       if (done || !host || !host.isConnected) return;
       shown = true;
-      const html = skeletonMarkup(kind);
-      host.innerHTML = host.tagName === 'TBODY' ? `<tr><td colspan="99">${html}</td></tr>` : html;
+      const skeleton = loadingSkeleton(kind);
+      if (host.tagName === 'TBODY') {
+        const row = document.createElement('tr'), cell = document.createElement('td');
+        cell.colSpan = 99;
+        cell.append(skeleton);
+        row.append(cell);
+        host.replaceChildren(row);
+      } else host.replaceChildren(skeleton);
     }, delayMs);
     const stop = () => {
       signal?.removeEventListener('abort', stop);
@@ -477,7 +487,7 @@ const UI_POLISH_I18N = {
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
     const confirmDlg = document.getElementById('bsConfirmDialog');
-    if (confirmDlg?.open) return; // handled by dialog cancel
+    if (confirmDlg?.open || document.getElementById('adminLdModalBackdrop')?.open) return; // native cancel
 
     const pdFloat = document.querySelector('#pdTipFloat');
     if (pdFloat) { pdFloat.remove(); return; }
@@ -511,7 +521,7 @@ const UI_POLISH_I18N = {
     const modals = [...document.querySelectorAll('.modal-backdrop:not(.hidden)')];
     if (modals.length) {
       const topModal = modals[modals.length - 1];
-      const closeBtn = topModal.querySelector('#btnCloseModModal, #btnClosePresetModal, #btnCloseCraftModModal, #btnCloseChModal, #btnAdminLdClose, #btnPLdClose');
+      const closeBtn = topModal.querySelector('#btnCloseModModal, #btnClosePresetModal, #btnCloseCraftModModal, #btnCloseChModal, #btnPLdClose');
       if (closeBtn) closeBtn.click();
       else topModal.classList.add('hidden');
     }
@@ -519,6 +529,7 @@ const UI_POLISH_I18N = {
 
   // ---- 7. Shared UI Polish Localization & Init ----
   window.localizeUiPolish = function localizeUiPolish() {
+    if (window.bsAdmin) return;
     const t = uiT();
     const uTxt = document.getElementById('bsUnsavedText');
     const uDis = document.getElementById('btnUnsavedDiscard');

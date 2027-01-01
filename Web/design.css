@@ -1132,11 +1132,7 @@ html[data-surface="admin"] main .bs-page-actions { gap: 6px; }
 #panelGems .gem-item { width: 100%; font: inherit; text-align: start; color: var(--text); }
 #panelGems .gem-recent { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; align-items: center; }
 #panelGems .gem-recent strong { flex: 1 0 100%; color: var(--text-secondary); }
-#panelMirage .mr-card, #panelLeagues .card, #panelChallenges .card { padding: 10px 12px; gap: 7px; }
-#panelMirage .mr-card .bs-field-details { order: 2; }
-#panelMirage .mr-num-grid { align-items: start; gap: 8px 12px; }
-#panelMirage .mr-num-grid .field { margin-bottom: 0; }
-#panelMirage .mr-card .field-hint { line-height: 1.35; }
+#panelLeagues .card, #panelChallenges .card { padding: 10px 12px; gap: 7px; }
 #panelLeagues :is(.lg-master-row,.lg-quick-row) { padding-block: 3px; }
 #panelLeagues .lg-tile { padding: 10px 12px; }
 #panelLeagues .lg-tile-title { font-size: 15px; }

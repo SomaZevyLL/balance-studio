@@ -59,8 +59,6 @@
       insert.replaceWith(group);
     }
     fold(['colourFilters', 'catFilters'].map(id => document.getElementById(id)), 'filters');
-    main.querySelectorAll('#panelMirage .bs-page-header .bs-page-sub, #panelMirage .mr-card > p.bs-page-sub')
-      .forEach(el => fold([el], 'help'));
     const nameFields = () => {
       for (const [item, key] of labels) item.textContent = t()[key];
       for (const [id, titles] of Object.entries(names))
@@ -70,7 +68,8 @@
     new MutationObserver(nameFields).observe(root, { attributes: true, attributeFilter: ['lang'] });
     const navs = main.querySelectorAll(':scope > section[data-page] > .route-nav');
     const measure = () => {
-      const h = Array.from(navs).find(el => el.offsetHeight)?.offsetHeight || 0;
+      const visible = Array.from(navs).find(el => el.offsetHeight);
+      const h = visible && getComputedStyle(visible).position === 'sticky' ? visible.offsetHeight : 0;
       root.style.setProperty('--bs-subnav-h', h + 'px');
     };
     const observer = new ResizeObserver(measure);

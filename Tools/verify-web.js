@@ -76,7 +76,11 @@ exact(files, jsFiles.map(name => 'js/' + name), 'script imports');
 const scripts = new Map(files.map(file => [file, read(file)]));
 const source = [...scripts.values()].join('\n');
 new vm.Script(source, { filename: 'balance-studio.classic.js' }); // Detect duplicate top-level declarations across tabs.
+const inspectorIds = Object.fromEntries([...scripts.get('js/tab-challenges.js')
+  .matchAll(/\b(backdropId|closeBtnId|checkBtnId|pobBtnId):\s*['"]([\w-]+)['"]/g)].map(([, key, value]) => [key, value]));
+exact(Object.values(inspectorIds), ['adminLdModalBackdrop', 'btnAdminLdClose', 'btnAdminLdCheckBuild', 'btnAdminLdCopyPob'], 'Player inspector bindings');
 const dynamic = new Set([
+  ...Object.values(inspectorIds),
   ...values(source, /(?:\bid=|\.id\s*=\s*)['"]([\w-]+)['"]/g),
   ...values(source, /\b(?:id|titleId|statusId|onId|onLabelId|inputId|rangeId|labelId|metaId|errId|hintId|textId|retryId|prevId|infoId|nextId|scopeBadgeId|countId|descId|presetId|presetBtnId|presetLabelId|presetApplyId|saveBtnId|discardBtnId|valueId):\s*['"]([\w-]+)['"]/g),
 ]);
@@ -4606,7 +4610,9 @@ async function runV14FrameworkVmTests() {
     ctx24.lang = 'en';
     ctx24.mountV1424ChatSummaryBlock(host24, { chatEnabled: true, chatLanguage: 'ru' }, dictionaries.DEATH_RECAP_I18N.en);
     const enRuMismatchShown = dom24.document.getElementById('v1424LangMismatch')?.hidden === false
-      && (dom24.document.getElementById('v1424LangMismatch')?.textContent || '').includes('differs from UI language');
+      && (dom24.document.getElementById('v1424LangMismatch')?.textContent || '').includes('differs from UI language')
+    && dom24.document.getElementById('v1424Preview')?.textContent.includes('Last hit')
+    && !/[а-яё]/i.test(dom24.document.getElementById('v1424Preview')?.textContent || '');
     ctx24.mountV1424ChatSummaryBlock(host24, { chatEnabled: true, chatLanguage: 'en' }, dictionaries.DEATH_RECAP_I18N.en);
     const enTxt24 = (function walk(n) { return (n.textContent || '') + ' ' + (n.children || []).map(walk).join(' '); })(host24);
     check(prevRu24.includes('Последний удар — ') && ruMismatchHidden && enRuMismatchShown
@@ -4677,6 +4683,13 @@ async function runV14FrameworkVmTests() {
       charName: 'SmokeExile', loading: false, inspectData: mkModalBuild('Alira'), snapId: 'live',
       language: 'en', escape: s => String(s ?? ''), icoFn: () => '', icoKindFn: () => 'item', statsHtml: '', labels: {},
     });
+    const modalAdmin = csCtx.bsCharacterModalHtml({
+      ...inspectorIds, charName: 'SmokeExile', inspectData: mkModalBuild('Alira'), snapId: 'live', language: 'en',
+    });
+    check(Object.values(inspectorIds).every(id => modalAdmin.split('id="' + id + '"').length === 2)
+      && scripts.get('js/tab-challenges.js').includes('return renderPlayerInspector({')
+      && scripts.get('js/tab-challenges.js').includes('dialog.showModal()'),
+      'Player inspector renders each admin control exactly once and uses the native dialog');
     const modalOldRu = csCtx.bsCharacterModalHtml({
       charName: 'SmokeExile', loading: false, inspectData: mkModalBuild(null), snapId: 'live',
       language: 'ru', escape: s => String(s ?? ''), icoFn: () => '', icoKindFn: () => 'item', statsHtml: '', labels: {},
@@ -7073,12 +7086,38 @@ function runP15ContractChecks() {
     && /#bsClientTooltipNotice\.is-collapsed\s*\{[^}]*display:\s*none/i.test(stylesCss),
     'P1.5-2: info banner drops (:7076) parentheses, collapses to display:none, and exposes header (i) button');
 
-  // 3) Centered 12-tab header with local item art
-  check(/#studioHeader\s+\.tabs\s*\{[^}]*justify-content:\s*center/i.test(stylesCss)
+  // 3) One vertical tablist. Preserve page order, labels, contracts and local art.
+  const adminCss = read('admin.css'), shellJs = read('js/admin-shell.js');
+  const navSource = read('index.html').split('<div class="tabs"')[1]?.split('<div class="ad-rail-foot"')[0] || '';
+  const groups = [...navSource.matchAll(/class="ad-group-label" id="adGroup-([a-z]+)"[^>]*><\/div>([\s\S]+?)<\/div>/g)];
+  const railTabs = groups.flatMap(([, group, content]) => {
+    const entries = [...content.matchAll(/data-tab="(\w+)" id="(\w+)"[^>]+role="tab" aria-describedby="adGroup-([^"]+)" aria-controls="([^"]+)"/g)];
+    check(entries.every(([, key, btn, description, page]) => description === group &&
+      read('index.html').includes('<section id="' + page + '" data-page="' + key + '"') &&
+      pageHtml(key).includes('aria-labelledby="' + btn + '"')), 'Admin rail and panel relationship ' + group);
+    return entries.map(match => match[1]);
+  });
+  check(/role="tablist" aria-orientation="vertical"/.test(navSource)
+    && groups.map(g => g[1]).join() === 'balance,world,manage'
+    && groups.map(g => (g[2].match(/data-tab="/g) || []).length).join() === '5,4,3'
+    && railTabs.length === 12 && railTabs.join() === pages.join()
+    && /#studioHeader\s+\.tabs\s*\{[^}]*flex-flow:\s*column nowrap/i.test(adminCss)
     && aJs.includes('NAV_SVG_SHAPES') && aJs.includes('createNavSvgElement') && aJs.includes('createElementNS')
-    && pages.every(k => aJs.includes(`${k}: '${k}'`)) && aJs.includes('/icons/nav/'),
-    'P1.5-3: 12 header tabs centered with local item art');
-
+    && pages.every(k => aJs.includes(`${k}: '${k}'`)) && aJs.includes('/icons/nav/')
+    && aJs.includes('bsSprites.image(') && read('js/studio-sprites.js').includes('/icons/nav/'),
+    'P6.2d-3: 12 keyboard-accessible tabs in three ordered groups with local item art');
+  for (const src of ['admin.css', 'js/admin-shell.js']) {
+    check(read('index.html').split('"/' + src + '"').length === 2 && !read('portal.html').includes('/' + src),
+      'Admin assets belong only to the editor ' + src);
+  }
+  check(dictionaries.BS_ADMIN_I18N && !/data-density|bs_density|bs-compact|#[0-9a-f]{3,8}\b|https?:/i.test(adminCss + shellJs)
+    && !/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test(shellJs + polishJs + read('js/tab-mirage.js') + ratesJs),
+    'P6.2d-3: localized DOM-only editor, theme tokens, no density switch');
+  check(['studioFooter','adClean','bsUnsavedBar','btnUnsavedCompare','btnUnsavedDiscard','btnUnsavedSave','adCompare',
+    'adNavToggle','studioFind','adCrumb','adConnection','mrEditor','mrWishesBody','mrPortal'].every(id => ids.has(id))
+    && ['all','spawn','wishGroup','rewards'].every(group => html.includes('data-mr-filter="' + group + '"'))
+    && read('js/navigation.js').includes('snapshots') && adminCss.includes('var(--bs-subnav-h'),
+    'P6.2d-3: permanent action row, comparison dialog, sticky headers, draft editor and filters');
   // 4) Balance -> Trees: no width jump, Balance L2 icons, RU Разлом & Вневременные самоцветы
   check(!treesCss.includes('main:has(#panelTrees:not(.hidden))')
     && ['balance:gems', 'balance:uniques', 'balance:trees'].every(k => aJs.includes(`'${k}'`))
@@ -7329,8 +7368,8 @@ function runP15ContractChecks() {
   check(ids.has('bsThemeWrap') && ids.has('bsThemeBtn') && ids.has('bsThemePopover')
     && guestIds.includes('bsThemeWrap') && guestIds.includes('bsThemeBtn') && guestIds.includes('bsThemePopover'),
     'P5 header theme button and popover mounted on both :7075 and :7076');
-  const tabsRowHtml = rawAdminHtml5.split('<div class="tabs"')[1]?.split('</div>')[0] || '';
-  check(!tabsRowHtml.includes('bsTheme'), 'P5 theme button must stay out of the 12-tab row');
+  const tabsRowHtml = rawAdminHtml5.split('<div class="tabs"')[1]?.split('<div class="ad-rail-foot"')[0] || '';
+  check(!tabsRowHtml.includes('bsTheme'), 'P5 theme button must stay out of the 12-tab sidebar');
 
   // 3) Pure DOM, zero external URLs, zero raw hex in JS, RU/EN THEME_I18N
   check(themeJs.length > 0 && !/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test(themeJs),
