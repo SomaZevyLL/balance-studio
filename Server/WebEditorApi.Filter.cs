@@ -76,7 +76,9 @@ public sealed partial class WebEditorServer
     static FilterResponse ResponseFor(List<FilterRow> rows) => filterJson.GetValue(rows, static r => new(r));
     internal static byte[] FilterCatalogJson(List<FilterRow> source) => ResponseFor(source).Json;
 
-    async Task<List<FilterDrop>> SimulateFilter(FilterRequest req)
+    Task<List<FilterDrop>> SimulateFilter(FilterRequest req) => SimulateFilter(req, readExternalSettings: true);
+
+    async Task<List<FilterDrop>> SimulateFilter(FilterRequest req, bool readExternalSettings)
     {
         if (req.Tier is <1 or >17 || req.Mode is not ("campaign" or "map" or "boss")) throw new InvalidDataException();
         int tier=req.Mode=="campaign"?0:req.Tier;
@@ -87,7 +89,7 @@ public sealed partial class WebEditorServer
         {
             var sim=new LootSimulation(_lootHooks,_lootCatalog,_catalog,_idolSystem,_synthEngine);
             var result=sim.Run(new LootSimulationRequest {Source=req.Mode=="boss"?"map_boss":"rare",AreaLevel=level,
-                CharacterLevel=level,MapTier=tier,Rolls=req.Mode=="boss"?3:24},_state.Current,_state.Version,items);
+                CharacterLevel=level,MapTier=tier,Rolls=req.Mode=="boss"?3:24},_state.Current,_state.Version,items,readExternalSettings);
             if (result.GetType().GetProperty("Ok")?.GetValue(result) is false) throw new InvalidDataException();
             return items;
         }

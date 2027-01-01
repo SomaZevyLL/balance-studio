@@ -1,5 +1,6 @@
 using GameServer.Core;
 using GameServer.Core.Accounts;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -64,7 +65,57 @@ internal sealed class TradeEngine : IDisposable
 
     internal static bool Allowed(bool? leagueSsf, bool onlineSsf) => leagueSsf == false && !onlineSsf;
     internal static bool Visible(AccountStash.SavedTab tab) => !tab.Hidden && tab.Public && tab.Type == StashRules.Trade;
-    internal object Read(InspectEngine.Target target, int page, string q, bool en)
+
+    internal sealed record Listing(int Tab, string Base, string? BaseId, int Quantity, uint Amount,
+        string PriceLabel, string Origin, string Status);
+
+    internal static object Appraise(IEnumerable<Listing> rows, int page, RatesEngine.QuoteBook market,
+        Func<string?,string> icon)
+    {
+        int total = 0, quoted = 0, skipped = 0, invalid = 0, missing = 0;
+        long quantity = 0, valued = 0;
+        decimal sum = 0;
+        var visible = new List<object>(12);
+        using var version = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        version.AppendData(JsonSerializer.SerializeToUtf8Bytes(new { market.Table, market.Status, market.SourceHour }));
+        foreach (var listing in rows)
+        {
+            // Suggested market value of the stack is independent of the seller's asking price.
+            var row = listing.Status == "priced" && (listing.Quantity <= 0 || listing.Amount == 0)
+                ? listing with { Status = "invalid" } : listing;
+            var price = row.Status == "priced" ? market.Find(row.BaseId) : null;
+            decimal? unit = price is null ? null : (decimal)price.Chaos;
+            decimal? stack = unit * row.Quantity;
+            string confidence = price is null ? "none" : price.Volume > 0 ? "traded" : "low";
+            if (row.Status == "skipped") skipped++;
+            else if (row.Status != "priced") invalid++;
+            else
+            {
+                quantity += row.Quantity;
+                if (stack is { } amount)
+                {
+                    quoted++;
+                    valued += row.Quantity;
+                    sum += amount;
+                }
+                else missing++;
+            }
+            // Hash only this permitted result set, independent of the requested page and session.
+            version.AppendData(JsonSerializer.SerializeToUtf8Bytes(new { row, unit, confidence }));
+            if (total++ >= (page - 1) * 12 && visible.Count < 12)
+                visible.Add(new { row.Tab, row.Base, row.Quantity, row.Amount, row.PriceLabel, row.Origin,
+                    row.Status, unit, stack, confidence, iconArt = icon(row.BaseId) });
+        }
+        return new
+        {
+            ok = true, source = "saved", page, total, rows = visible,
+            version = Convert.ToHexString(version.GetHashAndReset()),
+            market = new { source = "exchange", currency = "chaos", market.Table, market.SourceHour, market.Status },
+            batch = new { quantity, valued, quoted, skipped, invalid, missing, sum = quoted > 0 ? sum : (decimal?)null }
+        };
+    }
+
+    internal object Read(InspectEngine.Target target, int page, string q, bool en, RatesEngine? rates = null)
     {
         if (stopped) throw new StudioOperationError(503);
         bool? ssf = LeagueCatalog.Startup.FindLoaded(target.League)?.Ssf;
@@ -73,9 +124,9 @@ internal sealed class TradeEngine : IDisposable
             throw new StudioOperationError(403);
         string key = "trade:" + target.Key;
         var save = Saves.LoadStash(key);
-        var rows = new List<object>();
-        if (save is not null)
+        IEnumerable<Listing> Listings()
         {
+            if (save is null) yield break;
             var codes = Codes();
             // Persisted headers omit Public. Honor only the explicit public set used by AccountStash.
             var published = save.ModuleData?.GetValueOrDefault("stash.public-tabs.v1") is string flags
@@ -88,15 +139,17 @@ internal sealed class TradeEngine : IDisposable
                 if (!Visible(tab with { Public = tab.Public || published?.Contains(i) == true })) continue;
                 foreach (var p in Saves.LoadStashTab(key, i) ?? tab.Items)
                 {
-                    if (Program.Items.ByHash(p.Item.Type) is { } item && ItemDrops.IsRetired(item.Id)) continue;
+                    var item = Program.Items.ByHash(p.Item.Type);
+                    if (item != null && ItemDrops.IsRetired(item.Id)) continue;
                     string name = InspectEngine.ItemInfo(p, en).Name;
                     if (!name.Contains(q, StringComparison.OrdinalIgnoreCase)) continue;
                     var price = Price(p.Item.Note ?? notes?.GetValueOrDefault(p.Id), tab.Name, code => Currency(code, codes));
-                    rows.Add(new { tab = i, @base = name, price.Amount, priceLabel = price.Label, price.Origin, price.Status });
+                    string? baseId = item is { Supported: true, Class: "StackableCurrency" or "MapFragment" } ? item.Id : null;
+                    yield return new(i, name, baseId, p.Item.StackSize, price.Amount, price.Label, price.Origin, price.Status);
                 }
             }
         }
-        return new { ok = true, source = "saved", page, total = rows.Count, rows = rows.Skip((page-1)*12).Take(12) };
+        return Appraise(Listings(), page, rates?.Quotes(target.League) ?? new("unknown", null, null, null), IconCatalog.ByBaseId);
     }
 
     public void Dispose() => stopped = true;

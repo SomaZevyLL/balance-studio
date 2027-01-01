@@ -1,4 +1,4 @@
-// Private, in-memory views. Never persist targets, session details or search terms.
+// Targets, credentials and results remain in memory. Trade can save explicit item filters only.
 const v14Private = (() => {
   const tr = (ru, en) => lang === 'ru' ? ru : en;
   const resetListeners = [];
@@ -211,10 +211,12 @@ const v14Private = (() => {
   function listings(trade) {
     const key = trade ? 'trade' : 'inspect', id = trade ? 'v1443' : 'v1445';
     const read = reader();
+    const searches = trade ? v14TradeSearches() : null;
     let root, targets = [], selected = -1, saved = null, selectedItem = -1;
     let query = '', filter = '', errorStatus = 0, busy = false;
 
     function resetState() {
+      searches?.reset();
       read.cancel();
       targets = [];
       selected = -1;
@@ -229,12 +231,14 @@ const v14Private = (() => {
     resetListeners.push(resetState);
 
     function failure(status) {
+      searches?.reset();
       errorStatus = status || 500;
       busy = false;
       paint();
     }
 
     function load(page = 1, tab = saved?.tab) {
+      searches?.pause();
       // Strictly clear previous owner/page data BEFORE requesting new data and cancel stale requests.
       saved = null;
       selectedItem = -1;
@@ -247,6 +251,7 @@ const v14Private = (() => {
       const params = new URLSearchParams({ token: target.token, page, q: query, lang });
       if (!trade && tab >= 0) params.set('tab', tab);
       read.get(key + '?' + params, data => {
+        searches?.accepted(query, data.version);
         saved = data;
         selectedItem = -1;
         busy = false;
@@ -255,6 +260,7 @@ const v14Private = (() => {
     }
 
     function refresh() {
+      searches?.reset();
       read.cancel();
       selected = -1;
       targets = [];
@@ -279,7 +285,7 @@ const v14Private = (() => {
           () => (selected >= 0 ? load(1, null) : refresh())
         );
       }
-      if (errorStatus === 403) {
+      if (errorStatus === 403 || errorStatus === 404) {
         return statePanel('warn',
           tr('Доступ ограничен', 'Access restricted'),
           tr('Недостаточно прав для чтения этого снимка.', 'Insufficient permissions to read this snapshot.'),
@@ -304,6 +310,7 @@ const v14Private = (() => {
       ));
       controls.value = String(selected);
       controls.onchange = () => {
+        searches?.reset();
         selected = Number(controls.value);
         query = '';
         load(1, null);
@@ -342,7 +349,10 @@ const v14Private = (() => {
           'Read-only saved snapshot. Granting and editing tabs is kept separately under Stash Tabs.'), null, 'muted'));
 
       if (selected >= 0) {
-        root.append(search(query, s => { query = s; load(); }, tr('Поиск предметов…', 'Search items…')));
+        const run = s => { searches?.stop(); query = s.trim(); load(); };
+        const form = search(query, run, tr('Поиск предметов…', 'Search items…'));
+        root.append(form);
+        if (trade && saved) searches.paint(form, query, saved.version, run, () => load(saved.page));
       }
 
       if (errorStatus) {

@@ -608,6 +608,89 @@ async function p62cPortal({js, until, send, lang, label}) {
   }
 }
 
+function checkPrivateRecapCard() {
+  const host = document.querySelector('#chContent .dr-settings-card');
+  if (!host.textContent.includes('/recap')) return false;
+  const amount = physical => ({ physical, total: physical, cold: 0, fire: 0, lightning: 0, chaos: 0 });
+  const entry = {
+    id: 'p63-fixture', character: 'Sentinel', className: 'Witch', characterLevel: 80, league: 'Standard',
+    areaName: 'Strand', areaLevel: 80, totalDamageTaken: 73, timestampUtc: '2026-01-01T00:00:00Z',
+    timeline: [], defences: {}, killingBlow: { name: 'Monster', sourceKind: 'monster' },
+    pro: { incoming: amount(200), taken: amount(60), mitigated: amount(140), dot: amount(10), unknown: 3,
+      topAttackers: [{ source: 'SentinelAlpha', hits: 3, damage: 63 }], burstSeconds: 1.25,
+      ailments: { scorch: 12, brittle: 250, sap: 5, poisons: 2, poisonDps: 48, debuffs: ['Withered'] } }
+  };
+  const render = (item, guest) => deathRecapView.list([item], new Set([item.id]), lang, drT(), formatDeathRecapTime, guest);
+  if (render(entry, true).textContent.includes('SentinelAlpha') ||
+      render({ ...entry, pro: null }, false).textContent.includes('SentinelAlpha')) return false;
+  const panel = render(entry, false);
+  host.append(panel);
+  try {
+    const table = panel.querySelector('.dr-detail table');
+    const totals = Array.from(table.tBodies[0].rows[5].cells, cell => cell.textContent).slice(1);
+    const content = panel.innerText;
+    return totals.join('/') === '200/60/140/10' && content.includes('SentinelAlpha') && content.includes('Withered')
+      && content.includes(lang === 'ru' ? 'Хрупкость +2,5%' : 'Brittle +2.5%')
+      && (lang !== 'en' || !/[\u0400-\u04ff]/.test(content))
+      && table.getBoundingClientRect().width > 0 && panel.scrollWidth <= panel.clientWidth + 1;
+  } finally {
+    panel.remove();
+  }
+}
+
+async function checkAnalysisViews({ js, until, shot, label, lang, width }) {
+  const views = [
+    ['players/deaths', '#chContent .dr-settings-card'],
+    ['loot/filter', '#panelLootFilter .lf-explain'],
+    ['loot/lootgenerator', '#currencyShares'],
+    ['economy/trade', '#v1443'],
+    ['server/compatibility', '#panelCore .bs-ops']
+  ];
+  const q = JSON.stringify;
+  for (const [route, selector] of views) {
+    const target = 'document.querySelector(' + q(selector) + ')';
+    await js('location.hash=' + q('#' + route));
+    assert(await until(target + '?.getClientRects().length && ' + target + '.textContent.trim().length', 12000),
+      label + ' ' + route + ' did not render ' + selector);
+    if (route === 'loot/filter') {
+      await js(target + '.click()');
+      assert(await until("!!document.querySelector('#panelLootFilter .lf-body textarea')"), label + ' filter input');
+      await js("document.querySelector('#panelLootFilter .lf-body textarea').value='Show\\n    Continue\\nMinimal';" +
+        "document.querySelector('#panelLootFilter .lf-body button.lf-primary').click()");
+      assert(await until("document.querySelector('#panelLootFilter .lf-body output')?.textContent.includes(' 2 ')", 18000),
+        label + ' dry-run ' + await js("document.querySelector('#panelLootFilter .lf-body output')?.textContent"));
+    }
+    if (route === 'loot/lootgenerator') {
+      await js("document.querySelector('#currencyShares details').open=true; document.querySelector('#currencyShares button').click()");
+      assert(await until("document.querySelector('#currencyShares output')?.textContent.includes('W = ')", 12000),
+        label + ' shares ' + await js("document.querySelector('#currencyShares output')?.textContent"));
+    }
+    if (route === 'server/compatibility') {
+      await js(target + '.open=true');
+      const state = 'document.querySelector(".bs-ops summary").dataset.profiling';
+      assert(await until(state + "==='false'"), label + ' profiler must start off');
+      for (const expected of ['true', 'false']) {
+        await js('document.querySelector(".bs-ops [aria-pressed]").click()');
+        assert(await until(state + '===' + q(expected)), label + ' profiler ' + expected);
+      }
+    }
+    for (const theme of ['obsidian', 'slate', 'parchment', 'default']) {
+      await js('bsTheme.setTheme(' + q(theme) + ',false)');
+      if (route === 'players/deaths') {
+        assert(await js('(' + checkPrivateRecapCard.toString() + ')()'), label + ' ' + theme + ' private Death Recap Pro');
+      }
+      const inspected = route === 'loot/filter' ? "document.querySelector('#panelLootFilter .lf-body')" : target;
+      const status = await js('(async () => { const el=' + inspected + ';' +
+        'el.scrollIntoView({block:"center"}); await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));' +
+        'const rect=el.getBoundingClientRect();return {left:rect.left,right:rect.right,w:document.documentElement.scrollWidth,' +
+        'theme:document.documentElement.dataset.theme,ru:el.innerText.match(/[\\u0400-\\u04ff][^\\n]{0,40}/)?.[0]};})()');
+      assert(status.w <= width + 1 && status.left >= -1 && status.right <= width + 1 && status.theme === theme
+        && !(lang === 'en' && status.ru), label + ' ' + route + ' ' + JSON.stringify(status));
+      if (theme === 'slate' && lang === 'ru' && width === 1366) await shot('analysis-' + route.replaceAll('/', '-'));
+    }
+  }
+}
+
 async function main() {
   assert([admin, portal].every(x => Number.isInteger(x) && x > 1024 && x <= 65535 && x !== 7075 && x !== 7076) && admin !== portal);
   assert(/^balance-studio-verify-[a-f0-9]{32}$/i.test(path.basename(process.cwd())), 'Chrome requires the isolated verification folder');
@@ -783,6 +866,10 @@ async function main() {
         }
         examined++;
       }
+      if (theme === 'default') {
+        current = label + ' analysis';
+        await checkAnalysisViews({ js, until, shot, label, lang, width });
+      }
       current = label + ' editor clicks';
       await p62cAdmin({ js, until, send, width, height, lang, theme, label });
       current = label + ' portal';
@@ -809,6 +896,7 @@ async function main() {
     assert.equal(examined, routeChecks.length * configs.length);
     console.log('[OK] P6.2c preset round trips including menus at 1610x970, Mirage draft and outage, Cadiro, Recombinator focus, Faustus, duplicate clicks, receipt, Q=101, change links, portal revision and search.');
     console.log('[OK] P6.2d sidebar, themes, keyboard search, draft comparison, Ctrl+S, Loot batch diff, portal layouts, local sprites, favourites, history and offline requests.');
+    console.log('[OK] P6.3 analysis panels, Live Ops start/stop, RU/EN, obsidian/slate/parchment/default, 1366x768/1920x1080.');
     console.log('[OK] P6 Headless Chrome ' + examined + ' admin views + 8 guest views, RU/EN, default/newyear-2027, 1366x768/1920x1080.');
   } finally {
     if (ws && ws.readyState === WebSocket.OPEN) {

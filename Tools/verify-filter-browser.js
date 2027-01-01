@@ -68,6 +68,20 @@ async function main(){
      throw Error(expression+' '+await js(`document.querySelector('.ib output')?.innerText || document.querySelector('.lm-chart')?.innerText || document.querySelector('.lf output')?.title || document.querySelector('.lf')?.innerText.slice(0,390) || document.body.innerText.slice(0,160)`));
    };
    const click=selector=>js(`(()=>{const n=document.querySelector(${JSON.stringify(selector)});if(typeof n.click==='function')n.click();else n.dispatchEvent(new MouseEvent('click',{bubbles:true}));})()`);
+   // P6.2d renders secondary links only while the More directory is open.
+   async function guestDirectory(){
+     await click('#pTabs [data-ptab="more"]');
+     await until("document.querySelector('#pTabs')?.dataset.active==='more' && document.querySelectorAll('.pl-directory [data-ptab]').length===9");
+     assert.equal(await js("document.querySelectorAll('#pTabs [data-ptab]').length"),7);
+     const ids=await js("Array.from(document.querySelectorAll('#pTabs [data-ptab],.pl-directory [data-ptab]'),n=>n.dataset.ptab)");
+     for(const id of ['patchnotes','core','challenges','cosmetics','filter','labyrinth','trees','dropfeed','deaths'])
+       assert(ids.includes(id),'Missing portal destination '+id);
+   }
+   async function openGuest(id){
+     await guestDirectory();
+     await click('.pl-directory [data-ptab="'+id+'"]');
+     await until("document.querySelector('#pTabs')?.dataset.active==="+JSON.stringify(id));
+   }
    async function checkStrictExport(){
      const result=await js(`(async()=>{
        const config={strictness:6,theme:0};
@@ -98,13 +112,15 @@ async function main(){
        const {identifier}=await send('Page.addScriptToEvaluateOnNewDocument',{source:`if(window===top && location.hostname==='localhost'){localStorage.setItem('bs_lang','${lang}');localStorage.removeItem('bs_portal_lang');localStorage.removeItem('bs_admin_tab');localStorage.removeItem('bs_admin_subtabs');localStorage.removeItem('bs_portal_tab');localStorage.removeItem('bs_portal_subtabs');}`});
        await send('Page.navigate',{url:`http://localhost:${site}/`});
        await wait(250);
-       await until(guest?`document.querySelector('[data-ptab="filter"]')!==null`:`document.querySelectorAll('button[data-tab]').length===12`);
+       await until(guest?`document.querySelector('#pTabs [data-ptab="more"]')!==null`:`document.querySelectorAll('button[data-tab]').length===12`);
+       if(guest)await guestDirectory();
        await send('Page.removeScriptToEvaluateOnNewDocument',{identifier});
        if(process.argv[3]==='tools'){
          const change=(q,value,event='input')=>js(`(()=>{const n=document.querySelector(${JSON.stringify(q)});n.value=${JSON.stringify(value)};n.dispatchEvent(new Event('${event}',{bubbles:true}));})()`);
          const exists=q=>until('!!document.querySelector('+JSON.stringify(q)+')');
          const query=guest?(lang==='ru'?'Labyrinth Map':'Карта лабиринта'):(lang==='ru'?'Item Builder':'Конструктор предметов');
-         assert.equal(await js("document.querySelectorAll('[data-ptab]').length"),guest?9:0);
+         assert.equal(await js("document.querySelectorAll('.pl-directory [data-ptab]').length"),guest?9:0);
+         if(!guest)assert.equal(await js("document.querySelectorAll('[data-ptab]').length"),0);
          assert.equal(await js("document.querySelectorAll('[data-tab]').length"),guest?0:12);
          assert(await js(guest?"typeof itemBuilder==='undefined'":"typeof labyrinthMap==='undefined'"));
          await js("document.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,code:'KeyK',key:'k',ctrlKey:true}))");
@@ -115,8 +131,8 @@ async function main(){
          if(guest){
            await exists('.lm-route');
            const labHits = await js("performance.getEntriesByType('resource').filter(r=>r.name.includes('/api/labyrinth?')).length");
-           await click('[data-ptab="core"]');
-           await click('[data-ptab="labyrinth"]');
+           await openGuest('core');
+           await openGuest('labyrinth');
            await exists('.lm-route');
            assert.equal(await js("performance.getEntriesByType('resource').filter(r=>r.name.includes('/api/labyrinth?')).length"), labHits);
            await change('.lm input','2026-12-15','change');
@@ -181,7 +197,7 @@ async function main(){
          console.log('[Chrome] admin',site,lang,width,'OK');
          continue;
        }
-       assert.equal(await js("document.querySelectorAll('[data-ptab]').length"),9);
+       assert.equal(await js("document.querySelectorAll('.pl-directory [data-ptab]').length"),9);
        await js(`document.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,code:'KeyK',key:'k',ctrlKey:true}))`);
        await until(`document.querySelector('#studioJump').open`);
        await js(`document.getElementById('jumpQuery').value='${lang==='ru'?'Loot Filter':'Фильтр лута'}';document.getElementById('jumpQuery').dispatchEvent(new Event('input'))`);
@@ -197,14 +213,15 @@ async function main(){
        assert(geometry.every(([, ,w,h])=>w>0 && h>0), 'Portal header must remain visible in filter');
        await checkWeights(lang,base);
        const filterHits = await js("performance.getEntriesByType('resource').filter(r=>r.name.endsWith('/api/filter/catalog')).length");
-       await click('[data-ptab="core"]');
+       await openGuest('core');
        assert.deepEqual(await shell(),geometry,'Portal header must not shift when leaving filter');
-       await click('[data-ptab="filter"]');
+       await openGuest('filter');
        await exists('.lf-entry');
        assert(await js("performance.getEntriesByType('resource').filter(r=>r.name.endsWith('/api/filter/catalog')).length") > filterHits);
        assert(await js("document.querySelector('.lf-entry.lf-selected')?.innerText.includes('S Tier')"), 'First row S Tier must be auto-selected on open');
        assert.equal(await js("document.querySelectorAll('.lf-inspector input[type=color]').length"), 3, 'Inspector must render rule controls immediately on open');
        assert.equal(await js("!!document.querySelector('[data-lf-export-local]')"), false, 'Guest portal must hide export-local button');
+       assert.equal(await js("!!document.querySelector('.lf-explain')"), false, 'External filter analysis belongs to the admin listener');
        assert.equal(await js("document.querySelectorAll('.lf-theme-card').length"), 6, 'Guest Filter Studio must render 6 theme cards');
        assert(await js("document.querySelectorAll('.lf-entry svg.lf-mm-ico').length >= 1"), 'Guest Filter Studio must render SVG minimap icons');
        assert(await js("document.querySelectorAll('.lf-member-pills .lf-pill').length >= 7"), 'Filter Studio must render quick tiering pills');

@@ -627,6 +627,7 @@ const corePanel = (() => {
     const modsSearchEl = find('[data-mods-search]'), modsSevEl = find('[data-mods-sev]'), modsCountEl = find('[data-mods-count]');
     const input = find('input'), area = find('[data-terms]'), pobArea = find('[data-pob-input]'), pobStatus = find('[data-pob-status]');
     const current = () => token === generation && root.isConnected && !signal?.aborted;
+    if (host.id === 'panelCore') window.bsLiveOps?.(root, language, request, signal);
     function add(parent, tag, text, cls) {
       const node = document.createElement(tag);
       if (cls) node.className = cls;

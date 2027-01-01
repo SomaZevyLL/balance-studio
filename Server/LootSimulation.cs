@@ -135,7 +135,16 @@ internal sealed class LootSimulation(LootBalanceHooks hooks, LootCatalogBridge c
         }
     }
 
-    public object Run(LootSimulationRequest req, BalanceSnapshot snapshot, long version, List<FilterDrop>? sample = null)
+    internal static DropWeights PreviewWeights(LootBalanceHooks hooks, LootBalanceConfig cfg,
+        LootBalanceHooks.Source source, out LootBalanceHooks.Rates rates, double danger = 1, bool preview = true)
+    {
+        var weights = new DropWeights();
+        rates = hooks.Apply(cfg, source, weights, danger, preview);
+        return weights;
+    }
+
+    public object Run(LootSimulationRequest req, BalanceSnapshot snapshot, long version,
+        List<FilterDrop>? sample = null, bool readExternalSettings = true)
     {
         var sw = Stopwatch.StartNew();
         var cfg = PreviewConfig(req, snapshot.Loot);
@@ -144,7 +153,7 @@ internal sealed class LootSimulation(LootBalanceHooks hooks, LootCatalogBridge c
         var relics = req.ResolveAffliction(snapshot.Affliction, external);
         // The external mod publishes the drop entries itself. The simulation does not run its
         // GameEvents transforms, so only read its magic affix plan, once per request.
-        bool? charmPlan = external ? ExternalCharmPlan()
+        bool? charmPlan = external ? (readExternalSettings ? ExternalCharmPlan() : null)
             : relics.Enabled && relics.EnableCharms ? relics.CharmTwoModifiers : null;
         var smart = req.ExcitingDraft is null ? snapshot.Exciting : BalanceStudioState.NormalizeExciting(req.ExcitingDraft);
         var league = ServerLeagues.Resolve(null, LeagueCatalog.Standard, LeagueCatalog.Startup);
@@ -170,11 +179,11 @@ internal sealed class LootSimulation(LootBalanceHooks hooks, LootCatalogBridge c
             : chest ? DropContext.Container(area, leagueId: league.Id)
             : DropContext.MonsterKill(source.Rarity, source.IsBoss, bossId, area, leagueId: league.Id);
 
-        var weights = new DropWeights();
         double danger = !chest && !string.IsNullOrWhiteSpace(req.DangerMod)
             ? LootBalanceHooks.MatchDanger(cfg.RareAffixScaling, req.DangerMod.Trim(), "") : 1;
-        var rates = chest ? new LootBalanceHooks.Rates(1, 1, 1, 1) :
-            hooks.Apply(cfg, source, weights, danger, preview: !ReferenceEquals(cfg, snapshot.Loot));
+        var rates = new LootBalanceHooks.Rates(1, 1, 1, 1);
+        var weights = chest ? new DropWeights() :
+            PreviewWeights(hooks, cfg, source, out rates, danger, preview: !ReferenceEquals(cfg, snapshot.Loot));
         var campaign = snapshot.Difficulty.Campaign;
         bool acts = campaign.Enabled && tier == 0 && source.Boss is null
             && (area is null || CampaignProgressionEngine.IsActAreaId(area));

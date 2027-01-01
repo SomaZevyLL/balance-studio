@@ -6922,6 +6922,13 @@ async function runV14FrameworkVmTests() {
     const view48 = vm.runInContext('v14Deposit',b2w3Ctx);
     const doc3 = b2Dom.document, tick = () => new Promise(r => setTimeout(r,2));
     let pendingRead, confirmations=0, publishes=0;
+    const tradeQueries = new Map();
+    b2w3Ctx.bsStorage = {
+      get: k => tradeQueries.get(k) ?? null,
+      set: (k,v) => { tradeQueries.set(k,v); return true; }
+    };
+    let tradeVersion = 'first', notices = 0;
+    b2w3Ctx.bsToast = (_, tone) => { if (tone === 'info') notices++; };
     b2w3Ctx.bsConfirm = async () => { confirmations++; return true; };
     b2w3Ctx.apiRequest = async url => {
       if (url.endsWith('rates/preview')) return {ok:true,data:{token:'proof',diff:[{league:'Standard',name:'Divine',before:1,after:2,oldVolume:4,volume:4}]}};
@@ -6933,6 +6940,10 @@ async function runV14FrameworkVmTests() {
       if (url.includes('rates')) return {ok:true,data:{league:'Standard',leagues:['Standard'],sourceHour:0,exists:false,
         restoreIds:[],rows:[{baseId:'div',name:'Divine',chaos:1,volume:4}],page:1,total:1}};
       if (url.includes('privateB')) return new Promise(resolve => { pendingRead = resolve; });
+      if (url.includes('/v14/trade?')) return {ok:true,data:{page:1,total:1,version:tradeVersion,
+        market:{table:'Standard',sourceHour:1800000000,status:'fresh'},
+        batch:{quantity:3,valued:3,sum:123,skipped:0,invalid:0,missing:0},
+        rows:[{base:'Example',origin:'item',status:'priced',amount:1,priceLabel:'Gold',quantity:3,unit:41,stack:123,confidence:'traded'}]}};
       return {ok:true,data:{page:1,total:1,guild:{manage:'unknown'},tab:0,tabs:[{index:0,name:'PreviousTab'}],
         rows:[{name:'Example',base:'Example',origin:'item',status:'priced',amount:1,priceLabel:'Gold',x:0,y:0,w:2,h:3}]}};
     };
@@ -6948,6 +6959,46 @@ async function runV14FrameworkVmTests() {
           'V14-'+n+' localized '+locale);
         if (n===43) check(!walkB2(card).includes('SecretOwner') && !walkB2(card).includes('privateA')
           && !doc3.getElementById('v1443More'),'V14-43 private storefront hides owner and omits Skipped block when 0');
+        if (n===43) {
+          const select = card.querySelector('select');
+          select.value = '0'; select.onchange(); await tick();
+          const find = title => card.querySelectorAll('button').find(b => b.textContent === title);
+          check(walkB2(card).includes('123') && (locale !== 'en' || !/[а-яё]/i.test(walkB2(card))),
+            'P6.3-31 localized trade valuation ' + locale);
+          if (locale === 'ru') {
+            card.querySelector('input').value = 'Orb';
+            find('Сохранить поиск').click(); await tick();
+            check(tradeQueries.get('bs_trade_queries') === '["Orb"]', 'P6.3-31 only explicit criteria stored');
+            const before = notices;
+            for (tradeVersion of ['first','second','second','third']) {
+              const picker = card.querySelectorAll('select')[1];
+              picker.value = 'Orb';
+              find('Проверить').click(); await tick();
+            }
+            check(notices === before + 1, 'P6.3-31 duplicate versions and frequent alerts suppressed');
+            let poll;
+            b2w3Ctx.setTimeout = fn => (poll = fn);
+            b2w3Ctx.clearTimeout = () => { poll = null; };
+            b2w3Ctx.Date = class extends Date { static now() { return Date.now() + 61000; } };
+            const watch = card.querySelectorAll('input').find(n => n.type === 'checkbox');
+            watch.checked = true; doc3.activeElement = watch; watch.onchange();
+            const invoke = async () => {
+              const form = card.querySelector('input').parentElement.parentElement;
+              form.isConnected = true; form.getClientRects = () => [1]; poll(); await tick();
+            };
+            await invoke();
+            check(notices === before + 2, 'P6.3-31 delayed notice requires a fresh read');
+            const authorized = b2w3Ctx.apiRequest;
+            b2w3Ctx.apiRequest = async () => ({ok:false,status:404});
+            await invoke();
+            check(poll === null && !walkB2(card).includes('Example') && notices === before + 2,
+              'P6.3-31 expired session clears rows and stops watching');
+            b2w3Ctx.apiRequest = authorized;
+            delete b2w3Ctx.Date;
+            delete b2w3Ctx.setTimeout;
+            delete b2w3Ctx.clearTimeout;
+          }
+        }
         if (n===44) {
           const before = b2w3Resets;
           const accept = card.querySelectorAll('input').find(e=>e.type==='checkbox');

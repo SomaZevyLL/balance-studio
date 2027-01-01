@@ -278,10 +278,49 @@ const deathRecapView = (() => {
       if (events.some(v => v.preTick)) result.append(span('dr-muted', d.dot));
       return result;
     }
+    function proDetail(pro) {
+      const labels = t.pro;
+      const box = block(labels.title + ' · ' + labels.burst + ' ' + num(pro.burstSeconds) + d.seconds);
+      const table = node('table', 'dr-tl-table');
+      const header = table.createTHead().insertRow();
+      for (const label of [labels.type, d.incoming, labels.paid, labels.saved, 'DoT']) {
+        header.append(node('th', '', label, { scope: 'col' }));
+      }
+      const body = table.createTBody();
+      for (const [key, cls, label] of [...types, ['total', '', d.total]]) {
+        const row = body.insertRow();
+        row.append(node('th', cls ? 'dr-c-' + cls : '', label, { scope: 'row' }));
+        for (const values of [pro.incoming, pro.taken, pro.mitigated, pro.dot]) {
+          row.append(node('td', 'dr-mono', num(values[key])));
+        }
+      }
+      box.append(div('dr-tl-wrap', table));
+      if (pro.unknown) box.append(span('dr-muted', labels.unknown + ' · ' + num(pro.unknown)));
+      if (pro.topAttackers?.length) {
+        box.append(block(labels.sources, pills(pro.topAttackers.map(a => name(a.source) + ' ×' + num(a.hits) + ' · ' + num(a.damage)))));
+      }
+      const a = pro.ailments;
+      if (a) {
+        const active = [];
+        if (a.scorch) active.push(labels.scorch + ' ' + pct(a.scorch));
+        if (a.brittle) active.push(labels.brittle + ' +' + pct(a.brittle / 100));
+        if (a.sap) active.push(labels.sap + ' ' + pct(a.sap));
+        if (a.blind) active.push(labels.blind + ' ' + pct(a.blindPenalty));
+        if (a.decay) active.push(labels.decay);
+        if (a.ignite) active.push(labels.ignite + ' ' + num(a.igniteMagnitude));
+        if (a.bleed) active.push(labels.bleed + ' ' + num(a.bleedDps) + ' ' + labels.dps);
+        if (a.poisons) active.push(labels.poison + ' ×' + num(a.poisons) + ' · ' + num(a.poisonDps) + ' ' + labels.dps);
+        if (a.corruptedBlood) active.push(labels.blood + ' ×' + num(a.corruptedBlood) + ' · ' + num(a.corruptedBloodDps) + ' ' + labels.dps);
+        active.push(...(a.debuffs || []));
+        if (active.length) box.append(block(labels.live, pills(active)));
+      }
+      return box;
+    }
     function detail(e) {
       const kb = e.killingBlow;
       const legacy = e.timeline.some(v => v.kind !== 'self' && v.kind !== 'untracked' && v.taken == null);
       const out = div('dr-detail');
+      if (!guest && e.pro) out.append(proDetail(e.pro));
       if (e.breakdown?.total) out.append(breakdown(e.breakdown, legacy));
       const coverage = e.observedSeconds == null ? d.unknownSpan : [
         d.window + ' ' + num(e.windowSeconds) + d.seconds, d.observed + ' ' + num(e.observedSeconds) + d.seconds,

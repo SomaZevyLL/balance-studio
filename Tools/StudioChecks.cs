@@ -2778,6 +2778,40 @@ internal static class StudioChecks
             JsonSerializer.Serialize(value, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
     }
 
+    static void CheckLiveOps()
+    {
+        var original = Program.Outgoing;
+        using var ops = new LiveOps();
+        Check(ops.Top().Length == 0 && ReferenceEquals(original, Program.Outgoing), "Live Ops starts detached");
+        ops.SetEnabled(true);
+        var once = Program.Outgoing!;
+        ops.SetEnabled(true);
+        Check(ReferenceEquals(once, Program.Outgoing), "Only one outgoing observer");
+        var callback = (Action<Player, byte[]>)once.GetInvocationList()[^1];
+        callback(null!, []);
+        callback(null!, [1]);
+        callback(null!, [1, 2, 3]);
+        callback(null!, [1, 2]);
+        Check(ops.Top() is [{ Opcode: 258, Count: 2 }], "Skip short packets and read big endian opcode");
+        ops.SetEnabled(false);
+        callback(null!, [3, 4]);
+        Check(ops.Top().Length == 0 && ReferenceEquals(Program.Outgoing, original), "Stop leaves no observer or counters");
+        ops.SetEnabled(true);
+        callback(null!, [1, 2]);
+        Check(ops.Top().Length == 0, "A previous send cannot contaminate a restarted profiler");
+        ops.Dispose();
+        ops.Dispose();
+        ops.SetEnabled(true);
+        Check(ReferenceEquals(Program.Outgoing, original), "Dispose prevents late starts");
+        const string secret = @"user 127.0.0.1 C:\tmp\private token at stack";
+        var report = new BugReport { Id = secret, Summary = secret, CreatedUtc = secret, OwnerKey = secret,
+            Category = secret, Status = secret, Diagnostics = new(secret, secret) };
+        var clean = JsonSerializer.Serialize(LiveOps.ReportCounts([report, report]));
+        Check(!clean.Contains(secret) && !clean.Contains("private") && !clean.Contains("127.0")
+            && clean.Contains("other") && clean.Contains("unknown") && clean.Contains("\"Count\":2"),
+            "Local diagnostics use only normalized categories, states and counts");
+    }
+
     public static int Main(string[] args)
     {
         try
@@ -2792,6 +2826,14 @@ internal static class StudioChecks
                 || Directory.Exists(sandboxMods) && new DirectoryInfo(sandboxMods).LinkTarget != null)
                 throw new InvalidOperationException("Unsafe test data directory");
             Console.WriteLine($"[sandbox] Test config directory {sandboxMods}");
+            // Use a real, isolated catalog so the calculator can reject unknown leagues in production.
+            string leaguesDir = Path.Combine(cwd.FullName, "fixture-leagues");
+            string standardDir = Path.Combine(leaguesDir, "Standard");
+            Directory.CreateDirectory(Path.Combine(standardDir, "Source"));
+            File.WriteAllText(Path.Combine(standardDir, "league.json"), """{"name":"Standard"}""");
+            File.WriteAllText(Path.Combine(standardDir, "modules.json"), """{"modules":[]}""");
+            Environment.SetEnvironmentVariable("Game_LEAGUES_FOLDER", leaguesDir);
+            CheckLiveOps();
             if (args is [_, "--forest" or "--qol-browser"])
             {
                 Environment.SetEnvironmentVariable("Game_SQL_DIR", Path.Combine(args[0], "sql"));
@@ -4621,8 +4663,46 @@ internal static class StudioChecks
         }
     }
 
+    static void P63LootAnalysis()
+    {
+        var sample = new FilterDrop("Chaos Orb", "Stackable Currency", "Normal", 83, 83, 12, 0, 0, 0,
+            false, false, false, 1, 0);
+        ExternalFilterAnalysis.Decision Test(string filter, FilterDrop? item = null) =>
+            ExternalFilterAnalysis.Parse(filter).Decide(item ?? sample, System.Diagnostics.Stopwatch.GetTimestamp());
+        var result = Test("# line one\nShow\n Class \"Currency\"\n Continue\nHide\n BaseType == \"Chaos Orb\"\n AreaLevel >= 83");
+        Check(!result.Show && result.Chain.Count == 2 && result.Chain[0].Line == 2 && result.Chain[0].Continue
+            && result.Chain[1].Line == 5, "External filter line numbers and Continue on one immutable drop");
+        Check(Test("Minimal\nContinue\nHide").Show && Test("Hide\nContinue\nMinimal").Show
+            && Test("Hide\nRarity >= Rare").Show && Test("Hide\nUnknown 1").Show
+            && Test("Show\nClass \"Валюта\"\nHide").Show && Test("Hide\nContinue").Show
+            && Test("Hide", sample with { LinkedSockets = 6 }).Protection == "links"
+            && Test("Hide", sample with { Rarity = "Unique" }).Protection == "unique",
+            "Minimal, unknown language/conditions, ambiguous chains and protected items are kept");
+        foreach (string invalid in new[] { "Class Currency", "Hide\nBaseType \"Chaos Orb", "Hide\nContinue\nContinue",
+            string.Concat(Enumerable.Repeat("Hide\n", ExternalFilterAnalysis.MaxBlocks + 1)),
+            new string('x', ExternalFilterAnalysis.MaxBytes + 1) })
+        {
+            try { ExternalFilterAnalysis.Parse(invalid); throw new Exception("Invalid external filter accepted"); }
+            catch (ExternalFilterAnalysis.Invalid) { }
+        }
+        var weights = new Dictionary<string, double> { ["a"] = 90, ["b"] = 10, ["c"] = 0, ["other"] = 70 };
+        var group = CurrencyShares.Calculate(weights, [new("a", 60), new("b", 40), new("c", 100), new("missing", 20)]);
+        Check(group.Weight == 100 && group.Requested == 100 && group.Rows.Sum(x => x.After) == 100
+            && group.Rows[0].Factor == 2d / 3 && group.Rows[1].Factor == 4
+            && group.Inactive.SequenceEqual(new[] { "c", "missing" }) && weights["a"] == 90 && weights["other"] == 70,
+            "Currency shares preserve W, isolate inactive IDs, leave other groups alone and turn 90/10 into 60/40");
+        Check(CurrencyShares.Calculate(weights, [new("a", 0), new("b", 0)]).Rows.All(r => r.Factor == 1),
+            "Zero requested share keeps original weights");
+        foreach (double invalid in new[] { -1, double.NaN, double.PositiveInfinity })
+        {
+            try { CurrencyShares.Calculate(weights, [new("missing", invalid)]); throw new Exception("Invalid share accepted"); }
+            catch (InvalidDataException) { }
+        }
+    }
+
     static void Loot(BalanceStudioState state)
     {
+        P63LootAnalysis();
         var saved = new LootBalanceConfig();
         var draft = BalanceStudioState.NormalizeLoot(saved with
         {
@@ -10988,6 +11068,7 @@ internal static class StudioChecks
                 for (int i = 0; i < 55; i++)
                     await svc.OnPlayerDeath(new PlayerDiedContext(player, 0, i + 3, false, 0));
                 Check(svc.QueryAdmin().Entries.Count == 50, "Ring log enforces MaxHistoryEntries=50");
+            await P63DeathRecapPro(svc, state, player, monster, slamAttack, sampleHit, deathCtx);
             await P62cDeathWindow(svc, state, player, monster, sampleHit, deathCtx);
             var head = svc.QueryAdmin(limit: 10);
             Check(head is { MatchCount: 50, CursorExpired: false, Entries.Count: 10 } && head.NextCursor == head.Entries[^1].Id,
@@ -13242,6 +13323,15 @@ internal static class StudioChecks
     static void P62cPreviews(string root, BalanceSnapshot state, LootCatalogBridge loot, LootBalanceHooks hooks,
         GemCatalogBridge gems, IdolSystemService idols, SynthesisEngine synth, AccessConfig access)
     {
+        var currency = loot.Items.First(item => item.Category == "currency" && item.BaseWeight > 0);
+        var configured = new LootBalanceConfig
+        {
+            ItemWeights = new() { [currency.Id] = 3 },
+            TierBoosts = new() { RareCurrency = new(currency.BaseWeight, 2) }
+        };
+        var copy = LootSimulation.PreviewWeights(hooks, configured, LootSimulation.Profile("rare", 4), out _);
+        Check(copy.Item(currency.Id) == 6 && configured.ItemWeights[currency.Id] == 3,
+            "P6.3 simulation copies apply ItemWeights and TierBoosts once");
         var changed = P62cChangedProfiles(state);
         var web = new JsonSerializerOptions(JsonSerializerDefaults.Web);
         var catalog = new CadiroFatedCatalogBridge(loot);
@@ -13296,6 +13386,39 @@ internal static class StudioChecks
         Check(Count("1_1_1", 0, 45, 45, false, true) == 100 && Count("1_1_1", 0, 44, 45, false, false) == 0,
             "Optional campaign idols use the same area threshold as gameplay");
         Console.WriteLine("[OK] Idol simulations x800, Cadiro eligibility, bilingual pet labels and exact Exciting targets.");
+    }
+
+    static async Task P63LootAnalysisHttp(HttpClient http, int port, BalanceStudioState state, WebEditorServer server)
+    {
+        long version = state.Version, overlays = DropDataProvider.Default.Overlays.Revision;
+        var before = state.Current.Loot;
+        int revisions = server.Revisions.ListSummaries().Count;
+        async Task<JsonElement> Send(string op, object data, int expected)
+        {
+            using var body = new StringContent(JsonSerializer.Serialize(data), System.Text.Encoding.UTF8, "application/json");
+            using var response = await http.PostAsync($"http://127.0.0.2:{port}/api/loot/analysis/{op}", body);
+            string json = await response.Content.ReadAsStringAsync();
+            Check((int)response.StatusCode == expected, $"P6.3 {op} expected {expected}, got {response.StatusCode}: {json[..Math.Min(120, json.Length)]}");
+            return JsonSerializer.Deserialize<JsonElement>(json);
+        }
+        var malformed = await Send("explain", new { input = "Show\nBaseType \"broken" }, 400);
+        Check(malformed.GetProperty("code").GetString() == "filter_syntax" && malformed.GetProperty("line").GetInt32() == 2,
+            "Dry run reports exact parse error without applying anything");
+        var sample = await Send("explain", new { input = "Minimal", mode = "campaign" }, 200);
+        Check(sample.GetProperty("ok").GetBoolean() && sample.GetProperty("blocks").GetInt32() == 1
+            && sample.GetProperty("rows").EnumerateArray().All(r => r.GetProperty("show").GetBoolean()
+                && r.GetProperty("changed").GetBoolean() != r.GetProperty("studio").GetBoolean()),
+            "External and Studio filters evaluate the same drops");
+        object Shares(double share) => new { level = 83, league = "Standard", mode = "rare",
+            shares = new[] { new { id = "Metadata/Items/Currency/CurrencyRerollRare", share }, new { id = "unknown", share = 1d } } };
+        await Send("shares", Shares(-1), 400);
+        var prices = await Send("shares", Shares(60), 200);
+        Check(prices.GetProperty("rows").GetArrayLength() == 1 && prices.GetProperty("inactive")[0].GetString() == "unknown"
+            && prices.GetProperty("rows")[0].GetProperty("factor").GetDouble() == 1
+            && prices.GetProperty("tierPicks").GetDouble() == before.TierPicks.CurrencyStrength,
+            "Admin shares expose inactive IDs and TierPicks separately");
+        Check(ReferenceEquals(before, state.Current.Loot) && version == state.Version && revisions == server.Revisions.ListSummaries().Count
+            && overlays == DropDataProvider.Default.Overlays.Revision, "P6.3 dry runs never edit settings, register overlays or create revisions");
     }
 
     static async Task P62cLootBatch(HttpClient http, int port, BalanceStudioState state, LootCatalogBridge catalog, WebEditorServer server)
@@ -13864,6 +13987,28 @@ internal static class StudioChecks
                 .GetProperty("ok").GetBoolean(), "Admin listener status contract");
             using var forbidden = await live.PostAsync(guestUrl + "loot/smartid/reset", new StringContent("{}"));
             Check((int)forbidden.StatusCode == 403, "Guest listener refuses writes");
+            long analysisBaseline = qolState.Version;
+            foreach (string route in new[] { "admin/ops", "admin/ops/start", "admin/ops/stop",
+                "loot/analysis/explain", "loot/analysis/shares", "v14/trade" })
+            {
+                using var read = await live.GetAsync(guestUrl + route);
+                using var write = await live.PostAsync(guestUrl + route, new StringContent("{}"));
+                Check((int)read.StatusCode is 403 or 404 && (int)write.StatusCode is 403 or 404,
+                    "Private analysis routes are closed to the portal " + route);
+            }
+            using (var refused = await live.PostAsync(adminUrl + "admin/ops/start", new StringContent("")))
+                Check((int)refused.StatusCode == 403, "Profiling needs an explicit operator action");
+            foreach (string action in new[] { "", "/start", "/start", "/stop" })
+            {
+                using var req = new HttpRequestMessage(action == "" ? HttpMethod.Get : HttpMethod.Post, adminUrl + "admin/ops" + action);
+                req.Headers.Add("X-BS-Ops", "1");
+                using var res = await live.SendAsync(req);
+                var body = JsonSerializer.Deserialize<JsonElement>(await res.Content.ReadAsStringAsync());
+                Check(res.IsSuccessStatusCode && body.GetProperty("enabled").GetBoolean() == (action == "/start")
+                    && body.GetProperty("overview").GetProperty("areas").ValueKind == JsonValueKind.Array,
+                    "Local Live Ops start, refresh and stop " + action);
+            }
+            Check(analysisBaseline == qolState.Version, "Diagnostic requests leave the game config unchanged");
             const string simRoute = "loot/smartid/simulate";
             using var publicSim = await live.PostAsync(guestUrl + simRoute, new StringContent("{}"));
             using var publicSimGet = await live.GetAsync(guestUrl + simRoute);
@@ -14462,6 +14607,7 @@ internal static class StudioChecks
                     && !qolState.Current.EffectiveConvenience.AutoLevelGems,
                     "Restore baseline reverts both batched saves cleanly");
             }
+            await P63LootAnalysisHttp(http, qPort, qolState, qolServer);
             await P62cLootBatch(http, qPort, qolState, qolLootCatalog, qolServer);
             foreach (string section in new[] { "fullstack", "anticlutter", "smartid" })
                 foreach (string action in new[] { "save", "reset" })
@@ -28048,7 +28194,10 @@ internal static class StudioChecks
                                 && (int)drDel.StatusCode == 405
                                 && (int)gDrGet.StatusCode == 403
                                 && (int)gDrPost.StatusCode == 403
-                                && (int)gDeaths.StatusCode == 200 && !gDeathsTxt.Contains("chatEnabled", StringComparison.Ordinal),
+                                && (int)gDeaths.StatusCode == 200 && !gDeathsTxt.Contains("chatEnabled", StringComparison.Ordinal)
+                                && !gDeathsTxt.Contains("\"pro\"", StringComparison.Ordinal)
+                                && !gDeathsTxt.Contains("topAttackers", StringComparison.Ordinal)
+                                && !gDeathsTxt.Contains("burstSeconds", StringComparison.Ordinal),
                                 $"V14-24 HTTP config (200/400/405) and guest :7076 isolation (403, no config leak) pass ({modeTag})");
                         }
 
@@ -32339,8 +32488,61 @@ internal static class StudioChecks
         }
     }
 
+    static void TradeBatchChecks()
+    {
+        const string divine = GameServer.Core.Trade.ExchangeRates.Divine;
+        const long hour = 1_800_000_000;
+        var doc = new GameServer.Core.Trade.ExchangeRates(hour, "Test",
+            new() { ["Standard"] = new() { [divine] = new(80, 0) }, ["Test"] = new() { [divine] = new(100, 10) } });
+        var fresh = RatesEngine.Quotes(doc, "Test", new(), hour);
+        var stale = RatesEngine.Quotes(doc, "Test", new(MaxRateAgeDays: 1), hour + 86401);
+        var hidden = new AccountStash.SavedTab("private", StashRules.Trade, 0, 0, 0, []) { Public = true, Hidden = true };
+        Check(!TradeEngine.Visible(hidden) && fresh.Find(divine)?.Chaos == 100 && fresh.Find("other") == null &&
+            RatesEngine.Quotes(doc, "Standard", new(), hour).Find(divine)?.Chaos == 80 &&
+            RatesEngine.Quotes(null, "Test", new(), hour).Status == "missing" &&
+            RatesEngine.Quotes(doc, "Test", new(), hour - 1).Find(divine) == null,
+            "P6.3-31 hidden merchant tabs and missing or future league quotes excluded");
+
+        var listing = new TradeEngine.Listing(1, "Divine Orb", divine, 2, 1, "Gold", "item", "priced");
+        var rows = Enumerable.Repeat(listing, 13).ToList();
+        rows.Add(listing with { Status = "skipped" });
+        rows.Add(listing with { Status = "invalid" });
+        rows.Add(listing with { BaseId = null });
+        JsonElement Read(int page, RatesEngine.QuoteBook market) => JsonSerializer.SerializeToElement(
+            TradeEngine.Appraise(rows, page, market, _ => ""), new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        var first = Read(1, fresh);
+        var second = Read(2, fresh);
+        var expired = Read(2, stale);
+        var batch = first.GetProperty("batch");
+        Check(first.GetProperty("rows").GetArrayLength() == 12 && second.GetProperty("rows").GetArrayLength() == 4 &&
+            batch.GetRawText() == second.GetProperty("batch").GetRawText() &&
+            batch.GetProperty("sum").GetDecimal() == 2600 && batch.GetProperty("quantity").GetInt64() == 28 &&
+            batch.GetProperty("valued").GetInt64() == 26 && batch.GetProperty("skipped").GetInt32() == 1 &&
+            batch.GetProperty("invalid").GetInt32() == 1 && batch.GetProperty("missing").GetInt32() == 1 &&
+            first.GetProperty("version").GetString() == second.GetProperty("version").GetString() &&
+            first.GetProperty("version").GetString() != expired.GetProperty("version").GetString() &&
+            expired.GetProperty("market").GetProperty("status").GetString() == "stale" &&
+            expired.GetProperty("batch").GetProperty("sum").ValueKind == JsonValueKind.Null &&
+            expired.GetProperty("rows")[0].GetProperty("unit").ValueKind == JsonValueKind.Null,
+            "P6.3-31 stack valuation before pagination, exclusions, stable version and stale price is unknown");
+        rows.Clear();
+        rows.Add(listing with { Quantity = ushort.MaxValue, Amount = uint.MaxValue });
+        rows.Add(listing with { Quantity = 0 });
+        rows.Add(listing with { Amount = 0 });
+        doc.Leagues["Test"][divine] = new(1e8, 0);
+        var edge = Read(1, fresh).GetProperty("batch");
+        Check(edge.GetProperty("sum").GetDecimal() == (decimal)ushort.MaxValue * 100_000_000 &&
+            edge.GetProperty("invalid").GetInt32() == 2, "P6.3-31 max stack and quote, invalid zero quantity or price");
+        foreach (double bad in new[] { 0, -1, double.NaN, double.PositiveInfinity, 1e9 })
+        {
+            doc.Leagues["Test"][divine] = new(bad, 0);
+            Check(fresh.Find(divine) == null, "P6.3-31 out-of-range quotes never treated as zero");
+        }
+    }
+
     static void V14PrivateChecks()
     {
+        TradeBatchChecks();
         static bool Reject(int status, Action test)
         {
             try { test(); return false; }
@@ -37823,6 +38025,68 @@ internal static class StudioChecks
             if (Interlocked.Exchange(ref _disposed, 1) == 0)
                 onDispose();
         }
+    }
+
+    static async Task P63DeathRecapPro(DeathRecapService svc, BalanceStudioState state, Player player,
+        SpawnedMonster monster, MonsterAttack attack, MonsterHitTaken sample, PlayerDiedContext death)
+    {
+        var original = state.Current.EffectiveDeathRecap;
+        try
+        {
+            svc.ApplyConfig(original with { Enabled = true, ShowOnPortal = true, PortalDetail = "full", WindowSeconds = 8 });
+            var packet = GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Physical, 3, 3)
+                .Add(GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Fire, 2, 2));
+            player.PlayerLife = 7;
+            svc.OnIncomingDamage(player, 7);
+            svc.OnHitReceived(player, monster, attack, false);
+            player.PlayerLife = 0;
+            double ended = player.LastLifeEndedAt!.Value;
+            svc.OnMonsterHitTaken(sample with { Now = ended, Taken = packet, Damage = 7 });
+            svc.OnMonsterHitTaken(sample with { Now = ended + .2, Damage = 900 });
+            await svc.OnPlayerDeath(death);
+            var record = svc.QueryAdmin().Entries[0];
+            Check(record is { TotalDamageTaken: 7, Timeline.Count: 1,
+                Pro: { Taken: { Physical: 4, Fire: 3, Total: 7 }, Unknown: 0, Dot.Total: 0, BurstSeconds: 0,
+                    Mitigated: { Physical: 496, Fire: 0 }, TopAttackers: [{ Source: "Maven's Champion", Hits: 1, Damage: 7 }] } },
+                "P6.3 one hit, normalized packet shares, no duplicate metadata or post-death damage");
+            Check(svc.LastForOwner(player)?.Id == record.Id, "P6.3 /recap selects own character");
+            string? account = player.Character.Account;
+            try
+            {
+                player.Character.Account = "AnotherOwner";
+                Check(svc.LastForOwner(player) is null, "P6.3 /recap denies another account");
+            }
+            finally { player.Character.Account = account; }
+            string oldJson = JsonSerializer.Serialize(record with { Pro = null });
+            Check(!oldJson.Contains("\"Pro\"") && JsonSerializer.Deserialize<DeathRecapEntry>(oldJson)
+                is { TotalDamageTaken: 7, Pro: null }, "P6.3 old history needs no private payload");
+            string guest = JsonSerializer.Serialize(svc.QueryPortal(limit: 1).Entries.Single());
+            Check(!guest.Contains("\"Pro\"") && !guest.Contains("TopAttackers") && !guest.Contains("Mitigated")
+                && !guest.Contains("BurstSeconds"), "P6.3 full :7076 projection excludes private analytics");
+
+            player.PlayerLife = 40;
+            player.RuleAilments.Add((int)Game.AlternateKind.Scorch, 900, 1, 12);
+            svc.OnPlayerDamageOverTime(player, GameServer.Core.World.DamageType.Fire, 10, 900);
+            // The hook runs before payment. Settle this frame before the next 30-point lethal tick.
+            player.PlayerLife -= 10;
+            svc.OnPlayerDamageOverTime(player, GameServer.Core.World.DamageType.Fire, 30, 900.25);
+            player.PlayerLife = 0;
+            await svc.OnPlayerDeath(death);
+            Check(svc.QueryAdmin().Entries[0] is { TotalDamageTaken: 40, Timeline: [{ Kind: "dot", Ticks: 2 }],
+                Pro: { Dot.Fire: 40, Taken.Total: 0, Incoming.Total: 0, TopAttackers.Count: 0,
+                    BurstSeconds: .25, Ailments.Scorch: 12 } }, "P6.3 pure grouped DoT, full tick span and pre-clear ailments");
+
+            player.PlayerLife = 60;
+            for (int i = 0; i < 70; i++)
+                svc.OnMonsterHitTaken(sample with { Now = 950 + i * .01, Damage = 1 });
+            player.PlayerLife = 0;
+            svc.OnMonsterHitTaken(sample with { Now = 951, Taken = GameServer.Core.World.DamagePacket.Empty, Damage = 3 });
+            await svc.OnPlayerDeath(death);
+            Check(svc.QueryAdmin().Entries[0] is { TotalDamageTaken: 73, Truncated: true,
+                Pro: { Taken.Total: 70, Unknown: 3, BurstSeconds: 1, TopAttackers: [{ Hits: 71, Damage: 73 }] } },
+                "P6.3 unknown zero denominator, source aggregation survives timeline eviction");
+        }
+        finally { svc.ApplyConfig(original); }
     }
 }
 

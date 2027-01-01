@@ -278,6 +278,8 @@ public sealed class RevisionHistoryService
         if (snap.Affliction.Enabled) total += Math.Max(1, snap.Affliction.EnabledClassCount);
         if (snap.EffectiveChatHub.Enabled) total++;
         if (snap.EffectiveDropFeed.Enabled) total++;
+        // Pro details and /recap share the recorder switch. Simulations, trade reads
+        // and the transient opcode observer never modify a saved revision.
         if (snap.EffectiveDeathRecap.Enabled) total++;
         if (snap.EffectiveCurrencyExchange.Enabled) total++;
         if (snap.EffectiveLabEnchantOrb.Enabled) total++;

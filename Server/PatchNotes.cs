@@ -1471,13 +1471,14 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             var drParts = new List<string>(5);
             string winFmt = deathRecap.WindowSeconds.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
             drParts.Add(L($"окно {winFmt} с", $"window {winFmt}s"));
+            drParts.Add(L("личный разбор урона и атакующих по /recap", "private damage and attacker summary via /recap"));
             drParts.Add(L("сумма за всё наблюдаемое окно, до 64 строк деталей",
                 "totals cover the observed window, up to 64 detail rows"));
             if (deathRecap.ShowOnPortal)
                 drParts.Add(deathRecap.PortalDetail switch
                 {
                     "summary" => L("на портале только сводка", "portal summary only"),
-                    "full" => L("на портале полный разбор", "full recap on portal"),
+                    "full" => L("на портале подробности без личных данных Pro", "portal details exclude private Pro data"),
                     _ => L("на портале боевые данные", "combat details on portal"),
                 });
             if (deathRecap.MaskAccountNames) drParts.Add(L("маскировка аккаунтов", "masked accounts"));

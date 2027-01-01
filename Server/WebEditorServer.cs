@@ -976,6 +976,8 @@ public sealed partial class WebEditorServer : IDisposable
             await BuilderApi(ctx, Builder, _ladderService);
             return;
         }
+        if (await TryHandleLiveOpsAsync(ctx, method, path)) return;
+        if (await TryHandleLootAnalysisAsync(ctx, method, path)) return;
         if (await TryHandleAccessAdminApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (await TryHandleRevisionsApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (await TryHandleStashAdminApiAsync(ctx, method, path).ConfigureAwait(false)) return;
@@ -1319,6 +1321,7 @@ public sealed partial class WebEditorServer : IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        _ops.Dispose();
         try { _stoppingRegistration.Dispose(); } catch { }
         _stoppingRegistration = default;
         _shutdown.Cancel();

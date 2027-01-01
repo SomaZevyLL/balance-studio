@@ -349,6 +349,7 @@ window.filterStudio = async (host, lang, request, signal) => {
       { title: t('Разное и безопасность', 'Misc & safety'), keys: ['balance', 'mtx', 'default'] }
     ];
     const tools = { preview: t('Предпросмотр выпадения', 'Drop preview'), check: t('Проверить предмет', 'Check item'), rules: t('Свои правила', 'Custom rules') };
+    if (isAdmin && window.lootFilterAnalysis) tools.explain = t('Сравнить .filter', 'Compare .filter');
     if (typeof bsStorage !== 'undefined') {
       const savedGroup = bsStorage.getSubtab(subKey, 'filterGroup');
       const savedTool = bsStorage.getSubtab(subKey, 'filterTool');
@@ -625,7 +626,11 @@ window.filterStudio = async (host, lang, request, signal) => {
 
     function center() {
       revision++; body.replaceChildren();
-      if (tool) { inspect(); return ({ rules, preview, check })[tool](); }
+      if (tool) {
+        inspect();
+        if (tool === 'explain' && isAdmin) return window.lootFilterAnalysis(body, cfg, lang, signal);
+        return ({ rules, preview, check })[tool]();
+      }
       const matches = x => x.toLowerCase().includes(query);
       const buckets = new Map();
       for (const r of rows) {

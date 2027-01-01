@@ -88,6 +88,39 @@ internal sealed class RatesEngine : IDisposable
     internal Availability Market(ExchangeOptions options) => TryDocument(out var doc)
         ? Describe(doc, options, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), ProcessSettingsScope.Names()) : Unknown(options);
 
+    // A read uses one publication throughout. Never substitute a built-in or old rate for a live quote.
+    internal sealed class QuoteBook(string status, string? table, long? sourceHour, Dictionary<string,ExchangePrice>? prices)
+    {
+        internal string Status => status;
+        internal string? Table => table;
+        internal long? SourceHour => sourceHour;
+
+        internal ExchangePrice? Find(string? baseId)
+        {
+            if (status != "fresh" || baseId is null || prices?.GetValueOrDefault(baseId) is not { } p ||
+                !Price(p.Chaos) || p.Volume is not (>= 0 and <= 1e12) ||
+                (baseId == ExchangeRates.Chaos && p.Chaos != 1)) return null;
+            return p;
+        }
+    }
+
+    internal static QuoteBook Quotes(ExchangeRates? doc, string league, ExchangeOptions options, long now)
+    {
+        if (doc is null) return new("missing", null, null, null);
+        if (doc.Current == "Baseline") return new("baseline", null, null, null);
+        if (doc.SourceHour <= 0 || doc.SourceHour > now || doc.SourceHour % 3600 != 0 ||
+            string.IsNullOrWhiteSpace(doc.Current) || !double.IsFinite(options.MaxRateAgeDays) || options.MaxRateAgeDays < 0)
+            return new("unknown", null, null, null);
+        string table = TableFor(league, doc.Current, options);
+        var prices = doc.Leagues.GetValueOrDefault(table);
+        string status = prices == null ? "missing" : IsStale(doc, now, options.MaxRateAgeDays) ? "stale" : "fresh";
+        return new(status, table, doc.SourceHour, prices);
+    }
+
+    internal QuoteBook Quotes(string league) => TryDocument(out var doc)
+        ? Quotes(doc, league, ExchangeRateStore.Options, DateTimeOffset.UtcNow.ToUnixTimeSeconds())
+        : new("unknown", null, null, null);
+
     internal bool? HasMarket(string league)
     {
         if (!TryDocument(out var doc)) return null;

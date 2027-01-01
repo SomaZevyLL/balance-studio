@@ -131,6 +131,7 @@ public sealed record DeathRecapEntry(
     IReadOnlyList<DeathEffect>? Effects = null,
     IReadOnlyList<string>? MapMods = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public DeathRecapPro? Pro { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? Truncated { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int? EvictedEvents { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public double? ObservedSeconds { get; init; }
@@ -324,6 +325,7 @@ public sealed partial class DeathRecapService : IDisposable
         public bool CapturedBleedReflected;
         public int CapturedPoisonStacks;
         public int CapturedReflectedPoisonStacks;
+        public LiveAilments Ailments;
         public DefenceStruct LethalDefences;
 
         public void Reset()
@@ -362,6 +364,7 @@ public sealed partial class DeathRecapService : IDisposable
                 CapturedBleedReflected = false;
                 CapturedPoisonStacks = 0;
                 CapturedReflectedPoisonStacks = 0;
+                Ailments = default;
                 LethalDefences = default;
             }
         }
@@ -409,6 +412,8 @@ public sealed partial class DeathRecapService : IDisposable
     IDisposable? _areaTickSub;
     IDisposable? _enteredSub;
     IDisposable? _leavingSub;
+    IDisposable? _recapCommand;
+    string? _commandOwner;
 
     long _version = 1;
     long _sequence;
@@ -477,6 +482,7 @@ public sealed partial class DeathRecapService : IDisposable
             _areaTickSub = GameEvents.AreaTick.Add(id, GameEvents.Always(OnAreaTick));
             _enteredSub = GameEvents.PlayerEntered.Add(id, OnPlayerEntered);
             _leavingSub = GameEvents.PlayerLeaving.Add(id, OnPlayerLeaving);
+            _commandOwner = id;
         }
         SyncFromState();
     }
@@ -485,9 +491,18 @@ public sealed partial class DeathRecapService : IDisposable
     {
         if (Volatile.Read(ref _disposed) != 0) return;
         var cfg = _state.Current.EffectiveDeathRecap;
+        bool offerCommand = cfg.Enabled && !Program.ServerMods.IsLoaded("deathrecap");
         bool trimmed = false;
         lock (_gate)
         {
+            if (Volatile.Read(ref _disposed) != 0) return;
+            if (offerCommand && _commandOwner is { } owner)
+                _recapCommand ??= GameEvents.Command(owner, "recap", "/recap", TellRecap);
+            else
+            {
+                _recapCommand?.Dispose();
+                _recapCommand = null;
+            }
             if (cfg.Enabled != _config.Enabled) _rings.Clear();
             _config = cfg;
             Interlocked.Increment(ref _version);
@@ -640,7 +655,7 @@ public sealed partial class DeathRecapService : IDisposable
                 DotTicks = 1,
             };
 
-            ring.Window.Hit(slot);
+            ring.Window.Hit(slot, hit.Taken);
             ring.Head = (ring.Head + 1) % PlayerDamageRing.Capacity;
             if (ring.Count < PlayerDamageRing.Capacity)
                 ring.Count++;
@@ -724,7 +739,7 @@ public sealed partial class DeathRecapService : IDisposable
                 DotTicks = 1,
             };
 
-            ring.Window.Hit(slot);
+            ring.Window.Hit(slot, hit.Taken);
             ring.Head = (ring.Head + 1) % PlayerDamageRing.Capacity;
             if (ring.Count < PlayerDamageRing.Capacity)
                 ring.Count++;
@@ -890,6 +905,7 @@ public sealed partial class DeathRecapService : IDisposable
         ring.CapturedBleedReflected = inc.Bleeding && player.IncomingAilments.BleedingReflected(now);
         ring.CapturedPoisonStacks = inc.Poisons;
         ring.CapturedReflectedPoisonStacks = inc.Poisons > 0 ? player.IncomingAilments.ReflectedPoisonStacks(now) : 0;
+        ring.Ailments = LiveAilments.Capture(player, now);
     }
 
     static void ReadStacks(Player player, out int fortification, out int endurance, out int frenzy, out int power)
@@ -1244,6 +1260,8 @@ public sealed partial class DeathRecapService : IDisposable
         long dotDamage = 0;
         double deathTime = SafeAreaTime(player);
         WindowSum sums = default;
+        LiveAilments ailments = default;
+        DeathAttacker[] attackers = [];
         SpawnedMonster? recentAttacker = null;
 
         if (ring is not null)
@@ -1295,6 +1313,7 @@ public sealed partial class DeathRecapService : IDisposable
                     bleedReflected = ring.CapturedBleedReflected;
                     poisonStacks = ring.CapturedPoisonStacks;
                     reflectedPoisonStacks = ring.CapturedReflectedPoisonStacks;
+                    ailments = ring.Ailments;
                     defStruct = ring.LethalDefences;
                 }
                 // A merged bucket keeps its slot but takes the time and order of its last tick.
@@ -1304,13 +1323,14 @@ public sealed partial class DeathRecapService : IDisposable
                     return time != 0 ? time : a.Sequence.CompareTo(b.Sequence);
                 });
                 deathTime = ResolveDeathTime(player, rawSamples, hasLethalSnap, lethalSnapAt);
-                sums = ring.Window.Read(deathTime, cfg.WindowSeconds, rawSamples);
+                sums = ring.Window.Read(deathTime, cfg.WindowSeconds, rawSamples, out attackers);
                 ring.Reset();
             }
         }
 
         if (!hasLethalSnap)
         {
+            ailments = LiveAilments.Capture(player, deathTime);
             CaptureDefencesStruct(player, ref defStruct);
             var elem = player.ElementalAilments.Snapshot(deathTime);
             ignite = elem.Ignite;
@@ -1650,6 +1670,7 @@ public sealed partial class DeathRecapService : IDisposable
             IsMirage = contextAtDeath.IsMirage,
             WishId = contextAtDeath.WishId,
             Modifiers = contextAtDeath.Modifiers,
+            Pro = sums.ToPro(attackers, ailments, ignite, bleeding, poisonStacks),
         };
 
         lock (_gate)
@@ -2058,6 +2079,11 @@ public sealed partial class DeathRecapService : IDisposable
 
     static double ResolveDeathTime(Player player, List<DamageSample> samples, bool hasLethalSnap, double lethalSnapAt)
     {
+        // A delayed death notification can arrive several frames after the transition.
+        // Ignore a previous life's clock stamp if every event is from a later time base.
+        if (player.PlayerLife == 0 && player.LastLifeEndedAt is double ended && double.IsFinite(ended)
+            && (samples.Count == 0 || samples[0].Timestamp <= ended + .001))
+            return ended;
         double areaTime = SafeAreaTime(player);
         double best = hasLethalSnap && double.IsFinite(lethalSnapAt) ? lethalSnapAt : double.NegativeInfinity;
         if (samples.Count > 0 && double.IsFinite(samples[^1].Timestamp))
@@ -2482,6 +2508,8 @@ public sealed partial class DeathRecapService : IDisposable
             _enteredSub = null;
             _leavingSub?.Dispose();
             _leavingSub = null;
+            _recapCommand?.Dispose();
+            _recapCommand = null;
         }
         try { _flushTimer.Dispose(); } catch { }
         FlushIfDirty();

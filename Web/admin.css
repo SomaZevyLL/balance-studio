@@ -1021,6 +1021,38 @@ main .ad-numeric > :is(.field-hint,small:not(.ad-range)) { grid-column: 1 / -1; 
 html[data-surface="admin"] .modal-backdrop { z-index: 90; }
 html[data-surface="admin"] dialog.modal-backdrop { width: 100%; height: 100dvh; }
 
+.bs-ops {
+  padding: 12px 16px;
+  border: 1px solid var(--edge);
+  border-radius: var(--r-lg);
+  background: var(--surface-1);
+}
+.bs-ops summary { color: var(--accent); cursor: pointer; font-weight: 600; }
+.bs-ops summary[data-profiling="true"]::after { content: " ●"; color: var(--good); }
+.bs-ops-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
+.bs-ops small, .bs-ops-actions span { color: var(--muted); }
+.bs-ops-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+.bs-ops-grid > div {
+  max-height: 16rem;
+  overflow: auto;
+  padding: 10px;
+  background: var(--surface-2);
+  border-radius: var(--r-md);
+}
+.bs-ops-grid > div > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
 /* The same admin rows, actions and localized headings on small screens. */
 @media (max-width: 1060px) {
   #chContent .ad-records, #chContent .ad-records tbody { display: block; width: 100%; }

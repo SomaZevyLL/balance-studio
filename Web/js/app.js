@@ -1094,6 +1094,7 @@ async function apiRequest(url, options, isCurrent = () => true) {
     }
     const isPost = String(fetchOpts?.method || 'GET').toUpperCase() === 'POST';
     const skip = !url || url.startsWith('/api/changes') || url.startsWith('/api/console') || url.startsWith('/api/auth')
+      || url.startsWith('/api/loot/analysis/') || url.startsWith('/api/admin/ops/')
       || url.startsWith('/api/filter/') || url.startsWith('/api/builder') || url === '/api/restored/cadiro-fated/preview' || url.startsWith('/api/loot/simulate') || url === '/api/loot/smartid/simulate' || url.startsWith('/api/access/stash/') || url.startsWith('/api/gamba/simulate') || url.startsWith('/api/gem/preview')
       || url.startsWith('/api/trees/format') || (url.startsWith('/api/trees/') && fetchOpts?.signal);
     if (isPost && !skip) scheduleChangesRefresh();
@@ -1104,7 +1105,7 @@ async function apiRequest(url, options, isCurrent = () => true) {
     updateAuthUI({ authorized: false, sessionActive: false, externalLockedNoPassword: status === 403 });
   const message = apiErrorMessage(status, data);
   if (!silentError) toast(message, 'err');
-  return { ok: false, status, message, code: data?.code };
+  return { ok: false, status, message, code: data?.code, line: data?.line };
 }
 
 // Invalidate immediately on input, including the debounce interval.
@@ -3291,6 +3292,7 @@ function localizePanel(id, render) {
 
 function applyLang() {
   document.documentElement.lang = lang;
+  window.lootCurrencyShares?.(lang);
   const t = T();
   if (adminRouteActivated && studioNav.currentView() === 'filter') {
     studioSignal = bsView('filter', true);
