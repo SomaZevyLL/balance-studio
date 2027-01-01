@@ -111,7 +111,34 @@
 .ir-pair > .ir-sheet { margin-block: 0; }
 .ir-sheet > summary { cursor: pointer; padding: 12px 14px; font-weight: 650; overflow-wrap: anywhere; }
 .ir-sheet > summary::marker { color: var(--accent); }
+#v1449 :is(.rc318-title, .rc318-row) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  overflow-wrap: anywhere;
+  padding-block: 6px;
+}
+#v1449 .rc318-row { justify-content: space-between; border-bottom: 1px solid var(--edge); }
+#v1449 .rc318-row strong { color: var(--accent); font-variant-numeric: tabular-nums; }
+#v1449Sentinel table { width: 100%; text-align: start; font-variant-numeric: tabular-nums; }
+#v1449Sentinel :is(th, td) { padding: 8px; text-align: start; }
+#v1449Era { max-width: 100%; }
+#v1449 :is(.bsu-recomb-pane, select) { min-width: 0; max-width: 100%; }
 .ir-sheet > summary:hover { color: var(--accent); }
+[data-bs-feature] > summary .bs-sprite { margin-inline: 8px; vertical-align: middle; }
+[data-bs-feature] .bs-feature-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  align-items: end;
+  gap: 12px;
+}
+[data-bs-feature] .bs-feature-fields .chk-label { align-self: center; overflow-wrap: anywhere; }
+[data-bs-feature] .bs-feature-fields input[type="number"] { min-width: 0; width: 100%; }
+[data-bs-feature] .bs-feature-fields small { font-variant-numeric: tabular-nums; }
+@media (min-width: 1100px) {
+  #bsSentinel .bs-feature-fields { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
 .ir-state { float: inline-end; margin-inline-start: 8px; color: var(--muted); font-size: 12px; }
 .ir-state.is-on { color: var(--good); }
 .ir-body { padding: 12px 14px; border-top: 1px solid var(--edge); }

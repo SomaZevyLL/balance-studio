@@ -173,6 +173,7 @@ const studioNav = (() => {
 
   function extraDrafts(view) {
     return [...(globalThis.bsTargeted?.drafts(view) || []),
+      ...(globalThis.bsFeatures?.drafts(view) || []),
       globalThis.bsItemRules?.draft(view), globalThis.bsAutomation?.draft(view)].filter(Boolean);
   }
 

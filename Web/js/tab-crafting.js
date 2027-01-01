@@ -2294,6 +2294,10 @@ let rcReqGen = 0;
 let rcLastResult = null;
 let rcLastErr = '';
 let rcEdited = false;
+let rc318 = false;
+let rcCatalogLanguage;
+const rcExtra = [[], []];
+const rcText = (ru, en) => lang === 'ru' ? ru : en;
 const rcState = {
   base0: 0,
   ilvl0: 84,
@@ -2378,6 +2382,81 @@ function refreshRcMods(index) {
     choices.append(choice);
   }
   select.replaceChildren(choices);
+  if (rc318) paintRcExtras(index);
+}
+
+function paintRcExtras(index) {
+  const host = $('v1449Extra' + index);
+  if (!host) return;
+  const {node, button} = window.bsUI;
+  const mods = rcEligibleMods(rcState['base' + index], rcState['ilvl' + index]);
+  const first = rcState['mod' + index];
+  const chosen = mods.filter(m => m.index === first);
+  const fits = m => !chosen.some(other => m.index === other.index || m.families.some(id => other.families.includes(id)))
+    && chosen.filter(other => m.genType === other.genType).length < 3;
+  for (const id of rcExtra[index]) {
+    const m = mods.find(x => x.index === id);
+    if (m && fits(m)) chosen.push(m);
+  }
+  rcExtra[index] = chosen.slice(1).map(m => m.index);
+  host.replaceChildren();
+  const update = () => { invalidateRcResult(); paintRcExtras(index); };
+  for (const m of chosen.slice(1)) {
+    const remove = button('×', 'btn-sm', () => {
+      rcExtra[index] = rcExtra[index].filter(id => id !== m.index);
+      update();
+    });
+    remove.setAttribute('aria-label', rcText('Удалить ', 'Remove ') + m.label);
+    host.append(node('div', 'rc318-row', node('span', '', m.label), remove));
+  }
+  const available = mods.filter(fits);
+  if (!available.length) return;
+  const title = rcText('Добавить свойство', 'Add modifier');
+  const add = node('select', '', new Option('+ ' + title, ''), ...available.map(m => new Option(m.label, String(m.index))));
+  add.setAttribute('aria-label', title + ' · ' + (index + 1));
+  add.onchange = () => { if (add.value) { rcExtra[index].push(Number(add.value)); update(); } };
+  host.append(add);
+}
+
+function paintRc318() {
+  const host = $('v1449Sentinel');
+  if (!host) return;
+  host.hidden = !rc318;
+  $('v1449Region').hidden = rc318;
+  $('v1449Reasons').hidden = rc318;
+  $('v1449Swap').hidden = rc318;
+  host.replaceChildren();
+  if (!rc318) return;
+  $('v1449RandNote').hidden = true;
+  const {node} = window.bsUI;
+  const r = rcLastResult;
+  if (r?.mode !== '3.18') {
+    host.append(node('p', 'muted', rcText('Выберите базы одного класса и до трёх префиксов и суффиксов на каждом предмете.',
+      'Choose bases of the same class and up to three prefixes and three suffixes on each item.')));
+    return;
+  }
+  const pct = value => Number(value.toFixed(2)).toLocaleString(lang) + '%';
+  const title = node('div', 'rc318-title',
+    window.bsSprites.frame('Art/2DItems/Currency/Sentinel/WeaponRecombinator', {kind: 'currency', size: 34}),
+    node('strong', '', rcText('Уровень предмета ', 'Item level ') + r.level),
+    node('span', 'muted', r.base0 === r.base1 ? r.base0 : r.base0 + ' / ' + r.base1 + ' · 50% / 50%'));
+  const table = node('table', 'bsu-table');
+  const row = (text, values) => node('tr', '', node('th', '', text), ...values.map(n => node('td', '', pct(n))));
+  table.append(node('thead', '', node('tr', '', ...[rcText('Свойства в пуле', 'Affixes in pool'), 0, 1, 2, 3].map(v => node('th', '', v)))),
+    node('tbody', '', row(rcText('Префиксы', 'Prefixes') + ' · ' + r.prefixPool, r.prefixes),
+      row(rcText('Суффиксы', 'Suffixes') + ' · ' + r.suffixPool, r.suffixes)));
+  host.append(title, node('div', 'bsu-table-card', table));
+  if (r.familyConflict) host.append(node('p', 'ir-error', rcText(
+    'Совпадают семейства. В результате останется не более одного свойства из каждого семейства.',
+    'Families overlap. At most one modifier per family can survive.')));
+  for (const affix of r.affixes) {
+    const direction = (affix.canUpgrade ? ' ↑' : '') + (affix.canDowngrade ? ' ↓' : '');
+    host.append(node('div', 'rc318-row', node('span', '', affix.item + ' · ' + affix.label),
+      node('strong', '', 'T' + affix.tier + direction + ' · ' + pct(affix.chance))));
+  }
+  host.append(node('p', 'muted', rcText(
+    'Таблица показывает оценку шанса получить от 0 до 3 свойств. Для каждого свойства указан шанс переноса до смены тира. Стрелки отмечают доступные соседние тиры.',
+    'The table estimates the chance of retaining 0 to 3 affixes. Individual chances precede tier changes. Arrows indicate available adjacent tiers.')));
 }
 
 function readRcLevels() {
@@ -2504,7 +2583,11 @@ function paintRcControls() {
       if (m.index === curVal) opt.selected = true;
       sel.append(opt);
     }
-    sel.onchange = () => { onChange(Number(sel.value)); invalidateRcResult(); };
+    sel.onchange = () => {
+      onChange(Number(sel.value));
+      if (rc318) paintRcExtras(Number(id.slice(-1)));
+      invalidateRcResult();
+    };
     return sel;
   }
 
@@ -2545,6 +2628,15 @@ function paintRcControls() {
 
   pairGrid.append(pane0, pane1);
   pairCard.append(pairHead, pairGrid);
+  if (rc318) {
+    host.replaceChildren(pairCard);
+    [pane0, pane1].forEach((pane, i) => {
+      pane.append(Object.assign(window.bsUI.node('div', 'bsu-field'), {id: 'v1449Extra' + i}));
+      paintRcExtras(i);
+    });
+    paintRcAvailability();
+    return;
+  }
 
   // Card 2: Options A and B side-by-side
   const optsCard = document.createElement('div');
@@ -2611,7 +2703,8 @@ function paintRcControls() {
 function paintRcResults() {
   const t = CRAFT_T();
   paintRcAvailability();
-  if (rcUnavailable) return;
+  paintRc318();
+  if (rcUnavailable || rc318) return;
 
   const set = (id, v) => { const el = $(id); if (el) el.textContent = v; };
   const hasRandomMode = rcState.modeA === 'unpredictable' || rcState.modeB === 'unpredictable';
@@ -2655,11 +2748,13 @@ function applyLangRecombCompare() {
   const set = (id, v) => { const el = $(id); if (el) el.textContent = v; };
   set('cSimModeStdBtn', t.simModeStd);
   set('cSimModeRecombBtn', t.simModeRecomb);
-  set('v1449Title', t.rcTitle);
-  set('v1449Desc', t.rcDesc);
+  $('v1449Era')?.setAttribute('aria-label', rcText('Правила рекомбинации', 'Recombination rules'));
+  set('v1449Title', rc318 ? rcText('Рекомбинация Sentinel 3.18', 'Sentinel 3.18 recombination') : t.rcTitle);
+  set('v1449Desc', rc318 ? rcText('Уровень — среднее с округлением вниз. Расчёт не расходует предметы и не использует станцию Settlers.',
+    'Item level is the average rounded down. This preview consumes no items and runs independently of Settlers.') : t.rcDesc);
   set('v1449ReadOnly', t.rcReadOnly);
   set('v1449Swap', t.rcSwap);
-  set('v1449Compare', t.rcCompare);
+  set('v1449Compare', rc318 ? rcText('Рассчитать', 'Calculate') : t.rcCompare);
   set('v1449Retry', t.rcRetry);
   set('v1449ThMetric', t.rcMetric);
   set('v1449Gold', t.rcGold);
@@ -2668,6 +2763,11 @@ function applyLangRecombCompare() {
   set('v1449RandNoteText', t.rcRandomDashNote);
   if ($('v1449Region')) $('v1449Region').setAttribute('aria-label', t.rcRegion);
   if (rcUnavailable) rcLastErr = t.rcUnavailable;
+  if (rcCatalog && rcCatalogLanguage !== lang) {
+    rcCatalog = null;
+    invalidateRcResult();
+    if (rcActiveMode) loadRecombCatalog();
+  }
   paintRcControls();
   paintRcResults();
 }
@@ -2676,8 +2776,10 @@ async function loadRecombCatalog() {
   if (typeof apiRequest !== 'function') return false;
   const sig = makeRcSignal();
   const myGen = ++rcReqGen;
-  const res = await apiRequest(`/api/v14/recombinator/catalog?lang=${lang === 'en' ? 'en' : 'ru'}`, { signal: sig });
+  const language = lang;
+  const res = await apiRequest(`/api/v14/recombinator/catalog?lang=${lang === 'en' ? 'en' : 'ru'}${rc318 ? '&mode=3.18' : ''}`, { signal: sig, cache: 'no-store' });
   if (myGen !== rcReqGen || sig?.aborted) return false;
+  if (language !== lang) return loadRecombCatalog();
   if (!res || !res.ok || !res.data || res.data.ok === false || !res.data.available) {
     rcCatalog = null;
     rcLastResult = null;
@@ -2688,6 +2790,7 @@ async function loadRecombCatalog() {
     return false;
   }
   rcCatalog = res.data;
+  rcCatalogLanguage = lang;
   rcCatalogRev = res.data.revision;
   rcUnavailable = false;
   rcLastErr = '';
@@ -2715,12 +2818,12 @@ async function runRecombCompare() {
   const t = CRAFT_T();
   const sig = makeRcSignal();
   const myGen = ++rcReqGen;
-  const m0 = rcState.mod0 >= 0 ? String(rcState.mod0) : '';
-  const m1 = rcState.mod1 >= 0 ? String(rcState.mod1) : '';
+  const modList = i => [rcState['mod' + i], ...(rc318 ? rcExtra[i] : [])].filter(id => id >= 0).join('.');
+  const m0 = modList(0), m1 = modList(1);
   const pair = `${rcState.base0}:${rcState.ilvl0}:${m0}|${rcState.base1}:${rcState.ilvl1}:${m1}`;
   const a = buildRcOptionQuery(rcState.modeA, rcState.aUse0, rcState.aUse1);
   const b = buildRcOptionQuery(rcState.modeB, rcState.bUse0, rcState.bUse1);
-  const qs = new URLSearchParams({ pair, a, b, lang: lang === 'en' ? 'en' : 'ru' });
+  const qs = new URLSearchParams({ pair, ...(rc318 ? {mode: '3.18'} : {a, b}), lang: lang === 'en' ? 'en' : 'ru' });
   if (rcCatalogRev !== null && rcCatalogRev !== undefined) qs.set('rev', String(rcCatalogRev));
   const res = await apiRequest('/api/v14/recombinator?' + qs.toString(), { signal: sig });
   if (myGen !== rcReqGen || sig?.aborted) return;
@@ -2734,7 +2837,7 @@ async function runRecombCompare() {
       return;
     }
     rcUnavailable = false;
-    rcLastErr = res?.status === 409 ? t.rcConflict : (res?.message || t.rcError);
+    rcLastErr = res?.status === 409 ? t.rcConflict : (res?.data?.error || res?.message || t.rcError);
     paintRcResults();
     return;
   }
@@ -2748,6 +2851,19 @@ function mountRecombCompare() {
   if (!$('v1449Details')) return;
   if (!rcMounted) {
     rcMounted = true;
+    $('v1449Era').onchange = event => {
+      rc318 = event.target.value === '3.18';
+      rcCatalog = null;
+      rcCatalogRev = null;
+      rcUnavailable = false;
+      rcState.base0 = rcState.base1 = 0;
+      rcState.mod0 = rcState.mod1 = -1;
+      rcExtra[0] = [];
+      rcExtra[1] = [];
+      invalidateRcResult();
+      applyLangRecombCompare();
+      loadRecombCatalog();
+    };
     const stdBtn = $('cSimModeStdBtn');
     const rcBtn = $('cSimModeRecombBtn');
     if (stdBtn) stdBtn.onclick = () => setRecombMode(false, { syncUrl: true });

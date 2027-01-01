@@ -661,7 +661,7 @@ async function checkDropPanel({ js, until, shot, label, lang, width }, selector,
         result.right <= width + 1 && result.width <= width + 1 && !result.overflow && result.extra < 3 &&
         !(lang === 'en' && result.ru), label + ' ' + name + ' ' + JSON.stringify(result));
       if (width === 1366 && rail === 'full' && theme === (lang === 'ru' ? 'slate' : 'parchment'))
-        await shot('p66-' + lang + '-' + name);
+        await shot((name.startsWith('p6') ? '' : 'p66-') + lang + '-' + name);
     }
   }
   await js("$('adNavToggle').click();bsTheme.setTheme('default',false)");
@@ -685,6 +685,70 @@ async function checkDropPanel({ js, until, shot, label, lang, width }, selector,
     return images.length > 0 && images.length===${spriteCount} && images.every(i => i.complete && i.naturalWidth > 0);})()`, 12000),
     label + ' ' + name + ' loaded sprites ' + await js(`[...${host}.querySelectorAll('.bs-sprite img')]
       .filter(i=>!i.complete || !i.naturalWidth).slice(0,4).map(i=>i.src).join(', ')`));
+}
+
+async function checkFeatureCard(ctx, id, key, change, enabled, neutral) {
+  const {js, until, label} = ctx;
+  const panel = "$('" + id + "')";
+  await js(panel + '.open=true');
+  const field = name => panel + ".querySelector('[data-feature-key=" + name + "]')";
+  const save = panel + ".querySelector('[data-feature-save]')";
+  const ready = field(key) + '?.matches(":enabled")';
+  assert(await until(ready, 15000), label + ' ' + id + ' controls');
+  assert(await js('!' + field(key) + '.checked && ' + save + '.disabled'), label + ' ' + id + ' neutral');
+  await checkDropPanel(ctx, '#' + id, id);
+  async function write(data) {
+    await js(field(key) + '.click()');
+    for (const [name, value] of Object.entries(data)) {
+      const el = field(name);
+      await js(el + '.value=' + JSON.stringify(value) + ';' + el + ".dispatchEvent(new Event('input',{bubbles:true}))");
+    }
+    assert(await js('!' + save + '.disabled'), label + ' ' + id + ' dirty');
+    await js(save + '.click()');
+    assert(await until(ready + ' && ' + save + '.disabled', 10000), label + ' ' + id + ' save ' + await js(panel + '.innerText'));
+  }
+  await write(enabled);
+  await js(panel + ".querySelector('.ir-actions .btn:not(.primary)').click()");
+  assert(await until(ready + ' && ' + field(key) + '.checked && ' + field(change) + '.valueAsNumber===' + enabled[change]),
+    label + ' ' + id + ' reload');
+  await write(neutral);
+  assert(await js('!' + field(key) + '.checked'), label + ' ' + id + ' restored');
+  await js(panel + '.open=false');
+}
+
+async function checkP67(ctx) {
+  const {js, until, label} = ctx;
+  await js("location.hash='#leagues'");
+  assert(await until("$('panelLeagues')?.getClientRects().length && leaguesLoaded"), label + ' leagues');
+  await js("switchLeaguesSub('all')");
+  assert(await until("$('bsSentinel')?.getClientRects().length"), label + ' Sentinel route');
+  await checkFeatureCard(ctx, 'bsSentinel', 'enabled', 'targets', {targets: 4, damagePct: 25, experience: 1.5},
+    {targets: 8, damagePct: 0, experience: 1});
+  await js("location.hash='#leagues/mercenary/trarthus'");
+  assert(await until("$('v1439Exile')?.getClientRects().length", 12000), label + ' exile route');
+  await js("v14Mercenaries.ensureLoaded(true)");
+  assert(await js("!$('v1439Exile').checked && $('v1439ExileTerm').valueAsNumber===10"), label + ' exile defaults');
+  await checkDropPanel(ctx, '#v1439ExileCard', 'p67-exile');
+  for (const n of [17, 10]) {
+    await js("$('v1439On').click();$('v1439Exile').click();$('v1439ExileTerm').value=" + n +
+      ";$('v1439ExileTerm').dispatchEvent(new Event('input',{bubbles:true}))");
+    assert(await js("v14Mercenaries.save().then(r=>r.ok)"), label + ' save exile term ' + n);
+    await js("v14Mercenaries.ensureLoaded(true)");
+    assert(await js("$('v1439ExileTerm').valueAsNumber===" + n + " && $('v1439Exile').checked===" + (n === 17)), label + ' exile reload');
+  }
+  await js("location.hash='#crafting/recombinator'");
+  assert(await until("$('v1449Ilvl0')?.getClientRects().length", 15000), label + ' calculator route');
+  await js("$('v1449Era').value='3.18';$('v1449Era').dispatchEvent(new Event('change'))");
+  assert(await until("$('v1449Extra0')?.querySelector('select')"), label + ' historical catalog');
+  await js("for(const i of [0,1]) { const e=$('v1449Ilvl'+i);e.value=i?86:80;e.dispatchEvent(new Event('change')); } $('v1449Compare').click()");
+  assert(await until("v14Recombinator.getState().result?.level===83 && $('v1449Sentinel').getClientRects().length && !$('v1449Region').getClientRects().length"),
+    label + ' 80+86 => 83 ' + await js("$('v1449ErrorText').innerText"));
+  await checkDropPanel(ctx, '#v1449Sentinel', 'p67-recombination');
+  await js("$('v1449Era').value='settlers';$('v1449Era').dispatchEvent(new Event('change'))");
+  assert(await until("$('v1449Ilvl0')?.getClientRects().length"), label + ' Settlers catalog');
+  assert(await js("!$('v1449Sentinel').getClientRects().length && $('v1449Region').getClientRects().length && !v14Recombinator.getState().result"),
+    label + ' independent station view');
+  console.log('[P6.7] ' + label + ' Sentinel, exile, 3.18, 8 themes × full/compact, private saves and restore');
 }
 
 async function checkExcitingDrops(ctx) {
@@ -1066,7 +1130,7 @@ async function main() {
         const origin = new URL(params.request.url).origin;
         if (!origins.has(origin)) issues.push(current + ' request outside the test servers: ' + origin);
       } else if (method === 'Network.responseReceived' && (params.response.status >= 500 ||
-          (current.includes(' P6.6') && params.response.status >= 400) ||
+          (/ P6\.[679]/.test(current) && params.response.status >= 400) ||
           (current.endsWith(' P6.5') && params.response.status >= 400 && /\/api\/(admin\/item-rules|builder|crafting|v14\/currency)\b/.test(params.response.url)))) {
         issues.push(current + ' HTTP ' + params.response.status + ' ' + new URL(params.response.url).pathname);
       }
@@ -1206,6 +1270,8 @@ async function main() {
         examined++;
       }
       if (theme === 'default') {
+        current = label + ' P6.7';
+        await checkP67({ js, until, shot, label, lang, width });
         current = label + ' analysis';
         await checkAnalysisViews({ js, until, shot, label, lang, width });
         current = label + ' P6.6a';

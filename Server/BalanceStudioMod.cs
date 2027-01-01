@@ -407,6 +407,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _naturalMapTierDrops.Register(id);
         mod.Lifetime.Own(new AutoFlaskEngine(state, id, mod.Log));
         mod.Lifetime.Own(new EquipmentRequirementsEngine(state, id, mod.Log));
+        mod.Lifetime.Own(new SentinelEngine(state, id));
         mod.Lifetime.Own(new UniqueTrackerEngine(state, id, mod.Log));
         mod.Lifetime.Own(new GroundToolsEngine(state, id, mod.Log));
         mod.Lifetime.Own(new BonusDropsEngine(state, id, mod.Log, _v14Engine.Rates, _lootHooks));

@@ -14,7 +14,7 @@ public sealed record MercenarySlotOption(byte Row, string Label);
 /// <see cref="Formula.ValidateSyntax"/> and decimal/double <see cref="Formula.Compile"/> checks,
 /// tracks observed <c>equipmentRow</c> values and session counters in memory, and guarantees idempotent <see cref="Dispose"/>.
 /// </summary>
-public sealed class MercenaryEngine : IDisposable
+public sealed partial class MercenaryEngine : IDisposable
 {
     static readonly string[] WagerCostFullNames = ["code", "base_cost", "infamous", "wager_pct"];
     static readonly string[] WagerRefundFullNames = ["code", "wager", "bonus_pct"];
@@ -93,6 +93,7 @@ public sealed class MercenaryEngine : IDisposable
         IDisposable sheetReg = _formulaLab.RegisterSheet(MercenaryConfig.SheetSpec);
         try
         {
+            _exileCommand = GameEvents.Command(_ownerId, "bs_merc", "/bs_merc status | exile [replace <mask>] | confirm", ExileCommand);
             var v14Reg = v14Engine.Register(CreateDescriptor());
             lock (_gate)
             {
@@ -105,6 +106,7 @@ public sealed class MercenaryEngine : IDisposable
         }
         catch
         {
+            DisposeOne(ref _exileCommand);
             try { sheetReg.Dispose(); } catch { }
             throw;
         }
@@ -127,6 +129,8 @@ public sealed class MercenaryEngine : IDisposable
         IsActive = static el => MercenaryConfig.TryParse(el, strict: false, out var c, out _, out _, out _) && c.HasActiveEffect,
         BuildMeta = snap => BuildMeta(snap),
         BuildMetaForContext = (ctx, snap) => WebEditorServer.BuildMercenaryMetaFromContext(ctx, snap, this),
+        HasGuestChanges = static el => MercenaryConfig.TryParse(el, false, out var cfg, out _, out _, out _)
+            && (cfg with { ExileDuel = false }).HasActiveEffect,
         DescribeChange = static el => MercenaryConfig.TryParse(el, strict: false, out var c, out _, out _, out _) ? c.DescribeChange() : null,
         BuildRules = static el => MercenaryConfig.TryParse(el, strict: false, out var c, out _, out _, out _) ? c.BuildPublicRules() : [],
         PrepareActivation = PrepareActivation,
@@ -232,6 +236,7 @@ public sealed class MercenaryEngine : IDisposable
                         ? ImmutableHashSet<byte>.Empty
                         : cfg.UniqueRows.ToImmutableHashSet();
                     EnsureSubscriptionsLocked();
+                    if (!cfg.ExileDuel) _choices.Clear();
                 }
                 else
                 {
@@ -304,6 +309,7 @@ public sealed class MercenaryEngine : IDisposable
 
     void DisposeSubscriptionsLocked()
     {
+        _choices.Clear();
         SetNobleBloodLocked(false);
         DisposeOne(ref _encounterSpawnSub);
         DisposeOne(ref _companionRulesSub);
@@ -340,13 +346,15 @@ public sealed class MercenaryEngine : IDisposable
     internal void AdjustEncounterSpawn(EncounterSpawnRequest req)
     {
         var cfg = Volatile.Read(ref _activeConfig);
-        if (cfg is null || cfg.Chance is not int chance)
+        if (cfg is null)
             return;
         if (!string.Equals(req.Kind, "mercenary", StringComparison.Ordinal))
             return;
         if (!req.BaselineAllowed || !req.Allowed || req.Force || req.Vetoed)
             return;
-        req.Chance = chance;
+        if (cfg.ExileDuel && !ExileConflict && HasRoster(req.Player))
+            ExcludeActive(req, GameEvents.GetMercenaryExiledAttributes(req.Player));
+        if (cfg.Chance is int chance) req.Chance = chance;
     }
 
     internal void ApplyCompanionRules(CompanionRuleCheck check)
@@ -369,12 +377,10 @@ public sealed class MercenaryEngine : IDisposable
 
     Task OnMercenarySpawned(Player player, MercenaryEncounterInfo info)
     {
-        _ = player;
-        _ = info;
-        if (Volatile.Read(ref _activeConfig) is null)
+        if (Volatile.Read(ref _activeConfig) is not { } cfg)
             return Task.CompletedTask;
         Interlocked.Increment(ref _encounters);
-        return Task.CompletedTask;
+        return cfg.ExileDuel && !info.IsWarrantCall && !ExileConflict ? AdvanceExiles(player, info) : Task.CompletedTask;
     }
 
     Task OnMercenaryDuelResolved(MercenaryDuelOutcome outcome)
@@ -385,7 +391,8 @@ public sealed class MercenaryEngine : IDisposable
             Interlocked.Increment(ref _wins);
         else
             Interlocked.Increment(ref _losses);
-        return Task.CompletedTask;
+        return Volatile.Read(ref _activeConfig)?.ExileDuel == true && !ExileConflict
+            && outcome.OfferKind == MercenaryEncounterOfferKind.Custom ? ResolveExile(outcome) : Task.CompletedTask;
     }
 
     public static string LabelForSlot(byte row) => row switch
@@ -438,6 +445,9 @@ public sealed class MercenaryEngine : IDisposable
             Wins = Volatile.Read(ref _wins),
             Losses = Volatile.Read(ref _losses),
             CompanionScope = "global",
+            ExileConflict,
+            ExileApi = ExileApiPresent,
+            ExileMax = MercenaryConfig.MaxExileDuration,
             Rows = rows,
             Presets = new object[]
             {
@@ -456,6 +466,7 @@ public sealed class MercenaryEngine : IDisposable
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
 
+        DisposeOne(ref _exileCommand);
         IDisposable? sheetReg;
         IDisposable? v14Reg;
         V14Engine? v14ToDetach;

@@ -24,6 +24,13 @@ const V14_MERC_I18N = {
     chanceModeCustom: 'Задать процент (0–100%)',
     chanceNullHint: '«По умолчанию» сохраняет исходный шанс игры, а 0% полностью отключает встречи.',
     nobleLbl: 'Снять штраф Noble Blood',
+    exile: 'Дуэль изгнания',
+    exileTerm: 'Естественных встреч (1–30)',
+    exileHelp: 'До трёх масок. Повтор обновляет срок. При пустой выборке ядро возвращает полный набор.',
+    exileOn: 'Вызов через /bs_merc exile [replace 0–6], затем /bs_merc confirm. Список по /bs_merc status.',
+    exilePaused: 'Пауза. Маски и оставшийся срок сохраняются.',
+    exileConflict: 'Пауза из-за внешнего mercenaries326.',
+    exileMissing: 'Пауза. Модуль Mercenary недоступен.',
     nobleHint: 'Обнуляет только отрицательный бонус к урону постоянного наёмника и его приспешников. Положительные значения сохраняются.',
     permLbl: 'Разрешить постоянного спутника',
     scopeNote: 'Правило постоянного спутника общее для всего сервера во всех совместимых лигах.',
@@ -80,6 +87,13 @@ const V14_MERC_I18N = {
     chanceModeCustom: 'Custom percent (0–100%)',
     chanceNullHint: 'Default preserves the native spawn chance, while 0% disables encounters completely.',
     nobleLbl: 'Remove the Noble Blood penalty',
+    exile: 'Exile duel',
+    exileTerm: 'Natural encounters (1–30)',
+    exileHelp: 'Up to three masks. Repeating one renews its term. An empty pool restores the full selection.',
+    exileOn: 'Use /bs_merc exile [replace 0–6], then /bs_merc confirm. Check /bs_merc status for the list.',
+    exilePaused: 'Paused. Saved masks and remaining encounters are preserved.',
+    exileConflict: 'Paused while the external mercenaries326 mod is loaded.',
+    exileMissing: 'Paused. Mercenary module unavailable.',
     nobleHint: 'Clears only a negative damage modifier for the permanent mercenary and their minions. Positive values stay intact.',
     permLbl: 'Allow permanent companion',
     scopeNote: 'The permanent companion rule applies server-wide across all eligible leagues.',
@@ -144,7 +158,7 @@ const v14Mercenaries = (() => {
   let liveRef = null;
 
   function makeDefault() {
-    return { enabled: false, chance: null, permanent: false, removeNobleBloodPenalty: false, uniqueRows: [], values: {} };
+    return { enabled: false, chance: null, permanent: false, removeNobleBloodPenalty: false, exileDuel: false, exileDuration: 10, uniqueRows: [], values: {} };
   }
 
   function cloneCfg(c) {
@@ -159,6 +173,8 @@ const v14Mercenaries = (() => {
       chance: c?.chance === null || c?.chance === undefined ? null : Number(c.chance),
       permanent: Boolean(c?.permanent),
       removeNobleBloodPenalty: Boolean(c?.removeNobleBloodPenalty),
+      exileDuel: Boolean(c?.exileDuel),
+      exileDuration: Number(c?.exileDuration ?? 10),
       uniqueRows: Array.isArray(c?.uniqueRows) ? [...c.uniqueRows].map(Number).sort((a, b) => a - b) : [],
       values: vals,
     };
@@ -187,6 +203,8 @@ const v14Mercenaries = (() => {
   function validate() {
     const t = tt();
     const errors = {};
+    if (!Number.isInteger(draft.exileDuration) || draft.exileDuration < 1 || draft.exileDuration > 30)
+      errors.exileDuration = t.exileTerm;
     let chance = null;
     if (chanceCustom) {
       const s = rawChance.trim();
@@ -213,6 +231,8 @@ const v14Mercenaries = (() => {
         chance,
         permanent: Boolean(draft.permanent),
         removeNobleBloodPenalty: Boolean(draft.removeNobleBloodPenalty),
+        exileDuel: draft.exileDuel,
+        exileDuration: draft.exileDuration,
         uniqueRows: [...draft.uniqueRows].sort((a, b) => a - b),
         values,
       },
@@ -228,6 +248,8 @@ const v14Mercenaries = (() => {
     if (wantChance !== savedChance) d++;
     if (Boolean(saved.permanent) !== Boolean(draft.permanent)) d++;
     if (saved.removeNobleBloodPenalty !== draft.removeNobleBloodPenalty) d++;
+    if (saved.exileDuel !== draft.exileDuel) d++;
+    if (saved.exileDuration !== draft.exileDuration) d++;
     if (JSON.stringify(saved.uniqueRows) !== JSON.stringify([...draft.uniqueRows].sort((a, b) => a - b))) d++;
     if (String(saved.values[WAGER_ID] ?? 100) !== rawWager.trim()) d++;
     if (String(saved.values[REFUND_ID] ?? 100) !== rawRefund.trim()) d++;
@@ -240,6 +262,7 @@ const v14Mercenaries = (() => {
     if (chanceCustom) c++;
     if (draft.permanent) c++;
     if (draft.removeNobleBloodPenalty) c++;
+    if (draft.exileDuel) c++;
     if (draft.uniqueRows.length > 0) c++;
     if ((Number(rawWager) || 100) !== 100) c++;
     if ((Number(rawRefund) || 100) !== 100) c++;
@@ -361,6 +384,9 @@ const v14Mercenaries = (() => {
     const t = tt();
     const chk = validate();
     const activeCnt = computeActiveCount();
+    const status = activeHost?.querySelector('[data-exile-status]');
+    if (status) status.textContent = !draft.enabled || !draft.exileDuel ? t.exilePaused :
+      meta.exileConflict ? t.exileConflict : !meta.exileApi ? t.exileMissing : t.exileOn;
     if (headerRef) {
       if (!draft.enabled) headerRef.setStatus(t.statusOff, '');
       else if (activeCnt === 0) headerRef.setStatus(t.statusIdle, 'warn');
@@ -635,7 +661,39 @@ const v14Mercenaries = (() => {
     addKv(t.cntLosses, meta?.losses ?? 0, t.sinceLoad);
     cntCard.body.append(kvStrip);
 
-    grid.append(duelCard.el, compCard.el, cntCard.el);
+    const exile = BSUI.createGroupCard({ id: 'v1439ExileCard', titleId: 'v1439ExileTitle' });
+    exile.setHeader(t.exile, t.exileHelp);
+    const toggle = Object.assign(BSUI.el('input', 'bs-toggle'), {
+      id: 'v1439Exile', type: 'checkbox', checked: draft.exileDuel, disabled: saving
+    });
+    const term = Object.assign(BSUI.el('input'), {
+      type: 'number', id: 'v1439ExileTerm', min: '1', max: '30', step: '1', required: true,
+      value: Number.isInteger(draft.exileDuration) ? String(draft.exileDuration) : '', disabled: saving
+    });
+    const toggleLabel = BSUI.el('label', 'chk-label');
+    if (window.bsSprites) toggleLabel.append(window.bsSprites.frame(window.bsSprites.leagueArt('mercenary'), { kind: 'maps', size: 28 }));
+    toggleLabel.append(toggle, BSUI.el('span', 'bsu-toggle-lbl', t.exile));
+    const termField = BSUI.el('div', 'bsu-field');
+    const termLabel = BSUI.el('label', '', t.exileTerm);
+    termLabel.htmlFor = term.id;
+    termField.append(termLabel, term);
+    const line = BSUI.el('div', 'bsu-form-grid cols-2');
+    line.append(toggleLabel, termField);
+    const status = BSUI.el('small', 'bsu-field-meta');
+    status.dataset.exileStatus = '';
+    status.setAttribute('role', 'status');
+    exile.body.append(line, status);
+    exile.setEditCount(Number(draft.exileDuel));
+    toggle.onchange = term.oninput = () => {
+      draft.exileDuel = toggle.checked;
+      draft.exileDuration = term.valueAsNumber;
+      exile.setEditCount(Number(draft.exileDuel));
+      updateSummary();
+      notify('draft');
+    };
+    const companionColumn = BSUI.el('div', 'bsu-masonry-col');
+    companionColumn.append(compCard.el, exile.el);
+    grid.append(duelCard.el, companionColumn, cntCard.el);
     sheet.append(grid);
     host.append(sheet);
     updateSummary();

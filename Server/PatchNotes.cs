@@ -1582,6 +1582,13 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             if (a.Merge) AddAdmin("campaign", "qol", "", "bsAutoGround",
                 L("Слияние на земле", "Ground merging"), $"/bs_loot merge · {a.Radius} / {a.Batch}", "new");
         }
+        if (adminItems != null && MercenaryConfig.ReadFromV14(s.EffectiveV14) is { Enabled: true, ExileDuel: true } exile)
+            AddAdmin("leagues", "leagues", "mercenary/trarthus", "v1439", L("Дуэль изгнания", "Exile duel"),
+                L($"Встреч · {exile.ExileDuration}", $"Encounters · {exile.ExileDuration}"), "new");
+        if (adminItems != null && s.EffectiveSentinel is { Enabled: true } sentinel)
+            AddAdmin("leagues", "leagues", "", "bsSentinel", L("Усиление Sentinel", "Sentinel Empower"),
+                L($"Целей до {sentinel.Targets} · урон +{sentinel.DamagePct}% · скорость +{sentinel.SpeedPct}% · добыча ×{sentinel.Quantity:G} · опыт ×{sentinel.Experience:G}",
+                  $"Up to {sentinel.Targets} targets · damage +{sentinel.DamagePct}% · speed +{sentinel.SpeedPct}% · drops ×{sentinel.Quantity:G} · XP ×{sentinel.Experience:G}"), "new");
         if (adminItems != null && s.EffectiveTargeted is { ActiveCount: > 0 } drops)
         {
             if (drops.BlightActive)

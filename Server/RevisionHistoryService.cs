@@ -61,6 +61,7 @@ public sealed class RevisionHistoryService
         ("deathrecap", BalanceStudioState.DeathRecapConfigFilePath),
         ("automation", BalanceStudioState.AutomationFilePath),
         ("itemRules", BalanceStudioState.ItemRulesFilePath),
+        ("sentinel", BalanceStudioState.SentinelFilePath),
         ("targetedDrops", BalanceStudioState.TargetedFilePath),
         ("faustus", BalanceStudioState.CurrencyExchangeFilePath),
         ("laborb", BalanceStudioState.LabEnchantOrbFilePath),
@@ -289,6 +290,8 @@ public sealed class RevisionHistoryService
         total += snap.EffectiveAutomation.ActiveCount;
         total += snap.EffectiveItemRules.ActiveCount;
         total += snap.EffectiveTargeted.ActiveCount;
+        if (snap.EffectiveSentinel.Enabled) total++;
+        // Mercenary exile belongs to the existing v14 section, counted once by CountActiveSections.
         if (snap.EffectiveCurrencyExchange.Enabled) total++;
         if (snap.EffectiveLabEnchantOrb.Enabled) total++;
         if (snap.EffectiveCadiroFated.CadiroEnabled)
@@ -521,6 +524,9 @@ public sealed class RevisionHistoryService
             try { CommitFiles(changes, _log, _access); }
             finally { _state.ReloadAllFromDiskLocked(); }
         }
+        if (changes.TryGetValue(BalanceStudioState.SentinelFilePath, out var sentinel) && sentinel != null)
+            changes[BalanceStudioState.SentinelFilePath] = JsonSerializer.Serialize(
+                SentinelConfig.Normalize(JsonSerializer.Deserialize<SentinelConfig>(sentinel, JsonOptions)), JsonOptions);
         if (changes.TryGetValue(BalanceStudioState.TargetedFilePath, out var drops) && drops != null)
             changes[BalanceStudioState.TargetedFilePath] = JsonSerializer.Serialize(
                 TargetedDropsConfig.Normalize(JsonSerializer.Deserialize<TargetedDropsConfig>(drops, JsonOptions)), JsonOptions);

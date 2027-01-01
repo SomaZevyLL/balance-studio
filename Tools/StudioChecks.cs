@@ -2758,7 +2758,7 @@ internal static class StudioChecks
             && rootEl.GetProperty("partialCount").GetInt32() == 0
             && rootEl.GetProperty("infoCount").GetInt32() == 1
             && rootEl.GetProperty("detected").GetArrayLength() == 3
-            && rootEl.GetProperty("registry").GetArrayLength() == ModCompatibilityRegistry.Entries.Count, "Mods GET payload");
+            && rootEl.GetProperty("registry").GetArrayLength() == ModCompatibilityRegistry.Entries.Count(e => !ModCompatibilityRegistry.AdminOnly(e.ModId)), "Public mods GET payload");
 
         var postTask = http.PostAsync(url + "mods", new System.Net.Http.StringContent("{}"));
         var postCtx = await listener.GetContextAsync().WaitAsync(http.Timeout);
@@ -3008,6 +3008,7 @@ internal static class StudioChecks
                 beforeWave = _count;
                 CoreV011CompatibilityChecks(args[0]).GetAwaiter().GetResult();
                 Console.WriteLine($"[OK] {_count - beforeWave} LocalExile v0.11.0 compatibility checks passed.");
+                Console.WriteLine($"[OK] {_count} isolated forest C# checks passed.");
                 return 0;
             }
             if (Directory.Exists("data")) throw new InvalidOperationException("Unsafe verification folder.");
@@ -15240,6 +15241,7 @@ internal static class StudioChecks
             await P65RulesHttp(http, qPort, qolState, qolServer);
             await P66ExcitingHttp(http, qPort, qolState, qolServer);
             await P66TargetedHttp(http, qPort, qolState, qolServer);
+            await P67Http(http, qPort, qolState, qolServer);
             await P62cLootBatch(http, qPort, qolState, qolLootCatalog, qolServer);
             foreach (string section in new[] { "fullstack", "anticlutter", "smartid" })
                 foreach (string action in new[] { "save", "reset" })
@@ -22247,6 +22249,10 @@ internal static class StudioChecks
             CheckBlightDrops();
             CheckLegacyBosses(state);
             CheckShippingDrops(state);
+            int beforeP67 = _count;
+            await P67Mercenary(state, p, owner);
+            await P67Sentinel(state, p, owner);
+            Console.WriteLine($"[OK] {_count - beforeP67} P6.7 exile and Sentinel checks passed.");
             await P65Payments();
             Check(!PlayerVisualRules.SafeHub(p) && visuals.VisualClass(p, 4) == 0
                 && PlayerVisualRules.ParseModel("Templar") == 6 && PlayerVisualRules.ParseModel("Ведьма") == 1
@@ -33003,6 +33009,7 @@ internal static class StudioChecks
             int m0 = eligible[0].Index;
             int m1 = eligible.First(m => m.Index != m0 && !m.Families.Intersect(eligible[0].Families).Any()).Index;
             int rev = catEl.GetProperty("revision").GetInt32();
+            P67Recombination(recombEng, rev);
             string pair = $"{b0}:84:{m0}|{b0}:84:{m1}";
             var ab = recombEng.Compare(pair, "p:0.0", "p:0.0,1.0", rev.ToString(), ru: false);
             var ba = recombEng.Compare(pair, "p:0.0,1.0", "p:0.0", rev.ToString(), ru: false);
@@ -39755,6 +39762,343 @@ internal static class StudioChecks
                 "P6.3 unknown zero denominator, source aggregation survives timeline eviction");
         }
         finally { svc.ApplyConfig(original); }
+    }
+
+    static async Task P67Mercenary(BalanceStudioState state, Player p, string owner)
+    {
+        var before = state.Current;
+        var registry = new V14Registry();
+        using var v14 = new V14Engine(state, owner, Console.WriteLine, registry);
+        v14.Start();
+        using var lab = new FormulaLabEngine(owner, Console.WriteLine);
+        var warnings = new List<string>();
+        using var engine = new MercenaryEngine(lab, warnings.Add);
+        engine.Register(v14);
+        var descriptor = registry.Find(MercenaryConfig.SectionSlug)!;
+        var initial = MercenaryConfig.ReadFromV14(before.EffectiveV14);
+        var enabled = MercenaryConfig.Default with { Enabled = true, ExileDuel = true };
+        void Set(MercenaryConfig config) => Check(v14.ApplySectionUpdate(descriptor, state.Version,
+            config.ToCanonicalJsonElement()).Ok, "P6.7 apply mercenary config");
+        Check(!initial.ExileDuel && initial.ExileDuration == 10 && !engine.IsActive, "P6.7 legacy config and neutral exile");
+        foreach (var raw in new[] { """{"exileDuel":1}""", """{"exileDuration":0}""", """{"exileDuration":31}""",
+            """{"exileDuration":2.5}""", """{"exileDuration":"10"}""" })
+            Check(!MercenaryConfig.Validate(JsonSerializer.Deserialize<JsonElement>(raw), true).Ok, "P6.7 strict exile keys");
+        MercenaryExiledAttribute[] list = [new(0, 1), new(1, 5), new(6, 7)];
+        Check(MercenaryEngine.Victory(list, 0, null, 10) is [{ RemainingEncounters: 10 }, _, _]
+            && MercenaryEngine.Victory(list, 5, null, 10) == null
+            && MercenaryEngine.Victory(list, 5, 3, 10) == null
+            && MercenaryEngine.Victory(list, 5, 6, 10) is [{ AttributeMask: 0 }, { AttributeMask: 1 }, { AttributeMask: 5 }]
+            && MercenaryEngine.Victory(list[..2], 5, 6, 10) == null && list[0].AttributeMask == 0, "P6.7 three masks, refresh zero, no stale removal");
+        var info = new MercenaryEncounterInfo(p.Layout.Id, 91, 35, "StrInt", 5, "Build", "Name", 72, 100, false,
+            false, MercenaryEncounterStage.Talk, p.Character.Name);
+        Check(MercenaryEngine.Eligible(info, p.Character.Name!, p.Layout.Id, 100)
+            && !MercenaryEngine.Eligible(info with { OwnerName = "Other" }, p.Character.Name!, p.Layout.Id, 100)
+            && !MercenaryEngine.Eligible(info with { Stage = MercenaryEncounterStage.Met }, p.Character.Name!, p.Layout.Id, 100)
+            && !MercenaryEngine.Eligible(info with { WagerCost = 0 }, p.Character.Name!, p.Layout.Id, 100)
+            && !MercenaryEngine.Eligible(info with { AttributeMask = 7 }, p.Character.Name!, p.Layout.Id, 100)
+            && !MercenaryEngine.Eligible(info, p.Character.Name!, p.Layout.Id, 99), "P6.7 owner, stage, mask, wager, gold guards");
+        var oldReady = p.Connection.PlayerSent;
+        p.Connection.PlayerSent = true;
+        var stash = Game.PersonalStashOf(p);
+        stash.AddGold(150);
+        uint gold = stash.Gold;
+        try
+        {
+            Set(enabled);
+            Check(engine.IsActive && engine.IsSubscribedAll && !MercenaryEngine.ExileApiPresent
+                && (await engine.HandleExile(p, ["exile"])).Contains("Mercenary"), "P6.7 unavailable module gives no substitute");
+            Check(registry.BuildPublicRules(state.Current.V14, true).Length == 0
+                && registry.CollectPatchEntries(state.Current.V14, false).Count == 0
+                && ModCompatibilityRegistry.Evaluate(["mercenaries326"], StudioSubsystemState.FromSnapshot(state.Current)).ConflictCount == 1,
+                "P6.7 private-only v14 section omitted, donor conflict");
+            int writes = 0, calls = 0;
+            MercenaryEncounterRequest? request = null;
+            using var inspect = GameEvents.MercenaryEncounterInspect.Add(owner, _ => info);
+            using var read = GameEvents.MercenaryExiledAttributesRead.Add(owner, _ => list);
+            using var write = GameEvents.MercenaryExiledAttributesWrite.Add(owner, (_, pairs) =>
+            {
+                writes++;
+                list = [.. pairs];
+                return Task.FromResult(true);
+            });
+            using var action = GameEvents.MercenaryEncounterAction.Add(owner, req =>
+            {
+                request = req;
+                calls++;
+                return Task.FromResult<MercenaryEncounterActionResult?>(MercenaryEncounterActionResult.Accepted);
+            });
+            EncounterSpawnRequest Spawn(bool allowed = true) => new(p, "mercenary", 70, 17, allowed);
+            var spawn = Spawn();
+            engine.AdjustEncounterSpawn(spawn);
+            Check(spawn.Chance == 17 && spawn.ExcludedAttributeMasks?.SetEquals([0, 1, 6]) == true, "P6.7 filtering without a chance override");
+            foreach (var req in new[] { Spawn(false), new EncounterSpawnRequest(p, "other", 70, 17, true),
+                new(p, "mercenary", 70, 17, true) { Force = true }, new(p, "mercenary", 70, 17, true) { Vetoed = true },
+                new(p, "mercenary", 70, 17, true) { Allowed = false } })
+            {
+                engine.AdjustEncounterSpawn(req);
+                Check(req.ExcludedAttributeMasks == null, "P6.7 protected spawn request");
+            }
+            await engine.HandleExile(p, ["exile", "replace", "1"]);
+            info = info with { WagerCost = 101 };
+            await engine.HandleExile(p, ["confirm"]);
+            Check(calls == 0, "P6.7 changed offer refused before payment");
+            async Task<MercenaryDuelOutcome> Start()
+            {
+                await engine.HandleExile(p, ["exile", "replace", "1"]);
+                await engine.HandleExile(p, ["confirm"]);
+                Check(request is { OfferKind: MercenaryEncounterOfferKind.Custom, CustomWinVoiceEvent: "Banish" }
+                    && request.CustomOfferId?.StartsWith("bs.exile.") == true && stash.Gold == gold, "P6.7 core alone owns payment");
+                return new(p, info.AreaId, info.ClassRow, info.BuildRow, info.AttributeId, info.AttributeMask,
+                    info.BuildName, info.DisplayName, info.Level, true, MercenaryEncounterOfferKind.Custom, request!.CustomOfferId);
+            }
+            var loss = await Start();
+            await GameEvents.RunMercenaryDuelResolved(loss with { Won = false });
+            await GameEvents.RunMercenaryDuelResolved(loss);
+            Check(writes == 0 && list.Length == 3, "P6.7 loss does not write or allow later replay");
+            var stale = await Start();
+            list[1] = new(2, 4);
+            await GameEvents.RunMercenaryDuelResolved(stale);
+            Check(writes == 0 && list[0] == new MercenaryExiledAttribute(0, 1), "P6.7 replacement disappeared during duel");
+            list[1] = new(1, 5);
+            var win = await Start();
+            await GameEvents.RunMercenaryDuelResolved(win with { AttributeMask = 2 });
+            await GameEvents.RunMercenaryDuelResolved(win with { CustomOfferId = "other" });
+            Check(writes == 0, "P6.7 mask and custom id must match");
+            await GameEvents.RunMercenaryDuelResolved(win);
+            await GameEvents.RunMercenaryDuelResolved(win);
+            Check(writes == 1 && list[1] == new MercenaryExiledAttribute(5, 10) && calls == 3, "P6.7 victory commits once");
+            var natural = info with { Stage = MercenaryEncounterStage.Met };
+            await GameEvents.RunMercenaryEncounterSpawned(p, natural with { IsWarrantCall = true });
+            Check(writes == 1, "P6.7 warrants do not decrement");
+            await GameEvents.RunMercenaryEncounterSpawned(p, natural);
+            await GameEvents.RunMercenaryEncounterSpawned(p, natural with { });
+            Check(writes == 2 && list is [{ AttributeMask: 5, RemainingEncounters: 9 }, { RemainingEncounters: 6 }]
+                && warnings.Any(w => w.Contains("full pool")), "P6.7 one natural decrement, expiry and full pool diagnostic");
+            Set(initial);
+            await GameEvents.RunMercenaryEncounterSpawned(p, natural);
+            Check(!engine.IsActive && writes == 2 && list.Length == 2
+                && (await engine.HandleExile(p, ["status"])).Contains("9"), "P6.7 paused roster remains readable");
+        }
+        finally
+        {
+            p.Connection.PlayerSent = oldReady;
+            Set(initial);
+            engine.Dispose();
+        }
+    }
+
+    static async Task P67Sentinel(BalanceStudioState state, Player p, string owner)
+    {
+        var initial = state.Current.EffectiveSentinel;
+        var cfg = new SentinelConfig { Enabled = true, DamagePct = 28, SpeedPct = 12, Seconds = 5, Targets = 1,
+            Quantity = 2, Experience = 1.5, Radius = 20 };
+        Check(initial is { Enabled: false, Quantity: 1, Experience: 1, SpeedPct: 0, DamagePct: 0 }
+            && SentinelConfig.Normalize(null) == initial && SentinelConfig.Normalize(JsonSerializer.Deserialize<SentinelConfig>("{}")) == initial,
+            "P6.7 Sentinel OFF and legacy defaults");
+        Check(SentinelConfig.Normalize(cfg with { Quantity = double.NaN, Experience = double.PositiveInfinity,
+            Targets = 100, Seconds = 0, DamagePct = 500, SpeedPct = -1 }) is
+            { Quantity: 1, Experience: 1, Targets: 24, Seconds: 1, DamagePct: 100, SpeedPct: 0 }, "P6.7 bounded Sentinel");
+        var area = p.Area;
+        var at = p.Walk.Position(area.Time);
+        SpawnedMonster Mob(uint id, string kind = "CoastPack", int distance = 1, bool hostile = true, MonsterRarity rarity = MonsterRarity.Rare) =>
+            new(kind, new GameServer.Core.World.PlayerWalk(at.X + distance, at.Y, 2), 1, 1, 350)
+            {
+                ObjectId = id, Variety = new MonsterCatalog.Variety(0, "Metadata/Monsters/" + kind, kind, "", null, null),
+                Hostile = hostile, Rarity = rarity, Life = 350
+            };
+        var near = Mob(90101);
+        var far = Mob(90102, distance: 50);
+        Check(SentinelEngine.Empowerable(near) && !SentinelEngine.Empowerable(Mob(7, hostile: false))
+            && !SentinelEngine.Empowerable(Mob(8, rarity: MonsterRarity.Unique))
+            && !SentinelEngine.Empowerable(Mob(9, "MapBoss")) && !SentinelEngine.Empowerable(Mob(10, "QuestTarget"))
+            && !SentinelEngine.Empowerable(Mob(11, "StoryTarget")), "P6.7 Sentinel enemy and quest guards");
+        foreach (Action<SpawnedMonster> apply in new Action<SpawnedMonster>[] {
+            m => m.Dead = true, m => m.Life = 0, m => m.NoRewards = true, m => m.WorldHidden = true,
+            m => m.NonTargetable = true, m => m.DamageImmune = true, m => m.BossBarShown = true })
+        {
+            var bad = Mob(8);
+            apply(bad);
+            Check(!SentinelEngine.Empowerable(bad), "P6.7 skipped hidden, immune or dead target");
+        }
+        using var engine = new SentinelEngine(state, owner);
+        var other = Mob(90103, distance: 4);
+        near.SetTemporaryStats("bs_difficulty", new Dictionary<uint, int> { [Stat.DamagePlusPct] = 5 });
+        area.Monsters.Add(far.ObjectId, far);
+        long tick = GameEvents.AreaTick.Revision;
+        try
+        {
+            Check(engine.Empower(p) == 0 && state.SetSentinel(cfg, state.Version) && engine.Empower(p) == 0
+                && GameEvents.AreaTick.Revision == tick, "P6.7 no group, no cooldown or tick on empty selection");
+            area.Monsters.Add(near.ObjectId, near);
+            area.Monsters.Add(other.ObjectId, other);
+            Check(engine.Empower(p) == 1 && engine.Empower(p) == -1 && !SentinelEngine.Empowerable(near)
+                && !other.TemporaryStats.ContainsKey("bs.sentinel") && near.MaxLife == 350
+                && near.TemporaryStats["bs.sentinel"].Count == 2
+                && near.TemporaryStats["bs.sentinel"][Stat.DamagePlusPct] == 28
+                && near.TemporaryStats["bs.sentinel"][Stat.AttackAndCastSpeedPlusPct] == 12, "P6.7 nearest marked once, stat isolation");
+            engine.Sweep(area, area.Time + 5);
+            Check(near.TemporaryStats.Count == 1 && near.TemporaryStats.ContainsKey("bs_difficulty") && near.MaxLife == 350,
+                "P6.7 timed expiry preserves difficulty");
+            Check(engine.Empower(p) == 1, "P6.7 next use after expiry");
+            var info = Game.ModMonster(near, at);
+            await GameEvents.RunKill(new(p, near, info.VarietyId, at));
+            var xp = GameEvents.RunExperience(p, info, 100);
+            var drops = GameEvents.RunDrops(p, info);
+            Check(xp == 150 && drops?.Quantity == 2 && !near.TemporaryStats.ContainsKey("bs.sentinel"),
+                "P6.7 Kill before both reward channels");
+            engine.Sweep(area, area.Time + 0.1);
+            Check(GameEvents.RunExperience(p, info, 100) == 100 && engine.Empower(p) == 1, "P6.7 after payouts, mark retired");
+            await engine.Leave(p);
+            Check(near.TemporaryStats.Count == 1 && engine.Empower(p) == 1, "P6.7 area departure");
+            state.SetSentinel(initial, state.Version);
+            Check(near.TemporaryStats.Count == 1 && engine.Empower(p) == 0, "P6.7 reload OFF cleans live mark");
+            state.SetSentinel(cfg, state.Version);
+            Check(engine.Empower(p) == 1, "P6.7 reload ON");
+            engine.Dispose();
+            engine.Dispose();
+            Check(near.TemporaryStats.Count == 1 && near.MaxLife == 350 && engine.Empower(p) == 0,
+                "P6.7 double dispose releases only own key");
+        }
+        finally
+        {
+            engine.Dispose();
+            state.SetSentinel(initial, state.Version);
+            foreach (var monster in new[] { near, far, other }) area.Monsters.Remove(monster.ObjectId);
+        }
+    }
+
+    static void P67Recombination(RecombinatorPreview engine, int revision)
+    {
+        Check(RecombinatorPreview.RecombinedLevel(80, 86) == 83 && RecombinatorPreview.RecombinedLevel(85, 80) == 82
+            && RecombinatorPreview.RecombinedLevel(-1, 0) == 1 && RecombinatorPreview.RecombinedLevel(200, 100) == 100,
+            "P6.7 item level floors and clamps");
+        for (int count = 0; count <= 6; ++count)
+            Check(RecombinatorPreview.CountChances(count).Sum() == 100, "P6.7 normalized CountChances");
+        Check(RecombinatorPreview.CountChances(2) is [0, 67, 33, 0]
+            && RecombinatorPreview.CountChances(6) is [0, 0, 30, 70], "P6.7 3.18 count distributions");
+        var dist = RecombinatorPreview.CombineItems([new(0, 1, 1, [11]), new(1, 1, 2, [11]), new(2, 2, 3, [12])], 3, 3);
+        Check(dist.FamilyConflict && Math.Abs(dist.Prefixes[1] - 100) < 1e-7 && dist.Prefixes[2] == 0
+            && Math.Abs(dist.Suffixes[1] - 59) < 1e-7 && Math.Abs(dist.Inclusion[0] - 50) < 1e-7,
+            "P6.7 conflicting families cannot stack, independent suffix pool");
+        var item = new Item(1, ["Mods"], 0) { Rarity = ItemRarity.Rare, ItemLevel = 80 };
+        Check(RecombinatorPreview.Refusal(item, item, "Dagger", "Rune Dagger", false) != null
+            && RecombinatorPreview.Refusal(item, item, "One Hand Sword", "One Hand Sword", true) == null,
+            "P6.7 refusal independent of Settlers grouping");
+        foreach (var bad in new[] { item with { Identified = false }, item with { Rarity = ItemRarity.Unique },
+            item with { Corrupted = true }, item with { Mirrored = true }, item with { Foreseeing = true },
+            item.WithStolen(true, "test"), item with { HeaderFlags = Item.TradeLockedHeaderFlag } })
+            Check(RecombinatorPreview.Refusal(item, bad, "Ring", "Ring", true) != null, "P6.7 unsafe candidate refused");
+        var catalog = engine.GetCatalog(false, historical: true);
+        var catalogData = JsonSerializer.SerializeToElement(catalog.Payload);
+        var choices = catalogData.GetProperty("Mods").EnumerateArray().Where(m =>
+            m.GetProperty("BaseIndices").EnumerateArray().Any(b => b.GetInt32() == 0) && m.GetProperty("Level").GetInt32() <= 80).ToArray();
+        Check(catalog.Status == 200 && choices.Any(m => m.GetProperty("GenType").GetInt32() == 2)
+            && choices.Any(m => m.GetProperty("GenType").GetInt32() == 1), "P6.7 independent catalog includes both affix sides");
+        int mod = choices[0].GetProperty("Index").GetInt32();
+        var pair = $"0:80:{mod}|0:86:{mod}";
+        var (status, payload) = engine.Compare318(pair, revision.ToString(), false);
+        var result = JsonSerializer.SerializeToElement(payload);
+        Check(status == 200 && result.GetProperty("Level").GetInt32() == 83 && result.GetProperty("FamilyConflict").GetBoolean()
+            && result.GetProperty("Affixes").GetArrayLength() == 2 && !result.TryGetProperty("Gold", out _)
+            && !result.TryGetProperty("Rows", out _) && !V14JsonStrict.HasCyrillic(result.ToString())
+            && JsonSerializer.Serialize(engine.Compare318(pair, revision.ToString(), false).Payload) == result.GetRawText(),
+            "P6.7 3.18 deterministic read-only preview, no costs or station state");
+        Check(engine.Compare318("0:80:|1:86:", null, false).Status == 422
+            && engine.Compare318(pair, (revision + 1).ToString(), false).Status == 409, "P6.7 class and revision refusal");
+    }
+
+    static async Task CheckFeatureIsolation(HttpClient http, string guest, string[] paths, string[] privateValues)
+    {
+        foreach (string path in paths)
+        {
+            using var read = await http.GetAsync(guest + path);
+            using var write = await http.PostAsync(guest + path, new StringContent("{}"));
+            Check((int)read.StatusCode == 403 && (int)write.StatusCode == 403, "No guest reads or writes at " + path);
+        }
+        foreach (string url in new[] { "portal/summary?fixture=actual", "portal/patchnotes?fixture=actual&lang=en",
+            "portal/v14/rules?lang=en", "portal/cosmetics/accounts", "portal/cosmetics/tracker?view=collection&account=SmokeHero",
+            "portal/drop-feed", "portal/deaths", "portal/ladder", "core-status/overview", "core-status/mods", "filter/version" })
+        {
+            using var response = await http.GetAsync(guest + "/api/" + url);
+            var text = await response.Content.ReadAsStringAsync();
+            Check(response.IsSuccessStatusCode && !privateValues.Any(k => text.Contains(k, StringComparison.OrdinalIgnoreCase)),
+                $"Guest endpoint {url} returned {(int)response.StatusCode}, private matches: {string.Join(",", privateValues.Where(k => text.Contains(k, StringComparison.OrdinalIgnoreCase)))}");
+        }
+    }
+
+    static async Task FeaturePost(HttpClient http, string url, long version, object config, int status = 200)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, url);
+        req.Headers.Add("X-BS-Feature", "1");
+        req.Content = new StringContent(JsonSerializer.Serialize(new { version, config }, new JsonSerializerOptions(JsonSerializerDefaults.Web)),
+            System.Text.Encoding.UTF8, "application/json");
+        using var response = await http.SendAsync(req);
+        Check((int)response.StatusCode == status && response.Headers.CacheControl?.NoStore == true,
+            $"Private POST {url} expected {status}, got {(int)response.StatusCode}, cache {response.Headers.CacheControl}");
+    }
+
+    static async Task P67Http(HttpClient http, int port, BalanceStudioState state, WebEditorServer server)
+    {
+        string url = $"http://127.0.0.2:{port}", guest = $"http://127.0.0.2:{port + 1}";
+        const string path = "/api/admin/sentinel";
+        var history = server.Revisions;
+        var original = history.CaptureFilesInMemory();
+        var snapshot = state.Current;
+        long before = state.Version;
+        using var get = await http.GetAsync(url + path);
+        using var json = JsonDocument.Parse(await get.Content.ReadAsStringAsync());
+        Check(get.Headers.CacheControl?.NoStore == true && json.RootElement.GetProperty("ok").GetBoolean()
+            && !json.RootElement.GetProperty("config").GetProperty("enabled").GetBoolean(), "P6.7 admin GET OFF and no-store");
+        try
+        {
+            await FeaturePost(http, url + path, before, new { enabled = true, notAField = true }, 400);
+            await FeaturePost(http, url + path, before, new { enabled = true, targets = 12, quantity = 2.0 });
+            await FeaturePost(http, url + path, before, new { enabled = false }, 409);
+            var current = state.Current;
+            Check(new BalanceStudioState(Console.WriteLine).Current.EffectiveSentinel is { Enabled: true, Targets: 12, Quantity: 2 }
+                && RevisionHistoryService.CountActiveEdits(current) == RevisionHistoryService.CountActiveEdits(snapshot) + 1
+                && ModCompatibilityRegistry.Evaluate(["sentinel"], StudioSubsystemState.FromSnapshot(current)).ConflictCount == 1
+                && ModCompatibilityRegistry.Evaluate(["sentinel"], StudioSubsystemState.FromSnapshot(snapshot)).ConflictCount == 0,
+                "P6.7 Sentinel reload, edits and conflict");
+            using var merc = await http.GetAsync(url + "/api/v14/mercenaries");
+            Check(merc.IsSuccessStatusCode && merc.Headers.CacheControl?.NoStore == true, "P6.7 mercenary private read");
+            using var doc = JsonDocument.Parse(await merc.Content.ReadAsStringAsync());
+            using var enable = await http.PostAsync(url + "/api/v14/mercenaries", new StringContent(JsonSerializer.Serialize(new
+            {
+                version = doc.RootElement.GetProperty("version").GetInt64(), config = new { enabled = true, exileDuel = true, exileDuration = 21 }
+            }), System.Text.Encoding.UTF8, "application/json"));
+            Check(enable.IsSuccessStatusCode && enable.Headers.CacheControl?.NoStore == true
+                && MercenaryConfig.ReadFromV14(state.Current.EffectiveV14) is { ExileDuel: true, ExileDuration: 21 },
+                "P6.7 mercenary private save");
+            foreach (bool ru in new[] { true, false })
+            {
+                string notes = JsonSerializer.Serialize(new PatchNotes(ru, "Private", 1, "").BuildAdminChanges(state.Current, new AccessConfig()));
+                Check(notes.Contains("bsSentinel") && notes.Contains("v1439")
+                    && (ru || !System.Text.RegularExpressions.Regex.IsMatch(notes, @"\\u04[\da-fA-F]{2}")), "P6.7 admin notes RU/EN");
+            }
+            using var admin = await http.GetAsync(url + "/api/admin/compatibility");
+            string report = await admin.Content.ReadAsStringAsync();
+            Check(admin.Headers.CacheControl?.NoStore == true && report.Contains("mercenaries326") && report.Contains("sentinel"),
+                "P6.7 private registry");
+            const string preview = "/api/v14/recombinator?mode=3.18&pair=0:80:%7C0:86:&lang=en";
+            long stamp = state.Version;
+            using var compare = await http.GetAsync(url + preview);
+            var result = JsonSerializer.Deserialize<JsonElement>(await compare.Content.ReadAsStringAsync());
+            Check(compare.IsSuccessStatusCode && compare.Headers.CacheControl?.NoStore == true && result.GetProperty("level").GetInt32() == 83
+                && stamp == state.Version, "P6.7 no station dependency and read-only preview HTTP " + compare.StatusCode);
+            await CheckFeatureIsolation(http, guest, [path, "/api/admin/compatibility", "/api/v14/mercenaries",
+                "/api/v14/recombinator/catalog", preview], ["exileDuel", "exileDuration", "bsSentinel", "bs_sentinel",
+                    "mercenaryExile", "mercenaries326", "Sentinel Empower", "Exile duel"]);
+            var saved = history.CaptureFilesInMemory();
+            history.RestoreFilesToDisk(new() { SchemaVersion = 5, Files = original }, balanceOnly: true);
+            Check(!state.Current.EffectiveSentinel.Enabled && !MercenaryConfig.ReadFromV14(state.Current.V14).ExileDuel,
+                "P6.7 restore OFF");
+            history.RestoreFilesToDisk(new() { SchemaVersion = 5, Files = saved }, balanceOnly: true);
+            Check(state.Current.EffectiveSentinel.Enabled && MercenaryConfig.ReadFromV14(state.Current.V14).ExileDuration == 21,
+                "P6.7 restore ON");
+        }
+        finally { history.RestoreFilesToDisk(new() { SchemaVersion = 5, Files = original }, balanceOnly: true); }
+        Console.WriteLine("[OK] P6.7 HTTP isolation, donor checks, preview, localized admin notes and revisions");
     }
 
     static async Task P66TargetedHttp(HttpClient http, int port, BalanceStudioState state, WebEditorServer server)

@@ -67,6 +67,8 @@ public sealed partial class WebEditorServer
             return false;
         }
 
+        if (path is "/api/v14/mercenaries" or "/api/v14/recombinator" or "/api/v14/recombinator/catalog")
+            ctx.Response.Headers["Cache-Control"] = "no-store";
         if (await TryHandlePrivateV14Async(ctx, method, path).ConfigureAwait(false)) return true;
         if (await TryHandleV14ModulesAsync(ctx, method, path).ConfigureAwait(false))
             return true;

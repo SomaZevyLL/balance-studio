@@ -1059,6 +1059,10 @@ const studioSaves = (() => {
   return { run, read, busy: key => pending.has(key) };
 })();
 
+function adminCoreRequest(path, options) {
+  return apiRequest(path === '/api/core-status/mods' ? '/api/admin/compatibility' : path, options);
+}
+
 async function apiRequest(url, options, isCurrent = () => true) {
   // Header, authentication and initial gem data belong to the whole studio.
   const sectionPath = url.split('?')[0];
@@ -1736,6 +1740,10 @@ async function navigateToChange(item) {
       cardId = 'tempest';
       innerTab = 'tempest';
       focusSel = '#v1419Title';
+    } else if (item.targetKey === 'bsSentinel') {
+      switchLeaguesSub('all');
+      window.bsFeatures.focus($('bsSentinel'));
+      return;
     } else if (item.subtab && item.subtab.includes('/')) {
       const [cId, iTab] = item.subtab.split('/');
       if (cId) {
@@ -2108,6 +2116,7 @@ async function deleteSelectedPreset(scope) {
 async function reloadTabsAfterPreset(scope, combined = false) {
   if (scope === 'all') await window.bsItemRules?.reload();
   if (scope === 'all' || scope === 'loot' || scope === 'leagues') window.bsTargeted?.activate();
+  window.bsFeatures?.activate(scope);
   if ((scope === 'ladder' || scope === 'all') && typeof loadLadderState === 'function') {
     await loadLadderState();
   }
@@ -3146,6 +3155,7 @@ function switchTab(tab, requestedView, opts = {}) {
   studioNav.activate(view, previous, resetGroupScroll);
   tab = view;
   if (tab === 'loot' || tab === 'leagues') window.bsTargeted?.activate();
+  window.bsFeatures?.activate(tab);
   if (tab === 'gems' || tab === 'awakened') {
     if (typeof syncGemsStickyTop === 'function') syncGemsStickyTop();
   }
@@ -3252,7 +3262,7 @@ function switchTab(tab, requestedView, opts = {}) {
     paintAdminRoute(computeAdminPath());
   }
   if (tab === 'laborb') loadView(tab, loadLabEnchantOrb, null);
-  if (tab === 'core') corePanel($('panelCore'), lang, apiRequest, studioSignal);
+  if (tab === 'core') corePanel($('panelCore'), lang, adminCoreRequest, studioSignal);
   if (tab === 'console' && typeof loadConsole === 'function') loadConsole();
 }
 
@@ -3312,6 +3322,7 @@ function applyLang() {
   window.bsAutomation?.(lang);
   window.bsItemRules?.mount(lang);
   window.bsTargeted?.mount();
+  window.bsFeatures?.mount();
   const t = T();
   if (adminRouteActivated && studioNav.currentView() === 'filter') {
     studioSignal = bsView('filter', true);
@@ -3328,7 +3339,7 @@ function applyLang() {
   }
   if (adminRouteActivated && !$('panelCore').classList.contains('hidden')) {
     studioSignal = bsView('core', true);
-    corePanel($('panelCore'), lang, apiRequest, studioSignal);
+    corePanel($('panelCore'), lang, adminCoreRequest, studioSignal);
   }
   if (typeof localizeUiPolish === 'function') localizeUiPolish();
   if (typeof bsTheme !== 'undefined' && typeof bsTheme.localize === 'function') bsTheme.localize();

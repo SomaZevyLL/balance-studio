@@ -984,6 +984,7 @@ public sealed partial class WebEditorServer : IDisposable
         if (await TryHandleLiveOpsAsync(ctx, method, path)) return;
         if (await TryHandleAutomationAsync(ctx, method, path)) return;
         if (await TryHandleItemRulesAsync(ctx, method, path)) return;
+        if (await TryHandleAdminFeaturesAsync(ctx, method, path)) return;
         if (await TryHandleTargetedDropsAsync(ctx, method, path)) return;
         if (await TryHandleLootAnalysisAsync(ctx, method, path)) return;
         if (await TryHandleAccessAdminApiAsync(ctx, method, path).ConfigureAwait(false)) return;

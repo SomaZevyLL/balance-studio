@@ -630,6 +630,12 @@ function renderLeagueHubGrid() {
   const ht = LHT();
   const q = leaguesFilterText.trim().toLowerCase();
   const onlyCh = leaguesActiveSub === 'changed';
+  const sentinel = $('bsSentinel');
+  if (sentinel) {
+    sentinel.hidden = !['all', 'leagues', 'changed'].includes(leaguesActiveSub)
+      || (onlyCh && !sentinel.querySelector('.is-on') && !window.bsFeatures?.drafts('leagues').length)
+      || (!!q && !('sentinel empower усиление усилители /bs_sentinel ' + sentinel.textContent.toLowerCase()).includes(q));
+  }
   const allGroups = getAllHubGroups();
   const totalGroups = allGroups.length;
   const tiles = [];
@@ -680,6 +686,8 @@ function renderLeagueHubGrid() {
   host.innerHTML = tiles.length
     ? tiles.join('')
     : `<div class="card lg-no-match lg-hub-empty">${esc(lt.customNoMatch)}</div>`;
+
+  if (sentinel && !sentinel.hidden && !tiles.length) host.replaceChildren();
 
   host.querySelectorAll('[data-lg-tile]').forEach(tile => {
     const id = tile.dataset.lgTile;

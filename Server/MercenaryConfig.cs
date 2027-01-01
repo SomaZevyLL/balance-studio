@@ -16,13 +16,16 @@ public sealed record MercenaryConfig(
     bool Permanent,
     ImmutableArray<byte> UniqueRows,
     ImmutableDictionary<string, int> Values,
-    bool RemoveNobleBloodPenalty = false)
+    bool RemoveNobleBloodPenalty = false,
+    bool ExileDuel = false,
+    int ExileDuration = 10)
 {
     public const string SectionSlug = "mercenaries";
     public const string WagerCostFormulaId = "mercenary_wager_gold_cost";
     public const string WagerRefundFormulaId = "mercenary_wager_refund_gold";
     public const int MinChance = 0;
     public const int MaxChance = 100;
+    public const int MaxExileDuration = 30;
     public const int MaxUniqueRows = 12;
     public const int MinWagerPct = 50;
     public const int MaxWagerPct = 150;
@@ -36,6 +39,8 @@ public sealed record MercenaryConfig(
         "chance",
         "permanent",
         "removeNobleBloodPenalty",
+        "exileDuel",
+        "exileDuration",
         "uniqueRows",
         "values",
     };
@@ -84,7 +89,7 @@ public sealed record MercenaryConfig(
     public static readonly JsonElement DefaultJsonElement = Default.ToCanonicalJsonElement();
 
     public bool HasActiveEffect =>
-        Enabled && (Chance is not null || Permanent || RemoveNobleBloodPenalty || UniqueRows.Length > 0 || Values.Count > 0);
+        Enabled && (ExileDuel || Chance is not null || Permanent || RemoveNobleBloodPenalty || UniqueRows.Length > 0 || Values.Count > 0);
 
     public JsonElement ToCanonicalJsonElement()
     {
@@ -99,6 +104,8 @@ public sealed record MercenaryConfig(
                 w.WriteNull("chance");
             w.WriteBoolean("permanent", Permanent);
             if (RemoveNobleBloodPenalty) w.WriteBoolean("removeNobleBloodPenalty", true);
+            if (ExileDuel) w.WriteBoolean("exileDuel", true);
+            if (ExileDuration != 10) w.WriteNumber("exileDuration", Math.Clamp(ExileDuration, 1, MaxExileDuration));
 
             w.WritePropertyName("uniqueRows");
             w.WriteStartArray();
@@ -186,6 +193,8 @@ public sealed record MercenaryConfig(
         int? chance = null;
         bool permanent = false;
         bool removeNobleBloodPenalty = false;
+        bool exileDuel = false;
+        int exileDuration = 10;
         var rows = new List<byte>();
         var seenRows = new HashSet<byte>();
         var values = ImmutableDictionary.CreateBuilder<string, int>(StringComparer.Ordinal);
@@ -261,6 +270,26 @@ public sealed record MercenaryConfig(
                     }
                     break;
 
+                case "exileDuel":
+                    if (!V14JsonStrict.TryGetStrictBool(prop.Value, out exileDuel) && strict)
+                    {
+                        errorStatus = 400;
+                        errorCode = "invalid";
+                        errorMessage = "'exileDuel' must be a boolean.";
+                        return false;
+                    }
+                    break;
+                case "exileDuration":
+                    if (V14JsonStrict.TryGetStrictInt32(prop.Value, out int duration) && duration is >= 1 and <= MaxExileDuration)
+                        exileDuration = duration;
+                    else if (strict)
+                    {
+                        errorStatus = 422;
+                        errorCode = "range";
+                        errorMessage = $"Exile duration must be an integer between 1 and {MaxExileDuration}.";
+                        return false;
+                    }
+                    break;
                 case "uniqueRows":
                     if (prop.Value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
                     {
@@ -421,6 +450,8 @@ public sealed record MercenaryConfig(
             Chance: chance,
             Permanent: permanent,
             RemoveNobleBloodPenalty: removeNobleBloodPenalty,
+            ExileDuel: exileDuel,
+            ExileDuration: exileDuration,
             UniqueRows: rows.Count == 0 ? ImmutableArray<byte>.Empty : [.. rows],
             Values: values.Count == 0 ? ImmutableDictionary<string, int>.Empty.WithComparers(StringComparer.Ordinal) : values.ToImmutable());
         return true;

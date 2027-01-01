@@ -50,7 +50,9 @@ public sealed record StudioSubsystemState(
     ItemRulesConfig? ItemRules = null,
     bool SkillCoinReroll = false,
     bool ExcitingExtras = false,
-    bool LegacyRewards = false)
+    bool LegacyRewards = false,
+    [property: System.Text.Json.Serialization.JsonIgnore] bool MercenaryExile = false,
+    [property: System.Text.Json.Serialization.JsonIgnore] bool Sentinel = false)
 {
     public static StudioSubsystemState FromSnapshot(BalanceSnapshot snap)
     {
@@ -61,6 +63,8 @@ public sealed record StudioSubsystemState(
         QuestGems: snap.Difficulty.Campaign is { Enabled: true, QuestGemsAllClasses: true },
         KillCounter: snap.EffectiveConvenience.UniversalMapKillCounter,
         CharacterModel: snap.Cosmetics.CharacterModel.Enabled,
+        MercenaryExile: MercenaryConfig.ReadFromV14(snap.EffectiveV14) is { Enabled: true, ExileDuel: true },
+        Sentinel: snap.EffectiveSentinel.Enabled,
         NobleBlood: MercenaryConfig.ReadFromV14(snap.EffectiveV14) is { Enabled: true, RemoveNobleBloodPenalty: true },
         SkipCampaign: snap.SkipCampaign.Enabled,
         Difficulty: snap.Difficulty.AnyActive,
@@ -116,6 +120,8 @@ public sealed record StudioSubsystemState(
         "killCounter" => KillCounter,
         "characterModel" => CharacterModel,
         "nobleBlood" => NobleBlood,
+        "mercenaryExile" => MercenaryExile,
+        "sentinel" => Sentinel,
         "skipCampaign" => SkipCampaign,
         "difficulty" => Difficulty,
         "ladder" => Ladder,
@@ -620,6 +626,20 @@ internal static class ModCompatibilityRegistry
             Subsystems: ["backpack"],
             PeerMods: []),
         new(
+            ModId: "mercenaries326",
+            Category: "leagues", ActiveSeverity: Conflict, InactiveSeverity: Info,
+            ActiveRu: "Дуэли и отсчёт изгнаний BS приостановлены, пока загружен mercenaries326.",
+            ActiveEn: "BS exile duels and countdowns are paused while mercenaries326 is loaded.",
+            InactiveRu: "Мод управляет изгнаниями наёмников.", InactiveEn: "This mod manages mercenary exiles.",
+            Subsystems: ["mercenaryExile"], PeerMods: []),
+        new(
+            ModId: "sentinel",
+            Category: "leagues", ActiveSeverity: Conflict, InactiveSeverity: Info,
+            ActiveRu: "Усиление BS приостановлено, пока загружен sentinel.",
+            ActiveEn: "BS empowerment is paused while sentinel is loaded.",
+            InactiveRu: "Мод усиливает монстров.", InactiveEn: "This mod empowers monsters.",
+            Subsystems: ["sentinel"], PeerMods: []),
+        new(
             ModId: "merc-no-penalty",
             Category: "leagues",
             ActiveSeverity: Partial,
@@ -797,7 +817,9 @@ internal static class ModCompatibilityRegistry
         _ => 2,
     };
 
-    public static ModCompatibilityReport Evaluate(IEnumerable<string> loadedModIds, StudioSubsystemState subsystems)
+    internal static bool AdminOnly(string id) => id is "mercenaries326" or "sentinel";
+
+    public static ModCompatibilityReport Evaluate(IEnumerable<string> loadedModIds, StudioSubsystemState subsystems, bool publicOnly = false)
     {
         var loadedArray = loadedModIds
             .Where(id => !string.IsNullOrWhiteSpace(id) && !string.Equals(id.Trim(), SelfModId, StringComparison.OrdinalIgnoreCase))
@@ -810,6 +832,7 @@ internal static class ModCompatibilityRegistry
         var all = new List<ModCompatibilityFinding>(Entries.Count);
         foreach (var entry in Entries)
         {
+            if (publicOnly && AdminOnly(entry.ModId)) continue;
             bool loaded = loadedSet.Contains(entry.ModId);
             bool subsystemActive = entry.Subsystems.Any(subsystems.IsActive);
             bool peerConflict = loaded && entry.PeerMods.Any(loadedSet.Contains);

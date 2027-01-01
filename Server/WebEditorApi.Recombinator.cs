@@ -19,6 +19,12 @@ public sealed partial class WebEditorServer
             });
         }
 
+        if (ctx.Request.QueryString["mode"] is { } mode)
+        {
+            if (mode != "3.18")
+                return (422, new { Ok = false, Code = "mode", Error = ru ? "Неизвестный режим." : "Unknown mode." });
+            return engine.Compare318(ctx.Request.QueryString["pair"], ctx.Request.QueryString["rev"], ru);
+        }
         var outcome = engine.Compare(
             ctx.Request.QueryString["pair"],
             ctx.Request.QueryString["a"],
@@ -80,7 +86,7 @@ public sealed partial class WebEditorServer
             return true;
         }
 
-        var (status, payload) = engine.GetCatalog(ru);
+        var (status, payload) = engine.GetCatalog(ru, ctx.Request.QueryString["mode"] == "3.18");
         await WriteJsonAsync(ctx, status, payload).ConfigureAwait(false);
         return true;
     }

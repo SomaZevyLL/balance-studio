@@ -57,7 +57,7 @@ public sealed record RecombCompareOutcome(
 /// <c>GameData.Current.Revision</c> changes, degrades gracefully to 503 when Settlers is absent,
 /// never mutates saves/stashes/RNG, and releases caches on <see cref="Dispose"/>.
 /// </summary>
-public sealed class RecombinatorPreview : IDisposable
+public sealed partial class RecombinatorPreview : IDisposable
 {
     public const string SectionSlug = "recombinator";
     public const string ModePredictable = "predictable";
@@ -84,6 +84,9 @@ public sealed class RecombinatorPreview : IDisposable
         "Belt",
     ];
 
+    static readonly string[] Classes318 = [.. PreferredClassRepresentativeOrder, "Shield", "Claw", "Wand", "One Hand Axe",
+        "One Hand Mace", "Sceptre", "Bow", "Two Hand Sword", "Two Hand Axe", "Two Hand Mace", "Quiver"];
+
     readonly StatDescriptionFormatter? _formatter;
     readonly Action<string> _log;
     readonly object _gate = new();
@@ -92,6 +95,7 @@ public sealed class RecombinatorPreview : IDisposable
     IDisposable? _v14Registration;
     V14Engine? _attachedV14;
     CachedState? _cache;
+    CachedState? _sentinelCache;
     int _subscribedToModules;
     int _disposed;
 
@@ -109,12 +113,19 @@ public sealed class RecombinatorPreview : IDisposable
         }
     }
 
-    internal void InvalidateCache() => Volatile.Write(ref _cache, null);
+    internal void InvalidateCache()
+    {
+        lock (_cacheLock)
+        {
+            Volatile.Write(ref _cache, null);
+            Volatile.Write(ref _sentinelCache, null);
+        }
+    }
 
     void OnModulesReloaded(IReadOnlyList<string> _)
     {
         if (IsDisposed) return;
-        Volatile.Write(ref _cache, null);
+        InvalidateCache();
     }
 
     public bool IsDisposed => Volatile.Read(ref _disposed) != 0;
@@ -145,12 +156,12 @@ public sealed class RecombinatorPreview : IDisposable
         HandleReadAsync = (ctx, _) => Task.FromResult(WebEditorServer.HandleV14RecombinatorCompare(ctx, this)),
     };
 
-    public (int Status, object Payload) GetCatalog(bool ru)
+    public (int Status, object Payload) GetCatalog(bool ru, bool historical = false)
     {
         if (IsDisposed)
             return (503, new { Ok = false, Code = "unavailable", Error = UnavailableText(ru) });
 
-        var state = GetOrBuildCache();
+        var state = GetOrBuildCache(historical);
         if (state is null || !state.Available || state.ItemCatalog is null)
             return (503, new { Ok = false, Code = "unavailable", Error = UnavailableText(ru) });
 
@@ -542,49 +553,54 @@ public sealed class RecombinatorPreview : IDisposable
         _ => c,
     };
 
-    CachedState? GetOrBuildCache()
+    CachedState? GetOrBuildCache(bool historical = false)
     {
         if (IsDisposed) return null;
         if (ForceUnavailableForTest == true)
             return null;
 
         int rev = CurrentDataRevision();
-        var cached = Volatile.Read(ref _cache);
+        ref var slot = ref (historical ? ref _sentinelCache : ref _cache);
+        var cached = Volatile.Read(ref slot);
         if (cached is not null && cached.Revision == rev && cached.Available)
             return cached;
 
         lock (_cacheLock)
         {
             if (IsDisposed) return null;
-            cached = Volatile.Read(ref _cache);
+            cached = Volatile.Read(ref slot);
             if (cached is not null && cached.Revision == rev && cached.Available)
                 return cached;
 
-            var built = BuildCache(rev);
+            var built = BuildCache(rev, historical);
             if (built.Available)
-                Volatile.Write(ref _cache, built);
+                Volatile.Write(ref slot, built);
             return built;
         }
     }
 
-    CachedState BuildCache(int rev)
+    CachedState BuildCache(int rev, bool historical)
     {
-        var (costsFn, chanceFn) = ResolveSettlersDelegates();
+        var (costsFn, chanceFn) = historical ? (null, null) : ResolveSettlersDelegates();
         var catalog = TryGetProgramItems();
-        if (costsFn is null || chanceFn is null || catalog is null)
+        // Only the Settlers side-by-side computation needs the optional station delegates.
+        if (catalog is null || !historical && (costsFn is null || chanceFn is null))
             return new CachedState(rev, false, null, null, null, null, [], []);
 
         var rolls = TryGetProgramRolls(catalog);
         var bases = new List<BaseEntry>();
-        foreach (string className in PreferredClassRepresentativeOrder)
+        var alternatives = new List<BaseEntry>();
+        foreach (string className in historical ? Classes318 : PreferredClassRepresentativeOrder)
         {
-            ItemCatalog.BaseType? picked = null;
+            ItemCatalog.BaseType? picked = null, higher = null;
             foreach (var bt in catalog.All)
             {
                 if (!bt.Supported || IsRetiredSafe(bt.Id)) continue;
                 if (!string.Equals(bt.Class, className, StringComparison.Ordinal)) continue;
                 if (!bt.Components.Contains("Mods") || bt.Unmodifiable) continue;
                 if (bt.DropLevel <= 0) continue;
+                if (historical && (bt.Id.Contains("Royale", StringComparison.Ordinal) || bt.Name.Contains("Playtest", StringComparison.Ordinal))) continue;
+                if (historical && (higher == null || bt.DropLevel > higher.DropLevel)) higher = bt;
                 if (picked is null || bt.DropLevel < picked.DropLevel || (bt.DropLevel == picked.DropLevel && string.CompareOrdinal(bt.Id, picked.Id) < 0))
                     picked = bt;
             }
@@ -592,31 +608,37 @@ public sealed class RecombinatorPreview : IDisposable
             var probe = ItemCatalog.Create(picked) with { Rarity = ItemRarity.Rare, Identified = true };
             var (maxP, maxS) = rolls.RareMaxAffixes(probe);
             bases.Add(new BaseEntry(picked, maxP, maxS));
+            if (higher != null && higher.Name != picked.Name)
+                alternatives.Add(new BaseEntry(higher, maxP, maxS));
         }
+        bases.AddRange(alternatives);
 
         // Gather eligible explicit modifiers across the selected bases.
         var modsByRow = new Dictionary<int, (ModCatalog.Mod Def, HashSet<int> BaseSet)>();
-        var perBaseCount = new int[bases.Count];
+        var perBaseCount = new int[bases.Count * (historical ? 2 : 1)];
         foreach (var mod in catalog.Mods.All)
         {
             if (mod.Domain != 1 || mod.GenerationType is not (1 or 2)) continue;
+            if (historical && (mod.Id.Contains("Veiled", StringComparison.OrdinalIgnoreCase)
+                || mod.Id.StartsWith("RecombinatorSpecial", StringComparison.Ordinal))) continue;
             if (mod.Stats.Count == 0 || mod.Level is < 1 or > 100) continue;
 
             for (int bIdx = 0; bIdx < bases.Count; bIdx++)
             {
-                if (perBaseCount[bIdx] >= MaxModsPerBase && !modsByRow.ContainsKey(mod.Row))
+                int counter = historical && mod.GenerationType == 2 ? bases.Count + bIdx : bIdx;
+                if (perBaseCount[counter] >= MaxModsPerBase && !modsByRow.ContainsKey(mod.Row))
                     continue;
                 int weight = mod.WeightFor(bases[bIdx].BaseType.Tags);
                 if (weight <= 0) continue;
 
                 if (!modsByRow.TryGetValue(mod.Row, out var entry))
                 {
-                    if (modsByRow.Count >= MaxModsCatalogTotal) continue;
+                    if (modsByRow.Count >= (historical ? 768 : MaxModsCatalogTotal)) continue;
                     entry = (mod, new HashSet<int>());
                     modsByRow[mod.Row] = entry;
                 }
                 if (entry.BaseSet.Add(bIdx))
-                    perBaseCount[bIdx]++;
+                    perBaseCount[counter]++;
             }
         }
 
@@ -757,7 +779,7 @@ public sealed class RecombinatorPreview : IDisposable
         V14Engine? v14;
         lock (_gate)
         {
-            Volatile.Write(ref _cache, null);
+            InvalidateCache();
             reg = _v14Registration;
             _v14Registration = null;
             v14 = _attachedV14;

@@ -71,6 +71,7 @@ public sealed partial class WebEditorServer
         ["/api/death-recap/config"] = ("deathrecap", "save"),
         ["/api/admin/automation"] = ("automation", "save"),
         ["/api/admin/item-rules"] = ("itemRules", "save"),
+        ["/api/admin/sentinel"] = ("sentinel", "save"),
         ["/api/admin/targeted-drops"] = ("targetedDrops", "save"),
         ["/api/death-recap/reset"] = ("deathrecap", "reset"),
         ["/api/challenges/save"] = ("challenges", "save"),

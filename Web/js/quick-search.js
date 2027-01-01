@@ -50,6 +50,7 @@ const quickSearch = (() => {
     ["loot/loot/lSubMonsters", "#lootChestsCard", "Дроп сундуков", "Chest loot", "Обычные сундуки, Strongboxes, Smuggler's Cache (Heist) и сундуки лиг", "Regular chests, Strongboxes, Smuggler's Cache (Heist) and league chests", "ларцы strongbox smuggler cache heist blight expedition delve legion labyrinth тайник контрабандиста"],
     ["loot/loot/lSubMonsters", "#bsDropBlight", "Сундуки Скверны", "Blight chests", "Множители по типам и шанс Rotting Legion", "Per-type multipliers and Rotting Legion chance", "blight скверна"],
     ["loot/loot/lSubBosses", "#bsDropBosses", "Раритетные награды боссов", "Legacy Boss Drops", "Дополнительные шансы на уникальные предметы", "Extra chances for boss uniques", "legacydrops faridun atziri"],
+    ["leagues//lgSubBtnLeagues", "#bsSentinel", "Усиление Sentinel", "Sentinel Empower", "Одна группа монстров, опыт и добыча", "One monster group, XP and drops", "bs_sentinel стражи группа"],
     ["leagues//lgSubBtnLeagues", "#bsDropShipping", "Награды за поставки", "Settlers Shipping", "Уникальные предметы за поставки в порты", "Unique rewards for port shipments", "поселенцы honoured alliance warrior's tale serle"],
     ["loot/exciting/eSubWellRolled", "#eTwEnabled", "Окно тиров аффиксов", "Affix tier window", "Ограничить тиры модов для дропа, крафта и гамбы", "Limit mod tiers for drops, crafting and gambling", "t1 t2 t3 т1 т2 т3"],
     ["loot/exciting/eSubWellRolled", "#eWrEnabled", "Удачные броски", "Well-rolled items", "Перебрасывать слабые свойства", "Reroll weak modifiers", "реролл"],
@@ -96,7 +97,7 @@ const quickSearch = (() => {
     ["crafting//cSubBench", "#cHarvestKeepPreSuf", "Сохранение префиксов и суффиксов", "Keep prefixes or suffixes", "Защитить часть свойств при перековке", "Protect modifiers when reforging", "жатва harvest"],
     ["idols/laborb", "#labOrbEnabled", "Сфера Labyrinth", "Labyrinth Enchant Orb", "Зачарование шлема, перчаток, ботинок и пояса + дроп с Изаро и сундуков", "Enchant helmet, gloves, boots and belt + Izaro and Lab chest drops", "лаб лабиринт лабиринта энчант зачарование сфера lab enchant labyrinth orb divine font изаро izaro"],
     ["crafting//cSubSim", "#cSimMode", "Симулятор крафта", "Crafting simulator", "Проверить вероятности без расхода валюты", "Test odds without spending currency", "симуляция"],
-    ["crafting//routeCrafting3Recombinator", "#v1449Title", "Сравнение вариантов Recombinator", "Compare recombinator options", "Сравнить стоимость в золоте и пыли и шанс двух вариантов", "Compare gold, dust cost and transfer chance for two options", "рекомбинатор пыль recombinator dust"],
+    ["crafting//routeCrafting3Recombinator", "#v1449Title", "Сравнение вариантов Recombinator", "Compare recombinator options", "Сравнить стоимость в золоте и пыли и шанс двух вариантов", "Compare gold, dust cost and transfer chance for two options", "рекомбинатор пыль recombinator dust sentinel 3.18"],
     ["crafting//v1420Btn", "#v1420Title", "Гнёзда и свойства", "Sockets and affixes", "Настроить шанс цветных гнёзд, пределы префиксов и суффиксов и максимум гнёзд по классам", "Tune coloured socket chance, rare affix limits and max sockets by item class", "сокеты линки цвет аффиксы socket rare prefix suffix"],
     ["crafting//v1432Btn", "#v1432Title", "Правила применения валют", "Currency permissions", "Запретить группы валют, защита 6-линка и статус слепка", "Block currency groups, protect six-links and view imprint status", "конфликт господство раскол туман ваал eldritch conflict dominance fracturing mist volatile tainted 6-link 6-линк слепок вечная сфера eternal imprint монеты навыков skill coins /bs_reroll_imbue"],
     ["crafting//v1433Btn", "#v1433Title", "Сферы карт", "Map orbs", "Настроить повышение ступени и смену обычных карт", "Configure map tier upgrades and legacy map rerolls", "горизонты предвестник horizon harbinger maps"],
@@ -197,7 +198,7 @@ const quickSearch = (() => {
     ["leagues//lgSubBtnMapsCore", "[data-lg-group=allflame_embers]", "Allflame Embers", "Allflame Embers", "Настроить параметры механики на картах", "Customize map encounter settings", "всепламя угли паки allflame_embers"],
     ["leagues//lgSubBtnMapsCore", "#v1419Title", "Бури", "Tempests", "Сияющая буря и относительные веса храмовых бурь для новых карт", "Radiant storm and relative temple storm weights for new maps", "бури храм сияние tempest storm radiant"],
     ["leagues//lgSubBtnMapsCore", "#v1438Title", "Правила устройства карт", "Map device rules", "Бесплатное усиление карт, защита и Натиск монстров", "Free map enhancement, guards and Monster Onslaught", "кирак крафты устройство усиления kirac device crafts защита регенерация натиск onslaught recharge"],
-    ["leagues//lgSubBtnLeagues", "#v1439Title", "Наёмники Трартуса", "Mercenaries of Trarthus", "Шанс встречи, постоянный спутник, слоты и ставка", "Encounter chance, permanent companion, slots and wager rules", "наёмник ставка дуэль экипировка trarthus mercenary wager hire companion"],
+    ["leagues//lgSubBtnLeagues", "#v1439Title", "Наёмники Трартуса", "Mercenaries of Trarthus", "Шанс встречи, постоянный спутник, слоты и ставка", "Encounter chance, permanent companion, slots and wager rules", "наёмник ставка дуэль изгнание экипировка trarthus mercenary wager hire companion exile banish bs_merc"],
     ["leagues//lgSubBtnLeagues", "[data-lg-group=deepwater]", "Curse of the Allflame (3.29)", "Curse of the Allflame (3.29)", "Настроить параметры механики на картах", "Customize map encounter settings", "глубоководье плавания фонари дукаты deepwater sulphur сера бутылки bottle подлодка сундуки cursed ducat проклятые дукаты craiceann kindling allflame"],
     ["leagues//lgSubBtnLeagues", "[data-lg-group=faridun]", "Mirage (Faridun)", "Mirage (Faridun)", "Настроить параметры механики на картах", "Customize map encounter settings", "фаридун мираж faridun"],
     ["leagues//lgSubBtnLeagues", "[data-lg-group=mercenary]", "Mercenaries", "Mercenaries", "Настроить параметры механики на картах", "Customize map encounter settings", "наёмники наемники mercenary"],
@@ -565,6 +566,10 @@ const quickSearch = (() => {
         handledLeagueCard = true;
       } else if (item.selector === '#v1417Title') {
         openLeagueCard('sanctum', 'formulas', '#v1417Title');
+        handledLeagueCard = true;
+      } else if (item.selector === '#bsSentinel') {
+        switchLeaguesSub('all');
+        window.bsFeatures.focus($('bsSentinel'));
         handledLeagueCard = true;
       } else if (item.selector === '#bsDropShipping') {
         openLeagueCard('settlers', 'calculations', '#bsDropShipping');

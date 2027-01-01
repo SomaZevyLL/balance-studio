@@ -7,7 +7,7 @@ public sealed partial class WebEditorServer
         BalanceSnapshot snapshot,
         MercenaryEngine engine)
     {
-        _ = ctx;
+        if (ctx != null) ctx.Response.Headers["Cache-Control"] = "no-store";
         return engine.BuildMeta(snapshot);
     }
 }

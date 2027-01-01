@@ -118,6 +118,7 @@ public sealed record V14SectionDescriptor
     public Func<StudioHttpContext, BalanceSnapshot, JsonElement, Task<(int Status, object Payload)>>? HandleOperationAsync { get; init; }
     public Func<JsonElement, IReadOnlyList<V14PublicRule>>? BuildRules { get; init; }
     public Func<JsonElement, (string DetailRu, string DetailEn)?>? DescribeChange { get; init; }
+    public Func<JsonElement, bool>? HasGuestChanges { get; init; }
     public Func<JsonElement, string, object?>? PrepareActivation { get; init; }
     public Func<object?, string, IDisposable?>? CommitActivation { get; init; }
 
@@ -896,6 +897,7 @@ public sealed class V14Registry
             if (!desc.AllowsGuestPatchNotes || !IsSectionActive(desc, config))
                 continue;
             var stored = config.Sections[desc.Slug];
+            if (desc.HasGuestChanges?.Invoke(stored) == false) continue;
             string detailRu = "Активно";
             string detailEn = "Active";
             if (desc.DescribeChange?.Invoke(stored) is { } described)

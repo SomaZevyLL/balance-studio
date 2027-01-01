@@ -2216,6 +2216,10 @@
                 <p id="v1449Desc" class="bsu-hdr-desc"></p>
               </div>
               <div class="bsu-hdr-actions">
+                <select id="v1449Era">
+                  <option value="settlers">Settlers</option>
+                  <option value="3.18">Sentinel 3.18</option>
+                </select>
                 <button type="button" class="btn" id="v1449Swap"></button>
                 <button type="button" class="btn primary" id="v1449Compare"></button>
               </div>
@@ -2229,6 +2233,7 @@
 
           <div id="v1449Body" class="bsu-group-body">
             <div id="v1449Controls" class="bsu-group-body"></div>
+            <div id="v1449Sentinel" aria-live="polite" hidden></div>
 
             <div class="bsu-table-card" role="region" id="v1449Region" tabindex="0">
               <table class="bsu-table">
@@ -3006,6 +3011,7 @@
         </div>
         <span id="lgHubStats" class="badge lg-hub-stats"></span>
       </div>
+      <details class="ir-sheet" id="bsSentinel" data-bs-feature="sentinel"></details>
       <div id="lgHubGrid" class="lg-hub-grid"></div>
     </div>
 
@@ -6760,6 +6766,7 @@
 <script src="/js/tab-cadiro.js"></script>
 <script src="/js/tab-mirage.js"></script>
 <script src="/js/targeted-drops.js"></script>
+<script src="/js/admin-features.js"></script>
 <script src="/js/loot-bosses.js"></script>
 <script src="/js/tab-loot.js"></script>
 <script src="/js/exciting-drops.js"></script>

@@ -30,10 +30,10 @@ public sealed partial class WebEditorServer
         {
             var subsystems = snapshotProvider is null
                 ? new StudioSubsystemState(false, false, false, false, false, false, false, false, false, false)
-                : StudioSubsystemState.FromSnapshot(snapshotProvider()) with { Automation = null };
+                : PublicSubsystems(snapshotProvider());
             var read = readProvider?.Invoke() ?? ModCompatibilityRegistry.Capture(new([], null, false),
                 loadedModsProvider ?? (static () => []));
-            var report = ModCompatibilityRegistry.Evaluate(read.Ids, subsystems) with
+            var report = ModCompatibilityRegistry.Evaluate(read.Ids, subsystems, publicOnly: true) with
             {
                 LastSuccessUtc = read.SuccessUtc, ReadFailed = read.Failed,
             };
@@ -75,5 +75,15 @@ public sealed partial class WebEditorServer
         var results = terms.Select(term => service.Check(snapshot, term)).ToArray();
         await WriteJsonAsync(ctx, 200, new { snapshot.UpdatedUtc, Results = results }).ConfigureAwait(false);
         return true;
+    }
+
+    static StudioSubsystemState PublicSubsystems(BalanceSnapshot snapshot)
+    {
+        // Even the generic v14 flag and active subsystem list must ignore a private-only edit.
+        var cfg = MercenaryConfig.ReadFromV14(snapshot.EffectiveV14);
+        if (cfg.ExileDuel)
+            snapshot = snapshot with { V14 = snapshot.EffectiveV14.WithSection(MercenaryConfig.SectionSlug,
+                (cfg with { ExileDuel = false, ExileDuration = 10 }).ToCanonicalJsonElement()) };
+        return StudioSubsystemState.FromSnapshot(snapshot) with { Automation = null, Sentinel = false };
     }
 }
