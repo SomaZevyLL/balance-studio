@@ -45,6 +45,9 @@ public sealed class ConsoleCommandService
     /// <summary>Completion kinds the Gateway can list (Program.CompletionValues) plus the online players.</summary>
     public static readonly string[] Kinds = ["area", "monster", "item", "gem", "stat", "npc", "quest_flag", "player"];
 
+    static bool GameOnly(string name) =>
+        name.Equals("spectres", StringComparison.OrdinalIgnoreCase) || StashCommandsEngine.IsGameOnly(name);
+
     static readonly HashSet<string> BuiltinCommands = new(StringComparer.OrdinalIgnoreCase)
     {
         "module", "module_reload", "mod", "mod_reload", "mod_enable", "mod_disable", "reload", "lastpackets",
@@ -119,7 +122,7 @@ public sealed class ConsoleCommandService
             usages = [];
         }
 
-        var commands = usages.Where(u => !StashCommandsEngine.IsGameOnly(u.Name))
+        var commands = usages.Where(u => !GameOnly(u.Name))
             .Select(u => BuildInfo(u.Name, u.Usage, u.Arguments)).ToList();
         return new ConsoleMeta(selected is null ? null : Program.CharacterName(selected), players, commands);
     }
@@ -288,7 +291,7 @@ public sealed class ConsoleCommandService
         if (name.Length == 0 || line.Length > 2048 || line.Any(char.IsControl))
             return new(false, line, playerName, [], "Enter a single command.", "console_invalid");
 
-        if (StashCommandsEngine.IsGameOnly(name))
+        if (GameOnly(name))
             return new(false, line, playerName, [], "Run this command in game.", "console_blocked");
         var player = FindPlayer(playerName);
         if (player is null || player.Closed)

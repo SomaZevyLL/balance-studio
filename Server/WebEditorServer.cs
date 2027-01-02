@@ -768,7 +768,7 @@ public sealed partial class WebEditorServer : IDisposable
             }
             else if (path == "/api/portal/ladder/character")
             {
-                var (status, payload) = BuildPortalLadderCharacterPayload(ctx);
+                var (status, payload) = await BuildPortalLadderCharacterPayload(ctx);
                 await WriteJsonAsync(ctx, status, payload).ConfigureAwait(false);
                 return;
             }
@@ -874,7 +874,7 @@ public sealed partial class WebEditorServer : IDisposable
                 return;
 
             // Everything else under /api/* requires admin authorization
-            if (path.StartsWith("/api/v14/deposit/", StringComparison.Ordinal))
+            if (path == "/api/spectres" || path.StartsWith("/api/v14/deposit/", StringComparison.Ordinal))
                 ctx.Response.Headers["Cache-Control"] = "no-store";
             var (authorized, isLocal, externalNoPass) = CheckAuthorization(ctx);
             if (!authorized)
@@ -919,7 +919,7 @@ public sealed partial class WebEditorServer : IDisposable
                     BeforeSendResponse.Value = status =>
                     {
                         if (handledRevision || status is < 200 or >= 300 ||
-                            (path == "/api/presets/import" && _state.Version == before)) return;
+                            (path is "/api/presets/import" or "/api/spectres" && _state.Version == before)) return;
                         handledRevision = true;
                         try
                         {
@@ -984,6 +984,7 @@ public sealed partial class WebEditorServer : IDisposable
             return;
         }
         if (await TryHandleLiveOpsAsync(ctx, method, path)) return;
+        if (path == "/api/spectres") { await HandleSpectresAsync(ctx, method); return; }
         if (await TryHandleAutomationAsync(ctx, method, path)) return;
         if (await TryHandleItemRulesAsync(ctx, method, path)) return;
         if (await TryHandleAdminFeaturesAsync(ctx, method, path)) return;

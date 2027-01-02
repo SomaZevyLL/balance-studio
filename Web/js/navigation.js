@@ -151,6 +151,7 @@ const studioNav = (() => {
         if (chSubTab === 'builder' || chSubTab === 'milestones') return chDirty ? 1 : 0;
         if (chSubTab === 'dropfeed') return dfDirty ? 1 : 0;
         if (chSubTab === 'deathrecap') return drDirty ? 1 : 0;
+        if (chSubTab === 'spectres') return globalThis.spectreAdmin?.dirty ? 1 : 0;
         return 0;
       }
       return (chDirty ? 1 : 0) + (ladderDirty ? 1 : 0) + (dfDirty ? 1 : 0) + (drDirty ? 1 : 0);
@@ -206,7 +207,7 @@ const studioNav = (() => {
     const view = currentView();
     const [automation] = extraDrafts(view);
     if (!view || (!automation && typeof BS14 !== 'undefined' && typeof BS14.byId === 'function' && BS14.byId(view)?.readOnly) ||
-        (view === 'challenges' && typeof chSubTab === 'string' && !['ladder', 'builder', 'milestones', 'dropfeed', 'deathrecap'].includes(chSubTab))) {
+        (view === 'challenges' && typeof chSubTab === 'string' && !['ladder', 'builder', 'milestones', 'dropfeed', 'deathrecap', 'spectres'].includes(chSubTab))) {
       setUnsavedBarHidden(bar, true);
       globalThis.bsAdmin?.sync(view, 0);
       return;
@@ -356,7 +357,8 @@ const studioNav = (() => {
     if (tab === 'challenges') {
       return chDirty || ladderDirty
         || (typeof dropFeedDirty !== 'undefined' && dropFeedDirty)
-        || (typeof deathRecapDirty !== 'undefined' && deathRecapDirty);
+        || (typeof deathRecapDirty !== 'undefined' && deathRecapDirty)
+        || Boolean(globalThis.spectreAdmin?.dirty);
     }
     if (tab === 'loot' && (lootItemDrafts.size || lootUniqueDrafts.size || bossEditor.dirty)) return true;
     if (tab === 'gamba' && Object.values(gambaRowDrafts).some(m => m.size)) return true;
@@ -402,6 +404,7 @@ const studioNav = (() => {
       $('chSubBtnMilestones')?.classList.toggle('has-draft', chDirty);
       $('chSubBtnDropFeed')?.classList.toggle('has-draft', typeof dropFeedDirty !== 'undefined' && dropFeedDirty);
       $('chSubBtnDeathRecap')?.classList.toggle('has-draft', typeof deathRecapDirty !== 'undefined' && deathRecapDirty);
+      $('chSubBtnSpectres')?.classList.toggle('has-draft', Boolean(globalThis.spectreAdmin?.dirty));
     }
     button.classList.toggle('has-draft', [...drafts].some(p => studioRoutes.page(p) === page));
     label(button);

@@ -1605,6 +1605,10 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             AddAdmin("campaign", "qol", "deposit", "v1448Title", L("Команды инвентаря", "Inventory commands"),
                 string.Join(", ", selected), "new");
         }
+        if (adminItems != null && s.EffectiveSpectres is { Enabled: true } library)
+            AddAdmin("campaign", "players", "spectres", "bsSpectres", L("Библиотека спектров", "Spectre library"),
+                L($"/spectres · до {library.Quota} записей на персонажа · расчётный DPS",
+                    $"/spectres · up to {library.Quota} entries per character · estimated DPS"), "new");
         if (adminItems != null && s.EffectiveNamesmith is { Enabled: true } names)
         {
             if (names.AllowItemRename) AddAdmin("campaign", "qol", "qol", "bsNamesmith", "Namesmith · /rename",
@@ -2721,7 +2725,7 @@ public sealed partial class WebEditorServer
 
     static bool SamePublicSnapshot(BalanceSnapshot a, BalanceSnapshot b) =>
         ReferenceEquals(a, b) || a == (b with { StashAffinitiesActive = a.StashAffinitiesActive,
-            StashCommands = a.StashCommands, StashCommandsVersion = a.StashCommandsVersion });
+            Spectres = a.Spectres, StashCommands = a.StashCommands, StashCommandsVersion = a.StashCommandsVersion });
 
     internal PatchNotes OnlineNotes(bool ru)
     {

@@ -2182,6 +2182,7 @@ async function reloadTabsAfterPreset(scope, combined = false) {
     if (typeof challengesLoaded !== 'undefined' && challengesLoaded) await loadChallenges();
     if (typeof dropFeedLoaded !== 'undefined' && dropFeedLoaded) await loadDropFeedAdmin();
     if (typeof deathRecapLoaded !== 'undefined' && deathRecapLoaded) await loadDeathRecapAdmin();
+    if (globalThis.spectreAdmin?.state) await spectreAdmin.reload();
   }
 }
 
@@ -2685,9 +2686,8 @@ function restoreAdminSubtabs(route, skipLoad = false) {
   if (needs('challenges') && typeof switchChallengesSub === 'function') {
     const normChSub = s => s === 'deaths' ? 'deathrecap' : s;
     const val = pick(normChSub(explicitFor('challenges')), normChSub(getSaved('challenges')), s => !!document.querySelector(`#panelChallenges [data-sub="${CSS.escape(s)}"]`), 'ladder');
-    // switchTab mounts the two logs after it installs the new request signal.
-    // Starting either load here would bind it to the editor we are leaving.
-    switchChallengesSub(val, ['deathrecap', 'dropfeed'].includes(val)
+    // Start these reads only once switchTab installs the new request signal.
+    switchChallengesSub(val, ['deathrecap', 'dropfeed', 'spectres'].includes(val)
       ? { persist: false, skipLoad: true } : optsFor('challenges'));
   }
   if (needs('access') && typeof switchAccessSub === 'function') {
@@ -3000,7 +3000,7 @@ function activateAdminRouteAfterAuth() {
   if (!(route.tab === 'gems' && route.view === 'awakened')) loadPresetsForScope('gems');
   activateResolvedRoute(route);
   syncAdminUrl(true, route.fromUrl);
-  if (route.tab === 'challenges' && typeof chSubTab === 'string' && (chSubTab === 'stats' || chSubTab === 'builds' || chSubTab === 'ladder' || chSubTab === 'dropfeed' || chSubTab === 'deathrecap') && typeof renderChallenges === 'function') {
+  if (route.tab === 'challenges' && typeof chSubTab === 'string' && ['stats', 'builds', 'ladder', 'dropfeed', 'deathrecap', 'spectres'].includes(chSubTab) && typeof renderChallenges === 'function') {
     renderChallenges();
   }
 }
@@ -3251,7 +3251,7 @@ function switchTab(tab, requestedView, opts = {}) {
   }
   if (tab === 'challenges') {
     if (typeof challengesLoaded !== 'undefined' && !challengesLoaded) loadView(tab, () => Promise.all([loadChallenges(), loadPresetsForScope('ladder')]));
-    if (typeof chSubTab === 'string' && (chSubTab === 'dropfeed' || chSubTab === 'deathrecap') && typeof renderChallenges === 'function') renderChallenges();
+    if (typeof chSubTab === 'string' && ['dropfeed', 'deathrecap', 'spectres'].includes(chSubTab) && typeof renderChallenges === 'function') renderChallenges();
   }
   if (tab === 'access' && typeof loadAccess === 'function') {
     if (!accessLoaded) loadAccess();

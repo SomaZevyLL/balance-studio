@@ -321,6 +321,7 @@ window.bsAdmin = (() => {
   }
   function playerChanges() {
     const state = chSubTab === 'ladder' ? ladderState :
+      chSubTab === 'spectres' ? spectreAdmin.state :
       chSubTab === 'dropfeed' ? dropFeedState :
       chSubTab === 'deathrecap' ? deathRecapState : challengesState;
     if (!configs.has(state)) return [];
@@ -333,7 +334,8 @@ window.bsAdmin = (() => {
       const named = values => Object.fromEntries(Object.entries(values).map(([k,v]) => [names[k] || k, v]));
       return [{ domain: '', before: named(before), after: named(after) }];
     }
-    const labels = chSubTab === 'dropfeed' ? dfT() : chSubTab === 'deathrecap' ? drT() : null;
+    const labels = chSubTab === 'dropfeed' ? dfT() : chSubTab === 'deathrecap' ? drT() :
+      chSubTab === 'spectres' ? spectreAdmin.labels : null;
     const named = values => !labels ? values : Object.fromEntries(Object.entries(values)
       .map(([key,v]) => [typeof labels[key] === 'string' ? labels[key] : key, v]));
     return [{ domain: '', before: named(before), after: named(after) }];

@@ -411,6 +411,8 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         mod.Lifetime.Own(new SentinelEngine(state, id));
         var outfits = new CosmeticOutfitsService(state, id);
         mod.Lifetime.Own(outfits);
+        var spectres = new SpectreLibraryService(state, id, mod.Log, formatter);
+        mod.Lifetime.Own(spectres);
         mod.Lifetime.Own(new NamesmithEngine(state, id, mod.Folder, mod.Log));
         mod.Lifetime.Own(new StashCommandsEngine(state, id, _v14Engine.Deposit, access, mod.Log));
         mod.Lifetime.Own(new UniqueTrackerEngine(state, id, mod.Log));
@@ -497,7 +499,8 @@ public sealed class BalanceStudioMod : IMod, IDisposable
 
         if (choices.WebEditorEnabled)
         {
-            _server = new WebEditorServer(choices.Port, mod.Folder, state, access, stashAdmin, _skipCampaign, _convenience, _chatHub, _dropFeed, _deathRecap, catalog, uniqueCatalog, _uniqueHooks, idolCatalog, _idolHooks, _idolSystem, lootCatalog, _lootHooks, gambaCatalog, _cosmeticsDrops, _petAutoLoot, _modBridge, _craftingEngine, _vaalEngine, _synthEngine, _leaguesEngine, _monsterDifficultyEngine, _campaignEngine, _telemetryService, _challengesEngine, _ladderService, consoleService, presets, mod.Log, _moderation, currencyExchangeCatalog, _currencyExchange, labEnchantCatalog, _labEnchantOrb, cadiroFatedCatalog, _cadiroFated, _v14Engine, _mirageRestored);
+            _server = new WebEditorServer(choices.Port, mod.Folder, state, access, stashAdmin, _skipCampaign, _convenience, _chatHub, _dropFeed, _deathRecap, catalog, uniqueCatalog, _uniqueHooks, idolCatalog, _idolHooks, _idolSystem, lootCatalog, _lootHooks, gambaCatalog, _cosmeticsDrops, _petAutoLoot, _modBridge, _craftingEngine, _vaalEngine, _synthEngine, _leaguesEngine, _monsterDifficultyEngine, _campaignEngine, _telemetryService, _challengesEngine, _ladderService, consoleService, presets, mod.Log, _moderation, currencyExchangeCatalog, _currencyExchange, labEnchantCatalog, _labEnchantOrb, cadiroFatedCatalog, _cadiroFated, _v14Engine, _mirageRestored)
+            { Spectres = spectres };
             mod.Lifetime.Own(_server);
             _server.Builder = builder;
             _server.Outfits = outfits;

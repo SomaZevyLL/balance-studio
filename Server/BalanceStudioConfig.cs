@@ -229,12 +229,14 @@ public sealed record BalanceSnapshot(
     [property: JsonIgnore] SentinelConfig? Sentinel = null,
     [property: JsonIgnore] CosmeticOutfitsConfig? Outfits = null,
     [property: JsonIgnore] NamesmithConfig? Namesmith = null,
-    [property: JsonIgnore] StashCommandsConfig? StashCommands = null)
+    [property: JsonIgnore] StashCommandsConfig? StashCommands = null,
+    [property: JsonIgnore] SpectreLibraryConfig? Spectres = null)
 {
     [JsonIgnore] internal bool StashAffinitiesActive { get; init; }
     [JsonIgnore] internal long StashCommandsVersion { get; init; } = 1;
     [JsonIgnore] public SentinelConfig EffectiveSentinel => Sentinel ?? SentinelConfig.Default;
     [JsonIgnore] public CosmeticOutfitsConfig EffectiveOutfits => Outfits ?? CosmeticOutfitsConfig.Default;
+    [JsonIgnore] public SpectreLibraryConfig EffectiveSpectres => Spectres ?? SpectreLibraryConfig.Default;
     [JsonIgnore] public StashCommandsConfig EffectiveStashCommands => StashCommands ?? StashCommandsConfig.Default;
     [JsonIgnore] public NamesmithConfig EffectiveNamesmith => Namesmith ?? NamesmithConfig.Default;
     [JsonIgnore] public TargetedDropsConfig EffectiveTargeted => Targeted ?? TargetedDropsConfig.Default;
@@ -363,7 +365,7 @@ public sealed partial class BalanceStudioState
         var challenges = LoadChallenges();
         var ladder = LoadLadder();
         var skipCampaign = LoadSkipCampaign();
-        _snapshot = new BalanceSnapshot(gems, awakened, uniques, idols, loot, exciting, gamba, cosmetics, crafting, leagues, difficulty, challenges, ladder, skipCampaign, LoadFastCampaign(), LoadAffliction(), LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed(), LoadDeathRecap(), LoadCurrencyExchange(), LoadLabEnchantOrb(), LoadCadiroFated(), SnapshotV14(LoadV14()), LoadMirageRestored(), LoadAutomation(), LoadItemRules(), LoadTargeted(), LoadSentinel(), LoadOutfits(), LoadNamesmith(), LoadStashCommands());
+        _snapshot = new BalanceSnapshot(gems, awakened, uniques, idols, loot, exciting, gamba, cosmetics, crafting, leagues, difficulty, challenges, ladder, skipCampaign, LoadFastCampaign(), LoadAffliction(), LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed(), LoadDeathRecap(), LoadCurrencyExchange(), LoadLabEnchantOrb(), LoadCadiroFated(), SnapshotV14(LoadV14()), LoadMirageRestored(), LoadAutomation(), LoadItemRules(), LoadTargeted(), LoadSentinel(), LoadOutfits(), LoadNamesmith(), LoadStashCommands(), LoadSpectres());
     }
 
     public BalanceSnapshot Current => Volatile.Read(ref _snapshot);
@@ -3767,7 +3769,7 @@ public sealed partial class BalanceStudioState
                 ItemRules = ItemRulesConfig.Normalize(next.ItemRules), Targeted = TargetedDropsConfig.Normalize(next.Targeted),
                 Sentinel = SentinelConfig.Normalize(next.Sentinel), Outfits = CosmeticOutfitsConfig.Normalize(next.Outfits),
                 Namesmith = NamesmithConfig.Normalize(next.Namesmith),
-                StashCommands = Current.StashCommands, StashCommandsVersion = Current.StashCommandsVersion };
+                Spectres = Current.Spectres, StashCommands = Current.StashCommands, StashCommandsVersion = Current.StashCommandsVersion };
             safety = history.RecordSnapshot("presets", "before_profile", isSafety: true);
             var files = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
             {
@@ -3840,7 +3842,7 @@ public sealed partial class BalanceStudioState
             LoadSkipCampaign(),
             LoadFastCampaign(),
             LoadAffliction(),
-            LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed(), LoadDeathRecap(), LoadCurrencyExchange(), LoadLabEnchantOrb(), LoadCadiroFated(), SnapshotV14(LoadV14()), LoadMirageRestored(), LoadAutomation(), LoadItemRules(), LoadTargeted(), LoadSentinel(), LoadOutfits(), LoadNamesmith(), LoadStashCommands());
+            LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed(), LoadDeathRecap(), LoadCurrencyExchange(), LoadLabEnchantOrb(), LoadCadiroFated(), SnapshotV14(LoadV14()), LoadMirageRestored(), LoadAutomation(), LoadItemRules(), LoadTargeted(), LoadSentinel(), LoadOutfits(), LoadNamesmith(), LoadStashCommands(), LoadSpectres());
         Volatile.Write(ref _snapshot, next with { StashAffinitiesActive = _snapshot.StashAffinitiesActive,
             StashCommandsVersion = checked(_snapshot.StashCommandsVersion + 1) });
         Interlocked.Increment(ref _version);
@@ -3893,6 +3895,7 @@ public sealed partial class BalanceStudioState
         if (Has(SentinelFilePath)) SentinelChanged?.Invoke();
         if (Has(OutfitsFilePath)) OutfitsChanged?.Invoke();
         if (Has(NamesmithFilePath)) NamesmithChanged?.Invoke();
+        if (Has(SpectresFilePath)) SpectresChanged?.Invoke();
         if (Has(StashCommandsFilePath)) StashCommandsChanged?.Invoke();
         if (Has(LeaguesFilePath)) LeaguesChanged?.Invoke();
         if (Has(DifficultyFilePath)) DifficultyChanged?.Invoke();

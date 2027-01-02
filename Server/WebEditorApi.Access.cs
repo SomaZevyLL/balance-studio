@@ -161,7 +161,7 @@ public sealed partial class WebEditorServer
 
         if (method == "GET" && path == "/api/portal/ladder/character")
         {
-            var (status, payload) = BuildPortalLadderCharacterPayload(ctx);
+            var (status, payload) = await BuildPortalLadderCharacterPayload(ctx);
             await WriteJsonAsync(ctx, status, payload).ConfigureAwait(false);
             return true;
         }

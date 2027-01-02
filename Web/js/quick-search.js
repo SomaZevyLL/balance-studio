@@ -143,6 +143,7 @@ const quickSearch = (() => {
     ["challenges//chSubBtnPlayers", "#chSubBtnPlayers", "Прогресс игроков", "Player progress", "Проверить выполнение испытаний", "Review challenge completion", "игроки"],
     ["challenges//chSubBtnStats", "#chSubBtnStats", "Статистика игроков", "Player statistics", "Посмотреть показатели персонажей", "Inspect character stats", "/bs_stats"],
     ["challenges//chSubBtnDropFeed", "#dfEnabled", "Лента редкого дропа", "Drop Feed", "Объявления в чат с линками и настройкой тиров", "Announce rare drops with item links and tier filters", "дропфид линки"],
+    ["challenges//chSubBtnSpectres", "#spectresEnabled", "Библиотека спектров", "Spectre library", "Личная книга и расчётный DPS", "Personal book and estimated DPS", "призраки тела избранное spectres corpse favorites dps"],
     ["challenges//chSubBtnDeathRecap", "#drEnabled", "Разбор смертей", "Death Recap", "Таймлайн урона и дебаффы перед смертью", "Inspect damage timeline and debuffs before death", "смерти смукти смерть гибель урон рип deaths death recap rip"],
     ["challenges//chSubBtnDeathRecap", "#v1424Title", "Личный разбор смерти", "Private death summary", "Отправлять краткую строку с последним ударом, уроном и потерей опыта в личный чат", "Send a short private chat summary with last hit, window damage and XP lost", "смерть удар опыт личный recap death hit whisper"],
     ["access//aSubBtnFirewall", "#aFirewallEnabled", "Фаервол команд", "Command firewall", "Управлять правами и списком администраторов", "Manage permissions and administrators", "фаервол доступ"],

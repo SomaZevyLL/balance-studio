@@ -54,6 +54,7 @@ public sealed record StudioSubsystemState(
     [property: System.Text.Json.Serialization.JsonIgnore] bool MercenaryExile = false,
     [property: System.Text.Json.Serialization.JsonIgnore] bool Sentinel = false,
     [property: System.Text.Json.Serialization.JsonIgnore] bool Outfits = false,
+    [property: System.Text.Json.Serialization.JsonIgnore] bool Spectres = false,
     [property: System.Text.Json.Serialization.JsonIgnore] bool Namesmith = false,
     [property: System.Text.Json.Serialization.JsonIgnore] bool StashAffinities = false)
 {
@@ -70,6 +71,7 @@ public sealed record StudioSubsystemState(
         MercenaryExile: MercenaryConfig.ReadFromV14(snap.EffectiveV14) is { Enabled: true, ExileDuel: true },
         Sentinel: snap.EffectiveSentinel.Enabled,
         Outfits: snap.EffectiveOutfits.Enabled,
+        Spectres: snap.EffectiveSpectres.Enabled,
         Namesmith: snap.EffectiveNamesmith.Enabled,
         StashAffinities: snap.StashAffinitiesActive,
         NobleBlood: MercenaryConfig.ReadFromV14(snap.EffectiveV14) is { Enabled: true, RemoveNobleBloodPenalty: true },
@@ -883,14 +885,16 @@ internal static class ModCompatibilityRegistry
             bool loaded = loadedSet.Contains(entry.ModId);
             bool wardrobe = !publicOnly && entry.ModId == "transmog-outfits" && subsystems.Outfits;
             bool stash = !publicOnly && entry.ModId == "qol" && subsystems.Commands != StashAction.None;
-            bool subsystemActive = stash || wardrobe || entry.Subsystems.Any(subsystems.IsActive);
+            bool spectres = !publicOnly && entry.ModId == "spectremanager" && subsystems.Spectres;
+            bool subsystemActive = spectres || stash || wardrobe || entry.Subsystems.Any(subsystems.IsActive);
             bool peerConflict = loaded && entry.PeerMods.Any(loadedSet.Contains);
             bool active = subsystemActive || peerConflict;
             bool coins = entry.ModId == "qolcheats" && subsystems.SkillCoinReroll;
             bool extras = entry.ModId == "excitingitems" && subsystems.ExcitingExtras;
-            string severity = coins || extras || wardrobe || stash ? Conflict : active ? entry.ActiveSeverity : entry.InactiveSeverity;
+            string severity = coins || extras || wardrobe || stash || spectres ? Conflict : active ? entry.ActiveSeverity : entry.InactiveSeverity;
             string[] activeSubs = entry.Subsystems.Where(subsystems.IsActive).ToArray();
             if (wardrobe) activeSubs = [.. activeSubs, "outfits"];
+            if (spectres) activeSubs = [.. activeSubs, "spectres"];
             if (stash) activeSubs = [.. activeSubs, "stashCommands"];
             string[] activePeers = loaded ? entry.PeerMods.Where(loadedSet.Contains).ToArray() : [];
 
@@ -901,11 +905,13 @@ internal static class ModCompatibilityRegistry
                 Loaded: loaded,
                 SubsystemActive: subsystemActive,
                 PeerConflict: peerConflict,
-                MessageRu: stash ? "qol приостанавливает команды инвентаря и Shift в BS. " + entry.ActiveRu
+                MessageRu: spectres ? "Пока загружен spectremanager, библиотека спектров BS приостановлена."
+                    : stash ? "qol приостанавливает команды инвентаря и Shift в BS. " + entry.ActiveRu
                     : wardrobe ? "Образы BS приостановлены, пока загружен transmog-outfits."
                     : extras ? "Пока загружен excitingitems, Balance Studio приостанавливает самоцветы Восхождения, усиленные камни, джекпот и парные предметы."
                     : coins ? "При загруженном qolcheats встроенный повторный ролл Skill Coins приостановлен. Выберите один обработчик монет." : active ? entry.ActiveRu : entry.InactiveRu,
-                MessageEn: stash ? "qol pauses BS inventory commands and the Shift shortcut. " + entry.ActiveEn
+                MessageEn: spectres ? "BS spectre management is paused while spectremanager is loaded."
+                    : stash ? "qol pauses BS inventory commands and the Shift shortcut. " + entry.ActiveEn
                     : wardrobe ? "BS outfits are paused while transmog-outfits is loaded."
                     : extras ? "While excitingitems is loaded, Balance Studio suspends Ascendant Jewels, Empowered Gems, Jackpot and Symbiotic Pairs."
                     : coins ? "While qolcheats is loaded, Balance Studio suspends Skill Coin rerolls. Choose one coin handler." : active ? entry.ActiveEn : entry.InactiveEn,

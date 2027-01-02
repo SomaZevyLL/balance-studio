@@ -32,7 +32,7 @@ public sealed record ConfigRevisionRecord
 /// </summary>
 public sealed class RevisionHistoryService
 {
-    const int CurrentSchema = 6;
+    internal const int CurrentSchema = 7;
     public const int MaxRevisions = 20;
     public static readonly string DefaultHistoryDir = Path.Combine("data", "mods", "balance-studio-history");
 
@@ -63,6 +63,7 @@ public sealed class RevisionHistoryService
         ("itemRules", BalanceStudioState.ItemRulesFilePath),
         ("sentinel", BalanceStudioState.SentinelFilePath),
         ("outfits", BalanceStudioState.OutfitsFilePath),
+        ("spectres", BalanceStudioState.SpectresFilePath),
         ("namesmith", BalanceStudioState.NamesmithFilePath),
         ("stashCommands", BalanceStudioState.StashCommandsFilePath),
         ("targetedDrops", BalanceStudioState.TargetedFilePath),
@@ -295,6 +296,7 @@ public sealed class RevisionHistoryService
         total += snap.EffectiveTargeted.ActiveCount;
         if (snap.EffectiveSentinel.Enabled) total++;
         if (snap.EffectiveOutfits.Enabled) total++;
+        if (snap.EffectiveSpectres.Enabled) total++;
         if (snap.EffectiveNamesmith.Enabled) total++;
         if (snap.EffectiveStashCommands.Requested != StashAction.None) total++;
         // Count the feature, never snapshot account/league books into global revisions.
@@ -445,6 +447,10 @@ public sealed class RevisionHistoryService
         }
     }
 
+    internal bool ChangesSpectres(ConfigRevisionRecord target) =>
+        target.Files.TryGetValue("spectres", out var raw) && SpectreLibraryConfig.Normalize(
+            raw == null ? null : JsonSerializer.Deserialize<SpectreLibraryConfig>(raw, JsonOptions)) != _state.Current.EffectiveSpectres;
+
     internal bool ChangesStashCommands(ConfigRevisionRecord target)
     {
         if (!target.Files.TryGetValue("stashCommands", out string? raw)) return false;
@@ -483,6 +489,7 @@ public sealed class RevisionHistoryService
             || (record.SchemaVersion >= 2 && ManagedFiles.Any(f =>
                 (f.Key != "automation" || record.SchemaVersion >= 3) && (f.Key != "itemRules" || record.SchemaVersion >= 4)
                 && (f.Key != "targetedDrops" || record.SchemaVersion >= 5)
+                && (f.Key != "spectres" || record.SchemaVersion >= 7)
                 && (f.Key != "stashCommands" || record.SchemaVersion >= 6)
                 && !record.Files.ContainsKey(f.Key))))
             throw new InvalidDataException("Invalid or incomplete revision.");
@@ -523,6 +530,9 @@ public sealed class RevisionHistoryService
                 {
                     using var doc = JsonDocument.Parse(value, new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
                     if (doc.RootElement.ValueKind != JsonValueKind.Object) throw new JsonException();
+                    if (key == "spectres")
+                        value = JsonSerializer.Serialize(SpectreLibraryConfig.Normalize(
+                            JsonSerializer.Deserialize<SpectreLibraryConfig>(value, JsonOptions)), JsonOptions);
                     if (key == "automation")
                         value = JsonSerializer.Serialize(AutomationConfig.Normalize(
                             JsonSerializer.Deserialize<AutomationConfig>(value, JsonOptions)), JsonOptions);

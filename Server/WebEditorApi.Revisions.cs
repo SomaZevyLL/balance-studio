@@ -69,6 +69,7 @@ public sealed partial class WebEditorServer
         ["/api/drop-feed/config"] = ("dropfeed", "save"),
         ["/api/drop-feed/reset"] = ("dropfeed", "reset"),
         ["/api/death-recap/config"] = ("deathrecap", "save"),
+        ["/api/spectres"] = ("spectres", "save"),
         ["/api/admin/automation"] = ("automation", "save"),
         ["/api/admin/item-rules"] = ("itemRules", "save"),
         ["/api/admin/sentinel"] = ("sentinel", "save"),
@@ -184,6 +185,11 @@ public sealed partial class WebEditorServer
                 return true;
             }
 
+            if (!IsLocalRequest(ctx) && _revisions.ChangesSpectres(target!))
+            {
+                await WriteJsonAsync(ctx, 403, new { Ok = false, Code = "local_only" });
+                return true;
+            }
             if (_revisions.ChangesStashCommands(target!) && !HasStashOwner(ctx))
             {
                 ctx.Response.Headers["Cache-Control"] = "no-store";

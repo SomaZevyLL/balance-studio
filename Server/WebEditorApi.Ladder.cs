@@ -23,7 +23,7 @@ public sealed partial class WebEditorServer
 
         if (method == "GET" && path == "/api/ladder/character")
         {
-            var (status, payload) = BuildPortalLadderCharacterPayload(ctx, includeShadowBanned: true);
+            var (status, payload) = await BuildPortalLadderCharacterPayload(ctx, includeShadowBanned: true);
             await WriteJsonAsync(ctx, status, payload).ConfigureAwait(false);
             return true;
         }
@@ -233,7 +233,7 @@ public sealed partial class WebEditorServer
         };
     }
 
-    (int Status, object Payload) BuildPortalLadderCharacterPayload(StudioHttpContext ctx, bool includeShadowBanned = false)
+    async Task<(int Status, object Payload)> BuildPortalLadderCharacterPayload(StudioHttpContext ctx, bool includeShadowBanned = false)
     {
         if (!IsPlayerPublicationEnabled())
             return (200, new { Enabled = false, Found = false });
@@ -246,6 +246,24 @@ public sealed partial class WebEditorServer
         var (build, available) = _ladderService.GetCharacterBuild(name, snapshot, includeShadowBanned: includeShadowBanned);
         if (build is null || (!includeShadowBanned && !IsAccountPubliclyVisible(build.Account)))
             return (404, new { Enabled = true, Found = false, Error = "Character or snapshot not found" });
+
+        PublicSpectre[] spectres = [];
+        if (!includeShadowBanned && Spectres?.Active == true && snapshot == "live" && build.SnapshotId == "live"
+            && (ctx.Request.QueryString["snapshot"] is null or "live")
+            && ctx.Request.QueryString.AllKeys.All(key => key is "name" or "snapshot")
+            && SpectreLibraryService.Online(build.Account, build.League, build.Name) is { } player)
+        {
+            // Read the live fighters on the game thread. The admin book never crosses this boundary.
+            var active = await Spectres.Request(player, "inspect");
+            // Publication, moderation and even character ownership can change while waiting for the area.
+            var (current, _) = _ladderService.GetCharacterBuild(name, snapshot, includeShadowBanned: false);
+            if (current is null || current.Account != build.Account || current.League != build.League
+                || current.Name != build.Name || !IsAccountPubliclyVisible(current.Account))
+                return (404, new { Enabled = true, Found = false, Error = "Character or snapshot not found" });
+            bool visible = active.Code == "ok" && Spectres.Active && ReferenceEquals(player,
+                SpectreLibraryService.Online(current.Account, current.League, current.Name));
+            spectres = SpectreStatsInspector.Project(active.Spectres, snapshot, current.SnapshotId, visible, includeShadowBanned);
+        }
 
         int effectiveParagon = LadderService.ResolveEffectiveParagon(build.ParagonLevel, _state.Current.Difficulty.Paragon);
         var normalizedBuild = effectiveParagon == build.ParagonLevel
@@ -261,6 +279,7 @@ public sealed partial class WebEditorServer
             Build = EnrichBuildIcons(normalizedBuild),
             MainSkillIcon = IconCatalog.ForGem(normalizedBuild.MainSkill),
             AvailableSnapshots = available,
+            Spectres = spectres,
         });
     }
 

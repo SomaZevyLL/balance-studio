@@ -86,7 +86,7 @@ public sealed partial class WebEditorServer
                 (cfg with { ExileDuel = false, ExileDuration = 10 }).ToCanonicalJsonElement()) };
         return StudioSubsystemState.FromSnapshot(snapshot) with
         {
-            Automation = null, Sentinel = false, Outfits = false, Namesmith = false, StashAffinities = false,
+            Automation = null, Sentinel = false, Outfits = false, Namesmith = false, Spectres = false, StashAffinities = false,
             Commands = StashAction.None
         };
     }

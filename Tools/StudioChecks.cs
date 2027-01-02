@@ -3,6 +3,7 @@ using System.Text.Json;
 using GameServer.Core.Chat;
 using ClientTable = GameServer.Core.ClientTable;
 using ClientTables = GameServer.Core.ClientTables;
+using SpectreSvc = BalanceStudio.SpectreLibraryService;
 using Outfit = BalanceStudio.CosmeticOutfitsService;
 using GameServer.Core.Protocol.Instance;
 
@@ -13958,6 +13959,144 @@ internal static class StudioChecks
         Console.WriteLine("[OK] Idol simulations x800, Cadiro eligibility, bilingual pet labels and exact Exciting targets.");
     }
 
+    static async Task P610Spectres(BalanceStudioState state, Player player, string owner)
+    {
+        int before = _count;
+        var off = state.Current.EffectiveSpectres;
+        Check(off == SpectreLibraryConfig.Default && !off.Enabled && off.Quota == 64 &&
+            SpectreLibraryConfig.Normalize(null) == off && JsonSerializer.Deserialize<SpectreLibraryConfig>("{}") == off &&
+            SpectreLibraryConfig.Normalize(new() { Quota = 0 }).Quota == 1 &&
+            SpectreLibraryConfig.Normalize(new() { Quota = 300 }).Quota == 256, "05 neutral state and quota");
+        string path = Path.Combine("data", "spectre-checks");
+        var key = new SpectreSvc.Identity("One", "Standard", "Hero");
+        var alt = key with { Character = "Alt" };
+        var book = new SpectreSvc.Book(path, key);
+        Check(book.Edit("import", "", 2, ["a", "b", "c"]) == "quota" && book.Ids.Length == 2, "05 quota");
+        book.Edit("favorite", "a", 2, []);
+        Check(new SpectreSvc.Book(path, key).Favorite("a") && new SpectreSvc.Book(path, alt).Ids.Length == 0
+            && new SpectreSvc.Book(path, key with { Account = "Two" }).Ids.Length == 0
+            && new SpectreSvc.Book(path, key with { League = "Other" }).Ids.Length == 0,
+            "05 favorites survive reload without crossing character, account or league");
+        var ledger = new SpectreSvc.Ledger();
+        async Task<int> Attempts(bool itemised)
+        {
+            var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            async Task<bool> Reserve(SpectreSvc.Identity who)
+            {
+                await start.Task;
+                return ledger.Reserve(who, "a", itemised, () => 0);
+            }
+            var attempts = Task.WhenAll(Reserve(key), Reserve(alt));
+            start.SetResult();
+            return (await attempts).Count(ok => ok);
+        }
+        Check(await Attempts(true) == 0, "05 even a favorite is not an instance receipt, both ItemisedCorpse attempts denied");
+        Check(!ledger.Reserve(key, "a", false, () => null) && !ledger.Reserve(key, "a", false, () => 1)
+            && await Attempts(false) == 1, "05 unknown, already used and concurrent ordinary placement");
+        Check(SpectreSvc.InUse([new("Hero", 2, 2), new("Alt", null, 1)], 1, 1) == 5
+            && SpectreSvc.InUse([new("Hero", 0, 1)], 0, 0) == 0
+            && SpectreSvc.InUse([new("Alt", null, null)], 0, 0) == null, "05 live replaces save, include offline, laid and pending");
+        Check(SpectreSvc.Safe(true, false, true, true) && !SpectreSvc.Safe(false, false, true, true)
+            && !SpectreSvc.Safe(true, true, true, true) && !SpectreSvc.Safe(true, false, false, true)
+            && !SpectreSvc.Safe(true, false, true, false), "05 restoration, town, life and walkability");
+        player = new Player(player.Layout, 3, 3) { Instance = new(), LeagueModule = player.LeagueModule, PlayerLife = 100 };
+        var other = new Player(player.Layout, 4, 4) { Instance = player.Instance, LeagueModule = player.LeagueModule };
+        SpawnedMonster Corpse() => new("spectre", new GameServer.Core.World.PlayerWalk(10, 10, 2), 1, 1, 101)
+            { CreatedAsCorpse = true, Dead = true };
+        long revision = GameEvents.AreaTick.Revision;
+        using var service = new SpectreSvc(state, owner, Console.WriteLine);
+        try
+        {
+            Check(!service.Active && GameEvents.AreaTick.Revision == revision, "05 OFF has no AreaTick subscription");
+            Check(state.TrySetSpectres(off with { Enabled = true }, state.Version) && service.Active
+                && GameEvents.AreaTick.Revision > revision, "05 enabled subscription");
+            GameEvents.RunModLoaded("spectremanager", ".", 0);
+            Check(!service.Active, "05 suspend on external conflict");
+            GameEvents.RunModUnloaded("spectremanager", 0);
+            state.ReloadAllFromDisk();
+            Check(service.Active, "05 resume on unload and reload");
+            var corpse = Corpse();
+            service.Track(player, corpse);
+            Check(GameEvents.RunCorpseRaisable(other, corpse, "Spectre") == false &&
+                GameEvents.RunCorpseRaisable(player, corpse, "Spectre") != false, "05 only owner can raise");
+            await GameEvents.RunPlayerLeaving(player, "test");
+            Check(corpse.CorpseConsumed && service.LaidCount == 0, "05 leaving consumes corpse");
+            corpse = Corpse();
+            service.Track(player, corpse);
+            service.Dispose();
+            service.Dispose();
+            Check(!service.Active && corpse.CorpseConsumed && service.LaidCount == 0, "05 idempotent disposal consumes bodies");
+        }
+        finally { state.TrySetSpectres(off, state.Version); }
+        double? estimate = SpectreStatsInspector.EstimateDps(100, 1, 2, 5000, 0.3);
+        Check(estimate == 57.5 && SpectreStatsInspector.EstimateDps(0, 1, 0, 0, 0) == null
+            && SpectreStatsInspector.EstimateDps(100, 0, 0, 0, 0) == null, "05 unknown DPS stays null");
+        SpectreDetail[] active = [new("internal", "Tiger", 80, 500, null, new(30, null, 20, -5), estimate, ["private"], [])];
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var projection = JsonSerializer.SerializeToElement(SpectreStatsInspector.Project(active, "live", "live", true, false), options)[0];
+        Check(projection.EnumerateObject().Select(p => p.Name).Order().SequenceEqual(
+                ["dps", "es", "estimated", "hp", "name", "resistances"])
+            && projection.GetProperty("resistances").EnumerateObject().Select(p => p.Name).Order().SequenceEqual(
+                ["chaos", "cold", "fire", "lightning"])
+            && projection.GetProperty("es").ValueKind == JsonValueKind.Null && projection.GetProperty("estimated").GetBoolean()
+            && projection.GetProperty("name").GetString() == "Tiger", "05 exact guest allowlist, estimate and unknown ES");
+        Check(SpectreStatsInspector.Project(active, "live", "live", false, false).Length == 0
+            && SpectreStatsInspector.Project(active, "live", "live", true, true).Length == 0
+            && SpectreStatsInspector.Project(active, "g_one", "live", true, false).Length == 0
+            && SpectreStatsInspector.Project(active, "live", "g_one", true, false).Length == 0,
+            "05 no live injection for moderation, hidden accounts or historical builds");
+        Console.WriteLine($"[OK] {_count - before} P6.10a spectre checks passed.");
+    }
+
+    static async Task P610SpectresHttp(HttpClient http, int port, BalanceStudioState state, WebEditorServer server)
+    {
+        string url = $"http://127.0.0.2:{port}/api/spectres";
+        var before = state.Current;
+        var files = server.Revisions.CaptureFilesInMemory();
+        using var initial = await http.GetAsync(url);
+        var data = JsonSerializer.Deserialize<JsonElement>(await initial.Content.ReadAsStringAsync());
+        Check(initial.IsSuccessStatusCode && data.GetProperty("ok").GetBoolean() && !data.GetProperty("active").GetBoolean()
+            && initial.Headers.CacheControl?.NoStore == true, "05 local no-store read");
+        long version = data.GetProperty("version").GetInt64();
+        async Task Send(int quota, int status)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, url);
+            req.Headers.Add("X-BS-Spectres", "1");
+            req.Content = new StringContent(JsonSerializer.Serialize(new { action = "config", version,
+                config = new { enabled = true, quota } }), System.Text.Encoding.UTF8, "application/json");
+            using var res = await http.SendAsync(req);
+            Check((int)res.StatusCode == status && res.Headers.CacheControl?.NoStore == true,
+                $"05 config HTTP {status}, got {res.StatusCode}");
+        }
+        await Send(0, 400);
+        await Send(42, 200);
+        await Send(10, 409);
+        var after = state.Current;
+        Check(after.EffectiveSpectres is { Enabled: true, Quota: 42 }
+            && new BalanceStudioState(Console.WriteLine).Current.EffectiveSpectres == after.EffectiveSpectres
+            && RevisionHistoryService.CountActiveEdits(after) == RevisionHistoryService.CountActiveEdits(before) + 1,
+            "05 active edits and reload");
+        var subs = StudioSubsystemState.FromSnapshot(after);
+        Check(ModCompatibilityRegistry.Evaluate(["spectremanager"], subs).ConflictCount == 1
+            && !JsonSerializer.Serialize(ModCompatibilityRegistry.Evaluate(["spectremanager"], subs, true)).Contains("\"spectres\""),
+            "05 conflict is private");
+        foreach (bool ru in new[] { false, true })
+        {
+            var notes = new PatchNotes(ru, "Test", 1, "");
+            string admin = JsonSerializer.Serialize(notes.BuildAdminChanges(after, new AccessConfig()));
+            notes.Build(after, new AccessConfig());
+            Check(admin.Contains("bsSpectres") && (ru || !System.Text.RegularExpressions.Regex.IsMatch(admin, @"\\u04[\da-fA-F]{2}"))
+                && !JsonSerializer.Serialize(notes.Sections).Contains("bsSpectres"), "05 localized admin notes only");
+        }
+        var old = new Dictionary<string,string?>(files);
+        old.Remove("spectres");
+        server.Revisions.RestoreFilesToDisk(new() { SchemaVersion = 6, Files = old }, balanceOnly: true);
+        Check(state.Current.EffectiveSpectres == after.EffectiveSpectres, "05 legacy revision retains new settings");
+        server.Revisions.RestoreFilesToDisk(new() { SchemaVersion = 7, Files = files }, balanceOnly: true);
+        Check(state.Current.EffectiveSpectres == before.EffectiveSpectres, "05 restore neutral");
+        Console.WriteLine("[OK] P6.10a private spectre HTTP and revisions.");
+    }
+
     static async Task P64AutomationHttp(HttpClient http, int port, BalanceStudioState state, WebEditorServer server)
     {
         string endpoint = $"http://127.0.0.2:{port}/api/admin/automation";
@@ -14364,7 +14503,8 @@ internal static class StudioChecks
             Check(heroPre.Level == 88 && parallel.All(level => level == 88),
                 "Wave 2 ladder shares one TTL snapshot across concurrent admin and public reads");
             var ladderCfg = ldState.Current.Ladder;
-            ldState.SetLadderConfig(ladderCfg with { HideAccounts = ["DualAcc"] });
+            ldState.SetLadderConfig(ladderCfg with { Enabled = true, HideAccounts = ["DualAcc"] });
+            Check(ldSvc.GetCharacterBuild("PlayedHero", "live").Build == null, "05 HideAccounts blocks live build");
             Check(ldSvc.BuildAllRows().Count == 0 && ldSvc.BuildAllRows(true).Count == 2,
                 "Wave 2 cached roster respects immediate visibility changes");
             ldState.SetLadderConfig(ladderCfg with { AutoSnapshotsEnabled = true, SnapshotMilestonesHours = [new() { Id = "batch", Hours = 1 }] });
@@ -14414,6 +14554,8 @@ internal static class StudioChecks
                 Check(ldSvc.BuildAllRows(includeHidden: false, includeShadowBanned: false).Count == 0
                     && ldSvc.BuildAllRows(includeHidden: false, includeShadowBanned: true).Count == 2,
                     "ShadowBan hides account from public LadderService while keeping admin visibility");
+                Check(ldSvc.GetCharacterBuild("PlayedHero", "live", includeShadowBanned: false).Build == null,
+                    "05 shadow ban blocks published live build");
                 ldModSvc.ShadowUnban("DualAcc");
                 Check(ldSvc.BuildAllRows(includeHidden: false, includeShadowBanned: false).Count == 2,
                     "ShadowUnban restores public LadderService visibility immediately");
@@ -14606,6 +14748,8 @@ internal static class StudioChecks
         qolServer.Builder = new ItemBuilder(unique, Console.WriteLine);
         using var outfits = new Outfit(qolState, "studio-check-outfits");
         qolServer.Outfits = outfits;
+        using var spectres = new SpectreSvc(qolState, "studio-check-spectres", Console.WriteLine);
+        qolServer.Spectres = spectres;
 
         if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1")
         {
@@ -14632,7 +14776,7 @@ internal static class StudioChecks
             Check((int)forbidden.StatusCode == 403, "Guest listener refuses writes");
             long analysisBaseline = qolState.Version;
             foreach (string route in new[] { "admin/ops", "admin/ops/start", "admin/ops/stop",
-                "loot/analysis/explain", "loot/analysis/shares", "v14/trade", "admin/automation",
+                "loot/analysis/explain", "loot/analysis/shares", "v14/trade", "admin/automation", "spectres",
                 "admin/item-rules", "admin/item-rules/foulborn", "builder/give", "builder/preview",
                 "crafting/state", "crafting/save", "crafting/reset", "v14/currency" })
             {
@@ -14729,7 +14873,7 @@ internal static class StudioChecks
             await P68HttpChecks(qolV14, qolState, listeners.Revisions, adminUrl, guestUrl, () => ChromeP6(stash: true));
             var commandRevs = listeners.Revisions.ListSummaries().Where(r => r.Section == "stashcommands").ToArray();
             Check(commandRevs.Length >= 2 && listeners.Revisions.TryLoadRevision(commandRevs[^1].Id, out var savedCommands, out _)
-                && savedCommands is { SchemaVersion: 6 } && savedCommands.Files["stashCommands"] != null
+                && savedCommands is { SchemaVersion: RevisionHistoryService.CurrentSchema } && savedCommands.Files["stashCommands"] != null
                 && !JsonSerializer.Serialize(savedCommands).Contains("P68 private"), "P6.8b records server config without owner rules");
             await P68CommandChecks(qolState, qolAccess);
             if (p6Browser || Environment.GetEnvironmentVariable("BS_P69_BROWSER") == "1")
@@ -15296,6 +15440,7 @@ internal static class StudioChecks
             await P66TargetedHttp(http, qPort, qolState, qolServer);
             await P67Http(http, qPort, qolState, qolServer);
             await P69Http(http, qPort, qolState, qolServer, outfits);
+            await P610SpectresHttp(http, qPort, qolState, qolServer);
             await P62cLootBatch(http, qPort, qolState, qolLootCatalog, qolServer);
             foreach (string section in new[] { "fullstack", "anticlutter", "smartid" })
                 foreach (string action in new[] { "save", "reset" })
@@ -22320,6 +22465,7 @@ internal static class StudioChecks
                 string studioFolder = Path.Combine(root, "Mods", "Binaries", "balance-studio");
                 await P69Outfits(state, owner, studioFolder);
                 await P69Names(state, p, owner, studioFolder);
+                await P610Spectres(state, p, owner);
                 Console.WriteLine($"[OK] {_count - beforeP69} P6.9 outfit and Namesmith checks passed.");
             }
             finally
@@ -35205,13 +35351,13 @@ internal static class StudioChecks
             Check((int)restore.StatusCode == 403 && restore.Headers.CacheControl?.NoStore == true
                 && state.Current.EffectiveStashCommands == StashCommandsConfig.Default,
                 "P6.8b unbound restore cannot enable a private command");
-            Check(history.TryLoadRevision(active.Id, out var record, out _) && record is { SchemaVersion: 6 },
+            Check(history.TryLoadRevision(active.Id, out var record, out _) && record is { SchemaVersion: RevisionHistoryService.CurrentSchema },
                 "P6.8b private command revision exists");
             var backup = history.CaptureFilesInMemory();
             var legacy = new Dictionary<string, string?>(backup);
             legacy.Remove("stashCommands");
             history.RestoreFilesToDisk(record!, balanceOnly: true);
-            Check(state.Current.EffectiveStashCommands == config, "P6.8b restore active settings from revision 6");
+            Check(state.Current.EffectiveStashCommands == config, "P6.8b restore active settings from current revision");
             history.RestoreFilesToDisk(new() { SchemaVersion = 5, Files = legacy }, balanceOnly: true);
             Check(state.Current.EffectiveStashCommands == config, "P6.8b old revisions preserve command settings");
             history.RestoreFilesToDisk(new() { SchemaVersion = 6, Files = backup }, balanceOnly: true);
@@ -40608,7 +40754,7 @@ internal static class StudioChecks
         Check(new BalanceStudioState(_ => { }).Current.EffectiveItemRules.ActiveCount == 3, "P6.5a reload");
         var recorded = history.ListSummaries()[0];
         Check(recorded.Section == "itemrules" && history.TryLoadRevision(recorded.Id, out var revision, out _)
-            && revision?.SchemaVersion == 6, $"P6.5a revision ({recorded.Section})");
+            && revision?.SchemaVersion == RevisionHistoryService.CurrentSchema, $"P6.5a revision ({recorded.Section})");
         var report = ModCompatibilityRegistry.Evaluate(["itemforge", "excitingitems"], StudioSubsystemState.FromSnapshot(current));
         Check(report.Detected.Count(x => x.SubsystemActive) == 2, "P6.5a compatibility");
         foreach (bool ru in new[] { false, true })

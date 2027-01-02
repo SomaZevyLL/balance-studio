@@ -17617,3 +17617,57 @@ dialog#guideModal.bs-guide-dialog::backdrop {
 @media (max-width: 860px) {
   #v1420 .p6-drop-grid { grid-template-columns: repeat(auto-fit, minmax(min(195px, 100%), 1fr)); }
 }
+
+/* Active spectres in the live build inspector and the admin library */
+.spectre-cards, .spectre-panel, .spectre-grid {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.spectre-card {
+  min-width: 0;
+  padding: 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--edge);
+  background: var(--level);
+  overflow-wrap: anywhere;
+}
+.spectre-bar, .spectre-title, .spectre-row {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.spectre-title > h3 { color: var(--accent); font-size: 15px; margin: 0; }
+.spectre-title .badge { margin-inline-start: auto; }
+.spectre-values {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(128px, 100%), 1fr));
+  margin: 10px 0 0;
+  gap: 6px 16px;
+}
+.spectre-values > div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px; }
+.spectre-values dt { color: var(--muted); }
+.spectre-values dd { margin: 0 0 0 auto; font-weight: 600; font-variant-numeric: tabular-nums; }
+.spectre-panel .card { min-width: 0; margin: 0; display: grid; align-content: start; gap: 12px; }
+.spectre-panel .field-hint { margin: 0; }
+.spectre-panel input[type="number"] { width: 7em; }
+.spectre-panel input[type="search"] { flex: 1 1 10rem; width: 0; }
+.spectre-panel select { max-width: 100%; }
+.spectre-panel .spectre-settings button { margin-inline-start: auto; }
+.spectre-panel details { margin-top: 10px; }
+.spectre-panel summary { color: var(--accent); cursor: pointer; }
+.spectre-panel details > * + * { margin-top: 8px; }
+.spectre-grid { grid-template-columns: minmax(0, 1.15fr) minmax(390px, 1fr); align-items: start; }
+.spectre-list, .spectre-inspector .spectre-cards { max-height: 55vh; min-height: 0; overflow-y: auto; }
+.spectre-row { padding: 8px 0; border-top: 1px solid var(--edge); gap: 8px; }
+.spectre-entry { flex: 1 1 100px; overflow-wrap: anywhere; }
+.spectre-row [aria-pressed="true"] { color: var(--accent); }
+.spectre-row [aria-pressed="true"] svg { fill: currentColor; }
+@media (max-width: 1120px) {
+  .spectre-grid { grid-template-columns: minmax(0, 1fr); }
+}

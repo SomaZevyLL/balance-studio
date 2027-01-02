@@ -491,6 +491,26 @@ check(!/<(?:script|link)\b[^>]+(?:src|href)=["']https?:/i.test(html), 'Unexpecte
 {
   check(scripts.get('js/quick-search.js').includes('/bs_stats'), 'Global stats shortcut');
   check(ids.has('chSubBtnStats') && html.includes('data-sub="stats"'), 'Statistics subtab');
+  check(ids.has('chSubBtnSpectres') && html.includes('data-sub="spectres"') &&
+    scripts.get('js/spectres.js')?.includes('X-BS-Spectres') && !read('portal.html').includes('/js/spectres.js'),
+    'P6.10a admin-only spectre library');
+  const inspector = vm.runInNewContext(scripts.get('js/studio-dom.js') + '\n' + scripts.get('js/character-stats.js') +
+    '\nopts => String(renderPlayerInspector(opts, bsDom.html))');
+  for (const language of ['ru', 'en']) {
+    const show = (snapId, requestedSnapshot) => inspector({
+      language, charName: 'Hero', snapId,
+      inspectData: { requestedSnapshot, build: { name: 'Hero', level: 80 },
+        spectres: [{ name: '<Sentinel>', hp: 99, es: 0, resistances: { chaos: -15 }, dps: null,
+          estimated: true, variety: 'PRIVATE', modifiers: ['PRIVATE'], abilities: [{ name: 'PRIVATE' }] }] }
+    });
+    const live = show('live', 'live');
+    check(live.includes('&lt;Sentinel&gt;') && live.includes('-15%') && live.includes('<dd>0</dd>') &&
+      live.includes(language === 'ru' ? 'Расчётный DPS · Неизвестно' : 'Estimated DPS · Unknown') &&
+      !live.includes('PRIVATE') && !live.includes('<Sentinel>') && (language !== 'en' || !/[а-яё]/i.test(live)),
+      'P6.10a public spectres use the allowlist, escaped names, estimates and explicit unknowns ' + language);
+    check(!show('day1', 'live').includes('Sentinel') && !show('live', 'day1').includes('Sentinel'),
+      'P6.10a no live spectres in historical snapshots ' + language);
+  }
   check(read('portal.html').includes('/js/character-stats.js') &&
     read('js/portal.js').includes('renderPlayerInspector({') && read('js/character-stats.js').includes('characterStatsView(inspectData.stats'), 'Guest statistics');
   const render = vm.runInNewContext(scripts.get('js/studio-dom.js') + '\n' + scripts.get('js/character-stats.js') + '\ncharacterStatsHtml');

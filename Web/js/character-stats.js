@@ -368,6 +368,27 @@ function renderPlayerGear(equipment, selected, slots, icoKindFn, tr, el) {
   ];
 }
 
+// Public cards read only the projected fields. The private inspector adds its own detail nodes.
+function renderActiveSpectres(rows, tr, el, details) {
+  const unknown = tr('Неизвестно', 'Unknown');
+  const format = (n, unit = '') => Number.isFinite(n)
+    ? n.toLocaleString(tr('ru-RU', 'en-US'), { maximumFractionDigits: 2 }) + unit : unknown;
+  const pair = (key, value) => el('div', null, el('dt', null, key), el('dd', null, value));
+  return el('div', 'spectre-cards', rows.map(row => {
+    const res = row.resistances || {};
+    return el('article', 'spectre-card',
+      el('div', 'spectre-title',
+        csArt(el, 'Art/2DItems/Gems/RaiseSpectre', 'gem', 'bs-ico bs-ico-gem', 28),
+        el('strong', null, row.name || unknown),
+        el('span', 'badge', tr('Расчётный DPS', 'Estimated DPS') + ' · ' + format(row.dps))),
+      el('dl', 'spectre-values',
+        pair(tr('Здоровье', 'HP'), format(row.hp)), pair(tr('Энергощит', 'ES'), format(row.es)),
+        pair(tr('Огонь', 'Fire res.'), format(res.fire, '%')), pair(tr('Холод', 'Cold res.'), format(res.cold, '%')),
+        pair(tr('Молния', 'Lightning res.'), format(res.lightning, '%')), pair(tr('Хаос', 'Chaos res.'), format(res.chaos, '%'))),
+      details?.(row, format, pair, unknown));
+  }));
+}
+
 function renderPlayerInspector(opts, el = bsDom.el) {
   const {
     charName, loading, inspectData, snapId, modalTab = 'build', selectedItemIdx = 0,
@@ -476,6 +497,8 @@ function renderPlayerInspector(opts, el = bsDom.el) {
         headerItem(tr('Атлас', 'Atlas'), (ps.atlasAllocatedCount || 0) + ' / ' + (ps.atlasPoints || 0))),
       el('div', 'field-hint', pobParagonHint));
     return [
+      snapId === 'live' && inspectData.requestedSnapshot === 'live' && inspectData.spectres?.length > 0 &&
+        section(tr('Активные спектры', 'Active spectres'), renderActiveSpectres(inspectData.spectres, tr, el)),
       section(tr('Экипировка и самоцветы', 'Equipment & Jewels'), renderPlayerGear(equip, itemIdx, slots, icoKindFn, tr, el)),
       section(tr('Связки камней', 'Skill Links'), skills),
       section(tr('Дерево пассивных умений и Атлас', 'Passive Tree & Atlas'), tree,

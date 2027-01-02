@@ -17,7 +17,7 @@ function resolveAdminLadderLeague(leagues) {
   return Array.isArray(leagues) && leagues.includes(current) ? current : '';
 }
 const ladderForm = { label: '', league: readSavedAdminLadderLeague(), account: '' };
-let chSubTab = 'ladder';   // 'ladder' | 'builder' | 'milestones' | 'players' | 'stats'
+let chSubTab = 'ladder';
 let chStatsHideZeros = false;
 let adminLdChar = null;
 let adminLdRequest = 0;
@@ -51,6 +51,7 @@ const CH_T = {
     subStats: 'Статистика персонажа',
     subDropFeed: 'Лента дропа',
     subDeathRecap: 'Разбор смертей',
+    subSpectres: 'Спектры',
     subLadder: 'Ладдер',
     ldEnabledLbl: 'Показывать ладдер и сборки персонажей на гостевом портале',
     ldAutoSnapLbl: 'Создавать снимки по расписанию от начала лиги',
@@ -206,6 +207,7 @@ const CH_T = {
     subStats: 'Character statistics',
     subDropFeed: 'Drop Feed',
     subDeathRecap: 'Death Recap',
+    subSpectres: 'Spectres',
     subLadder: 'Ladder',
     ldEnabledLbl: 'Enable Ladder and Build Inspector on Guest Portal',
     ldAutoSnapLbl: 'Automatic Time Machine (scheduled snapshots by hours since league start)',
@@ -424,12 +426,13 @@ function applyLangChallenges() {
   $('chSubBtnStats').textContent = t.subStats;
   if ($('chSubBtnDropFeed')) $('chSubBtnDropFeed').textContent = t.subDropFeed;
   if ($('chSubBtnDeathRecap')) $('chSubBtnDeathRecap').textContent = t.subDeathRecap;
+  if ($('chSubBtnSpectres')) $('chSubBtnSpectres').textContent = t.subSpectres;
   if ($('chSubBtnLadder')) $('chSubBtnLadder').textContent = t.subLadder;
   if ($('btnCancelChModal')) $('btnCancelChModal').textContent = t.cancel;
   $('btnCloseChModal').setAttribute('aria-label', t.cancel);
   $('btnCloseChModal').title = t.cancel;
   if ($('btnConfirmChModal')) $('btnConfirmChModal').textContent = t.apply;
-  if (challengesLoaded || ladderLoaded || chSubTab === 'stats' || chSubTab === 'dropfeed' || chSubTab === 'deathrecap') renderChallenges();
+  if (challengesLoaded || ladderLoaded || ['stats', 'dropfeed', 'deathrecap', 'spectres'].includes(chSubTab)) renderChallenges();
   if (chModalContext) { syncChModalFieldsToDraft(); renderChModalBody(); }
 }
 
@@ -447,19 +450,27 @@ function switchChallengesSub(sub, opts = {}) {
 }
 
 function wireChallengesEvents() {
-  if ($('btnSaveChallenges')) $('btnSaveChallenges').onclick = () => chSubTab === 'ladder' ? saveLadderConfig() : chSubTab === 'dropfeed' ? saveDropFeedConfig() : chSubTab === 'deathrecap' ? saveDeathRecapConfig() : saveChallenges();
-  if ($('btnResetChallenges')) $('btnResetChallenges').onclick = () => chSubTab === 'ladder' ? resetLadderConfig() : chSubTab === 'dropfeed' ? resetDropFeedConfig() : chSubTab === 'deathrecap' ? resetDeathRecapConfig() : resetChallenges();
+  if ($('btnSaveChallenges')) $('btnSaveChallenges').onclick = () => {
+    if (chSubTab === 'spectres') return spectreAdmin.save();
+    return chSubTab === 'ladder' ? saveLadderConfig() : chSubTab === 'dropfeed' ? saveDropFeedConfig() : chSubTab === 'deathrecap' ? saveDeathRecapConfig() : saveChallenges();
+  };
+  if ($('btnResetChallenges')) $('btnResetChallenges').onclick = () => {
+    if (chSubTab === 'spectres') return spectreAdmin.reload();
+    return chSubTab === 'ladder' ? resetLadderConfig() : chSubTab === 'dropfeed' ? resetDropFeedConfig() : chSubTab === 'deathrecap' ? resetDeathRecapConfig() : resetChallenges();
+  };
   studioNav.register('challenges', {
     save: async () => {
       if (chSubTab === 'ladder') await saveLadderConfig();
       else if (chSubTab === 'dropfeed') await saveDropFeedConfig();
       else if (chSubTab === 'deathrecap') await saveDeathRecapConfig();
+      else if (chSubTab === 'spectres') await spectreAdmin.save();
       else if (chSubTab === 'builder' || chSubTab === 'milestones') await saveChallenges();
     },
     discard: async () => {
       if (chSubTab === 'ladder') await loadLadderState();
       else if (chSubTab === 'dropfeed') await loadDropFeedAdmin();
       else if (chSubTab === 'deathrecap') await loadDeathRecapAdmin();
+      else if (chSubTab === 'spectres') await spectreAdmin.reload();
       else if (chSubTab === 'builder' || chSubTab === 'milestones') await loadChallenges();
     }
   });
@@ -624,12 +635,13 @@ function renderChallenges() {
   const players = chSubTab === 'players';
   const dropfeed = chSubTab === 'dropfeed';
   const deathrecap = chSubTab === 'deathrecap';
+  const spectres = chSubTab === 'spectres';
   const builds = chSubTab === 'builds';
   const hideActions = stats || players || builds;
   for (const el of [$('btnSaveChallenges'), $('btnResetChallenges')]) {
     if (el) el.classList.toggle('hidden', hideActions);
   }
-  if ($('chActiveBadge')) $('chActiveBadge').classList.toggle('hidden', builds || stats || dropfeed || deathrecap);
+  if ($('chActiveBadge')) $('chActiveBadge').classList.toggle('hidden', builds || stats || dropfeed || deathrecap || spectres);
   if ($('btnSaveChallenges') && $('btnResetChallenges')) {
     const ru = lang === 'ru';
     if (ladder) {
@@ -641,12 +653,15 @@ function renderChallenges() {
     } else if (deathrecap) {
       $('btnSaveChallenges').textContent = ru ? 'Сохранить разбор смертей' : 'Save Death Recap';
       $('btnResetChallenges').textContent = ru ? 'Сбросить правила разбора' : 'Reset Death Recap Rules';
+    } else if (spectres) {
+      $('btnSaveChallenges').textContent = ru ? 'Сохранить настройки' : 'Save settings';
+      $('btnResetChallenges').textContent = ru ? 'Отменить правки' : 'Discard edits';
     } else {
       $('btnSaveChallenges').textContent = t.save;
       $('btnResetChallenges').textContent = t.reset;
     }
   }
-  $('presetBarChallenges').classList.toggle('hidden', builds || ladder || stats || dropfeed || deathrecap);
+  $('presetBarChallenges').classList.toggle('hidden', builds || ladder || stats || dropfeed || deathrecap || spectres);
   $('presetBarLadder').classList.toggle('hidden', !ladder);
   $('chSubBtnLadder').classList.toggle('has-draft', ladderDirty);
   $('chSubBtnBuilder').classList.toggle('has-draft', chDirty);
@@ -662,6 +677,7 @@ function renderChallenges() {
     return;
   }
   if (stats) return loadCharacterStats(root);
+  if (spectres) return spectreAdmin.mount(root);
   if (dropfeed) return typeof mountDropFeedAdmin === 'function' ? mountDropFeedAdmin(root) : null;
   if (deathrecap) return typeof mountDeathRecapAdmin === 'function' ? mountDeathRecapAdmin(root) : null;
   if (ladder) {
