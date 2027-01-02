@@ -157,6 +157,19 @@ internal sealed partial class StashCommandsEngine
     static InventoryItem? SpendOne(InventoryItem scroll) => scroll.Item.StackSize == 1 ? null
         : scroll with { Item = scroll.Item with { StackSize = (ushort)(scroll.Item.StackSize - 1) } };
 
+    // Before ee5d86f853, Persist counted Change a second time. Measure once on an
+    // ownerless inventory so the live transaction still requires an exact delta.
+    static readonly Lazy<long> MutationsPerIdentify = new(() =>
+    {
+        var probe = new PlayerInventories();
+        var item = probe.Add(0, 0, 0, new Item(0, ["Mods"], 0) { Identified = false });
+        long before = probe.Mutations;
+        var result = probe.Change(0, item.Id, i => i with { Identified = true });
+        long delta = probe.Mutations - before;
+        Require(result?.Item.Identified == true && delta is 1 or 2);
+        return delta;
+    });
+
     static async Task<string> Identify(Job job)
     {
         long stamp = job.Items.Mutations;
@@ -194,6 +207,7 @@ internal sealed partial class StashCommandsEngine
                 expected[row][item.Id] = item with { Item = item.Item with { Identified = true } };
             }
         if (work.Count == 0) return shortfall ? "wisdom" : "empty";
+        long mutationsPerItem = MutationsPerIdentify.Value + (job.Config.FreeIdentify ? 0 : 1);
         var plans = rows.Select(kv => new RowPlan(kv.Key, kv.Value, [.. expected[kv.Key].Values])).ToList();
         job.Commit(() =>
         {
@@ -215,7 +229,7 @@ internal sealed partial class StashCommandsEngine
                 var result = job.Items.Change(task.Row, task.Source.Id, i => i with { Identified = true });
                 Require(result == expected[task.Row][task.Source.Id]);
             }
-            CheckRows(job, plans, stamp + work.Count * (job.Config.FreeIdentify ? 2 : 3), after: true);
+            CheckRows(job, plans, stamp + work.Count * mutationsPerItem, after: true);
             return work.Count;
         });
         job.Done = work.Count;

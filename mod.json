@@ -1,7 +1,7 @@
 {
   "id": "balance-studio",
   "name": "Balance Studio",
-  "description": "Live balance editor and read-only guest portal for gems, loot, crafting, progression, restored content and league statistics. RU / EN.",
+  "description": "100% vanilla until you enable features and save. Use the 100% server-side web control panel (localhost:7075) for balance, loot, crafting, leagues, QoL, cosmetics and server tools. Optional read-only player portal (localhost:7076) with ladder and builds. EN/RU UI. No client mods or LECE required.",
   "author": "SomaZevyLL",
   "version": "1.4.0",
   "kind": "script",

@@ -20,6 +20,8 @@ const exact = (actual, expected, label) => {
 const manifest = JSON.parse(read('../mod.json'));
 const settings = JSON.parse(read('../settings.json')).settings;
 const overview = read('../README.md');
+check(!/\p{Script=Cyrillic}/u.test(overview), 'README.md must be in English (no Cyrillic)');
+check(!/\p{Script=Cyrillic}/u.test(JSON.stringify(manifest)), 'mod.json must be in English (no Cyrillic)');
 exact(Object.keys(settings), ['webEditorEnabled','port'], 'Waypoint');
 check(manifest.compatibleClientVersions.includes('0.10.0-beta') && settings.webEditorEnabled.description.includes('portal'), 'Waypoint metadata');
 check(manifest.author === 'SomaZevyLL' && settings.webEditorEnabled.default === true && settings.port.default === 7075, 'Release author and local editor defaults');
@@ -1008,8 +1010,8 @@ check(stylesCss.includes('/* === PACKAGE 4: LOOT TAB REDESIGN (TOKEN-ONLY) === *
   }
   check(!/15 вкл|15 tab|Назад к настройкам|Back to settings|кнопк[уаи]\s+«?Ещё/i.test(guideJs + '\n' + overview),
     'guide.js and README.md must not mention legacy 15-tab menu or More/Back to settings');
-  for (const titlePair of Object.values(routes.titles)) {
-    check(overview.includes(titlePair[0]), 'README.md must document top-level section ' + titlePair[0]);
+  for (const [, englishTitle] of Object.values(routes.titles)) {
+    check(overview.includes(`**${englishTitle}**`), 'README.md must document top-level section ' + englishTitle);
   }
   check(overview.includes('#combat/guard') && overview.includes('#balance/trees/seeds') && overview.includes('#server/backups'),
     'README.md must document canonical v1.4 routes and legacy alias transitions');
