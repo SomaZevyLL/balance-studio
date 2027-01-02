@@ -73,6 +73,8 @@ public sealed partial class WebEditorServer
                 await WriteJsonAsync(ctx, 404, new { Error = "Preset not found" }).ConfigureAwait(false);
                 return true;
             }
+            if (preset.Data.TreeMultipliers != null && !IsLocalRequest(ctx))
+                preset = preset with { Data = preset.Data with { TreeMultipliers = null } };
             await WriteJsonAsync(ctx, 200, preset).ConfigureAwait(false);
             return true;
         }
@@ -117,6 +119,11 @@ public sealed partial class WebEditorServer
             if (req is null || string.IsNullOrWhiteSpace(req.Id))
             {
                 await WriteJsonAsync(ctx, 400, new { Error = "Preset id is required" }).ConfigureAwait(false);
+                return true;
+            }
+            if (!IsLocalRequest(ctx) && _presets.Find(req.Id)?.Data.TreeMultipliers is { } tree && tree != _state.Current.EffectiveTreeMultipliers)
+            {
+                await WriteJsonAsync(ctx, 403, new { Ok = false, Code = "local_only" });
                 return true;
             }
             var applied = await _presets.ApplyAsync(req.Id).ConfigureAwait(false);
@@ -175,6 +182,11 @@ public sealed partial class WebEditorServer
                     Ok = false, Code = "invalid_preset",
                     Error = "Invalid preset JSON. Check name, scope and matching data sections.",
                 }).ConfigureAwait(false);
+                return true;
+            }
+            if (payload.TreeMultipliers != null && !IsLocalRequest(ctx))
+            {
+                await WriteJsonAsync(ctx, 403, new { Ok = false, Code = "local_only" });
                 return true;
             }
             var saved = _presets.SavePayload(req.Scope, req.Name, payload, overwriteId: null, description: req.Description);

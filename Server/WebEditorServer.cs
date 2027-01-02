@@ -874,7 +874,7 @@ public sealed partial class WebEditorServer : IDisposable
                 return;
 
             // Everything else under /api/* requires admin authorization
-            if (path == "/api/spectres" || path.StartsWith("/api/v14/deposit/", StringComparison.Ordinal))
+            if (path is "/api/spectres" or "/api/tree-multipliers" || path.StartsWith("/api/v14/deposit/", StringComparison.Ordinal))
                 ctx.Response.Headers["Cache-Control"] = "no-store";
             var (authorized, isLocal, externalNoPass) = CheckAuthorization(ctx);
             if (!authorized)
@@ -919,7 +919,7 @@ public sealed partial class WebEditorServer : IDisposable
                     BeforeSendResponse.Value = status =>
                     {
                         if (handledRevision || status is < 200 or >= 300 ||
-                            (path is "/api/presets/import" or "/api/spectres" && _state.Version == before)) return;
+                            (path is "/api/presets/import" or "/api/spectres" or "/api/tree-multipliers" && _state.Version == before)) return;
                         handledRevision = true;
                         try
                         {
@@ -935,6 +935,13 @@ public sealed partial class WebEditorServer : IDisposable
                     };
                 }
                 await DispatchAdminApiAsync(ctx, method, path).ConfigureAwait(false);
+            }
+            catch (TreeLockoutException ex)
+            {
+                ctx.Response.Headers["Cache-Control"] = "no-store";
+                if (IsLocalRequest(ctx))
+                    await WriteJsonAsync(ctx, 409, new { Ok = false, Code = "lockout", ex.Report.Issues });
+                else await WriteJsonAsync(ctx, 409, new { Ok = false, Code = "lockout" });
             }
             catch (InvalidDataException ex) when (ex.Message is "jewel_owner" or "jewel_tree" or "jewel_api" or
                 "affix_owner" or "attribute_owner" or "foulborn_owner" or "foulborn_api" or "itemforge_owner" or "pool_owner")
@@ -984,6 +991,7 @@ public sealed partial class WebEditorServer : IDisposable
             return;
         }
         if (await TryHandleLiveOpsAsync(ctx, method, path)) return;
+        if (path == "/api/tree-multipliers") { await HandleTreeMultipliersAsync(ctx, method); return; }
         if (path == "/api/spectres") { await HandleSpectresAsync(ctx, method); return; }
         if (await TryHandleAutomationAsync(ctx, method, path)) return;
         if (await TryHandleItemRulesAsync(ctx, method, path)) return;

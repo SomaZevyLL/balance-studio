@@ -2397,6 +2397,7 @@ function collectCampaignHubConfig() {
     fastCampaign: typeof readFastCampaign === 'function' ? readFastCampaign() : null,
     skipCampaign: typeof readSkipCampaignPayload === 'function' ? readSkipCampaignPayload() : null,
     progression: typeof readV14ProgressionDraft === 'function' ? readV14ProgressionDraft() : null,
+    treePoints: globalThis.bsTreePoints?.read() ?? null,
   };
 }
 
@@ -2495,6 +2496,9 @@ async function discardParagon() {
 async function saveCampaignHub() {
   const optional = new Set(['dcDeathActs', 'dcDeathMaps', 'dcCampCardPct']);
   const tasks = [];
+  if (globalThis.bsTreePoints?.dirty()) {
+    tasks.push({ validate: bsTreePoints.validate, run: bsTreePoints.save });
+  }
   if (isCampaignDifficultyDirty()) {
     tasks.push({
       validate: () => typeof validNumbers !== 'function'
@@ -2552,6 +2556,7 @@ async function discardCampaignHub() {
   if (typeof discardFastCampaign === 'function') discardFastCampaign();
   if (typeof discardSkipCampaign === 'function') discardSkipCampaign();
   if (typeof discardV14Progression === 'function') discardV14Progression();
+  globalThis.bsTreePoints?.discard();
   if (typeof studioNav !== 'undefined') studioNav.baseline('campaign');
   updateCampaignXpCombo();
 }

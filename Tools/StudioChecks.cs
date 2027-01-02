@@ -13959,6 +13959,248 @@ internal static class StudioChecks
         Console.WriteLine("[OK] Idol simulations x800, Cadiro eligibility, bilingual pet labels and exact Exciting targets.");
     }
 
+    static void P610TreePoints(BalanceStudioState state, string owner, string root)
+    {
+        int before = _count;
+        var off = TreeMultipliersConfig.Default;
+        var one = off with { Enabled = true };
+        var doubled = one with { Level = 2 };
+        Check(!off.Enabled && !one.Active && TreeMultipliersConfig.Normalize(null) == off
+            && JsonSerializer.Deserialize<TreeMultipliersConfig>("{}") == off
+            && TreeMultipliersConfig.Normalize(new() { Level = 0, Books = -2, Ascendancy = 1001, Wildwood = 10001, Atlas = -5 })
+                is { Level: 1, Books: 0, Ascendancy: 1000, Wildwood: 10000, Atlas: 0 }, "06 neutral and bounds");
+        var alt = new TreeBudget("Offline", "OtherLeague", Level: 10, PassiveSpent: 14);
+        TreeBudget[] roster = [new("Online", "Standard"), alt];
+        var denied = TreeLockoutGuard.Evaluate(doubled, off, roster);
+        Check(!denied.Allowed && denied.Issues.Single() is { Character: "Offline", League: "OtherLeague",
+            Spent: 14, Available: 9, Code: "passives" } && alt.PassiveSpent == 14, "06 preserve overspent offline tree");
+        Check(TreeLockoutGuard.Evaluate(off, doubled, roster).Allowed
+            && TreeLockoutGuard.Evaluate(off, one with { Books = 3 }, [alt with { Books = [1, 1] }]).Allowed
+            && !TreeLockoutGuard.Evaluate(off, one with { Books = 2 }, [alt with { Books = [1, 1] }]).Allowed,
+            "06 level and book sources are independent");
+        Check(!TreeLockoutGuard.Evaluate(off, doubled, null).Allowed
+            && !TreeLockoutGuard.Evaluate(off, doubled, [alt with { Complete = false }]).Allowed
+            && !TreeLockoutGuard.Evaluate(off, doubled, [alt with { AtlasSpent = 6, AtlasPoints = 5 }]).Allowed,
+            "06 incomplete roster, malformed save and Atlas overspend");
+        Check(TreeLockoutGuard.Evaluate(off, one with { Ascendancy = 2, Wildwood = 2 }, []).Issues
+            .Select(i => i.Code).Order().SequenceEqual(["unsafeAscendancy", "unsafeWildwood"]),
+            "06 refuse unload-unsafe increases even before a character spends");
+        var spent = new TreeBudget("Lab", "Hardcore", Awards: ["normal"], AscendancySpent: 2, Row: 1, DescendancySpent: 8);
+        var restrict = one with { Ascendancy = 0, Wildwood = 0 };
+        Check(TreeLockoutGuard.Evaluate(one, off, [spent]).Allowed
+            && TreeLockoutGuard.Evaluate(one, restrict, [spent]).Issues.Length == 2
+            && TreeLockoutGuard.Evaluate(restrict, off, [spent with { AscendancySpent = 3, DescendancySpent = 9 }]).Issues.Length == 2,
+            "06 both lowered budgets and vanilla caps checked");
+        var values = SystemSettings.Default.Values;
+        int perLevel = GameServer.Core.World.Progression.PassivePointsPerLevel;
+        var book = QuestStaticRewards.BookPointsHook;
+        var award = AscendancyRules.AwardPointsHook;
+        var row = DescendancyCatalog.BonusPointsHook;
+        var atlas = AtlasPointRules.PointsHook;
+        var genesis = System.Reflection.Assembly.LoadFrom(Path.Combine(root, "Modules/Core/Content/Breach/bin/breach.dll"))
+            .GetType("GameServer.Modules.Breach.BreachGenesisTree")!.GetProperty("PointsHook")!;
+        var genesisOwner = genesis.GetValue(null);
+        var jewelLimits = JewelLimitScope.Defaults().ToDictionary(x => x.Key, x => LimitSettings.Default.Get(x.Key, x.Value));
+        var jewels = JsonSerializer.Serialize(state.Current.Exciting.AscendantJewels);
+        var originalCheck = state.TreeCheck;
+        try
+        {
+            AscendancyRules.AwardPointsHook = null;
+            DescendancyCatalog.BonusPointsHook = null;
+            var catalog = new AscendancyCatalog();
+            var definition = catalog.Definitions.First(d => d.Identity.Family == AscendancyFamily.Normal && d.Nodes.Count > 10);
+            var nodes = definition.Nodes.Values.Where(n => n.PointCost > 0).Select(n => n.Id).Take(9).ToArray();
+            bool locked = false;
+            try { new AscendancyRules(catalog).Validate(definition.BaseClass, new(definition.Identity, nodes, AscendancyRules.AwardKeys)); }
+            catch (AscendancyRuleException ex) { locked = ex.Message.StartsWith("Ascendancy points exceeded"); }
+            Check(locked && AscendancyRules.PointsFor(AscendancyRules.AwardKeys) == 8, "06 real vanilla Ascendancy rejects >8");
+            var wild = new DescendancyCatalog();
+            var tree = wild.Tree(1)!;
+            var connected = new List<ushort>();
+            var queue = new Queue<ushort>();
+            queue.Enqueue(tree.StartNode);
+            while (queue.TryDequeue(out ushort node) && connected.Count < 9)
+                foreach (var next in tree.Nodes[node].Adjacent)
+                    if (tree.Nodes[next].PointCost > 0 && !connected.Contains(next))
+                    { connected.Add(next); queue.Enqueue(next); }
+            locked = false;
+            try { wild.Validate(1, connected.Take(9), 0, 8, DescendancyCatalog.BonusPoints(1)); }
+            catch (AscendancyRuleException ex) { locked = ex.Message.StartsWith("Descendancy points exceeded"); }
+            Check(locked && DescendancyCatalog.BonusPoints(1) == 8, "06 real vanilla Wildwood rejects >8");
+            var data = new Dictionary<string, double>(values) { ["passive_points_per_level"] = 1 };
+            SystemSettings.Default.Replace(data);
+            GameServer.Core.World.Progression.PassivePointsPerLevel = 1;
+            Func<int, int> firstBook = v => v + 1;
+            Func<string, int, int> firstAward = (_, v) => v + 1;
+            Func<byte, int, int> firstRow = (_, v) => v + 1;
+            Func<AtlasPointRules.Source, int, int> firstAtlas = (_, v) => v + 1;
+            QuestStaticRewards.BookPointsHook = firstBook;
+            AscendancyRules.AwardPointsHook = firstAward;
+            DescendancyCatalog.BonusPointsHook = firstRow;
+            AtlasPointRules.PointsHook = firstAtlas;
+            bool Restored() => ReferenceEquals(firstBook, QuestStaticRewards.BookPointsHook)
+                && ReferenceEquals(firstAward, AscendancyRules.AwardPointsHook)
+                && ReferenceEquals(firstRow, DescendancyCatalog.BonusPointsHook)
+                && ReferenceEquals(firstAtlas, AtlasPointRules.PointsHook);
+            var atlasType = System.Reflection.Assembly.LoadFrom(Path.Combine(root, "Modules/Core/World/Atlas/bin/atlas.dll"))
+                .GetType("GameServer.Modules.Atlas.AtlasModule")!;
+            var binding = TreeMultipliersEngine.Binding.Bind(atlasType);
+            Check(binding != null && !TreeMultipliersEngine.AtlasLoaded, "06 optional Atlas contract, no false registration from assembly");
+            var chain = new TreeMultipliersEngine.Hooks(restrict with { Books = 3, Atlas = 2 }, binding);
+            chain.Install();
+            Check(QuestStaticRewards.BookPoints(2) == 9 && QuestStaticRewards.BookPoints(9000) == 10000
+                && AscendancyRules.PointsFor(AscendancyRules.AwardKeys) == 0
+                && new byte[] { 1, 2, 3 }.All(n => DescendancyCatalog.BonusPoints(n) == 0)
+                && DescendancyCatalog.BonusPointsHook!(4, 8) == 9, "06 four award keys, Wildwood rows and book chain");
+            Check(Enum.GetValues<AtlasPointRules.Source>().Length == 6
+                && Enum.GetValues<AtlasPointRules.Source>().All(source => AtlasPointRules.Points(source, 2) == 6)
+                && TreeMultipliersEngine.PreviewBook(2, 2) == 6, "06 six Atlas sources and no double book scaling on preview");
+            chain.Restore();
+            Check(Restored(), "06 restore all previous delegates by identity");
+            int extra = CampaignProgressionEngine.AtlasBonus(10, 3, 50);
+            Check(extra == 8 && CampaignProgressionEngine.AdjustAtlasBonus(20, 20, 0, extra, 0) == (28, 8)
+                && CampaignProgressionEngine.AdjustAtlasBonus(28, 20, 8, extra, 0) == (28, 8), "06 flat and percent applied once");
+            using var coordinator = new SystemSettingsCoordinator(Console.WriteLine);
+            int scans = 0;
+            state.TreeCheck = (current, next, _) => { scans++; return TreeLockoutGuard.Evaluate(current, next, []); };
+            using var engine = new TreeMultipliersEngine(state, owner, coordinator, Console.WriteLine, state.CheckTreeLifecycle);
+            state.TreeEngine = engine;
+            Check(state.TrySetTreeMultipliers(one) && Restored() && !engine.Active && !coordinator.HasActiveRevisionTimer,
+                "06 enabled x1 remains neutral");
+            var normalScan = state.TreeCheck;
+            int calls = 0;
+            state.TreeCheck = (previous, proposed, difficulty) => ++calls == 1
+                ? normalScan(previous, proposed, difficulty) : new([new("Racing", "OtherLeague", "incomplete")]);
+            bool raced = false;
+            try { state.TrySetTreeMultipliers(doubled); }
+            catch (TreeLockoutException) { raced = true; }
+            finally { state.TreeCheck = normalScan; }
+            Check(raced && !engine.Active && state.Current.EffectiveTreeMultipliers == one
+                && new BalanceStudioState(Console.WriteLine).Current.EffectiveTreeMultipliers == one,
+                "06 recheck rejects a changed roster and restores the prior file");
+            Check(state.TrySetTreeMultipliers(doubled) && engine.Active && Restored()
+                && GameServer.Core.World.Progression.PassivePointsPerLevel == 2, "06 level only");
+            state.TrySetTreeMultipliers(restrict with { Books = 2 });
+            state.ReloadAllFromDisk();
+            Check(GameServer.Core.World.Progression.PassivePointsPerLevel == 1 && QuestStaticRewards.BookPoints(2) == 6
+                && engine.Active && !ReferenceEquals(AscendancyRules.AwardPointsHook, firstAward), "06 reload, no stacking");
+            GameEvents.RunModLoaded("passivemultiplier", ".", 0);
+            Check(!engine.Active && Restored(), "06 donor takes priority");
+            GameEvents.RunModUnloaded("passivemultiplier", 0);
+            Check(engine.Active && QuestStaticRewards.BookPoints(1) == 4, "06 donor removal");
+            state.TrySetTreeMultipliers(off);
+            Check(!engine.Active && Restored(), "06 OFF restores chain");
+            state.TrySetTreeMultipliers(doubled with { Books = 2 });
+            GameServer.Core.World.Progression.PassivePointsPerLevel = 17;
+            Check(coordinator.TreeLevelConflict && !coordinator.TrySetTreeLevel(3)
+                && GameServer.Core.World.Progression.PassivePointsPerLevel == 17, "06 refuse external progression owner");
+            Func<int, int> successor = n => n + 7;
+            QuestStaticRewards.BookPointsHook = successor;
+            int priorScans = scans;
+            engine.Dispose();
+            engine.Dispose();
+            Check(scans > priorScans && ReferenceEquals(QuestStaticRewards.BookPointsHook, successor)
+                && GameServer.Core.World.Progression.PassivePointsPerLevel == 17, "06 unload audit and successor retained");
+            Check(ReferenceEquals(genesis.GetValue(null), genesisOwner) && JsonSerializer.Serialize(state.Current.Exciting.AscendantJewels) == jewels
+                && jewelLimits.All(p => LimitSettings.Default.Get(p.Key, p.Value) == p.Value),
+                "06 no Genesis, jewel limit or Ascendant Jewels mutation");
+        }
+        finally
+        {
+            state.TreeEngine = null;
+            state.TrySetTreeMultipliers(off);
+            state.TreeCheck = originalCheck;
+            QuestStaticRewards.BookPointsHook = book;
+            AscendancyRules.AwardPointsHook = award;
+            DescendancyCatalog.BonusPointsHook = row;
+            AtlasPointRules.PointsHook = atlas;
+            SystemSettings.Default.Replace(values);
+            GameServer.Core.World.Progression.PassivePointsPerLevel = perLevel;
+        }
+        Console.WriteLine($"[OK] {_count - before} P6.10b tree multiplier checks passed.");
+    }
+
+    static async Task P610TreeHttp(HttpClient http, int port, BalanceStudioState state, WebEditorServer server)
+    {
+        string url = $"http://127.0.0.2:{port}/api/tree-multipliers";
+        var backup = server.Revisions.CaptureFilesInMemory();
+        var before = state.Current;
+        TreeBudget[]? roster = [];
+        var check = state.TreeCheck;
+        state.TreeCheck = (from, to, _) => TreeLockoutGuard.Evaluate(from, to, roster);
+        var off = TreeMultipliersConfig.Default;
+        var on = off with { Enabled = true, Books = 2 };
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        async Task<JsonElement> Send(string action, TreeMultipliersConfig config, int expected)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, url);
+            request.Headers.Add("X-BS-Tree", "1");
+            request.Content = new StringContent(JsonSerializer.Serialize(new { action, config, version = state.Version }, options),
+                System.Text.Encoding.UTF8, "application/json");
+            using var res = await http.SendAsync(request);
+            Check((int)res.StatusCode == expected && res.Headers.CacheControl?.NoStore == true,
+                $"06 {action} expected {expected} got {res.StatusCode}");
+            return JsonSerializer.Deserialize<JsonElement>(await res.Content.ReadAsStringAsync());
+        }
+        try
+        {
+            using var initial = await http.GetAsync(url);
+            var data = JsonSerializer.Deserialize<JsonElement>(await initial.Content.ReadAsStringAsync());
+            Check(initial.IsSuccessStatusCode && data.GetProperty("ok").GetBoolean() && initial.Headers.CacheControl?.NoStore == true
+                && data.GetProperty("config").Deserialize<TreeMultipliersConfig>(options) == off, "06 neutral HTTP");
+            await Send("save", on with { Level = 101 }, 400);
+            long version = state.Version;
+            Check((await Send("check", on with { Wildwood = 2 }, 200)).GetProperty("issues")[0]
+                .GetProperty("code").GetString() == "unsafeWildwood", "06 inspect without saving");
+            await Send("save", on with { Ascendancy = 2 }, 409);
+            await Send("save", on with { Atlas = 2 }, 409);
+            Check(state.Version == version, "06 unsafe and missing-module writes rejected before mutation");
+            await Send("save", on, 200);
+            var snapshot = state.Current;
+            Check(RevisionHistoryService.CountActiveEdits(snapshot) == RevisionHistoryService.CountActiveEdits(before) + 1
+                && new BalanceStudioState(Console.WriteLine).Current.EffectiveTreeMultipliers == on
+                && ModCompatibilityRegistry.Evaluate(["passivemultiplier"], StudioSubsystemState.FromSnapshot(snapshot)).ConflictCount == 1,
+                "06 active settings persist and report conflicting owner");
+            foreach (bool ru in new[] { false, true })
+            {
+                var notes = new PatchNotes(ru, "Test", 1, "");
+                string admin = JsonSerializer.Serialize(notes.BuildAdminChanges(snapshot, new AccessConfig()));
+                notes.Build(snapshot, new AccessConfig());
+                Check(admin.Contains("bsTreeMultipliers") && (ru || !System.Text.RegularExpressions.Regex.IsMatch(admin, @"\\u04[\da-fA-F]{2}"))
+                    && !JsonSerializer.Serialize(notes.Sections).Contains("bsTreeMultipliers"), "06 notes stay private");
+            }
+            roster = [new("PrivateAlt", "OtherLeague", PassiveSpent: 2, Books: [1])];
+            var blocked = await Send("save", off, 409);
+            Check(blocked.GetProperty("issues")[0].GetProperty("character").GetString() == "PrivateAlt"
+                && state.Current.EffectiveTreeMultipliers == on, "06 local-only lockout details and no reset");
+            bool Denied(Action change)
+            {
+                try { change(); return false; }
+                catch (TreeLockoutException) { return state.Current.EffectiveTreeMultipliers == on; }
+            }
+            Check(Denied(() => state.ApplyBatch(candidate => candidate.TrySetTreeMultipliers(off)))
+                && Denied(() => server.Revisions.RestoreFilesToDisk(new() { SchemaVersion = 8, Files = backup }, true)),
+                "06 block preset and revision rollback before disk commit");
+            roster = null;
+            Check(Denied(() => state.ApplyProfile(before, server.Revisions))
+                && Denied(() => state.ReloadAllFromDisk()), "06 unreadable roster blocks profile and reload");
+            await Send("save", off, 409);
+            roster = [];
+            var legacy = new Dictionary<string, string?>(backup);
+            legacy.Remove("treeMultipliers");
+            server.Revisions.RestoreFilesToDisk(new() { SchemaVersion = 7, Files = legacy }, true);
+            Check(state.Current.EffectiveTreeMultipliers == on, "06 legacy revision retains multipliers");
+            await Send("save", off, 200);
+        }
+        finally
+        {
+            roster = [];
+            server.Revisions.RestoreFilesToDisk(new() { SchemaVersion = 8, Files = backup }, true);
+            state.TreeCheck = check;
+        }
+        Console.WriteLine("[OK] P6.10b tree preflight, HTTP and revisions.");
+    }
+
     static async Task P610Spectres(BalanceStudioState state, Player player, string owner)
     {
         int before = _count;
@@ -14776,7 +15018,7 @@ internal static class StudioChecks
             Check((int)forbidden.StatusCode == 403, "Guest listener refuses writes");
             long analysisBaseline = qolState.Version;
             foreach (string route in new[] { "admin/ops", "admin/ops/start", "admin/ops/stop",
-                "loot/analysis/explain", "loot/analysis/shares", "v14/trade", "admin/automation", "spectres",
+                "loot/analysis/explain", "loot/analysis/shares", "v14/trade", "admin/automation", "spectres", "tree-multipliers",
                 "admin/item-rules", "admin/item-rules/foulborn", "builder/give", "builder/preview",
                 "crafting/state", "crafting/save", "crafting/reset", "v14/currency" })
             {
@@ -15440,8 +15682,9 @@ internal static class StudioChecks
             await P66TargetedHttp(http, qPort, qolState, qolServer);
             await P67Http(http, qPort, qolState, qolServer);
             await P69Http(http, qPort, qolState, qolServer, outfits);
-            await P610SpectresHttp(http, qPort, qolState, qolServer);
             await P62cLootBatch(http, qPort, qolState, qolLootCatalog, qolServer);
+            await P610SpectresHttp(http, qPort, qolState, qolServer);
+            await P610TreeHttp(http, qPort, qolState, qolServer);
             foreach (string section in new[] { "fullstack", "anticlutter", "smartid" })
                 foreach (string action in new[] { "save", "reset" })
                 {
@@ -22466,6 +22709,7 @@ internal static class StudioChecks
                 await P69Outfits(state, owner, studioFolder);
                 await P69Names(state, p, owner, studioFolder);
                 await P610Spectres(state, p, owner);
+                P610TreePoints(state, owner, root);
                 Console.WriteLine($"[OK] {_count - beforeP69} P6.9 outfit and Namesmith checks passed.");
             }
             finally

@@ -32,7 +32,7 @@ public sealed record ConfigRevisionRecord
 /// </summary>
 public sealed class RevisionHistoryService
 {
-    internal const int CurrentSchema = 7;
+    internal const int CurrentSchema = 8;
     public const int MaxRevisions = 20;
     public static readonly string DefaultHistoryDir = Path.Combine("data", "mods", "balance-studio-history");
 
@@ -63,6 +63,7 @@ public sealed class RevisionHistoryService
         ("itemRules", BalanceStudioState.ItemRulesFilePath),
         ("sentinel", BalanceStudioState.SentinelFilePath),
         ("outfits", BalanceStudioState.OutfitsFilePath),
+        ("treeMultipliers", BalanceStudioState.TreeMultipliersFilePath),
         ("spectres", BalanceStudioState.SpectresFilePath),
         ("namesmith", BalanceStudioState.NamesmithFilePath),
         ("stashCommands", BalanceStudioState.StashCommandsFilePath),
@@ -296,6 +297,7 @@ public sealed class RevisionHistoryService
         total += snap.EffectiveTargeted.ActiveCount;
         if (snap.EffectiveSentinel.Enabled) total++;
         if (snap.EffectiveOutfits.Enabled) total++;
+        if (snap.EffectiveTreeMultipliers.Active) total++;
         if (snap.EffectiveSpectres.Enabled) total++;
         if (snap.EffectiveNamesmith.Enabled) total++;
         if (snap.EffectiveStashCommands.Requested != StashAction.None) total++;
@@ -447,6 +449,23 @@ public sealed class RevisionHistoryService
         }
     }
 
+    internal bool ChangesTreeMultipliers(ConfigRevisionRecord target) =>
+        target.Files.TryGetValue("treeMultipliers", out var raw) && ReadTreeMultipliers(raw) != _state.Current.EffectiveTreeMultipliers;
+
+    static TreeMultipliersConfig ReadTreeMultipliers(string? value) => TreeMultipliersConfig.Normalize(
+        value == null ? null : JsonSerializer.Deserialize<TreeMultipliersConfig>(value, JsonOptions));
+
+    void ValidateTreeBudget(ConfigRevisionRecord record)
+    {
+        var current = _state.Current;
+        var next = record.Files.TryGetValue("treeMultipliers", out var raw)
+            ? ReadTreeMultipliers(raw) : current.EffectiveTreeMultipliers;
+        var difficulty = record.Files.TryGetValue("difficulty", out var json)
+            ? BalanceStudioState.NormalizeDifficulty(json == null ? null :
+                JsonSerializer.Deserialize<DifficultyCampaignConfig>(json, JsonOptions)) : current.Difficulty;
+        _state.RequireTreeBudget(next, difficulty);
+    }
+
     internal bool ChangesSpectres(ConfigRevisionRecord target) =>
         target.Files.TryGetValue("spectres", out var raw) && SpectreLibraryConfig.Normalize(
             raw == null ? null : JsonSerializer.Deserialize<SpectreLibraryConfig>(raw, JsonOptions)) != _state.Current.EffectiveSpectres;
@@ -469,6 +488,7 @@ public sealed class RevisionHistoryService
             lock (_gate)
             {
                 Validate(target);
+                ValidateTreeBudget(target);
                 safety = RecordSnapshot("system", "safety_before_restore", isSafety: true);
                 shouldNotify = true;
                 RestoreFilesToDiskLocked(target, balanceOnly: false);
@@ -489,6 +509,7 @@ public sealed class RevisionHistoryService
             || (record.SchemaVersion >= 2 && ManagedFiles.Any(f =>
                 (f.Key != "automation" || record.SchemaVersion >= 3) && (f.Key != "itemRules" || record.SchemaVersion >= 4)
                 && (f.Key != "targetedDrops" || record.SchemaVersion >= 5)
+                && (f.Key != "treeMultipliers" || record.SchemaVersion >= 8)
                 && (f.Key != "spectres" || record.SchemaVersion >= 7)
                 && (f.Key != "stashCommands" || record.SchemaVersion >= 6)
                 && !record.Files.ContainsKey(f.Key))))
@@ -505,6 +526,7 @@ public sealed class RevisionHistoryService
             lock (_gate)
             {
                 Validate(record);
+                ValidateTreeBudget(record);
                 shouldNotify = true;
                 RestoreFilesToDiskLocked(record, balanceOnly);
             }
@@ -530,6 +552,8 @@ public sealed class RevisionHistoryService
                 {
                     using var doc = JsonDocument.Parse(value, new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
                     if (doc.RootElement.ValueKind != JsonValueKind.Object) throw new JsonException();
+                    if (key == "treeMultipliers")
+                        value = JsonSerializer.Serialize(ReadTreeMultipliers(value), JsonOptions);
                     if (key == "spectres")
                         value = JsonSerializer.Serialize(SpectreLibraryConfig.Normalize(
                             JsonSerializer.Deserialize<SpectreLibraryConfig>(value, JsonOptions)), JsonOptions);
@@ -547,8 +571,14 @@ public sealed class RevisionHistoryService
         }
         void Commit()
         {
-            try { CommitFiles(changes, _log, _access); }
-            finally { _state.ReloadAllFromDiskLocked(); }
+            bool complete = false;
+            try
+            {
+                CommitFiles(changes, _log, _access);
+                complete = changes.ContainsKey(BalanceStudioState.TreeMultipliersFilePath)
+                    && changes.ContainsKey(BalanceStudioState.DifficultyFilePath);
+            }
+            finally { _state.ReloadAllFromDiskLocked(validatedTrees: complete); }
         }
         if (changes.TryGetValue(BalanceStudioState.OutfitsFilePath, out var outfits) && outfits != null)
             changes[BalanceStudioState.OutfitsFilePath] = JsonSerializer.Serialize(

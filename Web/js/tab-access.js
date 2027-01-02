@@ -948,7 +948,7 @@ async function restoreRevisionById(id) {
       body: JSON.stringify({ id }),
     });
     if (!r.ok) {
-      if (r.code !== 'stash_owner_required')
+      if (r.code !== 'stash_owner_required' && r.code !== 'lockout')
         toast(t.revRestoreErr(window.bsItemRules?.error(r.code) || r.data?.error || 'HTTP ' + (r.status || '?')));
       return;
     }

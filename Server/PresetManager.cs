@@ -29,6 +29,7 @@ public sealed record PresetPayload
     public ChatHubConfig? ChatHub { get; init; }
     public DropFeedConfig? DropFeed { get; init; }
     public DeathRecapConfig? DeathRecap { get; init; }
+    public TreeMultipliersConfig? TreeMultipliers { get; init; }
     public AutomationConfig? Automation { get; init; }
     public ItemRulesConfig? ItemRules { get; init; }
     public TargetedDropsConfig? Targeted { get; init; }
@@ -65,7 +66,7 @@ public sealed class PresetManager
         scope == "all" || field.Equals(scope, StringComparison.OrdinalIgnoreCase)
         || (field.Equals(nameof(PresetPayload.V14), StringComparison.OrdinalIgnoreCase) && ValidScopes.Contains(scope))
         || (scope, field.ToLowerInvariant()) is ("gems", "awakened") or ("difficulty", "monsters")
-            or ("campaign", "paragon" or "qol") or ("gamba", "currencyexchange")
+            or ("campaign", "paragon" or "qol" or "treemultipliers") or ("gamba", "currencyexchange")
             or ("crafting", "labenchantorb") or ("cadiro", "cadirofated") or ("mirage", "miragerestored");
 
     static PresetPayload Project(string scope, PresetPayload data)
@@ -241,6 +242,7 @@ public sealed class PresetManager
         if (preset.Id.Equals(UniqueBalancePresets.BuiltinId, StringComparison.OrdinalIgnoreCase)
             && preset.Data.Uniques is not null)
         {
+            _state.RequireTreeBudget(_state.Current.EffectiveTreeMultipliers, _state.Current.Difficulty);
             _state.MergeUniquesPreservingExisting(preset.Data.Uniques);
             _uniqueHooks.SyncAll();
         }
@@ -350,6 +352,7 @@ public sealed class PresetManager
                 candidate.SetDropFeedConfig(data.DropFeed);
             if (data.DeathRecap is not null)
                 candidate.SetDeathRecapConfig(data.DeathRecap);
+            if (data.TreeMultipliers != null) candidate.TrySetTreeMultipliers(data.TreeMultipliers);
             if (data.Automation is not null)
                 candidate.SetAutomationConfig(data.Automation);
             if (data.ItemRules is not null) candidate.SetItemRules(data.ItemRules);
@@ -374,7 +377,8 @@ public sealed class PresetManager
     static PresetPayload CapturePayload(string scope, BalanceSnapshot snap) =>
         Project(scope, scope == "difficulty" ? new PresetPayload { Monsters = snap.Difficulty.Monsters, V14 = snap.EffectiveV14 }
             : scope == "campaign" ? new PresetPayload { Campaign = snap.Difficulty.Campaign,
-                Paragon = snap.Difficulty.Paragon, Qol = snap.EffectiveConvenience, V14 = snap.EffectiveV14 }
+                Paragon = snap.Difficulty.Paragon, Qol = snap.EffectiveConvenience, V14 = snap.EffectiveV14,
+                TreeMultipliers = snap.EffectiveTreeMultipliers }
             : new PresetPayload
         {
             Gems = new Dictionary<string, GemOverride>(snap.GemsByEffectId, StringComparer.OrdinalIgnoreCase),
@@ -398,6 +402,7 @@ public sealed class PresetManager
             ChatHub = snap.EffectiveChatHub,
             DropFeed = snap.EffectiveDropFeed,
             DeathRecap = snap.EffectiveDeathRecap,
+            TreeMultipliers = snap.EffectiveTreeMultipliers,
             Automation = snap.EffectiveAutomation,
             ItemRules = snap.EffectiveItemRules,
             Targeted = snap.EffectiveTargeted,

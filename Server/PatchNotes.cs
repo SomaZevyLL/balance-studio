@@ -1605,6 +1605,10 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             AddAdmin("campaign", "qol", "deposit", "v1448Title", L("Команды инвентаря", "Inventory commands"),
                 string.Join(", ", selected), "new");
         }
+        if (adminItems != null && s.EffectiveTreeMultipliers is { Active: true } points)
+            AddAdmin("campaign", "qol", "progression", "bsTreeMultipliers", L("Множители очков", "Tree point multipliers"),
+                L($"Уровень ×{points.Level}, книги ×{points.Books}, восхождение ×{points.Ascendancy}, Диколесье ×{points.Wildwood}, Атлас ×{points.Atlas}",
+                    $"Level ×{points.Level}, books ×{points.Books}, Ascendancy ×{points.Ascendancy}, Wildwood ×{points.Wildwood}, Atlas ×{points.Atlas}"), "new");
         if (adminItems != null && s.EffectiveSpectres is { Enabled: true } library)
             AddAdmin("campaign", "players", "spectres", "bsSpectres", L("Библиотека спектров", "Spectre library"),
                 L($"/spectres · до {library.Quota} записей на персонажа · расчётный DPS",
@@ -2725,7 +2729,7 @@ public sealed partial class WebEditorServer
 
     static bool SamePublicSnapshot(BalanceSnapshot a, BalanceSnapshot b) =>
         ReferenceEquals(a, b) || a == (b with { StashAffinitiesActive = a.StashAffinitiesActive,
-            Spectres = a.Spectres, StashCommands = a.StashCommands, StashCommandsVersion = a.StashCommandsVersion });
+            TreeMultipliers = a.TreeMultipliers, Spectres = a.Spectres, StashCommands = a.StashCommands, StashCommandsVersion = a.StashCommandsVersion });
 
     internal PatchNotes OnlineNotes(bool ru)
     {

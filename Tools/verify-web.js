@@ -2698,6 +2698,27 @@ async function runV14FrameworkVmTests() {
     void aCmdChips; void aPortalPort;
   }
 
+  {
+    const treeUi = scripts.get('js/tree-multipliers.js');
+    check(treeUi && html.includes('id="treePointsLink" href="#qol/progression"') && ids.has('treePointsPanel')
+      && scripts.get('js/tab-difficulty.js').includes('run: bsTreePoints.save')
+      && treeUi.includes('X-BS-Tree') && !treeUi.includes('innerHTML')
+      && !read('portal.html').includes('tree-multipliers.js') && !portal.includes('/api/tree-multipliers'),
+      'P6.10b tree multipliers, campaign save and preflight are admin only');
+    for (const language of ['ru', 'en']) {
+      const treeVm = { lang: language, window: {}, bsDom: { el: () => {} } };
+      const reasons = vm.runInNewContext(treeUi.replace('return { read, load, dirty, validate,', 'return { reason, fields, read, load, dirty, validate,')
+        + '\nwindow.bsTreePoints', treeVm);
+      check(reasons.fields.map(f => f[0] + ':' + f[3] + '-' + f[4]).join() ===
+        'level:1-100,books:0-10000,ascendancy:0-1,wildwood:0-1,atlas:0-10000',
+        'P6.10b independent multiplier inputs and safe limits');
+      const codes = ['lockout', 'external', 'level_conflict', 'atlas_unavailable', 'unsafeAscendancy',
+        'unsafeWildwood', 'incomplete', 'passives', 'ascendancy', 'wildwood', 'atlas'];
+      check(codes.every(code => reasons.reason(code) && /[а-яё]/i.test(reasons.reason(code)) === (language === 'ru'))
+        && reasons.reason('unsafeWildwood').includes(language === 'ru' ? 'вход' : 'login'),
+        'P6.10b lockout diagnostics ' + language);
+    }
+  }
   // 13) V14-04 Progression Synchronization checks: static DOM in #panelCampaign next to #panelFastCampaign,
   //     untouched #panelQol/#panelFastCampaign/#presetBarFastCampaign/#panelSkipCampaign, RU/EN contract pairs,
   //     route #campaign/progression, Ctrl+K 'опыт' -> #v1404Title, no second save bar, no innerHTML/fetch,

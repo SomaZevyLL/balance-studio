@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Reflection;
 using System.Text.Json;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
@@ -27,8 +26,6 @@ public sealed partial class CampaignProgressionEngine : IDisposable
     internal QuestGemsAllClassesEngine QuestGems { get; }
     readonly SystemSettingsCoordinator _settingsCoordinator;
     readonly Action<string> _log;
-    MethodInfo? _expectedAtlasPointsMethod;
-    bool _atlasMethodLookedUp;
     readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, int> _startingRefunds = new();
     int _disposed;
 
@@ -434,9 +431,14 @@ public sealed partial class CampaignProgressionEngine : IDisposable
         return ((ushort)target, actualGranted);
     }
 
-    async Task SyncAtlasBonusPointsAsync(Player player)
+    internal static int AtlasBonus(int originalExpected, int flat, double percent) =>
+        flat + (int)Math.Floor(Math.Max(0, originalExpected) * (percent / 100.0));
+
+    Task SyncAtlasBonusPointsAsync(Player player) =>
+        SyncAtlasBonusPointsAsync(player, _state.Current.Difficulty.Campaign);
+
+    internal static async Task SyncAtlasBonusPointsAsync(Player player, CampaignProgressionConfig camp)
     {
-        var camp = _state.Current.Difficulty.Campaign;
         var modPlayer = Program.PlayerOf(player);
         var accountData = Program.WorldOf(modPlayer).AccountData;
         var prev = LoadJson<AtlasBonusState>(accountData, AtlasBonusKey);
@@ -445,13 +447,16 @@ public sealed partial class CampaignProgressionEngine : IDisposable
         if (!camp.Enabled && prevGranted == 0)
             return;
 
-        int expectedBase = ComputeExpectedAtlasPoints(player, accountData, prevGranted);
+        // The tree hook scales earned sources only. The campaign percentage uses
+        // their original total and the flat grant is tracked separately.
+        int expectedBase = TreeMultipliersEngine.CurrentAtlas(player, accountData)
+            ?? Math.Max(0, player.Character.AtlasPassivePoints - prevGranted);
         int desiredBonus = 0;
         if (camp.Enabled)
         {
-            desiredBonus = camp.FlatBonusAtlasPoints;
-            if (camp.AtlasObjectiveBonusPct > 0 && expectedBase > 0)
-                desiredBonus += (int)Math.Floor(expectedBase * (camp.AtlasObjectiveBonusPct / 100.0));
+            int original = camp.AtlasObjectiveBonusPct > 0
+                ? TreeMultipliersEngine.ExpectedAtlas(player, accountData, 1) ?? expectedBase : 0;
+            desiredBonus = AtlasBonus(original, camp.FlatBonusAtlasPoints, camp.AtlasObjectiveBonusPct);
         }
 
         int currentPoints = player.Character.AtlasPassivePoints;
@@ -467,41 +472,6 @@ public sealed partial class CampaignProgressionEngine : IDisposable
         Game.SaveAccountAtlasPassives(player, player.Character.AtlasPassives, player.Character.AtlasPassivePoints);
         SaveJson(accountData, AtlasBonusKey, new AtlasBonusState(actualGranted));
         await Game.SendAtlasSlots(player, "balance-studio atlas bonus");
-    }
-
-    int ComputeExpectedAtlasPoints(Player player, ISavedData accountData, int previousBonus)
-    {
-        try
-        {
-            if (!_atlasMethodLookedUp)
-            {
-                _atlasMethodLookedUp = true;
-                foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
-                {
-                    var t = asm.GetType("GameServer.Modules.Atlas.AtlasModule", throwOnError: false);
-                    if (t is not null)
-                    {
-                        _expectedAtlasPointsMethod = t.GetMethod(
-                            "ExpectedAtlasPassivePoints",
-                            BindingFlags.Public | BindingFlags.Static,
-                            binder: null,
-                            types: [typeof(Player), typeof(ISavedData)],
-                            modifiers: null);
-                        if (_expectedAtlasPointsMethod is not null) break;
-                    }
-                }
-            }
-
-            if (_expectedAtlasPointsMethod?.Invoke(null, [player, accountData]) is int pts)
-                return pts;
-        }
-        catch (Exception ex)
-        {
-            _log($"[campaign] AtlasModule.ExpectedAtlasPassivePoints lookup failed: {ex.Message}");
-        }
-
-        // Without the Atlas module the observed pool already includes our last grant.
-        return Math.Max(0, player.Character.AtlasPassivePoints - previousBonus);
     }
 
     static int CountEarnedPassiveQuests(Player player)

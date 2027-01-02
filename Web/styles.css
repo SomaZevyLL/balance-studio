@@ -14909,7 +14909,8 @@ dialog#guideModal.bs-guide-dialog::backdrop {
 #pageCampaign[data-route-path="campaign/fastcampaign"] #dcPaneCampaignWrap > :not(#panelFastCampaign),
 #pageCampaign[data-route-path="campaign/campaign/skip"] #panelCampaign > .bs-page-header,
 #pageCampaign[data-route-path="campaign/progression"] #panelCampaign > .bs-page-header,
-#pageCampaign[data-route-path="campaign/progression"] #dcPaneCampaignWrap > :not(#v1404Card),
+#pageCampaign[data-route-path="campaign/progression"] #dcPaneCampaignWrap > :not(#v1404Card, #treePointsPanel),
+#pageCampaign:not([data-route-path="campaign/progression"]) #treePointsPanel,
 #pageCampaign[data-route-path="campaign/limits"] #panelQol > :not(#v1421Card),
 #pageCampaign[data-route-path="campaign/deposit"] #panelQol > :not(#v1448Card) { display: none; }
 
@@ -17671,3 +17672,57 @@ dialog#guideModal.bs-guide-dialog::backdrop {
 @media (max-width: 1120px) {
   .spectre-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Tree points share the campaign save bar. */
+#treePointsLink { margin-inline-start: auto; white-space: nowrap; }
+#treePointsPanel[hidden] { display: none; }
+#treePointsPanel fieldset {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 14px;
+  border: 1px solid var(--edge);
+  border-radius: var(--r-lg);
+  background: var(--panel);
+}
+.tree-points-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.tree-points-actions h2 { margin: 0; }
+.tree-points-actions .badge { margin-inline-end: auto; }
+.tree-points-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+  gap: 12px;
+}
+.tree-points-fields label {
+  display: grid;
+  grid-template-columns: minmax(5em, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+.tree-points-fields strong { grid-column: 1 / -1; }
+.tree-points-fields input { width: 100%; min-width: 0; font-variant-numeric: tabular-nums; }
+.tree-points-fields small { color: var(--muted); font-variant-numeric: tabular-nums; }
+.tree-points-notes { display: grid; gap: 6px; }
+.tree-points-notes .studio-notice, #treePointsPanel .field-hint { margin: 0; }
+.tree-points-status:empty { display: none; }
+.tree-points-report { color: var(--ok); }
+.tree-points-report[role="alert"] { color: var(--danger); }
+.tree-points-report ul {
+  max-height: 28vh;
+  margin: 8px 0 0;
+  padding-inline-start: 20px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+.tree-points-dialog {
+  max-width: min(680px, 92vw);
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: var(--r-lg);
+}
+.tree-points-dialog h2 { margin-top: 0; }
+.tree-points-dialog button { margin-top: 18px; }
+.tree-points-dialog::backdrop { background: color-mix(in srgb, var(--bg) 68%, transparent); }

@@ -19,7 +19,7 @@ public sealed partial class WebEditorServer
     BalanceSnapshot StashSummary(StudioHttpContext ctx)
     {
         var snapshot = _state.Current;
-        if (!IsLocalRequest(ctx)) snapshot = snapshot with { Spectres = null };
+        if (!IsLocalRequest(ctx)) snapshot = snapshot with { Spectres = null, TreeMultipliers = null };
         return (!snapshot.StashAffinitiesActive && snapshot.EffectiveStashCommands.Requested == StashAction.None)
             || HasStashOwner(ctx) ? snapshot : snapshot with { StashAffinitiesActive = false, StashCommands = null };
     }

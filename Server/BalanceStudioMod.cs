@@ -215,6 +215,11 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         mod.Lifetime.Own(_campaignEngine);
         _campaignEngine.Register(id);
 
+        var coordinator = _settingsCoordinator;
+        state.TreeCheck = (current, next, difficulty) => TreeLockoutGuard.Check(current, next, coordinator, difficulty);
+        state.TreeEngine = new TreeMultipliersEngine(state, id, coordinator, mod.Log, state.CheckTreeLifecycle);
+        mod.Lifetime.Own(state.TreeEngine);
+
         _progressionEngine = new ProgressionEngine(state, _settingsCoordinator, _campaignEngine, mod.Log);
         mod.Lifetime.Own(_progressionEngine);
         _progressionEngine.Register(_v14Engine);

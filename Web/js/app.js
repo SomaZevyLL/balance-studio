@@ -923,6 +923,7 @@ function bsIco(art, kind = 'item', cls = '') {
 // Classic tab scripts share this JSON client. Keep window.fetch untouched.
 function apiErrorMessage(status, body) {
   const messagesByCode = {
+    lockout: ['Изменения заблокированы проверкой очков деревьев.', 'Tree point checks blocked the change.'],
     conflict: ['Данные изменились или ресурс занят. Обновите данные и повторите действие.', 'Data changed or the resource is busy. Refresh and try again.'],
     loot_conflict: ['Настройки лута изменились. Черновики сохранены. Отмените правки лута или обновите страницу.', 'Loot settings changed. Drafts kept. Discard loot edits or reload the page.'],
     range: ['Проверьте допустимые значения.', 'Check the allowed values.'],
@@ -1111,8 +1112,13 @@ async function apiRequest(url, options, isCurrent = () => true) {
   if (data?.authRequired && typeof updateAuthUI === 'function')
     updateAuthUI({ authorized: false, sessionActive: false, externalLockedNoPassword: status === 403 });
   const message = apiErrorMessage(status, data);
-  if (!silentError) toast(message, 'err');
-  return { ok: false, status, message, code: data?.code, line: data?.line };
+  const lockout = status === 409 && data?.code === 'lockout';
+  if (!silentError) {
+    if (lockout && globalThis.bsTreePoints) bsTreePoints.showIssues(data.issues);
+    else toast(message, 'err');
+  }
+  return { ok: false, status, message, code: data?.code, line: data?.line,
+    ...(lockout ? { issues: data.issues } : {}) };
 }
 
 // Invalidate immediately on input, including the debounce interval.
@@ -2169,6 +2175,8 @@ async function reloadTabsAfterPreset(scope, combined = false) {
   }
   if (difficultyLoaded && ['difficulty', 'campaign', 'all'].includes(scope))
     await loadDifficulty(combined || scope === 'campaign' ? 'all' : scope);
+  if (globalThis.bsTreePoints?.read() && ['difficulty', 'campaign', 'all'].includes(scope))
+    await bsTreePoints.load(true);
   if (typeof qolConvenienceLoaded !== 'undefined' && qolConvenienceLoaded && ['campaign', 'all'].includes(scope))
     await loadQolConvenience();
   if (typeof chatHubLoaded !== 'undefined' && chatHubLoaded && scope === 'all')
@@ -3231,6 +3239,7 @@ function switchTab(tab, requestedView, opts = {}) {
     if (!presetsByScope[tab]) loadPresetsForScope(tab);
   }
   if (tab === 'campaign') {
+    if (opts.progressionRoute && globalThis.bsTreePoints) loadView('treePoints', () => bsTreePoints.load(), null);
     loadView('fastcampaign', () => loadFastCampaign(false), presetsByScope.fastcampaign ? null : 'fastcampaign');
     if (!skipCampaignLoaded) loadView('skipcampaign', loadSkipCampaign, 'skipcampaign');
     else if (!presetsByScope.skipcampaign) loadPresetsForScope('skipcampaign');
@@ -3372,6 +3381,7 @@ function applyLang() {
   lootGenerator.localize();
   applyLangFastCampaign();
   if (typeof applyLangV14Progression === 'function') applyLangV14Progression();
+  globalThis.bsTreePoints?.localize();
   applyLangAffliction();
   applyLangLabEnchantOrb();
   if (typeof applyLangCadiro === 'function') applyLangCadiro();

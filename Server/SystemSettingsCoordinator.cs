@@ -20,7 +20,8 @@ public sealed record ProgressionMetricDiagnostic(
 /// </summary>
 public sealed class SystemSettingsCoordinator : IDisposable
 {
-    static readonly string[] LayerOrder = ["leagues", "difficulty", "campaign", "loot", "gamba_valdo", "v14-waves", "v14-limits", "v14-guard", "v14-ailments", "v14-sockets"];
+    const string TreeLayer = "v14-tree-points", LevelKey = "passive_points_per_level";
+    static readonly string[] LayerOrder = ["leagues", "difficulty", "campaign", TreeLayer, "loot", "gamba_valdo", "v14-waves", "v14-limits", "v14-guard", "v14-ailments", "v14-sockets"];
     const int DefaultRevisionPollMs = 2000;
 
     sealed record LayerContribution(
@@ -68,6 +69,54 @@ public sealed class SystemSettingsCoordinator : IDisposable
     }
 
     internal bool HasActiveRevisionTimer => Volatile.Read(ref _revisionTimer) is not null;
+
+    internal bool TreeLevelConflict
+    {
+        get
+        {
+            lock (_lock)
+            {
+                if (_disposed != 0) return true;
+                if (_layers.Count != 0) CheckGameDataRevisionLocked();
+                DetectExternalProgressionEditsLocked();
+                // Also recognize an owner that predates our first layer.
+                return _passivePtsExternalConflict || Progression.PassivePointsPerLevel != SystemSettings.Default.PassivePointsPerLevel;
+            }
+        }
+    }
+
+    internal int PreviewPassivePoints(int factor)
+    {
+        lock (_lock)
+        {
+            if (TreeLevelConflict) return Progression.PassivePointsPerLevel;
+            double value = ResolveBaseDoubleLocked(SystemSettings.Default.Values, LevelKey, 1, 1, 100);
+            double multiplier = Math.Clamp(factor, 1, 100);
+            foreach (string name in OrderedLayers())
+            {
+                if (name.Equals(TreeLayer, StringComparison.OrdinalIgnoreCase)) continue;
+                var layer = _layers[name];
+                if (layer.Overrides.TryGetValue(LevelKey, out var original)) value = original;
+                if (layer.Multipliers.TryGetValue(LevelKey, out var rate)) multiplier *= rate;
+            }
+            return (int)Math.Clamp(Math.Round(value * multiplier, MidpointRounding.AwayFromZero), 1, 100);
+        }
+    }
+
+    internal bool TrySetTreeLevel(int factor)
+    {
+        lock (_lock)
+        {
+            if (factor == 1)
+            {
+                if (_layers.ContainsKey(TreeLayer)) ClearLayer(TreeLayer);
+                return true;
+            }
+            if (factor is < 1 or > 100 || TreeLevelConflict) return false;
+            SetLayer(TreeLayer, multipliers: new Dictionary<string, double> { [LevelKey] = factor });
+            return _passivePtsCaptured && !_passivePtsExternalConflict;
+        }
+    }
 
     int SafeReadRevision()
     {
@@ -135,7 +184,8 @@ public sealed class SystemSettingsCoordinator : IDisposable
             // when the caller explicitly requests reclaim or explicitly changes that key in this layer.
             if (reclaimProgression || (xpWasConflicted && LayerKeyExplicitlyChanged(prevLayer, nextLayer, "experience_multiplier")))
                 _progressionExternalConflict = false;
-            if (reclaimProgression || (ppWasConflicted && LayerKeyExplicitlyChanged(prevLayer, nextLayer, "passive_points_per_level")))
+            if (!_layers.ContainsKey(TreeLayer) && !layerId.Equals(TreeLayer, StringComparison.OrdinalIgnoreCase)
+                && (reclaimProgression || (ppWasConflicted && LayerKeyExplicitlyChanged(prevLayer, nextLayer, LevelKey))))
                 _passivePtsExternalConflict = false;
             if (reclaimProgression || (mlWasConflicted && LayerKeyExplicitlyChanged(prevLayer, nextLayer, "max_level")))
                 _maxLevelExternalConflict = false;
@@ -173,8 +223,9 @@ public sealed class SystemSettingsCoordinator : IDisposable
         {
             if (Volatile.Read(ref _disposed) != 0) return;
             CheckGameDataRevisionLocked();
+            DetectExternalProgressionEditsLocked();
             _progressionExternalConflict = false;
-            _passivePtsExternalConflict = false;
+            if (!_layers.ContainsKey(TreeLayer)) _passivePtsExternalConflict = false;
             _maxLevelExternalConflict = false;
             if (_layers.Count > 0)
                 RecomputeLocked();
@@ -273,6 +324,14 @@ public sealed class SystemSettingsCoordinator : IDisposable
 
     void DetectExternalProgressionEditsLocked()
     {
+        if (_layers.ContainsKey(TreeLayer) && _passivePtsCaptured
+            && SystemSettings.Default.PassivePointsPerLevel != _appliedPassivePointsPerLevel)
+        {
+            // A foreign settings-map replacement must survive both recomposition and Dispose.
+            var values = SystemSettings.Default.Values;
+            _originals[LevelKey] = (values.TryGetValue(LevelKey, out var actual), actual);
+            _passivePtsExternalConflict = true;
+        }
         if (_progressionCaptured && Math.Abs(Progression.ExperienceMultiplier - _appliedProgressionXpMult) > 1e-9)
         {
             _progressionCaptured = false;
@@ -307,7 +366,8 @@ public sealed class SystemSettingsCoordinator : IDisposable
         _passivePtsCaptured = false;
         _maxLevelCaptured = false;
         _progressionExternalConflict = false;
-        _passivePtsExternalConflict = false;
+        _passivePtsExternalConflict = _layers.ContainsKey(TreeLayer)
+            && Progression.PassivePointsPerLevel != SystemSettings.Default.PassivePointsPerLevel;
         _maxLevelExternalConflict = false;
 
         if (_layers.Count > 0)
@@ -350,6 +410,16 @@ public sealed class SystemSettingsCoordinator : IDisposable
         {
             Monitor.Exit(_lock);
         }
+    }
+
+    List<string> OrderedLayers()
+    {
+        var orderedKeys = new List<string>(_layers.Count);
+        foreach (var known in LayerOrder)
+            if (_layers.ContainsKey(known)) orderedKeys.Add(known);
+        foreach (var k in _layers.Keys.OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
+            if (!orderedKeys.Contains(k, StringComparer.OrdinalIgnoreCase)) orderedKeys.Add(k);
+        return orderedKeys;
     }
 
     void RecomputeLocked()
@@ -403,11 +473,7 @@ public sealed class SystemSettingsCoordinator : IDisposable
         }
 
         // Deterministic layer ordering: known layers first, then any custom layer alphabetically.
-        var orderedKeys = new List<string>(_layers.Count);
-        foreach (var known in LayerOrder)
-            if (_layers.ContainsKey(known)) orderedKeys.Add(known);
-        foreach (var k in _layers.Keys.OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
-            if (!orderedKeys.Contains(k, StringComparer.OrdinalIgnoreCase)) orderedKeys.Add(k);
+        var orderedKeys = OrderedLayers();
 
         // 1) Apply direct overrides in layer order.
         foreach (var layerId in orderedKeys)
@@ -481,6 +547,11 @@ public sealed class SystemSettingsCoordinator : IDisposable
             next[other] = other == maxKey ? dMin : dMax;
         }
 
+        if (_passivePtsExternalConflict && _layers.ContainsKey(TreeLayer))
+        {
+            if (current.TryGetValue(LevelKey, out var foreign)) next[LevelKey] = foreign;
+            else next.Remove(LevelKey);
+        }
         SystemSettings.Default.Replace(next);
 
         if (xpTouched)
@@ -571,7 +642,7 @@ public sealed class SystemSettingsCoordinator : IDisposable
             SystemSettings.Default.Replace(next);
             if (_progressionCaptured && !_progressionExternalConflict)
                 Progression.ExperienceMultiplier = _origProgressionXpMult;
-            if (_passivePtsCaptured && !_passivePtsExternalConflict)
+            if (_passivePtsCaptured && Progression.PassivePointsPerLevel == _appliedPassivePointsPerLevel)
                 Progression.PassivePointsPerLevel = _origPassivePointsPerLevel;
             if (_maxLevelCaptured && !_maxLevelExternalConflict)
                 Progression.MaxLevel = _origMaxLevel;

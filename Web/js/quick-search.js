@@ -129,6 +129,7 @@ const quickSearch = (() => {
     ["campaign/qol/btnJumpQolDeposit", "#v1448Title", "Личный тайник и команды", "Personal stash and commands", "Приоритет вкладок при Ctrl+Click, правила и команды инвентаря", "Ctrl+Click tab priority, rules and inventory commands", "тайник назначение проверка маршрута рюкзак qol stash deposit affinity affinities route inspector keep backpack ctrl click /bs_deposit /bs_sort /bs_id /bs_maps_upgrade /bs_portal shift"],
     ["campaign/qol/btnJumpQolLimits", "#v1421Title", "Лимиты персонажа и золото", "Character limits and gold", "Радиус автоподбора золота и ограничения татуировок и самоцветов", "Gold auto-pickup radius and tattoo and jewel limits", "золото подбор вневременной радиус qol gold timeless impossible escape"],
     ["campaign/campaign/v1404Btn", "#v1404Title", "Синхронизация прогрессии", "Progression sync", "Возврат потери XP, кривая штрафа добычи, сверка прогрессии и правила лиги", "XP penalty recovery, drop penalty curve, progression sync and league rules", "опыт очки уровень xp passive points level штраф добыча лига опыт камней penalty drop league gem"],
+    ["campaign/campaign/v1404Btn", "#treePointsPanel", "Множители очков деревьев", "Tree point multipliers", "Проверка очков персонажей во всех лигах", "Check character points across all leagues", "очки дерево книги восхождение диколесье атлас books ascendancy wildwood atlas lockout"],
     ["campaign/campaign/dcSubBtnCampaign", "#dcActsXp", "Опыт в актах", "Campaign XP", "Множитель опыта в кампании", "Scale experience in acts", "опыт xp экспа"],
     ["campaign/campaign/dcSubBtnCampaign", "#dcActsIiq", "Количество добычи в актах", "Act item quantity", "Изменить количество дропа", "Scale campaign drops", "iiq скейлинг актов"],
     ["campaign/campaign/dcSubBtnCampaign", "#dcActsIir", "Редкость добычи в актах", "Act item rarity", "Изменить редкость дропа", "Scale campaign rarity", "iir"],
@@ -533,6 +534,7 @@ const quickSearch = (() => {
       : null;
     const direct = {
       '#v1404Title': 'campaign/progression', '#v1421Title': 'campaign/limits',
+      '#treePointsPanel': 'campaign/progression',
       '#v1448Title': 'campaign/deposit', '#v1449Title': 'crafting/recombinator',
       '#dcPaneParagon': 'content/paragon',
       '#aRevisionsCard': 'server/history',

@@ -455,6 +455,7 @@ const studioNav = (() => {
     }
     $('combatLink').textContent = tr('Бой · Формулы ↗', 'Combat · Formulas ↗');
     $('skillsLink').textContent = tr('Навыки и призыв ↗', 'Skills and summons ↗');
+    $('treePointsLink').textContent = tr('Множители очков ↗', 'Point multipliers ↗');
     $('studioFindLabel').textContent = tr('Поиск', 'Search');
     $('jumpTitle').textContent = tr('Поиск функций и настроек', 'Search features & settings');
     $('jumpQuery').placeholder = tr('Например, автокамни, пити или чат', 'Try auto gems, pity or chat');
