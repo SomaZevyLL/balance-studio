@@ -1056,6 +1056,53 @@ html[data-surface="admin"] dialog.modal-backdrop { width: 100%; height: 100dvh; 
 .bs-ops-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
 .bs-ops small, .bs-ops-actions span { color: var(--muted); }
 
+.ad-option-groups {
+  display: grid;
+  gap: 10px 14px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr));
+  margin-block: 14px;
+}
+.ad-option-group {
+  min-width: 0;
+  margin: 0;
+  border: 1px solid var(--edge);
+  border-radius: var(--r-md);
+  background: var(--surface-0);
+  padding: 10px 14px 14px;
+}
+.ad-option-group legend {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 5px;
+  color: var(--accent);
+  font-weight: 600;
+}
+.ad-option-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 10px 14px;
+  align-items: center;
+}
+.ad-option-fields .chk-label { margin: 0; white-space: normal; }
+.ad-option-group .bsu-param-hint { margin-top: 10px; }
+.ad-option-value {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text);
+}
+.ad-option-value small { display: block; }
+.ad-option-value input[type="number"] {
+  box-sizing: border-box;
+  flex: none;
+  width: 5rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 .bs-automation {
   margin-block: 10px;
   border: 1px solid var(--edge);

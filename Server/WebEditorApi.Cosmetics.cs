@@ -414,11 +414,12 @@ public sealed partial class WebEditorServer
                 return true;
             }
             if (req.Pets is { } pets && (pets.PickupDelaySeconds is < 0 or > 10 || !double.IsFinite(pets.PickupDelaySeconds)
+                || pets.MapFilter is { MinMapTier: < 1 or > 16 }
                 || pets.ItemRules is { } rules && (rules.Count > PetAutoLootConfig.MaxItemRules
                     || rules.Any(pair => !PetAutoLootConfig.ValidRule(pair.Key, pair.Value))
                     || PetAutoLootConfig.NormalizeRules(rules).Count != rules.Count)))
             {
-                await WriteJsonAsync(ctx, 400, new { Ok = false, Error = "Invalid pickup delay or item rules.", Code = "pet_rules_invalid" });
+                await WriteJsonAsync(ctx, 400, new { Ok = false, Error = "Invalid pickup delay, map tier or item rules.", Code = "pet_rules_invalid" });
                 return true;
             }
             _state.SetCosmeticsConfig(req);

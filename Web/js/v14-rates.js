@@ -1,6 +1,10 @@
 const RATE_EDITOR_I18N = {
   ru: {
     version: 'Версия таблицы',
+    savePrice: 'Сохранить правило цен',
+    priceSaved: 'Правило цен торговцев сохранено.',
+    priceError: 'Не удалось загрузить правило цен.',
+    retryPrice: 'Повторить загрузку',
     current: 'Текущая',
     previous: 'Предыдущая версия ',
     price: 'Цена в хаосах',
@@ -63,6 +67,10 @@ const RATE_EDITOR_I18N = {
   },
   en: {
     version: 'Table version',
+    savePrice: 'Save pricing rule',
+    priceSaved: 'Vendor pricing rule saved.',
+    priceError: 'Could not load the pricing rule.',
+    retryPrice: 'Retry loading',
     current: 'Current',
     previous: 'Previous version ',
     price: 'Chaos price',
@@ -137,6 +145,68 @@ const RATE_EDITOR_I18N = {
     const originals = new Map();
   const hasDraft = () => edits.size + (restore ? 1 : 0);
   const blocked = () => !data || !!data.blocked || error || !(data.exists || local);
+  const priceHost = document.getElementById('v1444Vendor');
+  const priceUrl = '/api/gamba/price-level';
+  let priceSaved, priceDraft, priceBusy = false, priceError = false;
+  const priceDirty = () => priceSaved !== priceDraft;
+
+  function showPrice() {
+    if (!priceHost) return;
+    const { node, button } = window.bsUI;
+    const t = T(), rt = rateText();
+    const input = Object.assign(node('input', 'bs-toggle'), {
+      id: 'v1444PriceByCharacterLevel', type: 'checkbox', checked: !!priceDraft,
+      disabled: priceBusy || priceSaved == null || priceError
+    });
+    const submit = button(rt.savePrice, 'btn sm primary', savePrice);
+    submit.disabled = !priceDirty() || priceBusy;
+    input.onchange = () => {
+      priceDraft = input.checked;
+      submit.disabled = !priceDirty();
+      syncActions();
+    };
+    const retry = priceError && button(rt.retryPrice, 'btn sm', () => loadPrice(studioSignal));
+    priceHost.replaceChildren(node('div', 'bsu-rates-section ad-rates-overview',
+      window.bsSprites.token('currency', 28), node('strong', '', t.gPriceByCharLevelTitle),
+      node('label', 'chk-label', input, t.gPriceByCharLevel), retry || submit,
+      node('div', 'bsu-rates-fee-note', priceError ? rt.priceError : t.gPriceByCharLevelHlp)));
+  }
+
+  async function loadPrice(signal) {
+    if (!priceHost || priceDirty() || priceBusy) return;
+    priceError = false;
+    priceSaved = priceDraft = undefined;
+    showPrice();
+    const res = await apiRequest(priceUrl, { cache: 'no-store', signal, silentError: true });
+    if (signal?.aborted || !active) return;
+    priceError = !res.ok || typeof res.data?.priceByCharacterLevel !== 'boolean';
+    if (!priceError) {
+      priceSaved = priceDraft = res.data.priceByCharacterLevel;
+      // Preserve pending edits in the original gambling form.
+      if (gambaConfig && $('gPriceByCharacterLevel').checked === !!gambaConfig.priceByCharacterLevel)
+        syncGambaPrice(priceSaved);
+    }
+    showPrice();
+  }
+
+  async function savePrice() {
+    if (priceBusy || !priceDirty()) return;
+    priceBusy = true;
+    showPrice();
+    syncActions();
+    try {
+      const res = await apiRequest(priceUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ priceByCharacterLevel: priceDraft }) });
+      if (!res.ok) return;
+      priceSaved = priceDraft = res.data.priceByCharacterLevel;
+      syncGambaPrice(priceSaved);
+      bsToast(rateText().priceSaved, 'ok');
+    } finally {
+      priceBusy = false;
+      showPrice();
+      syncActions();
+    }
+  }
   function syncActions() {
     if (typeof studioNav !== 'undefined' && typeof studioNav.refresh === 'function') studioNav.refresh('v1444');
   }
@@ -155,6 +225,10 @@ const RATE_EDITOR_I18N = {
 
   function snapshots() {
     const before = {}, after = {};
+    if (priceDirty()) {
+      before[T().gPriceByCharLevel] = priceSaved;
+      after[T().gPriceByCharLevel] = priceDraft;
+    }
     if (restore) {
       const key = rateText().version;
       before[key] = rateText().current;
@@ -177,14 +251,22 @@ const RATE_EDITOR_I18N = {
   // Save enters the existing stamp/preview/confirm/publish flow, one step per click.
   if (typeof studioNav !== 'undefined' && typeof studioNav.register === 'function') {
     studioNav.register('v1444', {
-      dirtyCount: hasDraft, discard, snapshots,
-      footer: () => ({
+      dirtyCount: () => hasDraft() + Number(priceDirty()), snapshots,
+      discard() {
+        if (busy || priceBusy) return;
+        priceDraft = priceSaved;
+        showPrice();
+        if (hasDraft()) discard();
+        else syncActions();
+      },
+      footer: () => priceDirty() ? { busy: busy || priceBusy, blocked: false, primary: rateText().savePrice } : ({
         busy, blocked: blocked(),
         primary: preview ? rateText().publish : rateText().review,
         hint: data && !data.exists && !local
           ? rateText().allowSource : ''
       }),
       save: async () => {
+        if (active && priceDirty() && !busy) return savePrice();
         if (!active || !hasDraft() || busy || blocked()) return;
         if (preview) return publish();
         await compare();
@@ -537,15 +619,16 @@ const RATE_EDITOR_I18N = {
     key: 'rates',
     title: { ru: RATE_EDITOR_I18N.ru.title, en: RATE_EDITOR_I18N.en.title },
     mount(panel) { root = node('div'); panel.append(root); },
-    enter() {
+    enter(panel, signal) {
       active = true;
+      loadPrice(signal);
       paint();
       if (hasDraft()) return;
       const fromLeague = new URLSearchParams(globalThis.location?.search || '').get('gameLeague');
       if (fromLeague) load(1, null, fromLeague);
       else load();
     },
-    localize: paint,
+    localize() { showPrice(); paint(); },
     leave() { active = false; read.cancel(); invalidate(); }
   });
 })();

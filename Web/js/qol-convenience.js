@@ -38,12 +38,8 @@ const QOL_CONV_I18N = {
     save: 'Сохранить',
     reset: 'Сбросить',
     sub: 'Независимые постоянные переключатели (по умолчанию выключены) и быстрая справка по чат-командам.',
-    swLabel: 'Подавлять украденный Shroud Walker (Headhunter)',
-    swHint: 'Гасит телепорт и дым украденного Shroud Walker, не затрагивая мод карты и остальные украденные свойства.',
-    swUnavailable: 'Адаптер UniqueBeltsFeature недоступен',
-    adLabel: 'Автооткрытие обычных дверей кампании (~30 клеток)',
-    adHint: 'Открывает обычные двери, решётки и ломаемые барьеры в актах. Лабиринт, Испытания, боссы, Heist, Incursion и квестовые двери защищены.',
-    adSmashables: 'Режим: только ломаемые барьеры',
+    swUnavailable: 'Фильтр работает, но сброс таймера Shroud Walker недоступен.',
+    adSmashables: 'Доступны только ломаемые преграды.',
     algLabel: 'Автоповышение готовых камней',
     algHint: 'Автоматически повышает уровень сокетированных камней, когда хватает опыта, уровня и характеристик. Личные лимиты в игре (без прав GM): /bs_gemcap cwdt 5, /bs_gemcap <имя|#> stop|off, /bs_gemcap pause|resume. Уважает ПКМ-блок и автозащиту связок CWDT.',
     algCwdtLabel: 'Не повышать камни выше лимита связанного CWDT',
@@ -102,12 +98,8 @@ const QOL_CONV_I18N = {
     save: 'Save',
     reset: 'Reset',
     sub: 'Independent persistent toggles (off by default) and quick reference for chat commands.',
-    swLabel: 'Suppress stolen Shroud Walker (Headhunter)',
-    swHint: 'Cancels blink and smoke cloud from stolen Shroud Walker without affecting the map mod or other stolen modifiers.',
-    swUnavailable: 'UniqueBeltsFeature adapter unavailable',
-    adLabel: 'Auto-open ordinary campaign doors (~30 cells)',
-    adHint: 'Opens ordinary doors, grates, and smashable barriers in campaign acts. Labyrinth, Trials, boss arenas, Heist, Incursion, and quest doors are excluded.',
-    adSmashables: 'Mode: smashables only',
+    swUnavailable: 'Filtering is available, but the Shroud Walker timer cannot be reset.',
+    adSmashables: 'Only breakable barriers are available.',
     algLabel: 'Auto-Level Ready Gems',
     algHint: 'Automatically levels up socketed gems once experience, character level, and attribute requirements are met. Personal in-game caps (no GM needed): /bs_gemcap cwdt 5, /bs_gemcap <name|#> stop|off, /bs_gemcap pause|resume. Respects right-click locks and CWDT link protection.',
     algCwdtLabel: 'Protect gems linked to CWDT from over-leveling',
@@ -146,6 +138,71 @@ const QOL_CONV_I18N = {
 
 function qolT() { return QOL_CONV_I18N[lang] || QOL_CONV_I18N.ru; }
 
+const QOL_OPTIONS = [
+  {
+    title: ['Headhunter · фильтр свойств', 'Headhunter · modifier filter'],
+    art: 'Art/2DItems/Belts/Headhunter',
+    hint: [
+      'Отмеченные свойства снимаются после убийства редкого монстра. Работает и с Inspired Learning. Команда в игре — /bs_hhfilter.',
+      'Checked modifiers are removed after killing a rare monster. Also applies to Inspired Learning. In-game command — /bs_hhfilter.'
+    ],
+    fields: [
+      { key: 'suppressShroudWalker', id: 'qolSuppressShroudWalker', label: ['Странник в тумане (Shroud Walker)', 'Shroud Walker'] },
+      { key: 'suppressIcePrison', id: 'qolSuppressIcePrison', label: ['Ледяная тюрьма', 'Ice Prison'] },
+      { key: 'suppressTemporalBubble', id: 'qolSuppressTemporalBubble', label: ['Пузырь времени', 'Temporal Bubble'] },
+      { key: 'suppressEchoist', id: 'qolSuppressEchoist', label: ['Эхо', 'Echoist'] },
+      { key: 'suppressManaSiphoner', id: 'qolSuppressManaSiphoner', label: ['Похититель маны', 'Mana Siphoner'] },
+      { key: 'suppressMagmaBarrier', id: 'qolSuppressMagmaBarrier', label: ['Магмовый барьер', 'Magma Barrier'] },
+      { key: 'suppressTrickster', id: 'qolSuppressTrickster', label: ['Плут', 'Trickster'] }
+    ]
+  }, {
+    title: ['Внешний размер персонажа', 'Character size'],
+    art: window.bsSprites.classArt({ className: 'Marauder' }),
+    hint: [
+      'При фиксированном размере персонаж всегда отображается в масштабе 100%. Иначе действует указанный предел. Радиусы умений и аур сохраняются.',
+      'Fixed size always shows your character at 100%. Otherwise the cap applies. Skill and aura radii stay unchanged.'
+    ],
+    fields: [
+      { key: 'characterSizeEnabled', id: 'qolCharacterSizeEnabled', label: ['Включить ограничение', 'Limit character size'] },
+      { key: 'fixedVisualScale', id: 'qolFixedVisualScale', label: ['Фиксировать на 100%', 'Fixed at 100%'] },
+      { key: 'maxVisualScalePct', id: 'qolMaxVisualScalePct', label: ['Предел, %', 'Size cap, %'], min: 100, max: 150, base: 100 }
+    ]
+  }, {
+    title: ['Мини-карта и радар', 'Minimap and radar'],
+    art: window.bsSprites.leagueArt('global_maps'),
+    hint: [
+      'Карта раскрывается при создании области вне городов и убежищ. Метки появляются у новых монстров и видны сквозь стены в пределах загрузки (около 240 клеток, 2–3 экрана). Особые значки сохраняются. Радиус видимости предметов не влияет на подбор.',
+      'Reveals newly created areas outside towns and hideouts. New monsters appear through walls within streaming range (about 240 cells, 2–3 screens). Existing icons are preserved. Item visibility does not change pickup range.'
+    ],
+    fields: [
+      { key: 'fullMapReveal', id: 'qolFullMapReveal', label: ['Раскрывать всю карту', 'Reveal full map'] },
+      { key: 'groundItemViewMultiplier', id: 'qolGroundItemViewMultiplier', label: ['Видимость добычи, ×', 'Ground item view, ×'], min: 1, max: 4, step: 'any', base: 1 },
+      { key: 'rareMonsterRadar', id: 'qolRareMonsterRadar', label: ['Редкие монстры', 'Rare monsters'] },
+      { key: 'uniqueMonsterRadar', id: 'qolUniqueMonsterRadar', label: ['Уникальные и боссы', 'Uniques and bosses'] }
+    ]
+  }, {
+    title: ['Автооткрытие и золото', 'Auto-open and gold'],
+    art: window.bsSprites.leagueArt('strongbox'),
+    hint: [
+      'Вне городов и убежищ. На картах двери доступны только в Подземелье (Dungeon). Исключены квестовые сундуки, ларцы, сущности, взрывоопасные бочки, запертые и квестовые двери, арены боссов, Лабиринт, испытания, Кража и Вмешательство. Предел подбора золота — 1000 клеток.',
+      'Outside towns and hideouts. Map doors are supported only in Dungeon. Skips quest chests, strongboxes, essences, explosive barrels, locked and quest doors, boss arenas, the Labyrinth, Trials, Heist and Incursion. Gold pickup is capped at 1,000 cells.'
+    ],
+    fields: [
+      { key: 'autoOpenCampaignDoors', id: 'qolAutoOpenDoors', label: ['Двери в актах', 'Campaign doors'] },
+      { key: 'autoOpenMapDoors', id: 'qolAutoOpenMapDoors', label: ['Двери на картах', 'Map doors'] },
+      { key: 'autoOpenChests', id: 'qolAutoOpenChests', label: ['Обычные сундуки в актах', 'Regular campaign chests'] },
+      { key: 'autoOpenBreakables', id: 'qolAutoOpenBreakables', label: ['Разбивать бочки', 'Break barrels'] },
+      { key: 'autoOpenRadius', id: 'qolAutoOpenRadius', label: ['Автооткрытие, клеток', 'Auto-open, cells'], min: 10, max: 80, base: 30 },
+      { key: 'goldPickupMultiplier', id: 'qolGoldPickupMultiplier', label: ['Подбор золота, ×', 'Gold pickup, ×'], min: 1, max: 10, step: 'any', base: 1 }
+    ]
+  }
+];
+
+function validQolConvenience() {
+  const fields = document.querySelectorAll('#qolOptions input[type="number"], #qolAutoLevelDelay');
+  return validNumbers(fields);
+}
+
 window.bsFeatures.register('namesmith', {
   view: 'qol', art: 'QuestItems/SkillBook', donor: 'namesmith',
   title: ['Namesmith · имена предметов и монстров', 'Namesmith · item and monster names'],
@@ -166,8 +223,7 @@ function collectQolConveniencePayload() {
   if (!$('qolSuppressShroudWalker')) {
     if (qolConvenienceSaved) return JSON.parse(JSON.stringify(qolConvenienceSaved));
     return {
-      suppressShroudWalker: false,
-      autoOpenCampaignDoors: false,
+      ...adminOptions.read(QOL_OPTIONS),
       unlockThirdRingSlot: false, autoRescueRing3OnDisable: true,
       universalMapKillCounter: false, largeMapKillCounter: false, allowKillCounterCommand: true,
       autoLevelGems: false,
@@ -182,8 +238,7 @@ function collectQolConveniencePayload() {
   const delayRaw = $('qolAutoLevelDelay')?.valueAsNumber;
   const delaySec = Number.isFinite(delayRaw) ? Math.max(0, Math.min(30, Math.round(delayRaw))) : 0;
   return {
-    suppressShroudWalker: !!($('qolSuppressShroudWalker')?.checked),
-    autoOpenCampaignDoors: !!($('qolAutoOpenDoors')?.checked),
+    ...adminOptions.read(QOL_OPTIONS),
     unlockThirdRingSlot: !!$('qolRing3')?.checked,
     autoRescueRing3OnDisable: $('qolRescueRing3')?.checked !== false,
     universalMapKillCounter: !!$('qolCounter')?.checked,
@@ -311,8 +366,9 @@ function renderQolConvenience() {
     fixNaturalMapTierDrops: false,
   };
   const meta = (qolConvenienceState && qolConvenienceState.meta) || {};
-  const activeCount = (cfg.suppressShroudWalker ? 1 : 0)
-    + (cfg.autoOpenCampaignDoors ? 1 : 0)
+  const activeCount = QOL_OPTIONS.flatMap(g => g.fields).filter(({ key, min }) =>
+    min == null && key !== 'fixedVisualScale' && cfg[key]).length
+    + Number(cfg.groundItemViewMultiplier > 1) + Number(cfg.goldPickupMultiplier > 1)
     + (cfg.unlockThirdRingSlot ? 1 : 0)
     + (cfg.universalMapKillCounter ? 1 : 0)
     + (cfg.autoLevelGems ? 1 : 0)
@@ -356,30 +412,15 @@ function renderQolConvenience() {
   const body = $('qolConvBody');
   if (!body) return;
 
-  const swWarn = meta.shroudWalkerAdapterAvailable === false
-    ? `<span class="badge" style="margin-left:8px">${esc(t.swUnavailable)}</span>`
-    : '';
-  const adMode = meta.autoDoorsMode === 'smashables_only'
-    ? `<span class="badge" style="margin-left:8px">${esc(t.adSmashables)}</span>`
-    : '';
+  adminOptions.draw($('qolOptions'), QOL_OPTIONS, cfg);
+  if (meta.shroudWalkerAdapterAvailable === false)
+    $('qolSuppressShroudWalker').closest('fieldset').append(bsUI.node('div', 'badge warn', t.swUnavailable));
+  if (meta.autoDoorsMode === 'smashables_only')
+    $('qolAutoOpenDoors').closest('fieldset').append(bsUI.node('div', 'badge warn', t.adSmashables));
 
   card.classList.toggle('is-modified', activeCount > 0);
   body.innerHTML = `
     <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:12px">
-      <div class="${cfg.suppressShroudWalker ? 'is-modified' : ''}" style="padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm, 6px)">
-        <label class="chk-label" style="margin:0">
-          <input type="checkbox" class="bs-toggle" id="qolSuppressShroudWalker" ${cfg.suppressShroudWalker ? 'checked' : ''}>
-          <span>${esc(t.swLabel)}</span>${swWarn}
-        </label>
-        <div style="font-size:12px;color:var(--muted);margin:4px 0 0 28px">${esc(t.swHint)}</div>
-      </div>
-      <div class="${cfg.autoOpenCampaignDoors ? 'is-modified' : ''}" style="padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm, 6px)">
-        <label class="chk-label" style="margin:0">
-          <input type="checkbox" class="bs-toggle" id="qolAutoOpenDoors" ${cfg.autoOpenCampaignDoors ? 'checked' : ''}>
-          <span>${esc(t.adLabel)}</span>${adMode}
-        </label>
-        <div style="font-size:12px;color:var(--muted);margin:4px 0 0 28px">${esc(t.adHint)}</div>
-      </div>
       <div class="${cfg.autoLevelGems ? 'is-modified' : ''}" id="qolAutoLevelBox" style="padding:10px 12px;border:1px solid ${cfg.autoLevelGems ? 'var(--accent-border)' : 'var(--border)'};border-radius:var(--radius-sm, 6px);background:${cfg.autoLevelGems ? 'var(--accent-soft)' : 'var(--surface-0)'}">
         <label class="chk-label" style="margin:0;font-weight:600">
           <input type="checkbox" class="bs-toggle" id="qolAutoLevelGems" ${cfg.autoLevelGems ? 'checked' : ''}>
@@ -531,8 +572,7 @@ function saveQolConvenience(opts = null) {
 }
 
 async function submitQolConvenience(opts) {
-  const delayInp = $('qolAutoLevelDelay');
-  if (delayInp && typeof validNumbers === 'function' && !validNumbers([delayInp])) return false;
+  if (!validQolConvenience()) return false;
   const payload = collectQolConveniencePayload();
   const headers = { 'Content-Type': 'application/json' };
   if (opts?.skipRevision) headers['X-BS-Skip-Revision'] = '1';
@@ -564,10 +604,7 @@ async function saveQolAll() {
   if (qolConvenienceLoaded && (!qolConvenienceSaved || JSON.stringify(collectQolConveniencePayload()) !== JSON.stringify(qolConvenienceSaved))) {
     dirtyTasks.push({
       key: 'convenience',
-      validate: () => {
-        const delayInp = $('qolAutoLevelDelay');
-        return !delayInp || typeof validNumbers !== 'function' || validNumbers([delayInp]);
-      },
+      validate: validQolConvenience,
       run: opts => saveQolConvenience(opts),
     });
   }

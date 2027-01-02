@@ -13,8 +13,27 @@ public sealed record ConvenienceConfig
     /// <summary>Suppress stolen Headhunter / Inspired Learning Shroud Walker teleport &amp; smoke cloud.</summary>
     public bool SuppressShroudWalker { get; init; } = false;
 
-    /// <summary>Automatically open ordinary campaign doors, grates, and smashables within ~30 cells.</summary>
+    public bool SuppressIcePrison { get; init; }
+    public bool SuppressTemporalBubble { get; init; }
+    public bool SuppressEchoist { get; init; }
+    public bool SuppressManaSiphoner { get; init; }
+    public bool SuppressMagmaBarrier { get; init; }
+    public bool SuppressTrickster { get; init; }
+
+    public bool CharacterSizeEnabled { get; init; }
+    public bool FixedVisualScale { get; init; }
+    public int MaxVisualScalePct { get; init; } = 100;
+    public bool FullMapReveal { get; init; }
+    public double GroundItemViewMultiplier { get; init; } = 1;
+    public bool RareMonsterRadar { get; init; }
+    public bool UniqueMonsterRadar { get; init; }
+    public double GoldPickupMultiplier { get; init; } = 1;
+
     public bool AutoOpenCampaignDoors { get; init; } = false;
+    public bool AutoOpenMapDoors { get; init; }
+    public bool AutoOpenChests { get; init; }
+    public bool AutoOpenBreakables { get; init; }
+    public int AutoOpenRadius { get; init; } = 30;
 
     public bool UnlockThirdRingSlot { get; init; }
     public bool AutoRescueRing3OnDisable { get; init; } = true;
@@ -44,12 +63,34 @@ public sealed record ConvenienceConfig
     public bool FixNaturalMapTierDrops { get; init; } = false;
 
     [JsonIgnore]
-    public bool AnyActive => UnlockThirdRingSlot || UniversalMapKillCounter || SuppressShroudWalker || AutoOpenCampaignDoors || AutoLevelGems || FixAct4GrandArena || FixAct4AscentPortal || FixNaturalMapTierDrops;
+    public bool AnyHhFilter => SuppressShroudWalker || SuppressIcePrison || SuppressTemporalBubble
+        || SuppressEchoist || SuppressManaSiphoner || SuppressMagmaBarrier || SuppressTrickster;
+    [JsonIgnore]
+    public bool AnyAutoOpen => AutoOpenCampaignDoors || AutoOpenMapDoors || AutoOpenChests || AutoOpenBreakables;
+    [JsonIgnore]
+    public bool AnyRadar => RareMonsterRadar || UniqueMonsterRadar;
+    [JsonIgnore]
+    public bool AnyActive => ActiveCount != 0;
 
     [JsonIgnore]
     public int ActiveCount =>
         (SuppressShroudWalker ? 1 : 0)
+        + (SuppressIcePrison ? 1 : 0)
+        + (SuppressTemporalBubble ? 1 : 0)
+        + (SuppressEchoist ? 1 : 0)
+        + (SuppressManaSiphoner ? 1 : 0)
+        + (SuppressMagmaBarrier ? 1 : 0)
+        + (SuppressTrickster ? 1 : 0)
+        + (CharacterSizeEnabled ? 1 : 0)
+        + (FullMapReveal ? 1 : 0)
+        + (GroundItemViewMultiplier > 1 ? 1 : 0)
+        + (RareMonsterRadar ? 1 : 0)
+        + (UniqueMonsterRadar ? 1 : 0)
+        + (GoldPickupMultiplier > 1 ? 1 : 0)
         + (AutoOpenCampaignDoors ? 1 : 0)
+        + (AutoOpenMapDoors ? 1 : 0)
+        + (AutoOpenChests ? 1 : 0)
+        + (AutoOpenBreakables ? 1 : 0)
         + (UnlockThirdRingSlot ? 1 : 0)
         + (UniversalMapKillCounter ? 1 : 0)
         + (AutoLevelGems ? 1 : 0)
@@ -76,22 +117,16 @@ public sealed record ConvenienceConfig
         return clean;
     }
 
-    public static ConvenienceConfig Normalize(ConvenienceConfig? cfg) => new()
+    static double Multiplier(double value, double max) => double.IsFinite(value) ? Math.Clamp(value, 1, max) : 1;
+
+    public static ConvenienceConfig Normalize(ConvenienceConfig? cfg) => (cfg ?? new ConvenienceConfig()) with
     {
-        SuppressShroudWalker = cfg?.SuppressShroudWalker ?? false,
-        AutoOpenCampaignDoors = cfg?.AutoOpenCampaignDoors ?? false,
-        UnlockThirdRingSlot = cfg?.UnlockThirdRingSlot ?? false,
-        AutoRescueRing3OnDisable = cfg?.AutoRescueRing3OnDisable ?? true,
-        UniversalMapKillCounter = cfg?.UniversalMapKillCounter ?? false,
-        LargeMapKillCounter = cfg?.LargeMapKillCounter ?? false,
-        AllowKillCounterCommand = cfg?.AllowKillCounterCommand ?? true,
-        AutoLevelGems = cfg?.AutoLevelGems ?? false,
-        AutoLevelProtectCwdtLinks = cfg?.AutoLevelProtectCwdtLinks ?? true,
+        MaxVisualScalePct = Math.Clamp(cfg?.MaxVisualScalePct ?? 100, 100, 150),
+        GroundItemViewMultiplier = Multiplier(cfg?.GroundItemViewMultiplier ?? 1, 4),
+        GoldPickupMultiplier = Multiplier(cfg?.GoldPickupMultiplier ?? 1, 10),
+        AutoOpenRadius = Math.Clamp(cfg?.AutoOpenRadius ?? 30, 10, 80),
         AutoLevelDelaySeconds = Math.Clamp(cfg?.AutoLevelDelaySeconds ?? 0, MinAutoLevelDelaySeconds, MaxAutoLevelDelaySeconds),
         AutoLevelDefaultCaps = NormalizeCaps(cfg?.AutoLevelDefaultCaps),
-        FixAct4GrandArena = cfg?.FixAct4GrandArena ?? false,
-        FixAct4AscentPortal = cfg?.FixAct4AscentPortal ?? false,
-        FixNaturalMapTierDrops = cfg?.FixNaturalMapTierDrops ?? false,
     };
 
     public ConvenienceConfig Normalized() => Normalize(this);

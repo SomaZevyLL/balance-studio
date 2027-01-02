@@ -1886,6 +1886,7 @@ public sealed partial class BalanceStudioState
             IgnoreScrollsByDefault = p.IgnoreScrollsByDefault,
             PickupDelaySeconds = CleanFinite(p.PickupDelaySeconds, 0, 0, 10, 2),
             ItemRules = PetAutoLootConfig.NormalizeRules(p.ItemRules),
+            MapFilter = PetMapFilterConfig.Normalize(p.MapFilter),
             NoPetAura = aura,
             // Never auto-enable Auto-Deposit during legacy v1 -> v2 migration.
             AutoDepositEnabled = isLegacy ? false : p.AutoDepositEnabled,

@@ -18,13 +18,16 @@ public sealed record MercenaryConfig(
     ImmutableDictionary<string, int> Values,
     bool RemoveNobleBloodPenalty = false,
     bool ExileDuel = false,
-    int ExileDuration = 10)
+    int ExileDuration = 10,
+    int? CampaignLevelGate = null)
 {
     public const string SectionSlug = "mercenaries";
     public const string WagerCostFormulaId = "mercenary_wager_gold_cost";
     public const string WagerRefundFormulaId = "mercenary_wager_refund_gold";
     public const int MinChance = 0;
     public const int MaxChance = 100;
+    public const int VanillaLevelGate = 10;
+    public const int NoLevelGate = 100;
     public const int MaxExileDuration = 30;
     public const int MaxUniqueRows = 12;
     public const int MinWagerPct = 50;
@@ -37,6 +40,7 @@ public sealed record MercenaryConfig(
     {
         "enabled",
         "chance",
+        "campaignLevelGate",
         "permanent",
         "removeNobleBloodPenalty",
         "exileDuel",
@@ -89,7 +93,8 @@ public sealed record MercenaryConfig(
     public static readonly JsonElement DefaultJsonElement = Default.ToCanonicalJsonElement();
 
     public bool HasActiveEffect =>
-        Enabled && (ExileDuel || Chance is not null || Permanent || RemoveNobleBloodPenalty || UniqueRows.Length > 0 || Values.Count > 0);
+        Enabled && (ExileDuel || Chance is not null || CampaignLevelGate is not (null or VanillaLevelGate)
+            || Permanent || RemoveNobleBloodPenalty || UniqueRows.Length > 0 || Values.Count > 0);
 
     public JsonElement ToCanonicalJsonElement()
     {
@@ -102,6 +107,8 @@ public sealed record MercenaryConfig(
                 w.WriteNumber("chance", Math.Clamp(ch, MinChance, MaxChance));
             else
                 w.WriteNull("chance");
+            if (CampaignLevelGate is int gate)
+                w.WriteNumber("campaignLevelGate", Math.Clamp(gate, 0, NoLevelGate));
             w.WriteBoolean("permanent", Permanent);
             if (RemoveNobleBloodPenalty) w.WriteBoolean("removeNobleBloodPenalty", true);
             if (ExileDuel) w.WriteBoolean("exileDuel", true);
@@ -191,6 +198,7 @@ public sealed record MercenaryConfig(
 
         bool enabled = false;
         int? chance = null;
+        int? campaignLevelGate = null;
         bool permanent = false;
         bool removeNobleBloodPenalty = false;
         bool exileDuel = false;
@@ -245,6 +253,20 @@ public sealed record MercenaryConfig(
                     else if (V14JsonStrict.TryGetStrictDouble(prop.Value, out double approxCh))
                     {
                         chance = Math.Clamp((int)Math.Round(approxCh, MidpointRounding.AwayFromZero), MinChance, MaxChance);
+                    }
+                    break;
+
+                case "campaignLevelGate":
+                    if (prop.Value.ValueKind == JsonValueKind.Null) campaignLevelGate = null;
+                    else if (V14JsonStrict.TryGetStrictInt32(prop.Value, out int gate)
+                        && (!strict || gate is >= 0 and <= NoLevelGate))
+                        campaignLevelGate = Math.Clamp(gate, 0, NoLevelGate);
+                    else if (strict)
+                    {
+                        errorStatus = 422;
+                        errorCode = "range";
+                        errorMessage = $"Campaign level gate must be null or an integer between 0 and {NoLevelGate}.";
+                        return false;
                     }
                     break;
 
@@ -448,6 +470,7 @@ public sealed record MercenaryConfig(
         config = new MercenaryConfig(
             Enabled: enabled,
             Chance: chance,
+            CampaignLevelGate: campaignLevelGate,
             Permanent: permanent,
             RemoveNobleBloodPenalty: removeNobleBloodPenalty,
             ExileDuel: exileDuel,

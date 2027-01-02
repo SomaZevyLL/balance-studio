@@ -366,6 +366,28 @@ public sealed record PetAutoDepositProfile
     }
 }
 
+public sealed record PetMapFilterConfig
+{
+    public bool Enabled { get; init; }
+    public int MinMapTier { get; init; } = 1;
+    public bool Normal { get; init; }
+    public bool Magic { get; init; }
+    public bool Rare { get; init; }
+    public bool Unique { get; init; }
+    public bool Corrupted { get; init; }
+    public bool Guardian { get; init; }
+    public bool Nightmare { get; init; }
+    public bool SkipBlightedMaps { get; init; }
+    public bool SkipDeliriousMaps { get; init; }
+    public bool ExpeditionLogbooks { get; init; }
+    public bool HeistContracts { get; init; }
+    public bool HeistBlueprints { get; init; }
+    public bool DeepwaterCharts { get; init; }
+
+    internal static PetMapFilterConfig Normalize(PetMapFilterConfig? filter) =>
+        filter is null ? new() : filter with { MinMapTier = Math.Clamp(filter.MinMapTier, 1, 16) };
+}
+
 public sealed record PetAutoLootConfig
 {
     /// <summary>Independent starter price thresholds (Value) for active catalog pets across T0..T6.</summary>
@@ -381,6 +403,7 @@ public sealed record PetAutoLootConfig
     public bool IgnoreScrollsByDefault { get; init; } = true;
 
     public double PickupDelaySeconds { get; init; }
+    public PetMapFilterConfig MapFilter { get; init; } = new();
     public const int MaxItemRules = 256;
     public Dictionary<string, int> ItemRules { get; init; } = new(StringComparer.OrdinalIgnoreCase);
     // Missing in older profiles: infer from the original NoPet and global pickup settings once.

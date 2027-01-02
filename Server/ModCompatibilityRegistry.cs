@@ -63,8 +63,13 @@ public sealed record StudioSubsystemState(
     [property: System.Text.Json.Serialization.JsonIgnore] bool SandboxTools = false)
 {
     [System.Text.Json.Serialization.JsonIgnore] internal StashAction Commands { get; init; }
+    internal bool Reveal { get; init; }
+    internal bool ZenConvenience { get; init; }
+    internal bool PyroConvenience { get; init; }
     public static StudioSubsystemState FromSnapshot(BalanceSnapshot snap)
     {
+        var qol = snap.EffectiveConvenience;
+        var mercenary = MercenaryConfig.ReadFromV14(snap.EffectiveV14);
         var activeV14Subs = V14Registry.Shared.GetActiveCompatibilitySubsystems(snap.EffectiveV14);
         return new(
         Backpack: LimitsConfig.ReadFromV14(snap.EffectiveV14) is { Enabled: true, Backpack: true },
@@ -72,7 +77,7 @@ public sealed record StudioSubsystemState(
         QuestGems: snap.Difficulty.Campaign is { Enabled: true, QuestGemsAllClasses: true },
         KillCounter: snap.EffectiveConvenience.UniversalMapKillCounter,
         CharacterModel: snap.Cosmetics.CharacterModel.Enabled,
-        MercenaryExile: MercenaryConfig.ReadFromV14(snap.EffectiveV14) is { Enabled: true, ExileDuel: true },
+        MercenaryExile: mercenary is { Enabled: true, ExileDuel: true },
         Sentinel: snap.EffectiveSentinel.Enabled,
         Outfits: snap.EffectiveOutfits.Enabled,
         TreeMultipliers: snap.EffectiveTreeMultipliers.Active,
@@ -82,7 +87,7 @@ public sealed record StudioSubsystemState(
         SandboxTools: snap.EffectiveSandbox.ToolsEnabled,
         Namesmith: snap.EffectiveNamesmith.Enabled,
         StashAffinities: snap.StashAffinitiesActive,
-        NobleBlood: MercenaryConfig.ReadFromV14(snap.EffectiveV14) is { Enabled: true, RemoveNobleBloodPenalty: true },
+        NobleBlood: mercenary is { Enabled: true, RemoveNobleBloodPenalty: true },
         SkipCampaign: snap.SkipCampaign.Enabled,
         Difficulty: snap.Difficulty.AnyActive,
         Ladder: snap.Ladder.Enabled,
@@ -127,11 +132,21 @@ public sealed record StudioSubsystemState(
         NaturalMapTierDrops: snap.EffectiveConvenience.FixNaturalMapTierDrops,
         V14Rules: V14Registry.Shared.CountActiveSections(snap.EffectiveV14) > 0,
         ActiveV14Subsystems: activeV14Subs.Length > 0 ? activeV14Subs : null)
-        { Commands = snap.EffectiveStashCommands.Requested };
+        {
+            Commands = snap.EffectiveStashCommands.Requested,
+            Reveal = qol.FullMapReveal,
+            ZenConvenience = qol.AnyHhFilter || qol.CharacterSizeEnabled || qol.AnyAutoOpen
+                || snap.Cosmetics.Pets?.Enabled == true,
+            PyroConvenience = qol.GoldPickupMultiplier > 1 || snap.Gamba.PriceByCharacterLevel
+                || mercenary is { Enabled: true, CampaignLevelGate: not (null or MercenaryConfig.VanillaLevelGate) },
+        };
     }
 
     public bool IsActive(string key) => key switch
     {
+        "fullMapReveal" => Reveal,
+        "zenConvenience" => ZenConvenience,
+        "pyroConvenience" => PyroConvenience,
         "backpack" => Backpack,
         "ring3" => Ring3,
         "questGems" => QuestGems,
@@ -252,6 +267,30 @@ internal static class ModCompatibilityRegistry
 
     public static readonly IReadOnlyList<ModCompatibilityEntry> Entries =
     [
+        new("zenexile", "qol", Conflict, Info,
+            "Оставьте фильтр украденных свойств, размер персонажа, автосбор и открытие объектов в одном моде.",
+            "Use one mod for stolen modifiers, character size, automatic pickup and opening objects.",
+            "ZenExile также управляет размером персонажа, подбором и открытием объектов.",
+            "ZenExile also controls character size, pickup and opening objects.",
+            ["zenConvenience"], []),
+        new("zenmap", "qol", Partial, Info,
+            "Оба мода раскрывают мини-карту при создании области. Достаточно одного обработчика.",
+            "Both mods reveal the minimap on area creation. One handler is enough.",
+            "ZenMap раскрывает мини-карту. Раскрытие в Balance Studio выключено.",
+            "ZenMap reveals the minimap. Reveal is off in Balance Studio.",
+            ["fullMapReveal"], []),
+        new("pyrostweaks", "qol", Conflict, Info,
+            "Проверьте дублирование настроек карты, радиуса золота, цен и уровней встреч.",
+            "Check for overlapping map, gold pickup, price and encounter level settings.",
+            "У Pyro's Tweaks есть аналогичные настройки. Включайте каждое правило только в одном моде.",
+            "Pyro's Tweaks has overlapping settings. Enable each rule in one mod only.",
+            ["fullMapReveal", "pyroConvenience"], []),
+        new("pyrostweaks-core-patch", "other", Conflict, Info,
+            "Изменённое ядро может иначе обрабатывать правила Pyro's Tweaks. Поддерживается штатное ядро.",
+            "A patched core may apply Pyro's Tweaks rules differently. Only the stock core is supported.",
+            "Для Balance Studio патч ядра не требуется. Совместимость изменённого ядра не проверена.",
+            "Balance Studio requires no core patch. Patched core compatibility is unverified.",
+            ["fullMapReveal", "pyroConvenience"], []),
         new(
             ModId: "vaalforged-drop",
             Category: "loot",
@@ -874,7 +913,8 @@ internal static class ModCompatibilityRegistry
     };
 
     internal static bool AdminOnly(string id) => id.ToLowerInvariant() is "mercenaries326" or "sentinel" or "namesmith"
-        or "stashaffinities" or "stashqol" or "deposit" or SaveStatesConfig.Donor;
+        or "stashaffinities" or "stashqol" or "deposit" or SaveStatesConfig.Donor
+        or "zenexile" or "zenmap" or "pyrostweaks" or "pyrostweaks-core-patch";
 
     public static ModCompatibilityReport Evaluate(IEnumerable<string> loadedModIds, StudioSubsystemState subsystems, bool publicOnly = false)
     {

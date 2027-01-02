@@ -3,13 +3,14 @@ using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
+using GameServer.Core.Protocol.Instance;
 
 namespace BalanceStudio;
 
-public sealed class ConvenienceService : IDisposable
+public sealed partial class ConvenienceService : IDisposable
 {
     public const int AutoDoorRadius = 30;
-    public const double AutoDoorTickIntervalSeconds = 0.2;
+    public const double AutoDoorTickIntervalSeconds = 0.25;
     public const int LabyrinthBarDoorGuardRadius = 25;
 
     static readonly HashSet<string> AllowedCampaignDoorTypes = new(StringComparer.OrdinalIgnoreCase)
@@ -144,8 +145,7 @@ public sealed class ConvenienceService : IDisposable
     sealed class DoorTickState
     {
         public double LastScanTime = double.NegativeInfinity;
-        public string LastAreaId = "";
-        public int LastAreaHash;
+        public InstanceState? Instance;
     }
 
     sealed class ShroudAdapterState
@@ -153,6 +153,7 @@ public sealed class ConvenienceService : IDisposable
         public object? SpecialsTable;
         public MethodInfo? TryGetValueMethod;
         public FieldInfo? ShroudWalkerUntilField;
+        public FieldInfo? TemporalUntil, ManaSiphonUntil, MagmaBarrierUntil;
         public bool Available => SpecialsTable is not null && TryGetValueMethod is not null && ShroudWalkerUntilField is not null;
     }
 
@@ -167,7 +168,6 @@ public sealed class ConvenienceService : IDisposable
         public PropertyInfo? DoorTypeProp;
         public PropertyInfo? DoorXProp;
         public PropertyInfo? DoorYProp;
-        public PropertyInfo? DefSizeProp;
         public bool FullAvailable =>
             AreasTable is not null
             && AreasTryGetValue is not null
@@ -200,7 +200,6 @@ public sealed class ConvenienceService : IDisposable
     ConditionalWeakTable<Player, DoorTickState> _doorTicks = new();
     ShroudAdapterState? _shroudAdapter;
     long _shroudAdapterRev = -1;
-    int _shroudAsmCount = -1;
     bool _shroudWarned;
     DoorsAdapterState? _doorsAdapter;
     long _doorsAdapterRev = -1;
@@ -229,22 +228,16 @@ public sealed class ConvenienceService : IDisposable
 
     public void Register(string ownerId, AccessControl access)
     {
-        if (Volatile.Read(ref _disposed) != 0) return;
-
-        _subs.Add(GameEvents.Kill.Add(ownerId, OnKill));
-        _subs.Add(GameEvents.AreaTick.Add(ownerId, _ => OnAreaTickAsync));
-        _subs.Add(GameEvents.PlayerLeaving.Add(ownerId, (player, _) =>
+        ConvenienceConfig saved;
+        lock (_hookLock)
         {
-            _doorTicks.Remove(player);
-            return Task.CompletedTask;
-        }));
-        _subs.Add(GameEvents.CharacterAtRest.Add(ownerId, player =>
-        {
-            _doorTicks.Remove(player);
-            return Task.CompletedTask;
-        }));
-
-        RegisterCommands(ownerId, access);
+            if (_disposed != 0 || _owner is not null) return;
+            _owner = ownerId;
+            RegisterCommands(ownerId, access);
+            saved = _state.Current.EffectiveConvenience;
+            BindHooks(ownerId, saved);
+        }
+        if (saved.AnyHhFilter || saved.CharacterSizeEnabled) RefreshOnline(saved.CharacterSizeEnabled);
     }
 
     void RegisterCommands(string ownerId, AccessControl access)
@@ -339,17 +332,43 @@ public sealed class ConvenienceService : IDisposable
                     $"[balance-studio] Stolen Shroud Walker suppression: {(next.Value ? "ON" : "OFF")}{availNoteEn}. Map mod and other stolen mods are unaffected."));
             }));
 
+        _subs.Add(GameEvents.Command(ownerId, "bs_hhfilter",
+            "/bs_hhfilter [mod|all on|off] — manage stolen rare modifiers",
+            async (player, args) =>
+            {
+                if (!await RequireAccessAsync(access, player, "bs_hhfilter")) return;
+                var cfg = _state.Current.EffectiveConvenience;
+                if (args.Length > 0)
+                {
+                    var next = EditFilter(cfg, args);
+                    if (next is null)
+                    {
+                        await TellAsync(player, InGameText.L(InGameText.IsRu,
+                            "[balance-studio] Использование /bs_hhfilter <мод|all> <on|off>",
+                            "[balance-studio] Usage /bs_hhfilter <mod|all> <on|off>"));
+                        return;
+                    }
+                    ApplyConfig(next);
+                    cfg = next;
+                }
+                var list = string.Join(", ", HhMods.Select(m => m.Name + (m.Enabled(cfg) ? " +" : " -")));
+                await TellAsync(player, InGameText.L(InGameText.IsRu,
+                    $"[balance-studio] Фильтр HH (+ заблокировано) {list}",
+                    $"[balance-studio] HH filter (+ blocked) {list}"));
+            }));
+
         _subs.Add(GameEvents.Command(ownerId, "auto_doors",
-            "/auto_doors [on|off] — auto-open ordinary campaign doors (~30 cells)",
+            "/auto_doors [on|off] — auto-open ordinary campaign doors",
             async (player, args) =>
             {
                 if (!await RequireAccessAsync(access, player, "auto_doors")) return;
                 bool ru = InGameText.IsRu;
+                int radius = _state.Current.EffectiveConvenience.AutoOpenRadius;
                 if (!ParseToggleArgs(args, out bool? next))
                 {
                     await TellAsync(player, InGameText.L(ru,
-                        "[balance-studio] Использование: /auto_doors [on|off] — автоматически открывает обычные двери, решётки и ломаемые барьеры кампании в радиусе ~30 клеток. Лабиринт, Испытания, боссы, Heist, Incursion и квестовые двери не затрагиваются.",
-                        "[balance-studio] Usage: /auto_doors [on|off] — opens ordinary campaign doors/grates/smashables within ~30 cells. Excludes Lab, Trials, boss, Heist, Incursion, and quest doors."));
+                        $"[balance-studio] Использование /auto_doors [on|off] — обычные двери, решётки и ломаемые барьеры кампании в радиусе {radius} клеток.",
+                        $"[balance-studio] Usage /auto_doors [on|off] — opens ordinary campaign doors/grates/smashables within {radius} cells."));
                     return;
                 }
 
@@ -359,15 +378,15 @@ public sealed class ConvenienceService : IDisposable
                     string modeRu = AutoDoorsMode == "full" ? "полный" : "только ломаемые барьеры";
                     string modeEn = AutoDoorsMode == "full" ? "full" : "smashables only";
                     await TellAsync(player, InGameText.L(ru,
-                        $"[balance-studio] Автооткрытие дверей кампании: {(cur ? "ВКЛ" : "ВЫКЛ")} (режим: {modeRu}, радиус {AutoDoorRadius}).",
-                        $"[balance-studio] Auto-open campaign doors: {(cur ? "ON" : "OFF")} (mode: {modeEn}, radius {AutoDoorRadius})."));
+                        $"[balance-studio] Автооткрытие дверей кампании: {(cur ? "ВКЛ" : "ВЫКЛ")} (режим: {modeRu}, радиус {radius}).",
+                        $"[balance-studio] Auto-open campaign doors: {(cur ? "ON" : "OFF")} (mode: {modeEn}, radius {radius})."));
                     return;
                 }
 
                 ApplyConfig(_state.Current.EffectiveConvenience with { AutoOpenCampaignDoors = next.Value });
                 await TellAsync(player, InGameText.L(ru,
-                    $"[balance-studio] Автооткрытие дверей кампании: {(next.Value ? "ВКЛ" : "ВЫКЛ")} (радиус {AutoDoorRadius}; Лабиринт/Испытания/боссы/Heist/Incursion/квестовые двери защищены).",
-                    $"[balance-studio] Auto-open campaign doors: {(next.Value ? "ON" : "OFF")} (radius {AutoDoorRadius}; Lab/Trials/boss/Heist/Incursion/quest doors excluded)."));
+                    $"[balance-studio] Автооткрытие дверей кампании: {(next.Value ? "ВКЛ" : "ВЫКЛ")} (радиус {radius}).",
+                    $"[balance-studio] Auto-open campaign doors: {(next.Value ? "ON" : "OFF")} (radius {radius})."));
             }));
 
         _subs.Add(GameEvents.Command(ownerId, "waypoints_reset",
@@ -407,68 +426,66 @@ public sealed class ConvenienceService : IDisposable
 
     void RefreshConvenience()
     {
-        var saved = _state.Current.EffectiveConvenience;
-        if (saved.SuppressShroudWalker) ClearOnlineShroudWalker();
+        ConvenienceConfig saved;
+        bool refreshScale;
+        lock (_hookLock)
+        {
+            if (_disposed != 0) return;
+            saved = _state.Current.EffectiveConvenience;
+            refreshScale = _scale is not null || saved.CharacterSizeEnabled;
+            if (_owner is not null) BindHooks(_owner, saved);
+        }
+        if (saved.AnyHhFilter || refreshScale) RefreshOnline(refreshScale);
         if (saved.AutoLevelGems) _autoLevelGems?.MarkAllOnlineDirty();
     }
 
     public void ResetConfig() => _state.ResetConvenienceConfig();
 
-    public void ClearOnlineShroudWalker()
+    void RefreshOnline(bool refreshScale)
     {
-        if (!_state.Current.EffectiveConvenience.SuppressShroudWalker) return;
-        foreach (var p in StashAdminService.GetOnlinePlayers())
-            TryClearPlayerShroudWalker(p);
+        PlayerRuleRefresh.Online(player =>
+        {
+            if (Volatile.Read(ref _disposed) != 0) return Task.CompletedTask;
+            FilterStolen(player, _state.Current.EffectiveConvenience);
+            return refreshScale ? Game.SendCharacterStats(player, PlayerStatChange.Build) : Task.CompletedTask;
+        }, _log);
     }
 
     void OnKill(KillContext kill)
     {
         if (Volatile.Read(ref _disposed) != 0) return;
-        if (!_state.Current.EffectiveConvenience.SuppressShroudWalker) return;
-        TryClearPlayerShroudWalker(kill.Player);
+        if (kill.Monster.Rarity == MonsterRarity.Rare)
+            FilterStolen(kill.Player, _state.Current.EffectiveConvenience);
     }
 
     async Task OnAreaTickAsync(Player player, double dt)
     {
         if (Volatile.Read(ref _disposed) != 0) return;
         var cfg = _state.Current.EffectiveConvenience;
-        if (!cfg.AnyActive) return;
+        if (!cfg.AnyAutoOpen) return;
         if (player.Closed || player.LeavingArea || player.Character is null) return;
-
-        if (cfg.SuppressShroudWalker)
-            TryClearPlayerShroudWalker(player);
-
-        if (cfg.AutoOpenCampaignDoors)
-            await TryAutoOpenNearbyDoorsAsync(player);
-    }
-
-    bool TryClearPlayerShroudWalker(Player player)
-    {
-        if (player.Closed) return false;
-        var adapter = GetShroudAdapter();
-        if (!adapter.Available) return false;
-        return TryClearShroudWalkerState(adapter.SpecialsTable!, adapter.TryGetValueMethod!, adapter.ShroudWalkerUntilField!, player);
+        await TryAutoOpenNearbyDoorsAsync(player, cfg);
     }
 
     ShroudAdapterState GetShroudAdapter()
     {
-        long rev = GameEvents.Kill.Revision + GameEvents.AreaTick.Revision;
+        long rev = GameEvents.Kill.Revision;
         var cached = Volatile.Read(ref _shroudAdapter);
         if (cached is not null && Volatile.Read(ref _shroudAdapterRev) == rev)
             return cached;
 
-        var assemblies = AppDomain.CurrentDomain.GetAssemblies();
-        int asmCount = assemblies.Length;
         lock (_adapterLock)
         {
-            if (_shroudAdapter is not null && _shroudAdapterRev == rev && _shroudAsmCount == asmCount)
+            if (_shroudAdapter is not null && _shroudAdapterRev == rev)
                 return _shroudAdapter;
 
-            var next = ResolveShroudAdapter(assemblies);
+            // Only the live UniqueBelts module owns its registered kill callback. An unloading
+            // copy of the same assembly can still be present in the AppDomain after reload.
+            var next = ResolveShroudAdapter(GameEvents.Kill.All.Select(h => h.Method.Module.Assembly).Distinct().ToArray());
             if (!next.Available && !_shroudWarned)
             {
                 _shroudWarned = true;
-                _log("[qol] UniqueBeltsFeature.Specials adapter unavailable; stolen Shroud Walker suppression is inactive until Core module loads.");
+                _log("[qol] UniqueBeltsFeature.Specials unavailable. Stolen stacks can still be removed, special timers cannot.");
             }
             else if (next.Available)
             {
@@ -476,7 +493,6 @@ public sealed class ConvenienceService : IDisposable
             }
             _shroudAdapter = next;
             _shroudAdapterRev = rev;
-            _shroudAsmCount = asmCount;
             return next;
         }
     }
@@ -507,6 +523,9 @@ public sealed class ConvenienceService : IDisposable
                     SpecialsTable = table,
                     TryGetValueMethod = tryGet,
                     ShroudWalkerUntilField = shroudField,
+                    TemporalUntil = stateType?.GetField("TemporalUntil"),
+                    ManaSiphonUntil = stateType?.GetField("ManaSiphonUntil"),
+                    MagmaBarrierUntil = stateType?.GetField("MagmaBarrierUntil"),
                 };
             }
         }
@@ -577,7 +596,6 @@ public sealed class ConvenienceService : IDisposable
         var openDoorLocked = type.GetMethod("OpenDoorLocked", StaticFlags);
         var areaType = type.GetNestedType("Area", BindingFlags.NonPublic | BindingFlags.Public);
         var doorType = type.GetNestedType("Door", BindingFlags.NonPublic | BindingFlags.Public);
-        var defType = type.GetNestedType("DoorDef", BindingFlags.NonPublic | BindingFlags.Public);
         return new DoorsAdapterState
         {
             AreasTable = areasTable,
@@ -589,50 +607,53 @@ public sealed class ConvenienceService : IDisposable
             DoorTypeProp = doorType?.GetProperty("Type", InstFlags),
             DoorXProp = doorType?.GetProperty("X", InstFlags),
             DoorYProp = doorType?.GetProperty("Y", InstFlags),
-            DefSizeProp = defType?.GetProperty("Size", InstFlags),
         };
     }
 
-    async Task TryAutoOpenNearbyDoorsAsync(Player player)
+    // CampaignDoors.AllowsArea publishes ordinary map doors only in the two Dungeon layouts.
+    internal static bool IsOrdinaryMap(string areaId, bool isMap) =>
+        isMap && areaId is "MapWorldsDungeon" or "MapAtlasDungeon";
+
+    async Task TryAutoOpenNearbyDoorsAsync(Player player, ConvenienceConfig cfg)
     {
-        if (player.Instance is null || player.PlayerLife == 0 || player.Layout is not { } layout) return;
+        if (player.Instance is not { } instance || player.PlayerLife == 0 || player.Layout is not { } layout) return;
+        double now = Game.AreaTime(player);
+        var tickState = _doorTicks.GetOrCreateValue(player);
+        if (ReferenceEquals(tickState.Instance, instance) && now >= tickState.LastScanTime
+            && now - tickState.LastScanTime < AutoDoorTickIntervalSeconds) return;
+        tickState.Instance = instance;
+        tickState.LastScanTime = now;
         string areaId = layout.Id ?? "";
         var areaInfo = Game.RuleAreaInfo(player);
         bool isMapRun = Game.MapRunOf(player) is not null;
-        bool isMapArea = areaInfo.IsMap || areaInfo.IsHideout || areaInfo.IsLeagueArea || ServerLevels.IsMapArea(areaId);
+        bool isMapArea = areaInfo.IsMap || ServerLevels.IsMapArea(areaId);
         bool isTown = areaInfo.IsTown || WaypointCatalog.Areas.IsTown(layout.Hash);
         bool isHub = Game.IsNonCombatHub(player);
         bool inLab = LabyrinthTrials.InLabyrinth(areaId);
         int? labDiff = LabyrinthDay.DifficultyOf(areaId);
-
-        if (!IsAutoDoorAreaAllowed(areaId, isMapRun, isMapArea, isTown, isHub, inLab, labDiff))
+        if (isTown || isHub || areaInfo.IsHideout || inLab || labDiff is not null) return;
+        bool map = IsOrdinaryMap(areaId, isMapRun || isMapArea);
+        if (!map && (areaInfo.IsLeagueArea || !IsAutoDoorAreaAllowed(areaId, isMapRun, isMapArea, isTown, isHub, inLab, labDiff)))
             return;
-
-        double now = Game.AreaTime(player);
-        var tickState = _doorTicks.GetOrCreateValue(player);
-        if (tickState.LastAreaHash != layout.Hash || !string.Equals(tickState.LastAreaId, areaId, StringComparison.Ordinal))
-        {
-            tickState.LastAreaHash = layout.Hash;
-            tickState.LastAreaId = areaId;
-            tickState.LastScanTime = double.NegativeInfinity;
-        }
-        if (now - tickState.LastScanTime < AutoDoorTickIntervalSeconds)
-            return;
-        tickState.LastScanTime = now;
 
         var pos = player.Walk.Position(now);
+        if (layout.InFeatureArea(pos.X, pos.Y)) return;
+        if (!map && (cfg.AutoOpenChests || cfg.AutoOpenBreakables))
+            await OpenOrdinaryContainers(player, instance, cfg, pos);
+        if (!(map ? cfg.AutoOpenMapDoors : cfg.AutoOpenCampaignDoors)
+            || !StillHere(player, instance, cfg)) return;
         var adapter = GetDoorsAdapter();
         if (!adapter.FullAvailable)
         {
-            if (!layout.InFeatureArea(pos.X, pos.Y))
-                await CampaignDoors.BreakSmashablesNear(player, pos, AutoDoorRadius);
+            if (!map && LabyrinthTrials.For(areaId) is null)
+                await CampaignDoors.BreakSmashablesNear(player, pos, cfg.AutoOpenRadius);
             return;
         }
 
         object? areaObj;
         try
         {
-            var args = new object?[] { player.Instance, null };
+            var args = new object?[] { instance, null };
             if (adapter.AreasTryGetValue!.Invoke(adapter.AreasTable, args) is not true || args[1] is null)
                 return;
             areaObj = args[1];
@@ -649,8 +670,7 @@ public sealed class ConvenienceService : IDisposable
 
         try
         {
-            if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || player.Instance is null)
-                return;
+            if (!StillHere(player, instance, cfg)) return;
 
             if (adapter.DoorsField!.GetValue(areaObj) is not IList doors || doors.Count == 0)
                 return;
@@ -675,17 +695,14 @@ public sealed class ConvenienceService : IDisposable
                 object? defObj = supported[type];
                 if (defObj is null) continue;
 
-                int size = 0;
-                if (adapter.DefSizeProp?.GetValue(defObj) is int s && s > 0) size = s;
-                int effectiveRadius = Math.Max(AutoDoorRadius, size + 2);
-                bool alreadyTransitioned = player.Instance.Transitioned(type, x, y);
+                bool alreadyTransitioned = instance.Transitioned(type, x, y);
                 bool inFeatureArea = layout.InFeatureArea(x, y);
                 bool nearLabObj = hasTrial && labObjectPoints is { Count: > 0 } && IsNearAnyPoint(x, y, labObjectPoints, LabyrinthBarDoorGuardRadius);
                 bool isQuestWall = quests.RoomObjectRemovedBy(areaId, type) is not null;
                 bool isBarDoorInTrial = hasTrial && type.Equals(LabyrinthTrials.BarDoor, StringComparison.OrdinalIgnoreCase);
 
                 if (!ShouldAutoOpenDoor(
-                        type, x, y, pos.X, pos.Y, effectiveRadius,
+                        type, x, y, pos.X, pos.Y, cfg.AutoOpenRadius,
                         alreadyTransitioned, questTypes, isQuestWall,
                         inFeatureArea, nearLabObj, isBarDoorInTrial))
                     continue;
@@ -696,7 +713,7 @@ public sealed class ConvenienceService : IDisposable
             if (toOpen is null) return;
             foreach (var (doorObj, defObj) in toOpen)
             {
-                if (player.Closed || player.LeavingArea || player.PlayerLife == 0) break;
+                if (!StillHere(player, instance, cfg)) break;
                 if (adapter.OpenDoorLocked!.Invoke(null, [player, areaObj, doorObj, defObj]) is Task task)
                     await task;
             }
@@ -825,7 +842,7 @@ public sealed class ConvenienceService : IDisposable
         bool isBarDoorInTrialArea)
     {
         if (alreadyTransitioned || inFeatureArea || isQuestWall) return false;
-        if (isBarDoorInTrialArea && nearLabyrinthObject) return false;
+        if (nearLabyrinthObject) return false;
         if (!IsAllowedCampaignDoorType(doorType)) return false;
         if (questControlledTypes is not null && questControlledTypes.Contains(doorType!)) return false;
         long dx = doorX - playerX;
@@ -1062,13 +1079,21 @@ public sealed class ConvenienceService : IDisposable
 
     public void Dispose()
     {
-        _state.ConvenienceChanged -= RefreshConvenience;
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-        foreach (var sub in _subs)
+        _state.ConvenienceChanged -= RefreshConvenience;
+        bool restoreScale;
+        lock (_hookLock)
         {
-            try { sub.Dispose(); } catch { }
+            restoreScale = _scale is not null;
+            if (_owner is not null) BindHooks(_owner, new());
+            foreach (var sub in _subs)
+            {
+                try { sub.Dispose(); } catch { }
+            }
+            _subs.Clear();
+            _owner = null;
         }
-        _subs.Clear();
-        _doorTicks = new();
+        if (restoreScale)
+            PlayerRuleRefresh.Online(static p => Game.SendCharacterStats(p, PlayerStatChange.Build), _log);
     }
 }

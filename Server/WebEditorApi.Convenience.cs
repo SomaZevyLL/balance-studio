@@ -49,7 +49,7 @@ public sealed partial class WebEditorServer
             {
                 ShroudWalkerAdapterAvailable = _convenience.ShroudWalkerAdapterAvailable,
                 AutoDoorsMode = _convenience.AutoDoorsMode,
-                AutoDoorRadius = ConvenienceService.AutoDoorRadius,
+                AutoDoorRadius = cfg.AutoOpenRadius,
                 AutoLevelGemsCheckIntervalSeconds = AutoLevelGemsEngine.CheckIntervalSeconds,
                 ConfigFilePath = BalanceStudioState.ConvenienceFilePath,
             },

@@ -1261,7 +1261,25 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                 };
             if (!convEff.UnlockThirdRingSlot) convEff = convEff with { AutoRescueRing3OnDisable = true };
             if (!convEff.UniversalMapKillCounter) convEff = convEff with { AllowKillCounterCommand = true, LargeMapKillCounter = false };
-            Compare(new ConvenienceConfig(), convEff, L("Удобство кампании", "Campaign Convenience"));
+            // Only the pre-existing public settings belong in the portal's change list.
+            static ConvenienceConfig PublicConvenience(ConvenienceConfig c) => new()
+            {
+                SuppressShroudWalker = c.SuppressShroudWalker,
+                AutoOpenCampaignDoors = c.AutoOpenCampaignDoors,
+                UnlockThirdRingSlot = c.UnlockThirdRingSlot,
+                AutoRescueRing3OnDisable = c.AutoRescueRing3OnDisable,
+                UniversalMapKillCounter = c.UniversalMapKillCounter,
+                LargeMapKillCounter = c.LargeMapKillCounter,
+                AllowKillCounterCommand = c.AllowKillCounterCommand,
+                AutoLevelGems = c.AutoLevelGems,
+                AutoLevelProtectCwdtLinks = c.AutoLevelProtectCwdtLinks,
+                AutoLevelDelaySeconds = c.AutoLevelDelaySeconds,
+                AutoLevelDefaultCaps = c.AutoLevelDefaultCaps,
+                FixAct4GrandArena = c.FixAct4GrandArena,
+                FixAct4AscentPortal = c.FixAct4AscentPortal,
+                FixNaturalMapTierDrops = c.FixNaturalMapTierDrops,
+            };
+            Compare(new ConvenienceConfig(), PublicConvenience(convEff), L("Удобство кампании", "Campaign Convenience"));
         }
         Group("fastcampaign", L("Ускоренная кампания · только боевые зоны актов 1–10", "Fast Campaign · Acts 1–10 combat areas only"), "»");
         Compare(new FastCampaignConfig(), s.FastCampaign);
@@ -1278,7 +1296,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             {
                 const string owner = "cosmetics:pets";
                 var stockPet = defCosm.Pets with { NoPetAura = false };
-                Compare(stockPet, pets with { ItemRules = new(), NoPet = stockPet.NoPet,
+                Compare(stockPet, pets with { ItemRules = new(), MapFilter = stockPet.MapFilter, NoPet = stockPet.NoPet,
                     FreeMode = stockPet.FreeMode, Profiles = stockPet.Profiles }, L("Питомцы и автосбор", "Pets & Auto-Loot"),
                     originSub: owner);
                 Compare(0, pets.ItemRules.Count, L("Автосбор · число правил", "Auto-loot · item rule count"),
@@ -1581,6 +1599,61 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                 L("Магнит", "Magnet"), $"/bs_loot magnet · {a.Radius} / {a.Batch}", "new");
             if (a.Merge) AddAdmin("campaign", "qol", "", "bsAutoGround",
                 L("Слияние на земле", "Ground merging"), $"/bs_loot merge · {a.Radius} / {a.Batch}", "new");
+        }
+        if (adminItems != null)
+        {
+            var qol = s.EffectiveConvenience;
+            void Qol(string key, string title, string detail) => AddAdmin("campaign", "qol", "", key, title, detail, "new");
+            var hh = new List<string>();
+            if (qol.SuppressIcePrison) hh.Add("Ice Prison");
+            if (qol.SuppressTemporalBubble) hh.Add("Temporal Bubble");
+            if (qol.SuppressEchoist) hh.Add("Echoist");
+            if (qol.SuppressManaSiphoner) hh.Add("Mana Siphoner");
+            if (qol.SuppressMagmaBarrier) hh.Add("Magma Barrier");
+            if (qol.SuppressTrickster) hh.Add("Trickster");
+            if (hh.Count > 0) Qol("HeadhunterFilter", L("Фильтр украденных свойств", "Stolen modifier filter"), string.Join(", ", hh));
+            if (qol.CharacterSizeEnabled)
+                Qol("CharacterSize", L("Размер персонажа", "Character size"), qol.FixedVisualScale
+                    ? L("Фиксированный · 100%", "Fixed · 100%") : L("Потолок", "Cap") + $" · {qol.MaxVisualScalePct}%");
+            if (qol.GoldPickupMultiplier > 1)
+                Qol("GoldPickupMultiplier", L("Радиус подбора золота", "Gold pickup radius"), $"×{qol.GoldPickupMultiplier:G}");
+            var map = new List<string>();
+            if (qol.FullMapReveal) map.Add(L("Вся карта", "Full reveal"));
+            if (qol.RareMonsterRadar) map.Add(L("Редкие", "Rare"));
+            if (qol.UniqueMonsterRadar) map.Add(L("Уникальные", "Unique"));
+            if (qol.GroundItemViewMultiplier > 1) map.Add(L("Предметы", "Ground items") + $" ×{qol.GroundItemViewMultiplier:G}");
+            if (map.Count > 0) Qol("MapRadar", L("Мини-карта и радар", "Minimap and radar"), string.Join(", ", map));
+            var opens = new List<string>();
+            if (qol.AutoOpenMapDoors) opens.Add(L("Двери карт", "Map doors"));
+            if (qol.AutoOpenChests) opens.Add(L("Сундуки", "Chests"));
+            if (qol.AutoOpenBreakables) opens.Add(L("Бочки", "Breakables"));
+            if (opens.Count > 0 || qol.AutoOpenCampaignDoors && qol.AutoOpenRadius != 30)
+            {
+                opens.Add(L($"{qol.AutoOpenRadius} клеток", $"{qol.AutoOpenRadius} cells"));
+                Qol("AutoOpen", L("Автооткрытие", "Auto-open"), string.Join(", ", opens));
+            }
+            if (s.Cosmetics.Pets is { Enabled: true, MapFilter: { Enabled: true } filter })
+            {
+                var maps = new List<string> { $"T{filter.MinMapTier}+" };
+                if (filter.Normal) maps.Add(L("Обычные", "Normal"));
+                if (filter.Magic) maps.Add(L("Волшебные", "Magic"));
+                if (filter.Rare) maps.Add(L("Редкие", "Rare"));
+                if (filter.Unique) maps.Add(L("Уникальные", "Unique"));
+                if (filter.Corrupted) maps.Add(L("Осквернённые", "Corrupted"));
+                if (filter.Guardian) maps.Add(L("Хранители", "Guardians"));
+                if (filter.Nightmare) maps.Add(L("Кошмар", "Nightmare"));
+                if (filter.SkipBlightedMaps) maps.Add(L("Без Скверны", "Skip blighted"));
+                if (filter.SkipDeliriousMaps) maps.Add(L("Без Делириума", "Skip delirious"));
+                if (filter.ExpeditionLogbooks) maps.Add(L("Журналы экспедиции", "Expedition logbooks"));
+                if (filter.HeistContracts) maps.Add(L("Контракты", "Contracts"));
+                if (filter.HeistBlueprints) maps.Add(L("Чертежи", "Blueprints"));
+                if (filter.DeepwaterCharts) maps.Add(L("Глубоководные карты", "Deepwater charts"));
+                AddAdmin("cosmetics", "cosmetics", "pets", "MapFilter", L("Фильтр карт питомца", "Pet map filter"), string.Join(", ", maps), "new");
+            }
+            if (MercenaryConfig.ReadFromV14(s.EffectiveV14) is { Enabled: true, CampaignLevelGate: int gate }
+                && gate != MercenaryConfig.VanillaLevelGate)
+                AddAdmin("leagues", "leagues", "mercenary/trarthus", "v1439", L("Лимит уровня в кампании", "Campaign level gate"),
+                    gate == 100 ? L("Без ограничения", "Unrestricted") : $"+{gate}", "new");
         }
         if (adminItems != null && MercenaryConfig.ReadFromV14(s.EffectiveV14) is { Enabled: true, ExileDuel: true } exile)
             AddAdmin("leagues", "leagues", "mercenary/trarthus", "v1439", L("Дуэль изгнания", "Exile duel"),
@@ -1992,7 +2065,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             });
             if (sectionId == "gamba")
             {
-                if (key == "PriceByCharacterLevel") return ("gamba", "gamba", "");
+                if (key == "PriceByCharacterLevel") return ("gamba", "gamba", "rates");
                 if (snap.Gamba.Valdo.RewardWeights.ContainsKey(key) || snap.Gamba.Valdo.MapModWeights.ContainsKey(key)
                     || label.Contains("Valdo", StringComparison.OrdinalIgnoreCase) || entity.Contains("Valdo", StringComparison.OrdinalIgnoreCase))
                     return ("gamba", "gamba", "valdo");
@@ -2181,7 +2254,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         if (key == "ApplyToCrafting") return L("Применять к крафту", "Apply to Crafting");
         if (key == "ApplyToGamble") return L("Применять к гамбе", "Apply to Gamble");
         if (key == "SuppressShroudWalker") return L("Подавлять украденный Shroud Walker (телепорт и дым)", "Suppress stolen Shroud Walker (blink & smoke)");
-        if (key == "AutoOpenCampaignDoors") return L("Автооткрытие обычных дверей кампании (~30 клеток)", "Auto-open ordinary campaign doors (~30 cells)");
+        if (key == "AutoOpenCampaignDoors") return L("Автооткрытие обычных дверей кампании", "Auto-open ordinary campaign doors");
         if (key == "AutoLevelGems") return L("Автоповышение готовых камней умений", "Auto-level ready skill gems");
         if (key == "QuestGemsAllClasses") return L("Квестовые камни для всех классов", "Quest gems for all classes");
         if (key == "UnlockThirdRingSlot") return L("Третий слот кольца", "Third ring slot");

@@ -1326,7 +1326,7 @@ async function main() {
         const origin = new URL(params.request.url).origin;
         if (!origins.has(origin)) issues.push(current + ' request outside the test servers: ' + origin);
       } else if (method === 'Network.responseReceived' && (params.response.status >= 500 ||
-        (/ P6\.[6789]/.test(current) && params.response.status >= 400) ||
+        ((/ P6\.[6789]/.test(current) || process.argv[4] === '--polish') && params.response.status >= 400) ||
           (current.endsWith(' P6.5') && params.response.status >= 400 && /\/api\/(admin\/item-rules|builder|crafting|v14\/currency)\b/.test(params.response.url)))) {
         issues.push(current + ' HTTP ' + params.response.status + ' ' + new URL(params.response.url).pathname);
       }
@@ -1356,6 +1356,89 @@ async function main() {
       return false;
     };
     const q = JSON.stringify;
+    if (process.argv[4] === '--polish') {
+      const panels = [
+        ['qol/qol', ['qolSuppressShroudWalker', 'qolSuppressTrickster', 'qolFullMapReveal', 'qolCharacterSizeEnabled',
+          'qolGroundItemViewMultiplier', 'qolGoldPickupMultiplier', 'qolAutoOpenMapDoors']],
+        ['cosmetics/pets', ['cMapFilterEnabled']],
+        ['economy/rates', ['v1444PriceByCharacterLevel']],
+        ['leagues/mercenary/trarthus', ['v1439LevelGate']],
+      ];
+      const ready = ids => '(' + q(ids) + ').every(id => document.getElementById(id)?.getClientRects().length)';
+      const inspect = async (ids, lang, width) => {
+        assert(await until(ready(ids), 18000), current + ' missing ' +
+          await js(q(ids) + '.filter(id=>!document.getElementById(id)?.getClientRects().length)'));
+        const errors = await js('(' + ((ids, lang, width) => {
+          const errors = [];
+          for (const id of ids) {
+            const el = document.getElementById(id);
+            const field = el.closest('label') || el.parentElement;
+            const text = field.innerText.trim();
+            if (document.querySelectorAll('#' + id).length !== 1 || (lang === 'en' && /[\u0400-\u04ff]/.test(text)))
+              errors.push(id + ' duplicate or untranslated ' + text);
+            el.scrollIntoView({ block: 'center', behavior: 'instant' });
+            const rect = el.getBoundingClientRect();
+            if (rect.left < -1 || rect.right > width + 1 || rect.bottom <= 0 || rect.top >= innerHeight)
+              errors.push(id + ' outside viewport ' + JSON.stringify(rect));
+            const group = el.closest('.ad-option-group');
+            if (group && group.scrollWidth > group.clientWidth + 2) errors.push(id + ' group overflow');
+          }
+          if (document.documentElement.scrollWidth > width + 1) errors.push('document overflow');
+          return errors;
+        }).toString() + ')(' + [q(ids), q(lang), width].join(',') + ')');
+        assert(!errors.length, current + ' ' + errors.join(', '));
+      };
+      let checked = 0;
+      for (const [width, height] of [[1366, 768], [1920, 1080]]) for (const lang of ['ru', 'en'])
+        for (const theme of ['obsidian', 'slate', 'parchment', 'default']) {
+          const label = [width, height, lang, theme].join('-');
+          current = label + ' P6.13';
+          await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+          const init = await send('Page.addScriptToEvaluateOnNewDocument', { source:
+            "localStorage.setItem('bs_theme'," + q(theme) + ");localStorage.setItem('bs_lang'," + q(lang) +
+            ");localStorage.setItem('bs_theme_fx','off');localStorage.setItem('bs_admin_tab','loot');" +
+            "window.wrongFirstFrame=false;const bootObserver=new MutationObserver(()=>{" +
+            "if(!document.querySelector('#panelLoot')||document.documentElement.classList.contains('bs-booting')) return;" +
+            "bootObserver.disconnect(); requestAnimationFrame(()=>{window.wrongFirstFrame=!!document.querySelector('#panelLoot')?.getClientRects().length})" +
+            "});if(location.port===" + q(String(admin)) + ")bootObserver.observe(document,{childList:true,subtree:true,attributes:true})" });
+          const start = async (port, key, hash) => {
+            await send('Page.navigate', { url: 'http://localhost:' + port + '/?' + key + '=' + label + hash });
+            assert(await until("location.search===" + q('?' + key + '=' + label) + " && document.readyState==='complete' && " +
+              "!document.documentElement.classList.contains('bs-booting') && document.documentElement.lang===" + q(lang) +
+              " && document.documentElement.dataset.theme===" + q(theme), 30000), current + ' ' + key);
+          };
+          await start(admin, 'admin613', '#qol/qol');
+          for (const [route, ids] of panels) {
+            current = label + ' #' + route;
+            if (route !== panels[0][0]) await js('location.hash=' + q('#' + route));
+            await inspect(ids, lang, width);
+            checked++;
+            if (route === panels[0][0]) {
+              assert(!await js("window.wrongFirstFrame"), current + ' incorrect first panel');
+              if (theme === 'default') {
+                await js("document.getElementById('langBtn').click()");
+                await inspect(ids, lang === 'ru' ? 'en' : 'ru', width);
+                await js("document.getElementById('langBtn').click()");
+                const before = await js('performance.timeOrigin');
+                await send('Page.reload');
+                assert(await until("performance.timeOrigin!==" + before + " && document.readyState==='complete' && " +
+                  ready(ids), 18000) && !await js('window.wrongFirstFrame'), current + ' reload');
+              }
+            }
+          }
+          current = label + ' guest';
+          await start(portal, 'guest613', '');
+          assert(await until("document.querySelector('#pReadOnlyBadge')?.innerText.includes(" +
+            q(lang === 'ru' ? 'Только просмотр' : 'View only') + ") && document.querySelector('#pTabs [data-ptab]') !== null"),
+            current + ' read-only header');
+          assert(await js("!document.querySelector(" + q('#' + panels.flatMap(p => p[1]).join(',#')) +
+            ") && document.documentElement.scrollWidth <= innerWidth + 1"), current + ' private controls or overflow');
+          await send('Page.removeScriptToEvaluateOnNewDocument', init);
+          assert.equal(issues.length, 0, [...new Set(issues)].slice(0, 10).join('\n'));
+        }
+      console.log('[OK] P6.13 Chrome ' + checked + ' admin views + 16 portal views, RU/EN, 4 themes, 2 viewports, no errors.');
+      return;
+    }
     if (process.argv[4] === '--stash') {
       current = 'owner P6.8';
       await checkStash({ js, until, send, shot, issues });

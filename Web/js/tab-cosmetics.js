@@ -814,7 +814,7 @@ function focusCosmeticChange(section, target) {
     ThematicSpeedBonusPct: 'cThemSpeedPct', IgnoreScrollsByDefault: 'cIgnoreScrolls', AllowPlayerInstantToggle: 'cAllowPlayerInstant',
     AutoDepositEnabled: 'cAutoDepEnabled', AutoDepositFallback: 'cAutoDepFallback', AutoDepositAllowInSsf: 'cAutoDepAllowSsf',
     AutoDepositNormalTabFallback: 'cAutoDepNormalTab', AutoDepositRequirePlayerOptIn: 'cAutoDepRequireOptIn',
-    NoPetAura: 'cNoPetInstant', ItemRules: 'cPetRules'
+    NoPetAura: 'cNoPetInstant', ItemRules: 'cPetRules', MapFilter: 'cMapFilterEnabled'
   };
   let field = $(fields[group] || 'cPetsEnabled');
   const camel = value => value ? value[0].toLowerCase() + value.slice(1) : '';
@@ -977,6 +977,7 @@ function applyLangCosmetics() {
     renderCosmChancesTable();
     updateFpbChancePcts();
     renderCosmNoPetCats(true);
+    renderPetMapFilter(adminOptions.read(PET_MAP_OPTIONS));
     for (const row of $('cPetRules').children) translatePetRule(row);
     renderCosmTiersTable();
     renderCosmFreeCats();
@@ -1100,6 +1101,7 @@ function populateCosmeticsForm() {
   $('cNoPetSpeed').value = np.speedMultiplier ?? 1.0;
   $('cNoPetInstant').checked = p.noPetAura ?? !!np.allowInstant;
   $('cPickupDelay').value = p.pickupDelaySeconds ?? 0;
+  renderPetMapFilter(p.mapFilter || {});
   $('cPetRules').replaceChildren(...Object.entries(p.itemRules || {}).map(([name, min]) => petRuleRow(name, min)));
 
   $('cFreeRange').value = fm.range ?? 60;
@@ -1229,6 +1231,7 @@ function syncCosmDisabledStates() {
     setContainerControlsEnabled($('cFreeModeCard'), petsOn);
 
     if (petsOn) {
+      syncPetMapFilter();
       setContainerControlsEnabled($('cThemBonusField'), themOn);
       if ($('cAutoDepEnabled')) $('cAutoDepEnabled').disabled = false;
       setContainerControlsEnabled($('cAutoDepBody'), adOn);
@@ -1891,6 +1894,44 @@ function renderCosmChancesTable() {
 }
 
 // ---- Pets & Auto-Loot (NoPet + 7 Tier Profiles T0..T6) ----
+const PET_MAP_OPTIONS = [{
+  title: ['Фильтр карт питомца', 'Pet map filter'],
+  art: 'Art/2DItems/Maps/Labyrinth',
+  hint: [
+    'Действует для профилей с подбором карт. Выберите хотя бы одну редкость, чтобы питомец собирал карты. Для осквернённых, кошмарных карт и карт хранителей нужно также разрешить их тип. Журналы, контракты, чертежи и морские карты не зависят от редкости и тира.',
+    'Applies to profiles that pick up maps. Select at least one rarity to collect maps. Corrupted, Nightmare and Guardian maps also need their own permission. Logbooks, contracts, blueprints and charts ignore rarity and tier.'
+  ],
+  fields: [
+    { key: 'enabled', id: 'cMapFilterEnabled', label: ['Включить фильтр', 'Enable map filter'] },
+    { key: 'minMapTier', id: 'cMinMapTier', label: ['Мин. тир карты', 'Minimum map tier'], min: 1, max: 16, base: 1 },
+    { key: 'normal', id: 'cMapNormal', label: ['Обычные', 'Normal'] },
+    { key: 'magic', id: 'cMapMagic', label: ['Волшебные', 'Magic'] },
+    { key: 'rare', id: 'cMapRare', label: ['Редкие', 'Rare'] },
+    { key: 'unique', id: 'cMapUnique', label: ['Уникальные', 'Unique'] },
+    { key: 'corrupted', id: 'cMapCorrupted', label: ['Осквернённые', 'Corrupted'] },
+    { key: 'guardian', id: 'cMapGuardian', label: ['Карты хранителей', 'Guardian maps'] },
+    { key: 'nightmare', id: 'cMapNightmare', label: ['Кошмарные', 'Nightmare maps'] },
+    { key: 'skipBlightedMaps', id: 'cSkipBlightedMaps', label: ['Пропускать заражённые', 'Skip Blighted maps'] },
+    { key: 'skipDeliriousMaps', id: 'cSkipDeliriousMaps', label: ['Пропускать карты с Делириумом', 'Skip Delirious maps'] },
+    { key: 'expeditionLogbooks', id: 'cExpeditionLogbooks', label: ['Журналы экспедиции', 'Expedition logbooks'] },
+    { key: 'heistContracts', id: 'cHeistContracts', label: ['Контракты Кражи', 'Heist contracts'] },
+    { key: 'heistBlueprints', id: 'cHeistBlueprints', label: ['Чертежи Кражи', 'Heist blueprints'] },
+    { key: 'deepwaterCharts', id: 'cDeepwaterCharts', label: ['Морские карты', 'Deepwater charts'] }
+  ]
+}];
+
+function renderPetMapFilter(config) {
+  adminOptions.draw($('cMapFilter'), PET_MAP_OPTIONS, config);
+  $('cMapFilterEnabled').onchange = syncPetMapFilter;
+}
+
+function syncPetMapFilter() {
+  const master = $('cMapFilterEnabled');
+  if (!master) return;
+  for (const input of $('cMapFilter').querySelectorAll('input')) {
+    if (input !== master) input.disabled = !master.checked;
+  }
+}
 
 function renderPetTierDistribution(overrideCounts) {
   const host = $('cPetTierDist');
@@ -2247,6 +2288,7 @@ function readCosmeticsFromForm() {
     progressionMode: $('cProgMode').value,
     pickupMode: $('cPickupMode').value,
     pickupDelaySeconds: $('cPickupDelay').valueAsNumber,
+    mapFilter: adminOptions.read(PET_MAP_OPTIONS),
     noPetAura: $('cNoPetInstant').checked,
     itemRules: Object.fromEntries(petRuleEntries()),
     allowPlayerInstantToggle: $('cAllowPlayerInstant').checked,

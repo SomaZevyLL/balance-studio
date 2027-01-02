@@ -130,7 +130,7 @@ public sealed partial class MercenaryEngine : IDisposable
         BuildMeta = snap => BuildMeta(snap),
         BuildMetaForContext = (ctx, snap) => WebEditorServer.BuildMercenaryMetaFromContext(ctx, snap, this),
         HasGuestChanges = static el => MercenaryConfig.TryParse(el, false, out var cfg, out _, out _, out _)
-            && (cfg with { ExileDuel = false }).HasActiveEffect,
+            && (cfg with { ExileDuel = false, CampaignLevelGate = null }).HasActiveEffect,
         DescribeChange = static el => MercenaryConfig.TryParse(el, strict: false, out var c, out _, out _, out _) ? c.DescribeChange() : null,
         BuildRules = static el => MercenaryConfig.TryParse(el, strict: false, out var c, out _, out _, out _) ? c.BuildPublicRules() : [],
         PrepareActivation = PrepareActivation,
@@ -350,11 +350,36 @@ public sealed partial class MercenaryEngine : IDisposable
             return;
         if (!string.Equals(req.Kind, "mercenary", StringComparison.Ordinal))
             return;
-        if (!req.BaselineAllowed || !req.Allowed || req.Force || req.Vetoed)
-            return;
+        if (!ApplyCampaignGate(req, cfg.CampaignLevelGate)) return;
         if (cfg.ExileDuel && !ExileConflict && HasRoster(req.Player))
             ExcludeActive(req, GameEvents.GetMercenaryExiledAttributes(req.Player));
         if (cfg.Chance is int chance) req.Chance = chance;
+    }
+
+    // Only relax the core's +10 campaign refusal. Leave explicit denials, maps and zero-chance areas alone.
+    static bool ApplyCampaignGate(EncounterSpawnRequest req, int? gate)
+    {
+        if (req.Force || req.Vetoed) return false;
+        if (gate is null or MercenaryConfig.VanillaLevelGate
+            || ServerLevels.IsMapArea(req.AreaId) || Game.MapDevices?.IsMapArea(req.AreaHash) == true)
+            return req.BaselineAllowed && req.Allowed;
+        int excess = req.Player.Pools.Level - req.Level;
+        if (req.BaselineAllowed)
+        {
+            if (!req.Allowed) return false;
+            if (gate >= MercenaryConfig.VanillaLevelGate || excess <= gate) return true;
+            req.Allowed = false;
+            req.Chance = 0;
+            return false;
+        }
+        if (req.Allowed || excess <= MercenaryConfig.VanillaLevelGate
+            || gate < MercenaryConfig.NoLevelGate && excess > gate) return false;
+        int chance = LeagueChances.Current.ChanceOf(req.AreaId, LeagueChances.Mercenaries,
+            alternate: Program.LeagueFor(req.Player).HardMode).Chance;
+        if (chance <= 0) return false;
+        req.Allowed = true;
+        req.Chance = Math.Max(req.Chance, chance);
+        return true;
     }
 
     internal void ApplyCompanionRules(CompanionRuleCheck check)

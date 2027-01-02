@@ -246,6 +246,16 @@ async function main() {
             await respondJson(p.requestId, { ok: true, accounts: [], knownLeagues: [], tabTypes: [], colorPresets: [] });
             return;
           }
+          if (!guest && url.pathname === '/api/gamba/price-level') {
+            if (p.request.method === 'POST') {
+              const body = JSON.parse(p.request.postData || '{}');
+              assert.equal(typeof body.priceByCharacterLevel, 'boolean', 'Gamble level switch requires a boolean');
+              mockGambaConfig.priceByCharacterLevel = body.priceByCharacterLevel;
+              savedPosts.push({ path: url.pathname, body });
+            }
+            await respondJson(p.requestId, { ok: true, priceByCharacterLevel: !!mockGambaConfig.priceByCharacterLevel });
+            return;
+          }
           if (url.pathname === '/api/gamba/config') {
             await respondJson(p.requestId, {
               defaultChancePct: 0.4, poolWeightCap: 0.406, ancientMinLevel: 40,

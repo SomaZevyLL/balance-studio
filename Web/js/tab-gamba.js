@@ -485,6 +485,13 @@ async function loadGamba(forceDiscard = false) {
   }
 }
 
+function syncGambaPrice(enabled) {
+  if (!gambaConfig) return;
+  gambaConfig.priceByCharacterLevel = enabled;
+  $('gPriceByCharacterLevel').checked = enabled;
+  studioNav.patchBaseline('gamba', { priceByCharacterLevel: enabled });
+}
+
 function fillGambaForm(cfg) {
   $('gPriceByCharacterLevel').checked = !!cfg.priceByCharacterLevel;
 

@@ -5,8 +5,26 @@ namespace BalanceStudio;
 
 public sealed partial class WebEditorServer
 {
+    sealed record GamblePriceRequest(bool? PriceByCharacterLevel);
+
     async Task<bool> TryHandleGambaApiAsync(StudioHttpContext ctx, string method, string path)
     {
+        if (path == "/api/gamba/price-level" && method is "GET" or "POST")
+        {
+            if (method == "POST")
+            {
+                var req = await ReadJsonAsync<GamblePriceRequest>(ctx);
+                if (req?.PriceByCharacterLevel is not bool enabled)
+                {
+                    await WriteJsonAsync(ctx, 400, new { Ok = false, Code = "invalid_price_level" });
+                    return true;
+                }
+                _state.UpdateGamba(cur => cur with { PriceByCharacterLevel = enabled });
+            }
+            await WriteJsonAsync(ctx, 200, new { Ok = true, _state.Current.Gamba.PriceByCharacterLevel, Version = _state.Version });
+            return true;
+        }
+
         if (method == "GET" && path == "/api/gamba/config")
         {
             var cfg = _state.Current.Gamba;

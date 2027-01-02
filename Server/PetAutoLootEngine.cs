@@ -816,8 +816,46 @@ public sealed class PetAutoLootEngine : IDisposable
         || type.Name.Equals("Scroll of Wisdom", StringComparison.OrdinalIgnoreCase)
         || type.Name.Equals("Portal Scroll", StringComparison.OrdinalIgnoreCase);
 
-    static string? ClassifyItem(WorldItemObject ground, ItemCatalog.BaseType type, bool ignoreScrolls) =>
-        ClassifyDrop(type, ground.Item.Rarity, Game.IsGold(ground), ground.PlayerDropped, ignoreScrolls);
+    static string? ClassifyItem(WorldItemObject ground, ItemCatalog.BaseType type, bool ignoreScrolls,
+        PetMapFilterConfig? filter, ItemCatalog items) =>
+        ClassifyPetDrop(type, ground.Item, Game.IsGold(ground), ground.PlayerDropped, ignoreScrolls, filter, items);
+
+    internal static string? ClassifyPetDrop(ItemCatalog.BaseType type, Item item, bool isGold, bool playerDropped,
+        bool ignoreScrolls, PetMapFilterConfig? filter, ItemCatalog items)
+    {
+        if (filter is not { Enabled: true })
+            return ClassifyDrop(type, item.Rarity, isGold, playerDropped, ignoreScrolls);
+        if (playerDropped || type.Quest is not null) return null;
+
+        // Special content shares the profile's maps permission, with its own opt-ins and no tier or rarity test.
+        if (type.Class == "HeistContract") return filter.HeistContracts ? "maps" : null;
+        if (type.Class == "HeistBlueprint") return filter.HeistBlueprints ? "maps" : null;
+        if (type.Class == "ExpeditionLogbook" || type.Id == "Metadata/Items/Expedition/ExpeditionLogbook")
+            return filter.ExpeditionLogbooks ? "maps" : null;
+        if (type.Id is "Metadata/Items/Deepwater/ChartSandy" or "Metadata/Items/Deepwater/ChartCoralForest"
+            or "Metadata/Items/Deepwater/ChartCoralReef") return filter.DeepwaterCharts ? "maps" : null;
+
+        string? category = ClassifyDrop(type, item.Rarity, isGold, false, ignoreScrolls);
+        if (category != "maps") return category;
+        bool rarityAllowed = item.Rarity switch
+        {
+            ItemRarity.Normal => filter.Normal,
+            ItemRarity.Magic => filter.Magic,
+            ItemRarity.Rare => filter.Rare,
+            ItemRarity.Unique => filter.Unique,
+            _ => false,
+        };
+        if (!rarityAllowed || item.Corrupted && !filter.Corrupted) return null;
+        var rules = items.Stash;
+        int tier = rules.MapTier(type.Hash) ?? Game.MapDevices?.AreaOf(type.Hash)?.Tier
+            ?? LootAntiClutterEngine.ResolveMapTierFromId(type.Id);
+        if (tier < filter.MinMapTier
+            || !filter.Nightmare && type.Id == "Metadata/Items/Maps/MapKeyNightmareBoss"
+            || !filter.Guardian && (type.Id == "Metadata/Items/Maps/MapKeyShaperGuardian" || rules.GuardianOf(item).Group > 0)
+            || filter.SkipBlightedMaps && rules.IsBlightedMap(item)
+            || filter.SkipDeliriousMaps && rules.IsDeliriousMap(item)) return null;
+        return category;
+    }
 
     internal static string? ClassifyDrop(ItemCatalog.BaseType type, ItemRarity rarity, bool isGold, bool playerDropped, bool ignoreScrolls)
     {
@@ -990,7 +1028,7 @@ public sealed class PetAutoLootEngine : IDisposable
             if (distance > radius || distance > profile.EffectiveRange
                 && !thematic && !(cfg.ThematicBonusEnabled && IsItemThematic(type, profile))) continue;
             if (nearby.Count == 8 && distance >= nearby[^1].Distance) continue;
-            string? category = ClassifyItem(ground, type, profile.IgnoreScrolls);
+            string? category = ClassifyItem(ground, type, profile.IgnoreScrolls, cfg.MapFilter, items);
             if (category is null) continue;
             int stack = Math.Max(1, (int)ground.Item.StackSize);
             int min = MinimumStack(cfg, type);
@@ -1037,7 +1075,7 @@ public sealed class PetAutoLootEngine : IDisposable
             if (!ReferenceEquals(player.Instance.Ground.Get(id), ground)) continue;
             if (!IsVisibleAndAllowed(player, id)) continue;
             if (items.ByHash(ground.Item.TypeHash) is not { } type) continue;
-            string? cat = ClassifyItem(ground, type, profile.IgnoreScrolls);
+            string? cat = ClassifyItem(ground, type, profile.IgnoreScrolls, cfg.MapFilter, items);
             if (cat is null || !IsCategoryAllowed(cat, profile) || !MeetsRule(cfg, type, ground.Item.StackSize)) continue;
             if (ShouldSkipFull(player, cfg, profile, state, ground, cat)) continue;
 
@@ -1527,6 +1565,9 @@ public sealed class PetAutoLootEngine : IDisposable
             : profile.EffectiveRange;
         if (!cfg.Enabled || !profile.PlayerEnabled || !profile.HasPet && !profile.InstantPickup
             || !IsCategoryAllowed(drop.Category, profile)
+            // A queued walk may outlive a change to the map filter, including its master switch.
+            || (cfg.MapFilter is { Enabled: true } || drop.Category == "maps" && drop.Type.Class is not ("Map" or "MapKey"))
+                && ClassifyItem(drop.Item, drop.Type, profile.IgnoreScrolls, cfg.MapFilter, Game.ItemsFor(player)) != drop.Category
             || !MeetsRule(cfg, drop.Type, drop.Item.Item.StackSize)
             || cfg.PickupDelaySeconds > 0 && (!Game.IsGroundItemPublishedTo(player, drop.Id)
                 || !runState.DelayElapsed(drop.Id, cfg.PickupDelaySeconds))

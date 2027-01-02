@@ -23,6 +23,8 @@ const V14_MERC_I18N = {
     chanceModeDefault: 'По умолчанию (наследование)',
     chanceModeCustom: 'Задать процент (0–100%)',
     chanceNullHint: '«По умолчанию» сохраняет исходный шанс игры, а 0% полностью отключает встречи.',
+    gateLabel: 'Допустимое превышение уровня области в актах',
+    gateHint: 'Пустое поле — обычный порог +10. При 0 уровень персонажа не должен превышать уровень области. 100 снимает ограничение. На карты не влияет.',
     nobleLbl: 'Снять штраф Noble Blood',
     exile: 'Дуэль изгнания',
     exileTerm: 'Естественных встреч (1–30)',
@@ -86,6 +88,8 @@ const V14_MERC_I18N = {
     chanceModeDefault: 'Default (inherit)',
     chanceModeCustom: 'Custom percent (0–100%)',
     chanceNullHint: 'Default preserves the native spawn chance, while 0% disables encounters completely.',
+    gateLabel: 'Allowed levels above the area in campaign acts',
+    gateHint: 'Leave blank for the default +10. At 0, the character must be at or below the area level. 100 removes the limit. Maps are unaffected.',
     nobleLbl: 'Remove the Noble Blood penalty',
     exile: 'Exile duel',
     exileTerm: 'Natural encounters (1–30)',
@@ -158,7 +162,7 @@ const v14Mercenaries = (() => {
   let liveRef = null;
 
   function makeDefault() {
-    return { enabled: false, chance: null, permanent: false, removeNobleBloodPenalty: false, exileDuel: false, exileDuration: 10, uniqueRows: [], values: {} };
+    return { enabled: false, chance: null, campaignLevelGate: null, permanent: false, removeNobleBloodPenalty: false, exileDuel: false, exileDuration: 10, uniqueRows: [], values: {} };
   }
 
   function cloneCfg(c) {
@@ -171,6 +175,7 @@ const v14Mercenaries = (() => {
     return {
       enabled: Boolean(c?.enabled),
       chance: c?.chance === null || c?.chance === undefined ? null : Number(c.chance),
+      campaignLevelGate: c?.campaignLevelGate ?? null,
       permanent: Boolean(c?.permanent),
       removeNobleBloodPenalty: Boolean(c?.removeNobleBloodPenalty),
       exileDuel: Boolean(c?.exileDuel),
@@ -211,6 +216,8 @@ const v14Mercenaries = (() => {
       if (!/^\d+$/.test(s) || Number(s) < 0 || Number(s) > 100) errors.chance = t.errChance;
       else chance = Number(s);
     }
+    const gate = draft.campaignLevelGate;
+    if (gate !== null && (!Number.isInteger(gate) || gate < 0 || gate > 100)) errors.gate = t.errChance;
     const ws = rawWager.trim();
     const wOk = /^\d+$/.test(ws) && Number(ws) >= 50 && Number(ws) <= 150;
     if (!wOk) errors.wager = t.errWager;
@@ -229,6 +236,7 @@ const v14Mercenaries = (() => {
       payload: {
         enabled: Boolean(draft.enabled),
         chance,
+        campaignLevelGate: gate,
         permanent: Boolean(draft.permanent),
         removeNobleBloodPenalty: Boolean(draft.removeNobleBloodPenalty),
         exileDuel: draft.exileDuel,
@@ -246,6 +254,7 @@ const v14Mercenaries = (() => {
     const wantChance = chanceCustom ? rawChance.trim() : 'null';
     const savedChance = saved.chance === null ? 'null' : String(saved.chance);
     if (wantChance !== savedChance) d++;
+    if (draft.campaignLevelGate !== saved.campaignLevelGate) d++;
     if (Boolean(saved.permanent) !== Boolean(draft.permanent)) d++;
     if (saved.removeNobleBloodPenalty !== draft.removeNobleBloodPenalty) d++;
     if (saved.exileDuel !== draft.exileDuel) d++;
@@ -256,16 +265,18 @@ const v14Mercenaries = (() => {
     return d;
   }
 
+  function duelEdits() {
+    return Number(chanceCustom) + Number((draft.campaignLevelGate ?? 10) !== 10)
+      + Number((Number(rawWager) || 100) !== 100) + Number((Number(rawRefund) || 100) !== 100);
+  }
+
   function computeActiveCount() {
     if (!loaded || !draft.enabled) return 0;
-    let c = 0;
-    if (chanceCustom) c++;
+    let c = duelEdits();
     if (draft.permanent) c++;
     if (draft.removeNobleBloodPenalty) c++;
     if (draft.exileDuel) c++;
     if (draft.uniqueRows.length > 0) c++;
-    if ((Number(rawWager) || 100) !== 100) c++;
-    if ((Number(rawRefund) || 100) !== 100) c++;
     return c;
   }
 
@@ -493,8 +504,7 @@ const v14Mercenaries = (() => {
     // Card 1: Encounter chance + paired Wager & Refund
     const duelCard = BSUI.createGroupCard({ id: 'v1439DuelCard', titleId: 'v1439Main' });
     duelCard.setHeader(t.main, t.mainDesc);
-    const duelEdits = (chanceCustom ? 1 : 0) + ((Number(rawWager) || 100) !== 100 ? 1 : 0) + ((Number(rawRefund) || 100) !== 100 ? 1 : 0);
-    duelCard.setEditCount(duelEdits);
+    duelCard.setEditCount(duelEdits());
 
     const chGrid = BSUI.el('div', 'bsu-form-grid cols-2');
     const chModeField = BSUI.el('div', 'bsu-field');
@@ -535,6 +545,32 @@ const v14Mercenaries = (() => {
 
     const chNote = BSUI.el('small', 'bsu-field-meta', t.chanceNullHint);
 
+    const gateField = BSUI.el('div', 'bsu-field');
+    const gateLabel = BSUI.el('label', '', t.gateLabel);
+    const gate = Object.assign(BSUI.el('input'), {
+      id: 'v1439LevelGate', type: 'number', min: '0', max: '100', step: '1',
+      placeholder: '+10', value: String(draft.campaignLevelGate ?? ''), disabled: saving
+    });
+    gateLabel.htmlFor = gate.id;
+    const gateHint = BSUI.el('small', 'bsu-field-meta', t.gateHint);
+    gateHint.id = 'v1439GateHint';
+    gate.setAttribute('aria-describedby', gateHint.id);
+    const gateError = BSUI.el('small', 'bsu-param-err', chk.errors.gate || '');
+    gateError.setAttribute('role', 'alert');
+    gateError.hidden = !chk.errors.gate;
+    gate.setAttribute('aria-invalid', String(!!chk.errors.gate));
+    gate.oninput = () => {
+      draft.campaignLevelGate = gate.value === '' && !gate.validity.badInput ? null : gate.valueAsNumber;
+      const error = validate().errors.gate;
+      gateError.hidden = !error;
+      gateError.textContent = error || '';
+      gate.setAttribute('aria-invalid', String(!!error));
+      duelCard.setEditCount(duelEdits());
+      updateSummary();
+      notify('draft');
+    };
+    gateField.append(gateLabel, gate, gateHint, gateError);
+
     // Paired wager & refund block (always visible, paired together)
     const wagerHead = BSUI.el('div', 'bsu-subsec-title', t.more);
     wagerHead.id = 'v1439More';
@@ -550,7 +586,7 @@ const v14Mercenaries = (() => {
         rawWager = rawStr === '' ? '100' : String(rawStr);
         const v = validate();
         wagerRow.sync(rawWager === '100' ? '' : rawWager, v.errors.wager || '', saving);
-        duelCard.setEditCount((chanceCustom ? 1 : 0) + ((Number(rawWager) || 100) !== 100 ? 1 : 0) + ((Number(rawRefund) || 100) !== 100 ? 1 : 0));
+        duelCard.setEditCount(duelEdits());
         updateSummary();
         notify('draft');
       },
@@ -569,7 +605,7 @@ const v14Mercenaries = (() => {
         rawRefund = rawStr === '' ? '100' : String(rawStr);
         const v = validate();
         refundRow.sync(rawRefund === '100' ? '' : rawRefund, v.errors.refund || '', saving);
-        duelCard.setEditCount((chanceCustom ? 1 : 0) + ((Number(rawWager) || 100) !== 100 ? 1 : 0) + ((Number(rawRefund) || 100) !== 100 ? 1 : 0));
+        duelCard.setEditCount(duelEdits());
         updateSummary();
         notify('draft');
       },
@@ -577,7 +613,7 @@ const v14Mercenaries = (() => {
     refundRow.localize({ label: t.refundLbl, rangeText: '50–100%', hint: t.neutralHint, resetAria: t.resetAria('100%') });
     refundRow.sync(rawRefund === '100' ? '' : rawRefund, chk.errors.refund || '', saving);
 
-    duelCard.body.append(chGrid, chNote, wagerHead, wagerRow.el, refundRow.el);
+    duelCard.body.append(chGrid, chNote, gateField, wagerHead, wagerRow.el, refundRow.el);
 
     // Card 2: Global companion & observed equipment slots
     const compCard = BSUI.createGroupCard({ id: 'v1439CompCard', titleId: 'v1439Second', scopeBadgeId: 'v1439CompScope' });

@@ -241,6 +241,7 @@ public sealed class RevisionHistoryService
             if (pets.PickupDelaySeconds > 0) total++;
             if (pets.NoPetAura == true) total++;
             total += pets.ItemRules.Count;
+            if (pets.MapFilter.Enabled) total++;
             // Count customized active profiles once each, even if several pickup rules changed.
             if (pets.NoPet != PetAutoLootConfig.DefaultNoPet()) total++;
             if (pets.ProgressionMode == "free")

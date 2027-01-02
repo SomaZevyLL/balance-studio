@@ -36,6 +36,7 @@ public sealed partial class WebEditorServer
         ["/api/exciting/save"] = ("exciting", "save"),
         ["/api/exciting/reset"] = ("exciting", "reset"),
         ["/api/gamba/save"] = ("gamba", "save"),
+        ["/api/gamba/price-level"] = ("gamba", "save"),
         ["/api/gamba/reset"] = ("gamba", "reset"),
         ["/api/gamba/item/save"] = ("gamba", "item_save"),
         ["/api/gamba/copy-from-loot"] = ("gamba", "copy_from_loot"),

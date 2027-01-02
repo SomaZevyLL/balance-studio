@@ -313,7 +313,7 @@ public sealed class AccessControl
         || cmd is "bs_gem" or "bs_unique" or "bs_idol" or "bs_idol_rescale" or "bs_exciting"
             or "bs_admins" or "bs_cosmetics" or "bs_gamba_info" or "bs_loot_info" or "bs_url"
             or "bs_lab_orb" or "bs_cadiro" or "bs_fated"
-            or "recipes_unlock" or "shroud_walker" or "auto_doors" or "waypoints_reset" or "quests_reset";
+            or "recipes_unlock" or "shroud_walker" or "bs_hhfilter" or "auto_doors" or "waypoints_reset" or "quests_reset";
 
     internal static bool GuestCommandAllowed(AccessConfig cfg, string name) =>
         name.Equals("bug", StringComparison.OrdinalIgnoreCase) && NormalizeBugCommandAccess(cfg.BugCommandAccess) is var policy && policy != "firewall"

@@ -2858,6 +2858,11 @@ internal static class StudioChecks
                 // after WorldLoader, in the same fresh runtime used for the native checks.
                 if (args[1] == "--qol-browser")
                 {
+                    // Game's static catalogs require WorldLoader, even for its hook properties.
+                    int before = _count;
+                    Convenience613Checks();
+                    P613Filters();
+                    Console.WriteLine($"[OK] {_count - before} P6.13a isolated gameplay checks passed.");
                     QolChecks(args[0], new UniqueCatalogBridge(StatDescriptionFormatter.Load())).GetAwaiter().GetResult();
                     GameData.Close();
                     Console.WriteLine($"[OK] {_count} isolated QoL and browser checks passed.");
@@ -9603,6 +9608,257 @@ internal static class StudioChecks
         Check(true, "ClassicHarvestEngine.Dispose is idempotent");
     }
 
+    static async Task PrivateQolHttp(HttpClient client, string admin, string guest, BalanceStudioState state)
+    {
+        foreach (var route in new[] { "qol/config", "cosmetics/config", "gamba/price-level", "v14/mercenaries" })
+        {
+            using var get = await client.GetAsync(admin + route);
+            Check(get.IsSuccessStatusCode && get.Headers.CacheControl?.NoStore == true, $"P6.13a private GET {route} no-store ({get.StatusCode})");
+            using var read = await client.GetAsync(guest + route);
+            using var write = await client.PostAsync(guest + route, new StringContent("{}"));
+            Check((int)read.StatusCode == 403 && (int)write.StatusCode == 403, $"P6.13a guest rejects GET and POST {route}");
+        }
+        var old = state.Current;
+        try
+        {
+            using var invalid = await client.PostAsync(admin + "gamba/price-level", new StringContent("{}"));
+            Check((int)invalid.StatusCode == 400 && state.Current.Gamba == old.Gamba, "Missing price flag cannot mutate Gamba");
+            using var price = await client.PostAsync(admin + "gamba/price-level", new StringContent("""{"priceByCharacterLevel":true}"""));
+            Check(price.IsSuccessStatusCode && price.Headers.CacheControl?.NoStore == true && state.Current.Gamba.PriceByCharacterLevel
+                && JsonSerializer.Serialize(state.Current.Gamba) == JsonSerializer.Serialize(old.Gamba with { PriceByCharacterLevel = true }),
+                "P6.13a pricing action preserves unrelated offers");
+            using var qol = await client.PostAsync(admin + "qol/config", new StringContent(
+                """{"fullMapReveal":true,"suppressTrickster":true,"rareMonsterRadar":true,"goldPickupMultiplier":2.5,"autoOpenRadius":47}"""));
+            Check(qol.IsSuccessStatusCode && qol.Headers.CacheControl?.NoStore == true
+                && new BalanceStudioState(_ => { }).Current.EffectiveConvenience is { FullMapReveal: true, GoldPickupMultiplier: 2.5, AutoOpenRadius: 47 },
+                "P6.13a private QoL settings persist and reload");
+            state.SetCosmeticsConfig(old.Cosmetics with { Pets = old.Cosmetics.Pets with
+                { Enabled = true, MapFilter = new() { Enabled = true, Guardian = true, MinMapTier = 14 } } });
+            Check(new BalanceStudioState(_ => { }).Current.Cosmetics.Pets.MapFilter is { Enabled: true, Guardian: true, MinMapTier: 14 },
+                "P6.13a pet filter persists and reloads");
+            foreach (string route in new[] { "portal/summary", "portal/patchnotes?lang=en", "portal/v14/rules?lang=en", "portal/cosmetics/accounts" })
+            {
+                string json = await client.GetStringAsync(guest + route);
+                Check(!new[] { "mapFilter", "minMapTier", "campaignLevelGate", "goldPickupMultiplier", "suppressTrickster",
+                    "rareMonsterRadar", "fullMapReveal", "zenmap", "zenexile", "pyrostweaks" }
+                    .Any(key => json.Contains(key, StringComparison.OrdinalIgnoreCase)), $"P6.13a no private settings in {route}");
+            }
+        }
+        finally
+        {
+            state.SetGambaConfig(old.Gamba);
+            state.SetConvenienceConfig(old.EffectiveConvenience);
+            state.SetCosmeticsConfig(old.Cosmetics);
+        }
+        Console.WriteLine("[OK] P6.13a HTTP private settings, persistence, guest 403 and public projections.");
+    }
+
+    static void PrivateQolChecks(BalanceSnapshot neutral, string webRoot)
+    {
+        var edited = neutral with
+        {
+            Convenience = new()
+            {
+                FullMapReveal = true, RareMonsterRadar = true, GroundItemViewMultiplier = 2,
+                CharacterSizeEnabled = true, MaxVisualScalePct = 125, AutoOpenMapDoors = true,
+                GoldPickupMultiplier = 4, SuppressTrickster = true
+            },
+            Cosmetics = neutral.Cosmetics with { Pets = new() { Enabled = true, MapFilter = new() { Enabled = true, Rare = true, MinMapTier = 13 } } }
+        };
+        var baseline = neutral with { Cosmetics = edited.Cosmetics with { Pets = edited.Cosmetics.Pets with { MapFilter = new() } } };
+        Check(RevisionHistoryService.CountActiveEdits(edited) - RevisionHistoryService.CountActiveEdits(baseline)
+            == edited.EffectiveConvenience.ActiveCount + 1, "P6.13a counts only active settings, including the pet filter");
+        var ids = new[] { "zenexile", "zenmap", "pyrostweaks", "pyrostweaks-core-patch" };
+        var subsystems = StudioSubsystemState.FromSnapshot(edited);
+        Check(ids.All(id => ModCompatibilityRegistry.AdminOnly(id) &&
+            ModCompatibilityRegistry.Entries.Single(e => e.ModId == id).Subsystems.Any(subsystems.IsActive))
+            && !ids.Any(id => JsonSerializer.Serialize(ModCompatibilityRegistry.Evaluate(ids, subsystems, true))
+                .Contains(id, StringComparison.OrdinalIgnoreCase)), "P6.13a compatibility findings stay private");
+        foreach (bool ru in new[] { true, false })
+        {
+            var notes = new PatchNotes(ru, "Test", 1, webRoot);
+            var groups = JsonSerializer.SerializeToElement(notes.BuildAdminChanges(edited, new())).GetProperty("Groups");
+            var items = groups.EnumerateArray().SelectMany(g => g.GetProperty("Items").EnumerateArray()).ToList();
+            Check(new[] { "HeadhunterFilter", "MapRadar", "CharacterSize", "AutoOpen", "GoldPickupMultiplier", "MapFilter" }
+                .All(k => items.Any(item => item.GetProperty("TargetKey").GetString() == k))
+                && (ru || !items.Any(i => (i.GetProperty("Title").GetString() + i.GetProperty("Detail").GetString())
+                    .Any(c => c is >= '\u0400' and <= '\u04ff'))), "P6.13a localized admin changes");
+            notes.Build(baseline, new());
+            string expected = notes.Text;
+            notes.Build(edited, new());
+            Check(notes.Text == expected, "P6.13a public patch notes exclude private controls");
+        }
+    }
+
+    static void Convenience613Checks()
+    {
+        const string owner = "__bs_qol_613__";
+        var defaults = new ConvenienceConfig();
+        var bad = (defaults with { GroundItemViewMultiplier = double.NaN, GoldPickupMultiplier = double.PositiveInfinity,
+            MaxVisualScalePct = 300, AutoOpenRadius = -1, FixedVisualScale = true }).Normalized();
+        Check(!bad.AnyActive && !bad.AnyHhFilter && !bad.AnyRadar && !bad.AnyAutoOpen
+            && bad.MaxVisualScalePct == 150 && bad.GroundItemViewMultiplier == 1 && bad.GoldPickupMultiplier == 1
+            && bad.AutoOpenRadius == 10, "P6.13a neutral and finite QoL defaults");
+        var legacy = JsonSerializer.Deserialize<ConvenienceConfig>("""{"SuppressShroudWalker":true}""")!.Normalized();
+        Check(legacy.AnyHhFilter && legacy.ActiveCount == 1 && legacy.SuppressShroudWalker && legacy.AutoOpenRadius == 30,
+            "P6.13a legacy Shroud Walker config still selects only that modifier");
+        var all = ConvenienceService.EditFilter(defaults, ["all", "on"])!;
+        Check(all.ActiveCount == 7 && ConvenienceService.EditFilter(all, ["echoist", "off"])?.ActiveCount == 6
+            && ConvenienceService.EditFilter(all, ["all", "off"])?.AnyActive == false
+            && ConvenienceService.EditFilter(all, ["unknown", "on"]) is null, "P6.13a HH command targets known mods only");
+
+        var state = new BalanceStudioState(_ => { });
+        var saved = state.Current.EffectiveConvenience;
+        var original = Game.GroundItemViewCellsHook;
+        int ticks = GameEvents.AreaTick.All.Count();
+        int gold = GameHooks.GoldAutoLootRadius.All.Count();
+        int kills = GameEvents.Kill.All.Count();
+        int scale = GameEvents.FinalStatsBuilding.All.Count();
+        int radar = GameHooks.MonsterSpawned.All.Count();
+        var league = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+            new HashSet<string> { owner });
+        var p = new Player(new AreaLayout(1, "1_1_2", 50, 50, 1, 1, (_, _) => true, []), 2, 2)
+            { Instance = new(), LeagueModule = league };
+        Func<Player, int, int> prior = (_, cells) => cells + 5;
+        try
+        {
+            state.SetConvenienceConfig(defaults);
+            Game.GroundItemViewCellsHook = prior;
+            using var service = new ConvenienceService(state, _ => { });
+            var access = new AccessControl(_ => { });
+            service.Register(owner, access);
+            service.Register(owner, access);
+            Check(ReferenceEquals(Game.GroundItemViewCellsHook, prior) && GameEvents.AreaTick.All.Count() == ticks
+                && GameHooks.GoldAutoLootRadius.All.Count() == gold && GameEvents.Kill.All.Count() == kills
+                && GameEvents.FinalStatsBuilding.All.Count() == scale && GameHooks.MonsterSpawned.All.Count() == radar,
+                "P6.13a OFF has no gameplay subscriptions");
+            var active = all with { FullMapReveal = true, GroundItemViewMultiplier = 9, GoldPickupMultiplier = 20,
+                RareMonsterRadar = true, UniqueMonsterRadar = true, CharacterSizeEnabled = true, MaxVisualScalePct = 125 };
+            service.ApplyConfig(active);
+            Check(GameEvents.AreaTick.All.Count() == ticks && GameEvents.Kill.All.Count() == kills + 1
+                && GameHooks.MonsterSpawned.All.Count() == radar + 1 && GameEvents.FinalStatsBuilding.All.Count() == scale + 1,
+                "P6.13a HH, size and radar are event-driven, no player tick");
+            var hook = Game.GroundItemViewCellsHook!;
+            var radius = GameHooks.GoldAutoLootRadius.All.Single(h => ReferenceEquals(h.Target, service));
+            Check(hook(p, 100) == 420 && radius(p, 7.5) == 75 && radius(p, 120) == 1000,
+                "P6.13a ground view chains the prior result, gold stays within the stock limit");
+            var apply = GameEvents.FinalStatsBuilding.All.Single(h => ReferenceEquals(h.Target, service));
+            var final = new Dictionary<uint, int> { [ActorScale.Final] = 90, [ActorScale.Capped] = 33,
+                [ActorScale.Limit] = 100, [Stat.BaseSkillAreaOfEffectPlusPct] = 80 };
+            apply(p, final);
+            Check(final[ActorScale.Final] == 25 && final[ActorScale.Capped] == 33 && final[ActorScale.Limit] == 100
+                && final[Stat.BaseSkillAreaOfEffectPlusPct] == 80, "P6.13a cap changes only the visual actor scale");
+            final[ActorScale.Final] = -20;
+            apply(p, final);
+            Check(final[ActorScale.Final] == -20, "P6.13a ceiling preserves smaller actors");
+            service.ApplyConfig(active with { FixedVisualScale = true });
+            apply(p, final);
+            Check(final[ActorScale.Final] == 0, "P6.13a fixed visual 100%");
+            var coast = new AreaStatsRequest("Studio", "Standard", AreaTransitionCatalog.HashOf("1_1_2")!.Value, null);
+            Check(service.OnAreaStats(coast)?[Stat.MapMinimapRevealed] == 1
+                && service.OnAreaStats(coast with { Area = WaypointCatalog.Areas.Towns.First() }) is null
+                && service.OnAreaStats(coast with { Area = HideoutCatalog.Hideouts.First().AreaHash16 }) is null,
+                "P6.13a reveal excludes town and hideout by real area hash");
+            var markers = GameEvents.MonsterSpawnStats.All.Single(h => ReferenceEquals(h.Target, service));
+            Check(markers(p, "", MonsterRarity.Normal) is null && markers(p, "", MonsterRarity.Magic) is null
+                && markers(p, "", MonsterRarity.Rare)?[Stat.MonsterMinimapIcon] == 632
+                && markers(p, "", MonsterRarity.Unique)?[Stat.MonsterMinimapIcon] == 631
+                && ConvenienceService.RadarStats(active with { RareMonsterRadar = false }, MonsterRarity.Rare) is null,
+                "P6.13a Warden Tracker icons use verified one-based client rows");
+            Check(ConvenienceService.CanPublishIcon(null, 0, 632, 632)
+                && !ConvenienceService.CanPublishIcon([(Stat.MonsterMinimapIcon, 36)], 0, 632, 632)
+                && !ConvenienceService.CanPublishIcon(null, 35, 632, 632)
+                && !ConvenienceService.CanPublishIcon(null, 0, 632 + 35, 632),
+                "P6.13a radar preserves native, Bestiary and other subscribers' icons");
+            var zone = new GameArea(613);
+            var instance = new InstanceState();
+            for (uint id = 1; id <= 2; id++)
+            {
+                var monster = new SpawnedMonster("radar", new GameServer.Core.World.PlayerWalk(10, 10, 2), 1, 1, 101)
+                    { ObjectId = id, Hostile = true, Rarity = MonsterRarity.Rare, Life = 101 };
+                zone.Monsters.Add(id, monster);
+                service.QueueIcon(zone, instance, id, monster);
+                // The game hook runs before origin registration. The second monster is a red beast.
+                instance.World.MonsterOrigins[id] = new(1, new MonsterObject(10, 10, 101, [],
+                    Stats: id == 1 ? null : [(Stat.MonsterMinimapIcon, 36)]), 1, 1, MonsterRarity.Rare);
+            }
+            zone.Step(1, .03);
+            Check(instance.World.MonsterOrigins[1].Object.Stats?.Single() == (Stat.MonsterMinimapIcon, 632)
+                && instance.World.MonsterOrigins[2].Object.Stats?.Single() == (Stat.MonsterMinimapIcon, 36),
+                "P6.13a publishes the ordinary icon after creation without duplicating or replacing a beast icon");
+
+            var catalog = Program.Items.Mods;
+            string[] ids = ["MonsterModShroudWalker", "MonsterModIcePrison", "MonsterModTemporalAura", "MonsterModSkillRepeat",
+                "MonsterModManaSiphonAura", "MonsterModMagmaBarrier", "MonsterModFleeing", "MonsterModSoulEater"];
+            var rng = new Random(613);
+            var set = MonsterModSet.None with { Mods = ids.Select(id => catalog.ById(id)!.Roll(ModSection.Explicit, rng)).ToArray() };
+            p.StolenMods.Steal(set, catalog, 1);
+            p.StolenMods.StealRandom(set, catalog, 8, 1, rng);
+            p.StolenMods.Step(2, false);
+            var onKill = GameEvents.Kill.All.Single(h => ReferenceEquals(h.Target, service));
+            void Kill(MonsterRarity rarity) => onKill(new KillContext(p,
+                new SpawnedMonster("613", new GameServer.Core.World.PlayerWalk(10, 10, 2), 1, 1, 101)
+                    { Hostile = true, Rarity = rarity, Mods = set }, "613", (1, 1)));
+            Kill(MonsterRarity.Normal);
+            Kill(MonsterRarity.Magic);
+            Check(p.StolenMods.Count == 8 && !ConvenienceService.RemoveBlocked(p.StolenMods, catalog, defaults),
+                "P6.13a OFF and non-rare kills keep all stolen hashes");
+            Kill(MonsterRarity.Rare);
+            Check(p.StolenMods.Step(3, false, out var belt, out var jewel)?.Stacks == 1 && belt.Count == 1 && jewel.Count == 1
+                && !ConvenienceService.RemoveBlocked(p.StolenMods, catalog, all), "P6.13a removes all seven HH and Inspired Learning stacks, preserves Soul Eater and marks change");
+            p.StolenMods.Steal(set, catalog, 4);
+            Check(ConvenienceService.RemoveBlocked(p.StolenMods, catalog, legacy) && p.StolenMods.Count == 7,
+                "P6.13a legacy Shroud Walker actually removes its stolen stack");
+
+            var doors = defaults with { AutoOpenMapDoors = true, AutoOpenChests = true, AutoOpenRadius = 120 };
+            service.ApplyConfig(doors);
+            Check(GameEvents.AreaTick.All.Count() == ticks + 1 && ReferenceEquals(Game.GroundItemViewCellsHook, prior)
+                && GameEvents.Kill.All.Count() == kills && GameEvents.FinalStatsBuilding.All.Count() == scale
+                && GameHooks.GoldAutoLootRadius.All.Count() == gold && GameHooks.MonsterSpawned.All.Count() == radar
+                && service.OnAreaStats(coast) is null, "P6.13a disabling HH/visual/radar unregisters events immediately");
+            Check(ConvenienceService.IsOrdinaryMap("MapWorldsDungeon", true) && ConvenienceService.IsOrdinaryMap("MapAtlasDungeon", true)
+                && !ConvenienceService.IsOrdinaryMap("MapWorldsDungeon", false) && !ConvenienceService.IsOrdinaryMap("MapWorldsBoss", true)
+                && !ConvenienceService.IsAllowedCampaignDoorType("Metadata/MiscellaneousObjects/LockedDoor"),
+                "P6.13a map doors follow stock Dungeon support and exclude arenas and locked gates");
+            var normalized = state.Current.EffectiveConvenience;
+            Check(normalized.AutoOpenRadius == 80 && ConvenienceService.InContainerRange(normalized, false, 80, 0)
+                && !ConvenienceService.InContainerRange(normalized, false, 80, 1)
+                && !ConvenienceService.InContainerRange(normalized, true, 0, 0)
+                && ConvenienceService.InContainerRange(defaults with { AutoOpenBreakables = true }, true, 18, 24)
+                && !ConvenienceService.InContainerRange(defaults with { AutoOpenBreakables = true }, false, 0, 0),
+                "P6.13a ordinary chests and barrels have independent switches and exact range");
+            Check(ConvenienceService.SafeContainerType("Metadata/Chests/TribalChest1")
+                && ConvenienceService.SafeContainerType("Metadata/Chests/Barrel3")
+                && !ConvenienceService.SafeContainerType("Metadata/Chests/Barrel1")
+                && !ConvenienceService.SafeContainerType("Metadata/Chests/Barrel2old")
+                && !ConvenienceService.SafeContainerType("Metadata/Chests/StrongBoxes/ChemistGrainGate")
+                && !ConvenienceService.SafeContainerType("Metadata/Chests/QuestChests/ProminadeGardenChest"),
+                "P6.13a reject explosive barrels and special containers against real Chests rows");
+
+            service.ApplyConfig(active);
+            var chained = Game.GroundItemViewCellsHook!;
+            Func<Player, int, int> later = (player, cells) => chained(player, cells) + 7;
+            Game.GroundItemViewCellsHook = later;
+            service.Dispose();
+            service.Dispose();
+            Check(ReferenceEquals(Game.GroundItemViewCellsHook, later) && later(p, 100) == 112 && hook(p, 100) == 105
+                && GameEventOwners.Count(owner) == 0 && GameEvents.AreaTick.All.Count() == ticks,
+                "P6.13a foreign hook survives Dispose, detached delegates forward to the prior owner");
+            using var reload = new ConvenienceService(state, _ => { });
+            reload.Register(owner, access);
+            Check(Game.GroundItemViewCellsHook!(p, 100) == 448 && GameEvents.Kill.All.Count() == kills + 1
+                && GameEvents.FinalStatsBuilding.All.Count() == scale + 1, "P6.13a reload applies each rule once");
+            reload.Dispose();
+            Check(ReferenceEquals(Game.GroundItemViewCellsHook, later) && GameEventOwners.Count(owner) == 0
+                && GameEvents.FinalStatsBuilding.All.Count() == scale, "P6.13a Dispose restores ground view and removes visual subscription");
+        }
+        finally
+        {
+            Game.GroundItemViewCellsHook = original;
+            state.SetConvenienceConfig(saved);
+        }
+    }
+
     static void ConvenienceChecks(string repoRoot)
     {
         string webRoot = Path.Combine(repoRoot, "Mods/Binaries/balance-studio/Web");
@@ -9625,6 +9881,7 @@ internal static class StudioChecks
             new DifficultyCampaignConfig(), new ChallengesConfig(), new LadderConfig(),
             new SkipCampaignConfig(), new FastCampaignConfig(), new AfflictionConfig());
         var neutralExplicit = neutralOmitted with { Convenience = defaultCfg };
+        PrivateQolChecks(neutralExplicit, webRoot);
         Check(!neutralOmitted.EffectiveConvenience.AnyActive
             && !neutralExplicit.EffectiveConvenience.AnyActive
             && RevisionHistoryService.CountActiveEdits(neutralOmitted) == 0
@@ -9889,10 +10146,11 @@ internal static class StudioChecks
         var openAccess = new AccessConfig { CommandFirewallEnabled = false };
         Check(!AccessControl.GuestCommandAllowed(openAccess, "recipes_unlock")
             && !AccessControl.GuestCommandAllowed(openAccess, "shroud_walker")
+            && !AccessControl.GuestCommandAllowed(openAccess, "bs_hhfilter")
             && !AccessControl.GuestCommandAllowed(openAccess, "auto_doors")
             && !AccessControl.GuestCommandAllowed(openAccess, "waypoints_reset")
             && !AccessControl.GuestCommandAllowed(openAccess, "quests_reset"),
-            "All 5 convenience commands are classified as studio admin commands");
+            "All 6 convenience commands are classified as studio admin commands");
 
         // 8. Dispose() cleanly unsubscribes all GameEvents & Command handles (zero leftover owners).
         const string owner = "__bs_qol_dispose_check__";
@@ -15768,7 +16026,8 @@ internal static class StudioChecks
         qolMapOrbs.Register(qolV14);
         using var qolRecipes = new RecipesEngine(Console.WriteLine);
         qolRecipes.Register(qolV14);
-        if (Environment.GetEnvironmentVariable("BS_P6_BROWSER") == "1")
+        bool polishBrowser = Environment.GetEnvironmentVariable("BS_P613_BROWSER") == "1";
+        if (polishBrowser || Environment.GetEnvironmentVariable("BS_P6_BROWSER") == "1")
             System.Reflection.Assembly.LoadFrom(Path.Combine(root, "Modules/Core/Content/Settlers/bin/settlers.dll"));
         using var qolRecombinator = new RecombinatorPreview(unique.Formatter, Console.WriteLine);
         qolRecombinator.Register(qolV14);
@@ -15804,7 +16063,7 @@ internal static class StudioChecks
         using var p6IdolSystem = new IdolSystemService(qolState, p6Idols, unique, p6IdolHooks, Console.WriteLine);
         using var p6Skip = new SkipCampaignService(qolState, unique, campaignQ, Console.WriteLine);
         var p6Stash = new StashAdminService(qolAccess, Console.WriteLine);
-        using var p6Catalog = p6Browser ? new ModCatalogBridge(unique.Formatter, Console.WriteLine) : null;
+        using var p6Catalog = p6Browser || polishBrowser ? new ModCatalogBridge(unique.Formatter, Console.WriteLine) : null;
         using var p6Craft = p6Catalog is null ? null : new CraftingPoolsEngine(qolState, p6Catalog, Console.WriteLine);
         using var p6Vaal = p6Catalog is null ? null : new VaalCorruptionEngine(qolState, p6Catalog, Console.WriteLine);
         using var p6Synth = p6Catalog is null ? null : new SynthesisEngine(qolState, p6Catalog, Console.WriteLine);
@@ -15875,6 +16134,7 @@ internal static class StudioChecks
             using var live = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(15) };
             string adminUrl = $"http://localhost:{adminPort}/api/";
             string guestUrl = $"http://localhost:{guestPort}/api/";
+            await PrivateQolHttp(live, adminUrl, guestUrl, qolState);
             using (var otherPort = new HttpRequestMessage(HttpMethod.Get, adminUrl + "save-states"))
             {
                 otherPort.Headers.Add("X-BS-SaveStates", "1");
@@ -15957,7 +16217,7 @@ internal static class StudioChecks
             using var oversized = await live.PostAsync(adminUrl + "auth/login", new ByteArrayContent(new byte[8388609]));
             Check((int)oversized.StatusCode == 413, "Admin JSON byte ceiling");
             Console.WriteLine("[OK] Both production listeners, byte ceiling, public calculation and guest write rejection.");
-            async Task ChromeP6(string? pin = null, bool stash = false)
+            async Task ChromeP6(string? pin = null, bool stash = false, bool polish = false)
             {
                 var info = new System.Diagnostics.ProcessStartInfo("node")
                 {
@@ -15970,6 +16230,7 @@ internal static class StudioChecks
                     StandardErrorEncoding = System.Text.Encoding.UTF8
                 };
                 if (stash) info.ArgumentList.Add("--stash");
+                if (polish) info.ArgumentList.Add("--polish");
                 if (pin != null)
                 {
                     info.ArgumentList.Add("--outfits");
@@ -15983,6 +16244,7 @@ internal static class StudioChecks
                 Console.Write(await browserError);
                 Check(chromeChecks.ExitCode == 0, "P6 Chrome verification on temporary production listeners");
             }
+            if (polishBrowser) await ChromeP6(polish: true);
             await P68HttpChecks(qolV14, qolState, listeners.Revisions, adminUrl, guestUrl, () => ChromeP6(stash: true));
             var commandRevs = listeners.Revisions.ListSummaries().Where(r => r.Section == "stashcommands").ToArray();
             Check(commandRevs.Length >= 2 && listeners.Revisions.TryLoadRevision(commandRevs[^1].Id, out var savedCommands, out _)
@@ -35434,6 +35696,131 @@ internal static class StudioChecks
             v14.Rates=null; v14.Trade=null; v14.Inspect=null; v14.Deposit=null;
             if (Directory.Exists(root)) Directory.Delete(root,true);
         }
+    }
+
+    static void P613Filters()
+    {
+        const string owner = "studio-check-mercenary-613";
+        var state = new BalanceStudioState(_ => { });
+        using var engine = new V14Engine(state, owner, _ => { }, new V14Registry());
+        engine.Start();
+        using var lab = new FormulaLabEngine(owner, _ => { });
+        using var merc = new MercenaryEngine(lab, _ => { });
+        merc.Register(engine);
+        var section = engine.Registry.Find(MercenaryConfig.SectionSlug)!;
+        var player = new Player(new AreaLayout(101, "1_1_2", 800, 800, 1, 1, (_, _) => true, []), 1, 42)
+        {
+            Instance = new(),
+            LeagueModule = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+                new HashSet<string> { owner }),
+        };
+        var items = Program.Items;
+        ItemCatalog.BaseType Map(string name) => items.ById("Metadata/Items/Maps/MapKey" + name)!;
+        var t5 = Map("Tier5");
+        var t16 = Map("Tier16");
+        var off = new PetMapFilterConfig();
+        var on = off with { Enabled = true, MinMapTier = 16 };
+        var normal = on with { Normal = true };
+        bool Eligible(PetMapFilterConfig? filter, ItemCatalog.BaseType type, Item? item = null, bool dropped = false) =>
+            PetAutoLootEngine.ClassifyPetDrop(type, item ?? ItemCatalog.Create(type), false, dropped, false, filter, items) == "maps";
+        Check(PetMapFilterConfig.Normalize(null) == off
+            && PetMapFilterConfig.Normalize(on with { MinMapTier = -1 }).MinMapTier == 1
+            && PetMapFilterConfig.Normalize(on with { MinMapTier = 20 }).MinMapTier == 16
+            && BalanceStudioState.NormalizeCosmetics(new() { Pets = new() { MapFilter = normal } }).Pets.MapFilter == normal,
+            "P6.13a map filter neutral defaults, bounds and cosmetics round trip");
+        Check(Eligible(null, t5) && Eligible(off with { MinMapTier = 16 }, t5)
+            && !Eligible(on, t16) && !Eligible(normal, t5) && Eligible(normal, t16)
+            && !Eligible(normal, t16, dropped: true), "P6.13a maps stay opt-in, tier and player drops enforced");
+        var plain = ItemCatalog.Create(t16);
+        foreach (var rarity in Enum.GetValues<ItemRarity>())
+        {
+            var filter = rarity switch
+            {
+                ItemRarity.Normal => normal, ItemRarity.Magic => on with { Magic = true },
+                ItemRarity.Rare => on with { Rare = true }, _ => on with { Unique = true },
+            };
+            var item = plain with { Rarity = rarity };
+            Check(!Eligible(on, t16, item) && Eligible(filter, t16, item)
+                && !Eligible(filter, t16, item with { Corrupted = true })
+                && Eligible(filter with { Corrupted = true }, t16, item with { Corrupted = true }),
+                $"P6.13a {rarity} and corrupted map conditions intersect");
+        }
+        Item WithMod(string id) => plain with
+        {
+            Mods = [new ItemMod(ModSection.Implicit,
+                (ushort)ClientTables.Table("Mods").First(r => r.Text("Id") == id).Int("HASH16"), [1])]
+        };
+        var elder = WithMod("MapElderContainsBoss1");
+        var blighted = WithMod("InfectedMap");
+        var delirious = WithMod("AfflictionMapDeliriumStacks");
+        Check(!Eligible(normal, t16, elder) && Eligible(normal with { Guardian = true }, t16, elder)
+            && !Eligible(normal, Map("ShaperGuardian")) && Eligible(normal with { Guardian = true }, Map("ShaperGuardian"))
+            && !Eligible(normal, Map("NightmareBoss")) && Eligible(normal with { Nightmare = true }, Map("NightmareBoss")),
+            "P6.13a guardian implicit, Shaper and Nightmare keys use separate permissions");
+        Check(Eligible(normal, t16, blighted) && Eligible(normal, t16, delirious)
+            && !Eligible(normal with { SkipBlightedMaps = true }, t16, blighted)
+            && !Eligible(normal with { SkipDeliriousMaps = true }, t16, delirious),
+            "P6.13a stash rules identify blighted and delirious modifiers");
+        foreach (var (type, filter) in new[]
+        {
+            (items.ById("Metadata/Items/Expedition/ExpeditionLogbook")!, on with { ExpeditionLogbooks = true }),
+            (items.All.First(t => t.Class == "HeistContract" && t.Quest is null), on with { HeistContracts = true }),
+            (items.All.First(t => t.Class == "HeistBlueprint" && t.Quest is null), on with { HeistBlueprints = true }),
+            (items.ById("Metadata/Items/Deepwater/ChartSandy")!, on with { DeepwaterCharts = true }),
+        })
+            Check(!Eligible(on, type) && Eligible(filter, type) && !Eligible(filter, type, dropped: true),
+                $"P6.13a independent special map permission for {type.Id}");
+
+        var window = new GambleWindow(player, "Faustus", 10, 68);
+        var ring = items.ById("Metadata/Items/Rings/RingGamble")!;
+        window.Offers.Add(new(ring, 2061, _ => null, "Jewellery"));
+        window.Offers.Add(new(ring, 2062, _ => null, "Jewellery"));
+        Check(GambaHooks.RepriceCoreOffers(window) == 1 && window.Offers[0].Gold == 143
+            && window.Offers[1].Gold == 2062 && GambaHooks.RepriceCoreOffers(window) == 0,
+            "P6.13a Faustus stock 68 to 10 price, custom price and repeated dispatch");
+
+        bool Apply(string json) => engine.ApplySectionUpdate(section, state.Version, JsonSerializer.Deserialize<JsonElement>(json)).Ok;
+        Check(!Apply("""{"enabled":true,"campaignLevelGate":-1}""")
+            && !Apply("""{"enabled":true,"campaignLevelGate":101}""")
+            && !Apply("""{"enabled":true,"campaignLevelGate":1.5}"""),
+            "P6.13a invalid campaign gates rejected");
+        var gateOnly = MercenaryConfig.Default with { Enabled = true, CampaignLevelGate = 0 };
+        Check(gateOnly.HasActiveEffect && gateOnly.BuildPublicRules().Count == 0 && gateOnly.DescribeChange() is null
+            && section.HasGuestChanges?.Invoke(gateOnly.ToCanonicalJsonElement()) == false
+            && !(gateOnly with { CampaignLevelGate = 10 }).HasActiveEffect, "P6.13a campaign gate stays private");
+        string area = ClientTables.Table("WorldAreas").Select(r => r.Text("Id") ?? "")
+            .First(id => LeagueChances.Current.ChanceOf(id, LeagueChances.Mercenaries).Chance is > 0 and < 100
+                && !ServerLevels.IsMapArea(id));
+        EncounterSpawnRequest Spawn(bool allowed, string? id = null, bool force = false, bool veto = false)
+        {
+            var req = new EncounterSpawnRequest(player, "mercenary", 35, allowed ? 17 : 0, allowed)
+                { AreaId = id ?? area, AreaHash = 0, Force = force, Vetoed = veto };
+            merc.AdjustEncounterSpawn(req);
+            return req;
+        }
+        var oldPools = player.Pools;
+        try
+        {
+            player.Pools = oldPools with { Level = 36 };
+            Check(Apply("""{"enabled":true,"campaignLevelGate":0,"chance":99}""")
+                && Spawn(true) is { Allowed: false, Chance: 0 }
+                && Spawn(true, "MapWorldsBeach") is { Allowed: true, Chance: 99 }
+                && Spawn(true, force: true) is { Allowed: true, Chance: 17 }
+                && Spawn(true, veto: true).Chance == 17, "P6.13a strict campaign gate, maps, guaranteed and vetoed encounters");
+            player.Pools = oldPools with { Level = 50 };
+            Check(Apply("""{"enabled":true,"campaignLevelGate":15}""")
+                && MercenaryConfig.ReadFromV14(state.Current.EffectiveV14).CampaignLevelGate == 15
+                && Spawn(false).Chance == LeagueChances.Current.ChanceOf(area, LeagueChances.Mercenaries).Chance,
+                "P6.13a relaxed campaign gate restores area chance at boundary");
+            player.Pools = oldPools with { Level = 51 };
+            Check(!Spawn(false).Allowed && Apply("""{"enabled":true,"campaignLevelGate":100,"chance":82}""")
+                && Spawn(false) is { Allowed: true, Chance: 82 }
+                && !Spawn(false, "studio_missing_area").Allowed && !Spawn(false, veto: true).Allowed,
+                "P6.13a unlimited gate respects chance override, zero-base areas and veto");
+            Check(Apply("""{"enabled":true,"campaignLevelGate":null}""") && !merc.HasAnySubscription
+                && !Spawn(false).Allowed, "P6.13a clearing gate restores vanilla and releases subscriptions");
+        }
+        finally { player.Pools = oldPools; }
     }
 
     static async Task V14Wave3Batch2Checks(string root)

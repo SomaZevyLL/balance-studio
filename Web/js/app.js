@@ -339,7 +339,7 @@ const I18N = {
     gSave: 'Сохранить настройки', gReset: 'Сбросить в ваниль',
     gPriceByCharLevelTitle: 'Гамба у торговцев (золото)',
     gPriceByCharLevel: 'Цена зависит от уровня этого персонажа',
-    gPriceByCharLevelHlp: 'Рассчитывает стоимость предложений у Фаустуса и других торговцев по уровню текущего персонажа без минимального порога лиги.',
+    gPriceByCharLevelHlp: 'Если уровень цен выше уровня персонажа, Фаустус и другие торговцы пересчитают стандартные предложения по уровню персонажа. Особые цены сохраняются.',
     gSubChance: 'Сфера удачи', gSubAncient: 'Древняя сфера', gSubVoidborn: 'Ключ реликвария', gSubStacked: 'Набор карт', gSubValdo: 'Вальдо', gSubFaustus: 'Биржа Фаустуса',
     gChanceTitle: 'Сфера удачи',
     gChanceDesc: 'Управляет шансом превратить обычный предмет в уникальный и весами уников (совместимо с Замком Хинекоры).',
@@ -750,7 +750,7 @@ const I18N = {
     gSave: 'Save Settings', gReset: 'Reset to Vanilla',
     gPriceByCharLevelTitle: 'Vendor Gambling (Gold)',
     gPriceByCharLevel: 'Use this character’s level for pricing',
-    gPriceByCharLevelHlp: 'Calculates core vendor gamble prices at Faustus and other merchants from the active character’s level instead of the league-wide floor.',
+    gPriceByCharLevelHlp: 'When the pricing level exceeds the character level, Faustus and other vendors recalculate standard offers at the character level. Custom prices stay unchanged.',
     gSubChance: 'Orb of Chance', gSubAncient: 'Ancient Orb', gSubVoidborn: 'Voidborn Reliquary Key', gSubStacked: 'Stacked Deck', gSubValdo: 'Valdo\'s Puzzle Box', gSubFaustus: 'Faustus Exchange',
     gChanceTitle: 'Orb of Chance',
     gChanceDesc: 'Controls base chance to upgrade a Normal item into a Unique and per-unique weights (Hinekora\'s Lock compatible).',
@@ -1595,6 +1595,10 @@ async function navigateToChange(item) {
     if (v14Entry) {
       switchTab(v14Entry.tab, v14Entry.view || undefined, { v14: v14Entry.key, focusV14: true, force: true });
       await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      if (v14Entry.id === 'v1444' && item.targetKey === 'PriceByCharacterLevel') {
+        highlightTargetElement($('v1444Vendor'));
+        return;
+      }
       highlightTargetElement($(v14Entry.id + 'Title') || $(v14Entry.id));
       return;
     }
@@ -1803,6 +1807,11 @@ async function navigateToChange(item) {
     if (item.tab === 'campaign' && targetView === 'qol') {
       const k = item.targetKey || '';
       if (k === 'bsNamesmith') { window.bsFeatures.focus($('bsNamesmith')); return; }
+      const option = {
+        HeadhunterFilter: 'qolSuppressShroudWalker', CharacterSize: 'qolCharacterSizeEnabled',
+        MapRadar: 'qolFullMapReveal', AutoOpen: 'qolAutoOpenDoors', GoldPickupMultiplier: 'qolGoldPickupMultiplier'
+      }[k];
+      if (option && $(option)) { highlightTargetElement($(option).closest('fieldset')); return; }
       const qolCard = k === 'FullStackDrops' ? $('lootFullStackCard')
         : k === 'AntiClutter' ? $('lootAntiClutterCard')
         : k === 'SmartIdentify' ? $('lootSmartIdCard')
