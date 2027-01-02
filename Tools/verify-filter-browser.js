@@ -113,6 +113,7 @@ async function main(){
        await send('Page.navigate',{url:`http://localhost:${site}/`});
        await wait(250);
        await until(guest?`document.querySelector('#pTabs [data-ptab="more"]')!==null`:`document.querySelectorAll('button[data-tab]').length===12`);
+       await until("document.readyState === 'complete' && !document.documentElement.classList.contains('bs-booting')");
        if(guest)await guestDirectory();
        await send('Page.removeScriptToEvaluateOnNewDocument',{identifier});
        if(process.argv[3]==='tools'){

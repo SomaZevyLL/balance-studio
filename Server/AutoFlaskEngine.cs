@@ -9,6 +9,7 @@ internal sealed class AutoFlaskEngine : IDisposable
     const string QuicksilverId = "Metadata/Items/Flasks/FlaskUtility6";
     readonly BalanceStudioState _state;
     readonly Action<string> _log;
+    readonly OptionalAreaTick _tick;
     readonly IDisposable[] _subscriptions;
     readonly ConditionalWeakTable<Player, Watch> _sessions = new();
     volatile AutomationConfig? _config;
@@ -71,9 +72,9 @@ internal sealed class AutoFlaskEngine : IDisposable
     {
         _state = state;
         _log = log;
+        _tick = new(owner, RefreshConfig, GameEvents.Always(Tick));
         _subscriptions =
         [
-            GameEvents.AreaTick.Add(owner, GameEvents.Always(Tick)),
             GameEvents.PlayerLeaving.Add(owner, (player, _) => Forget(player)),
             GameEvents.CharacterAtRest.Add(owner, Forget),
             GameEvents.Command(owner, "bs_autoflask", "/bs_autoflask [on|off]", Command)
@@ -82,10 +83,13 @@ internal sealed class AutoFlaskEngine : IDisposable
         Sync();
     }
 
-    internal void Sync()
+    internal void Sync() => _tick.Sync();
+
+    bool RefreshConfig()
     {
         var settings = _state.Current.EffectiveAutomation;
         _config = Volatile.Read(ref _disposed) == 0 && settings.AutoFlask ? settings : null;
+        return _config != null;
     }
 
     Task Forget(Player player)
@@ -245,6 +249,7 @@ internal sealed class AutoFlaskEngine : IDisposable
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _state.AutomationChanged -= Sync;
+        _tick.Dispose();
         _config = null;
         foreach (var sub in _subscriptions) sub.Dispose();
         _sessions.Clear();

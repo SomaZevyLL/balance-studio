@@ -3,6 +3,36 @@ using ClientTables = GameServer.Core.ClientTables;
 
 namespace BalanceStudio;
 
+// AreaTick factories are refreshed on subscription changes, including for players
+// already in an area. Ignore any in-flight settings notification after unload.
+internal sealed class OptionalAreaTick(string owner, Func<bool> enabled,
+    Func<Player, Func<Player, double, Task>?> bind) : IDisposable
+{
+    readonly object _gate = new();
+    IDisposable? _subscription;
+    bool _disposed;
+
+    internal void Sync()
+    {
+        lock (_gate)
+        {
+            if (_disposed) return;
+            if (enabled()) _subscription ??= GameEvents.AreaTick.Add(owner, bind);
+            else { _subscription?.Dispose(); _subscription = null; }
+        }
+    }
+
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            _disposed = true;
+            _subscription?.Dispose();
+            _subscription = null;
+        }
+    }
+}
+
 public sealed partial class ConvenienceService
 {
     readonly object _hookLock = new();

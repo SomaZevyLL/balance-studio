@@ -197,6 +197,7 @@ const deathRecapView = (() => {
       for (const title of [t.thTime, t.thKind, t.thSource, d.incoming, d.taken, legacy ? d.saved : d.lost, t.thVitals])
         head.append(node('th', '', title, { scope: 'col' }));
       const result = block(t.timelineTitle + ' · ' + events.length);
+      result.classList.add('dr-timeline');
       function render(showAll) {
         const body = node('tbody');
         function addRow(v, i, group) {
@@ -364,7 +365,7 @@ const deathRecapView = (() => {
                 .replace(/^Players are cursed with Enfeeble\b/i, 'Игроки прокляты Слабостью (Enfeeble)')
                 .replace(/^Players are cursed with Vulnerability\b/i, 'Игроки прокляты Уязвимостью (Vulnerability)')
                 .replace(/^Players are cursed with Elemental Weakness\b/i, 'Игроки прокляты Уязвимостью к стихиям')
-                .replace(/^Players are cursed with Temporal Chains\b/i, 'Игроки прокляты Путaми времени');
+                .replace(/^Players are cursed with Temporal Chains\b/i, 'Игроки прокляты Путами времени');
             }
             return s;
           });

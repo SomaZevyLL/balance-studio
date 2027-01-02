@@ -19,6 +19,8 @@ $RepoRoot  = (Resolve-Path (Join-Path $ModDir '..\..\..')).Path
 $TempRoot  = (Resolve-Path -LiteralPath $env:TEMP).ProviderPath
 $TempName  = 'balance-studio-verify-' + [Guid]::NewGuid().ToString('N')
 $TempDir   = Join-Path $TempRoot $TempName
+$lifeName  = 'balance-studio-verify-' + [Guid]::NewGuid().ToString('N')
+$lifeDir   = Join-Path $TempRoot $lifeName
 
 $hasErrors = $false
 
@@ -249,6 +251,15 @@ try {
         $checkDll = Join-Path $TempDir 'StudioChecks.dll'
         # Owner HTTP checks use AreaFrames in the isolated QoL process even without a browser.
         Copy-Item -LiteralPath $runtimeConfig -Destination (Join-Path $TempDir 'StudioChecks.runtimeconfig.json')
+        # Exercise the real mod in a pristine catalog, separate from the mutation fixtures.
+        New-Item -Path $lifeDir -ItemType Directory | Out-Null
+        Push-Location -LiteralPath $lifeDir
+        try {
+            & dotnet exec --runtimeconfig $runtimeConfig $checkDll $RepoRoot --lifecycle
+            if ($LASTEXITCODE -ne 0) { throw "Mod lifecycle checks failed." }
+        } finally {
+            Pop-Location
+        }
         & dotnet exec --runtimeconfig $runtimeConfig $checkDll $RepoRoot
         if ($LASTEXITCODE -ne 0) { throw "C# behavior checks failed." }
         # Initialize Game after WorldLoader in a fresh process using BuilderChecks' TEMP catalogs.
@@ -261,11 +272,13 @@ try {
     $hasErrors = $true
     Write-Fail "C# check error: $($_.Exception.Message)"
 } finally {
-    if (Test-Path -LiteralPath $TempDir) {
-        $target = Get-Item -LiteralPath $TempDir
-        if ($target.Parent.FullName -ne $TempRoot -or $target.Name -ne $TempName -or
+    foreach ($name in @($lifeName, $TempName)) {
+        $dir = Join-Path $TempRoot $name
+        if (-not (Test-Path -LiteralPath $dir)) { continue }
+        $target = Get-Item -LiteralPath $dir
+        if ($target.Parent.FullName -ne $TempRoot -or $target.Name -ne $name -or
             ($target.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-            throw "Unexpected verification directory: $TempDir"
+            throw "Unexpected verification directory: $dir"
         }
         Remove-Item -LiteralPath $target.FullName -Recurse -Force
     }
@@ -286,8 +299,11 @@ try {
         throw "No .js files found in $jsDir"
     }
 
-    $jsFiles += Get-Item -LiteralPath (Join-Path $ScriptDir 'verify-trees-browser.js')
-    $jsFiles += Get-Item -LiteralPath (Join-Path $ScriptDir 'verify-p6-browser.js')
+    $browserScripts = @(Get-ChildItem -LiteralPath $ScriptDir -Filter 'verify-*-browser.js' -File | Sort-Object Name)
+    foreach ($suite in 'trees', 'qol', 'p6', 'wave2', 'filter', 'cosmetics', 'death-recap', 'drop-feed', 'savestates') {
+        if ($browserScripts.Name -notcontains "verify-$suite-browser.js") { throw "Missing browser suite: $suite" }
+    }
+    $jsFiles += $browserScripts
     $jsFailed = 0
     foreach ($js in $jsFiles) {
         $nodeOut = & node --check $js.FullName 2>&1
@@ -303,6 +319,11 @@ try {
         Write-Pass "Checked $($jsFiles.Count) JS files: 0 syntax errors."
         & node (Join-Path $ScriptDir 'verify-web.js')
         if ($LASTEXITCODE -ne 0) { throw "Web contract checks failed." }
+        # Save States uses its own synthetic HTTP fixture outside StudioChecks.
+        if ($env:BS_TOOLS_BROWSER -eq '1') {
+            & node (Join-Path $ScriptDir 'verify-savestates-browser.js')
+            if ($LASTEXITCODE -ne 0) { throw "Save States browser checks failed." }
+        }
     }
 } catch {
     $hasErrors = $true

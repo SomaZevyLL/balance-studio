@@ -25,6 +25,56 @@ internal sealed record AdminChangeItem(string Tab, string View, string Subtab, s
 
 internal sealed class PatchNotes(bool ru, string league, long revision, string webRoot, string questStatus = "requested", CadiroFatedCatalogBridge? cadiro = null)
 {
+    // Release copy is separate from the live league diff. A stock league stays
+    // empty and the guest journal never advertises private operator controls.
+    internal static string ReleaseV14(bool russian)
+    {
+        var text = new StringBuilder("Balance Studio v1.4");
+        void Package(string key, string ruText, string enText) =>
+            text.AppendLine().Append(key).Append(" — ").Append(russian ? ruText : enText);
+
+        Package("P6.1",
+            "Обновили совместимость с ядром LocalExile, проверку прав и подсказки о конфликтах модов.",
+            "Updated LocalExile core compatibility, permission checks and mod conflict guidance.");
+        Package("P6.2",
+            "Обновили админку и добавили восемь тем и три раскладки портала. Теперь можно настроить рюкзак, третье кольцо, награды камнями за задания, внешность, свойства и гнёзда добычи. Улучшили подбор предметов питомцами и автоматическое опознание. Сортировку тайника можно отменить. Исправили расчёт здоровья, счётчики убийств, ошибки Миража и перезагрузку настроек.",
+            "Redesigned the editor and added eight themes and three portal layouts. New options cover backpacks, a third ring, quest gem rewards, character appearance, item rolls and sockets on drops. Improved pet pickup and automatic identification. Stash sorting can now be undone. Fixed life calculations, kill counters, Mirage encounters and settings reloads.");
+        Package("P6.3 [01, 29, 30, 31, 42]",
+            "Добавили подробный разбор смертей для администратора. Журнал показывает, какие предметы скрыл бы фильтр, без их удаления. Можно рассчитать доли валют, оценить торговые предложения и проверить нагрузку сервера.",
+            "Added detailed death recaps for administrators. The dry run logs which items a filter would hide without deleting them. Operators can calculate currency shares, price trade listings and monitor server load.");
+        Package("P6.4 [02, 08, 26, 32, 33]",
+            "Флаконы можно применять автоматически, а экипировку носить без ограничения по уровню. Добавили личный учёт уникальных предметов, оценку валюты при подборе, дополнительную валюту, выпадение карт в актах 8–10, притягивание и объединение добычи.",
+            "Flasks can trigger automatically and equipment level requirements can be lifted. Added a personal unique item tracker, currency valuation on pickup, bonus currency, map drops in Acts 8–10, loot attraction and stack merging.");
+        Package("P6.5 [10, 19, 20, 24]",
+            "Вернули рецепты Жатвы 3.11 и расширили генератор предметов. Теперь можно настраивать выпадение уникальных предметов, пары Foulborn, лимиты аффиксов и самоцветов, бонусы атрибутов и базовые характеристики. Монеты умений можно перебросить без повторного осквернения.",
+            "Restored Harvest 3.11 recipes and expanded the Item Builder. You can now adjust unique drops, Foulborn pairs, affix and jewel limits, attribute bonuses and base stats. Skill Coins can be rerolled without applying corruption again.");
+        Package("P6.6 [21, 25, 27, 28]",
+            "Добавили самоцветы Восхождения, усиленные камни, джекпот, парные редкие предметы и отдельные правила наград для Скверны, Rotting Legion, старых боссов и морских перевозок.",
+            "Added Ascendant Jewels, Empowered Gems, jackpots, paired rare items and targeted rewards for Blight, Rotting Legion, legacy bosses and Settlers shipments.");
+        Package("P6.7 [12, 15]",
+            "Наёмника можно вызвать на дуэль за изгнание. Добавили усиление врагов Стражами и предварительный расчёт рекомбинации по правилам 3.18.",
+            "Mercenaries can be challenged to an exile duel. Added Sentinel empowerment and a preview of recombination under the 3.18 rules.");
+        Package("P6.8 [34, 35]",
+            "Проверка маршрута показывает, куда попадёт предмет и почему. Команды тайника и инвентаря используют те же правила распределения.",
+            "The stash preview explains which tab an item will enter and why. Stash and inventory commands follow the same routing rules.");
+        Package("P6.9 [38, 40]",
+            "Сохраняйте, примеряйте и передавайте косметические образы. Namesmith позволяет настраивать имена предметов и редких монстров.",
+            "Save, preview and share cosmetic outfits. Namesmith lets you customize the names of items and rare monsters.");
+        Package("P6.10 [05, 06]",
+            "Добавили библиотеку спектров и оценку их урона. Гости видят только сводку активных спектров в опубликованном текущем билде. Перед сменой множителей очков деревьев проверяется, хватит ли очков на уже выбранные узлы.",
+            "Added a spectre library and damage estimates. Guests see only active spectre summaries on published live builds. Tree point multiplier changes are checked against allocated nodes.");
+        Package("P6.11 [43]",
+            "Снимки персонажей и тайников вне игры поддерживают сравнение, резервное копирование перед восстановлением и проверку на дублирование предметов.",
+            "Offline character and stash snapshots support comparisons, automatic backups before restoration and item duplication checks.");
+        Package("P6.12 [36, 44]",
+            "Копирование предметов при выдаче из тайника и быстрые правки тестовых персонажей доступны только в изолированной песочнице.",
+            "Copying items on withdrawal and quick edits to test characters are restricted to the isolated sandbox.");
+        Package("P6.13",
+            "Добавили фильтр свойств Headhunter, ограничение размера персонажа, раскрытие карты, радар редких монстров, настройку радиуса подбора золота, автоматическое открытие дверей и сундуков, а также фильтры карт для питомцев. По умолчанию новые настройки редкости по правилам 3.30, бросков свойств, наград за перевозки, перезарядки и боевых эффектов сохраняют обычный баланс.",
+            "Added a Headhunter modifier filter, a character size cap, map reveal, rare monster radar, adjustable gold pickup radius, automatic door and chest opening, and map filters for pets. The new settings for 3.30 rarity, roll bias, shipping rewards, cooldowns and combat effects preserve normal gameplay by default.");
+        return text.ToString();
+    }
+
     internal static string EnglishLabel(string? text, string fallback) =>
         !string.IsNullOrWhiteSpace(text) && !text.Any(c => c is >= (char)0x400 and <= (char)0x52f)
             ? text : fallback.Any(c => c is >= (char)0x400 and <= (char)0x52f) ? "Challenge" : fallback;

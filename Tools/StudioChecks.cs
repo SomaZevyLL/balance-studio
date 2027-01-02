@@ -15,6 +15,12 @@ namespace BalanceStudio;
 internal static class StudioChecks
 {
     static int _count;
+    // The combined HTTP + browser run is the release matrix. Individual suite
+    // switches still allow focused checks without starting every Chrome fixture.
+    static bool BrowserSuite(string flag) => Environment.GetEnvironmentVariable(flag) == "1" ||
+        (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1" &&
+         Environment.GetEnvironmentVariable("BS_TOOLS_BROWSER") == "1");
+
     static void Check(bool condition, string message)
     {
         if (!condition) throw new InvalidOperationException(message);
@@ -2607,11 +2613,23 @@ internal static class StudioChecks
             "lootweights", "itemquantity", "itemrarity",
         };
         var byId = entries.ToDictionary(e => e.ModId, StringComparer.OrdinalIgnoreCase);
+        string[] donors = [
+            "mercenaries326", "sentinel", "currencyloot", "dropfilter", "le-trade-plus", "legacydrops",
+            "mapdrop", "uniquetracker", "vaalforged-drop", "excitingitems", "harvestcrafts", "itemforge",
+            "passivemultiplier", "spectremanager", "loottools", "qol", "qolcheats", "qolhub", "deposit",
+            "stashaffinities", "stashqol", "deathrecap", "namesmith", "transmog-outfits", "overlay", "statecontrol",
+            "zenexile", "zenmap", "pyrostweaks", "pyrostweaks-core-patch"
+        ];
+        var allOff = new StudioSubsystemState(false, false, false, false, false, false, false, false, false, false, false);
+        var donorReport = ModCompatibilityRegistry.Evaluate(donors, allOff);
+        Check(donors.Length == 26 + 4 && donorReport.UnknownModIds.Length == 0 && donorReport.Detected.Length == donors.Length,
+            "v1.4 compatibility: 26 donors and four Polish providers");
+        Check(donorReport.Detected.Single(f => f.ModId == "dropfilter") is { Severity: ModCompatibilityRegistry.Info, SubsystemActive: false }
+            && ModCompatibilityRegistry.AdminOnly("dropfilter"), "29 read-only filter analysis is private and has no active conflict");
         foreach (var id in requiredIds)
             Check(byId.ContainsKey(id), $"Missing required compatibility entry: {id}");
 
         // Neutral defaults: zero false conflicts or partial overlaps when subsystems are off.
-        var allOff = new StudioSubsystemState(false, false, false, false, false, false, false, false, false, false, false);
         var sampleLoaded = new[]
         {
             "vaalforged-drop", "excitingitems", "cosmeticdrops", "le-trade-bridge",
@@ -2849,13 +2867,23 @@ internal static class StudioChecks
             }
             Environment.SetEnvironmentVariable("Game_LEAGUES_FOLDER", leaguesDir);
             CheckLiveOps();
-            if (args is [_, "--forest" or "--qol-browser"])
+            if (args is [_, "--forest" or "--qol-browser" or "--lifecycle"])
             {
+                if (args[1] == "--lifecycle") CopyCatalogs(args[0]);
                 Environment.SetEnvironmentVariable("Game_SQL_DIR", Path.Combine(args[0], "sql"));
                 GameServer.Core.ClientTables.LoadAll();
                 Program.Stats = new();
                 GameTables.Isolated(() => GameData.Open("data/world.db"));
                 WorldLoader.Load();
+                if (args[1] == "--lifecycle")
+                {
+                    // The tree lockout guard requires a readable roster, including for a clean install.
+                    Saves.Open(Path.GetFullPath("data/lifecycle.db"));
+                    try { CheckModLifecycle(args[0]); }
+                    finally { GameData.Close(); }
+                    Console.WriteLine($"[OK] {_count} isolated v1.4 lifecycle checks passed.");
+                    return 0;
+                }
                 // The production Mirage endpoint touches Game. Its static fields must first run
                 // after WorldLoader, in the same fresh runtime used for the native checks.
                 if (args[1] == "--qol-browser")
@@ -5584,6 +5612,27 @@ internal static class StudioChecks
 
     static void Notes(BalanceSnapshot defaults, string webRoot)
     {
+        string[] packageIds = [
+            "", "", "01, 29, 30, 31, 42", "02, 08, 26, 32, 33", "10, 19, 20, 24", "21, 25, 27, 28",
+            "12, 15", "34, 35", "38, 40", "05, 06", "43", "36, 44", ""
+        ];
+        var ids = packageIds.SelectMany(s => s.Split(", ", StringSplitOptions.RemoveEmptyEntries)).ToArray();
+        Check(ids.Length == 29 && ids.Distinct().Count() == 29, "29 distinct release IDs");
+        foreach (bool ru in new[] { true, false })
+        {
+            var lines = PatchNotes.ReleaseV14(ru).Split(Environment.NewLine);
+            Check(lines.Length == 14 && lines[0] == "Balance Studio v1.4", "v1.4 release heading and package count");
+            var unique = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < packageIds.Length; i++)
+            {
+                string prefix = $"P6.{i + 1}" + (packageIds[i] == "" ? "" : $" [{packageIds[i]}]") + " — ";
+                string line = lines[i + 1];
+                Check(line.StartsWith(prefix, StringComparison.Ordinal) && line.Length > prefix.Length &&
+                    line.Any(c => c is >= '\u0400' and <= '\u052f') == ru && unique.Add(line[prefix.Length..]),
+                    $"Localized release package {prefix} ({ru})");
+            }
+        }
+        Console.WriteLine("[OK] Release notes v1.4 RU/EN: P6.1-P6.13, 29 unique IDs.");
         var notes = new PatchNotes(true, "Test <script>", 7, webRoot);
         notes.Build(defaults, new());
         Check(notes.Sections.Count == 0 && notes.Text.Contains(notes.Empty), "Default notes are empty");
@@ -6403,7 +6452,7 @@ internal static class StudioChecks
         Check(WebEditorServer.IsSafeExportFileName("LocalExile_Studio.filter")
             && WebEditorServer.IsSafeExportFileName("My Filter - 3.29.filter"),
             "IsSafeExportFileName accepts safe .filter names");
-        if(Environment.GetEnvironmentVariable("BS_FILTER_BROWSER")=="1")
+        if (BrowserSuite("BS_FILTER_BROWSER"))
             await BrowserCheck(web,Rows(),Sample);
     }
 
@@ -7671,11 +7720,189 @@ internal static class StudioChecks
     }
 
 
-    static async Task BuilderChecks(string root)
+    sealed class LifecycleContext(string folder, ModuleLifetime lifetime) : GameServer.Modding.IModContext
+    {
+        public GameServer.Modding.ModManifest Manifest { get; } =
+            new(lifetime.Id, "1.4.0", GameServer.Modding.ModKind.Script, ["Game", "Cosmetics"], "") { Listed = true };
+        public GameServer.Modding.IModuleLifetime Lifetime => lifetime;
+        public string Folder => folder;
+        public void Log(string message) => Console.WriteLine(message);
+        public T Settings<T>() => (T)(object)new ModChoices(false, 7075);
+        public void SaveSettings<T>(T settings) => throw new InvalidOperationException("Unexpected host settings write");
+        public void ProvideLeagueRules(Func<GameServer.Modding.LeagueRules> rules) => throw new InvalidOperationException();
+    }
+
+    static void CheckNeutralV14(BalanceSnapshot clean)
+    {
+        // ActiveCount alone misses switches enabled with zero chance or an empty rule list.
+        object[] sections = [clean.EffectiveAutomation, clean.EffectiveItemRules, clean.EffectiveTargeted,
+            clean.EffectiveSentinel, clean.EffectiveStashCommands, clean.EffectiveOutfits, clean.EffectiveNamesmith,
+            clean.EffectiveSpectres, clean.EffectiveTreeMultipliers, clean.EffectiveSaveStates, clean.EffectiveSandbox,
+            clean.EffectivePolish];
+        foreach (var config in sections)
+            foreach (var property in config.GetType().GetProperties())
+                if (property.CanWrite && property.PropertyType == typeof(bool))
+                    Check(property.GetValue(config) is false, $"Default {config.GetType().Name}.{property.Name} must be off");
+
+        Check(clean.EffectiveAutomation is { MapChance: 0, CurrencyRate: 0 } &&
+            clean.EffectiveNamesmith is { ItemChancePct: 0, MonsterChancePct: 0 }, "No bonus drops or random names");
+        var rules = clean.EffectiveItemRules;
+        Check(rules.Chance == 0 && rules.Tiers is [1, 1, 1, 1, 1, 1] && rules.Rates == new AttributeRates(1, 1, 1, 1, 1, 1)
+            && rules.Classes.Length == 0 && rules.Jewels.Length == 0 && rules.Bonuses.Length == 0, "Neutral item rules");
+        Check(clean.EffectiveTargeted is { BlightMultipliers.Count: 0, RottingChancePct: 0, BossChances.Count: 0,
+            AllianceChancePct: 0, TaleChancePct: 0, MasterworkChancePct: 0 }, "No targeted drop modifiers");
+        Check(clean.EffectiveSentinel is { Quantity: 1, Experience: 1, DamagePct: 0, SpeedPct: 0 } &&
+            clean.EffectiveTreeMultipliers is { Level: 1, Books: 1, Ascendancy: 1, Wildwood: 1, Atlas: 1 },
+            "Neutral Sentinel and tree multipliers");
+        Check(clean.EffectiveConvenience is { AnyActive: false, MaxVisualScalePct: 100, FixedVisualScale: false,
+            GoldPickupMultiplier: 1, GroundItemViewMultiplier: 1 }, "Neutral visibility, size and pickup");
+        Check(clean.EffectivePolish is { CurrencyEffect: 0, DivinationCardsEffect: 0, UniquesEffect: 0,
+            UniqueModifierBiasPct: 0, BaseDefenceBiasPct: 0, Voices1: 0, Voices3: 0, Voices5: 0, Voices7: 0,
+            ShippingCurrency: 1, ShippingTattoos: 1, ShippingEquipment: 1, ShippingUniques: 1,
+            CastOnCriticalStrike: 1, CastOnMeleeKill: 1, CastWhenDamageTaken: 1, CastWhenStunned: 1,
+            CastOnWardBreak: 1, Spellslinger: 1, MarkOnHit: 1, ManaforgedArrows: 1, IntuitiveLink: 1,
+            Autoexertion: 1, Snipe: 1, ItemTriggers: 1, CwcMultiplier: 1, RetaliationMultiplier: 1 },
+            "Neutral rarity, roll biases, shipping and cooldowns");
+    }
+
+    static void CheckModLifecycle(string root)
+    {
+        const string owner = "balance-studio";
+        const System.Reflection.BindingFlags fields = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        static void Hooks(bool on, string phase)
+        {
+            Delegate?[] hooks = [
+                Game.GroundItemViewCellsHook, ItemDrops.TierPicksHook, UniqueCatalog.ValueRollHook,
+                ItemCatalog.DefenceRollHook, SkillCatalog.CooldownHook, GatewayProjectileSkillProfiles.ResolvedHook,
+                UniqueCatalog.RollWeightHook, MutatedUniqueCatalog.AllowRetiredHook, Game.UsedCurrencyBitsHook,
+                QuestStaticRewards.BookPointsHook, AscendancyRules.AwardPointsHook, DescendancyCatalog.BonusPointsHook
+            ];
+            for (int i = 0; i < hooks.Length; ++i)
+                Check((hooks[i] != null) == on, $"v1.4 {phase}: hook {i + 1} expected active={on}, got {hooks[i]?.Method}");
+            // This host has no Atlas module. P610TreePoints also installs and restores the real Atlas binding.
+            Check(AtlasPointRules.PointsHook == null, $"v1.4 {phase}: no orphaned Atlas hook");
+            Check(MonsterIgnites.ProliferatedCopiesSpread == on && MonsterElementalAilments.ProliferatedCopiesSpread == on,
+                $"v1.4 {phase}: spread flags");
+        }
+        var errors = new List<Exception>();
+        var lifetime = new ModuleLifetime(owner);
+        var mod = new BalanceStudioMod();
+        var initialTicks = GameEvents.AreaTick.All.ToArray();
+        int handlersAfterStop;
+        bool ticksRestored;
+        Check(GameEventOwners.Count(owner) == 0, "v1.4 fresh host");
+        Hooks(false, "before Load");
+        try
+        {
+            mod.Load(new LifecycleContext(Path.Combine(root, "Mods/Binaries/balance-studio"), lifetime));
+            var engine = (V14Engine)typeof(BalanceStudioMod).GetField("_v14Engine", fields)!.GetValue(mod)!;
+            var state = (BalanceStudioState)typeof(V14Engine).GetField("_state", fields)!.GetValue(engine)!;
+            var clean = state.Current;
+            var neutralTicks = GameEvents.AreaTick.All.ToArray();
+            var subscriptions = GameEventOwners.Count(owner);
+            // The original area-specific factories plus the pickup confirmation
+            // used by player stats remain. Optional v1.4 consumers add nothing.
+            var bindings = neutralTicks.Except(initialTicks).Select(t => t.Method.DeclaringType).ToArray();
+            Type[] baseline = [typeof(FullStackDropsEngine), typeof(CosmeticsDropsEngine), typeof(LeagueMechanicsEngine),
+                typeof(MonsterDifficultyEngine), typeof(LabEnchantOrbEngine), typeof(MirageRestoredEngine)];
+            Check(neutralTicks.Length == initialTicks.Length + baseline.Length + 1 &&
+                baseline.All(type => bindings.Contains(type)) &&
+                bindings.Count(type => type?.DeclaringType == typeof(GameEvents)) == 1,
+                "Unexpected neutral AreaTick bindings: " + string.Join(", ", bindings.Select(t => t?.Name)));
+            CheckNeutralV14(clean);
+            Check(RevisionHistoryService.CountActiveEdits(clean) == 0 && !clean.EffectiveConvenience.AnyActive
+                && clean.EffectiveAutomation.ActiveCount == 0 && clean.EffectiveTreeMultipliers == TreeMultipliersConfig.Default
+                && clean.EffectivePolish == PolishConfig.Default && !clean.EffectiveSpectres.Enabled, "v1.4 default settings");
+            Hooks(false, "Load");
+            var convenience = clean.EffectiveConvenience with { AutoLevelGems = true };
+            state.SetConvenienceConfig(convenience);
+            Check(GameEvents.AreaTick.All.Count() == neutralTicks.Length + 1, "Gem auto-level tick only on enable");
+            state.SetConvenienceConfig(convenience with { FixAct4AscentPortal = true });
+            Check(GameEvents.AreaTick.All.Count() == neutralTicks.Length + 2, "Ascent portal tick only on enable");
+            state.SetCosmeticsConfig(clean.Cosmetics with { Pets = clean.Cosmetics.Pets with { Enabled = true } });
+            Check(GameEvents.AreaTick.All.Count() == neutralTicks.Length + 3, "Pet auto-loot tick only on enable");
+            state.ReloadAllFromDisk();
+            Check(GameEvents.AreaTick.All.Count() == neutralTicks.Length + 3, "Reload keeps optional ticks unique");
+            state.SetCosmeticsConfig(clean.Cosmetics);
+            state.SetConvenienceConfig(clean.EffectiveConvenience);
+            Check(GameEvents.AreaTick.All.SequenceEqual(neutralTicks) && GameEventOwners.Count(owner) == subscriptions,
+                "Disabling auto-level, Ascent portal and pet auto-loot restores the original bindings");
+            void Enable()
+            {
+                state.SetAutomationConfig(new() { AutoFlask = true, UniqueTracker = true });
+                Check(GameEvents.AreaTick.All.Count() == neutralTicks.Length + 2, "AutoFlask and tracker ticks only on enable");
+                state.SetDeathRecapConfig(new() { Enabled = true });
+                Check(GameEvents.AreaTick.All.Count() == neutralTicks.Length + 3, "Death recap ticks only while recording");
+                Check(state.SetSentinel(new() { Enabled = true }, state.Version) &&
+                    GameEvents.AreaTick.All.Count() == neutralTicks.Length + 3, "Idle Sentinel has no tick");
+                Check(state.SetItemRules(new() { BaseStatsEnabled = true, Bonuses = [new("life", 5)] }, state.Version) &&
+                    GameEvents.AreaTick.All.Count() == neutralTicks.Length + 4, "One tick for standing bonuses");
+                state.SetConvenienceConfig(new() { AutoOpenMapDoors = true, GroundItemViewMultiplier = 2 });
+                Check(state.TrySetSpectres(new() { Enabled = true }, state.Version), "v1.4 enable spectres");
+                Check(state.SetPolish(new()
+                {
+                    RarityEnabled = true, CurrencyEffect = 1, UniqueModifierBiasPct = 15, BaseDefenceBiasPct = 20, Voices1 = 1,
+                    CooldownsEnabled = true, CastOnCriticalStrike = .5, Shotgunning = true, DoubleFoulbornBereksRespite = true,
+                    UnlockCurrencyOrbEffects = true, ChainIgnites = true, ChainElementalAilments = true
+                }, state.Version), "v1.4 enable polish");
+                Check(state.TrySetTreeMultipliers(new() { Enabled = true, Books = 2, Ascendancy = 0, Wildwood = 0 }),
+                    "v1.4 enable tree hooks");
+                Hooks(true, "Enable");
+                Check(GameEvents.AreaTick.All.Count() == neutralTicks.Length + 6, "v1.4 six active tick consumers");
+            }
+            Enable();
+            int enabled = GameEventOwners.Count(owner);
+            int edits = RevisionHistoryService.CountActiveEdits(state.Current);
+            var active = state.Current;
+            Check(edits == active.EffectiveAutomation.ActiveCount + active.EffectiveItemRules.ActiveCount +
+                active.EffectiveConvenience.ActiveCount + active.EffectivePolish.ActiveCount + 4,
+                "v1.4 history counts settings plus recap, Sentinel, spectres and tree points exactly once");
+            state.ReloadAllFromDisk();
+            Hooks(true, "Reload");
+            Check(edits > 0 && RevisionHistoryService.CountActiveEdits(state.Current) == edits &&
+                GameEventOwners.Count(owner) == enabled && GameEvents.AreaTick.All.Count() == neutralTicks.Length + 6,
+                "v1.4 no duplicate subscriptions or history edits on reload");
+            state.SetAutomationConfig(clean.EffectiveAutomation);
+            state.SetDeathRecapConfig(clean.EffectiveDeathRecap);
+            Check(state.SetItemRules(clean.EffectiveItemRules, state.Version) && state.SetSentinel(clean.EffectiveSentinel, state.Version),
+                "v1.4 disable standing bonuses and Sentinel");
+            state.SetConvenienceConfig(clean.EffectiveConvenience);
+            Check(state.TrySetSpectres(clean.EffectiveSpectres, state.Version) && state.SetPolish(clean.EffectivePolish, state.Version)
+                && state.TrySetTreeMultipliers(clean.EffectiveTreeMultipliers), "v1.4 disable all");
+            Hooks(false, "Disable");
+            CheckNeutralV14(state.Current);
+            Check(RevisionHistoryService.CountActiveEdits(state.Current) == 0 && GameEventOwners.Count(owner) == subscriptions
+                && GameEvents.AreaTick.All.SequenceEqual(neutralTicks), "v1.4 disable restores neutral handlers and settings");
+            Enable(); // A hot unload must work while features are still active.
+        }
+        finally
+        {
+            lifetime.Stop(errors.Add);
+            // Take the measurement before ModHost's safety net can hide a leak.
+            handlersAfterStop = GameEventOwners.Count(owner);
+            ticksRestored = GameEvents.AreaTick.All.SequenceEqual(initialTicks);
+            // Without a ModHost the gateway assigns the test owner ModuleRank.
+            GameEventOwners.Release(owner, GameEventOwners.ModuleRank);
+            mod.Dispose();
+        }
+        if (errors.Count != 0) throw new AggregateException(errors);
+        Check(handlersAfterStop == 0 && ticksRestored,
+            $"v1.4 handlers before owner cleanup: {handlersAfterStop}, ticks restored: {ticksRestored}");
+        Hooks(false, "Dispose");
+        Check(GameEventOwners.Count(owner) == 0 && GameEvents.AreaTick.All.SequenceEqual(initialTicks), "v1.4 no residual delegates");
+        Console.WriteLine("[OK] v1.4 Load, Enable, Reload, Disable, active Dispose: 13 hooks, spread flags, ticks and history.");
+    }
+
+    static void CopyCatalogs(string root)
     {
         Directory.CreateDirectory("data");
         foreach (var file in new[] { "game-files.zip", "world.db", "client.db" })
             File.Copy(Path.Combine(root, "data", file), Path.Combine("data", file));
+    }
+
+    static async Task BuilderChecks(string root)
+    {
+        CopyCatalogs(root);
         Environment.SetEnvironmentVariable("Game_SQL_DIR", Path.Combine(root, "sql"));
         for (int tier = 1; tier <= 4; tier++)
         {
@@ -9711,6 +9938,203 @@ internal static class StudioChecks
         finally { state.SetPolish(original, state.Version); }
         Check(ReferenceEquals(ItemCatalog.DefenceRollHook, prior), "P6.13b dispose restores prior hook");
         Console.WriteLine("[OK] P6.13b private HTTP, partial saves, revision restore, schema 10 and portal isolation.");
+    }
+
+    static async Task CheckGuestSpectres(HttpClient client, string guest, BalanceStudioState state,
+        SpectreSvc spectres, string account, string hero, Guid heroId)
+    {
+        var player = new Player(new AreaLayout(1, "1_1_1", 50, 50, 1, 1, (_, _) => true, []), 1, 2)
+            { Instance = new(), PlayerLife = 100 };
+        player.Character.Id = heroId;
+        player.Character.Name = hero;
+        player.Character.Account = account;
+        player.Character.League = "Standard";
+        player.Connection.PlayerSent = true;
+        player.Summons.Restored = true;
+        const uint id = 51;
+        var variety = new MonsterCatalog.Variety(-1, "PrivateVariety", "Test Tiger", "", null, null);
+        var monster = new SpawnedMonster("Tiger", new GameServer.Core.World.PlayerWalk(10, 10, 2), 1, 1, 101)
+            { ObjectId = id, Variety = variety, Life = 101 };
+        player.Area.Monsters.Add(id, monster);
+        player.Summons.Fighters[id] = new(id, monster, new(0, "Test", "Spectre", variety.Id, 0, [], false, false, false), 0);
+        player.Summons.Definitions[id] = new("Test", "Spectre", variety.Id, 0, 0);
+        async Task<JsonElement> Read(string snapshot)
+        {
+            var request = client.GetStringAsync(guest + $"portal/ladder/character?name={hero}&snapshot={snapshot}");
+            // The HTTP handler must go through the same per-player queue as the live game.
+            while (!request.IsCompleted)
+            {
+                await Task.Delay(10);
+                await spectres.Tick(player, .01);
+            }
+            var body = await request;
+            Check(!body.Contains(variety.Id, StringComparison.Ordinal), "05 no private monster identifier");
+            return JsonSerializer.Deserialize<JsonElement>(body).GetProperty("spectres");
+        }
+        Program.InGame[player] = 0;
+        try
+        {
+            var active = await Read("live");
+            Check(active.GetArrayLength() == 1 && active[0].GetProperty("name").GetString() == variety.Name &&
+                active[0].GetProperty("estimated").GetBoolean() &&
+                active[0].EnumerateObject().Select(p => p.Name).Order().SequenceEqual(
+                    ["dps", "es", "estimated", "hp", "name", "resistances"]) &&
+                active[0].GetProperty("resistances").EnumerateObject().Select(p => p.Name).Order().SequenceEqual(
+                    ["chaos", "cold", "fire", "lightning"]), "05 public live HTTP spectre allowlist");
+            Check((await Read("g_one")).GetArrayLength() == 0 && (await Read("live&private=1")).GetArrayLength() == 0,
+                "05 no active spectres on historical builds or noncanonical queries");
+            var ladder = state.Current.Ladder;
+            try
+            {
+                // Leave the player and the spectre online while revoking publication.
+                string path = guest + "portal/ladder/";
+                string query = $"?name={hero}&snapshot=live";
+                state.SetLadderConfig(ladder with { HideAccounts = [account] });
+                using var hidden = await client.GetAsync(path + "character" + query);
+                using var hiddenPob = await client.GetAsync(path + "pob" + query);
+                Check((int)hidden.StatusCode == 404 && (int)hiddenPob.StatusCode == 404 &&
+                    !(await hidden.Content.ReadAsStringAsync()).Contains(variety.Name), "05 hidden online character and PoB");
+                state.SetLadderConfig(ladder with { Enabled = false });
+                var unpublished = JsonSerializer.Deserialize<JsonElement>(await client.GetStringAsync(path + "character" + query));
+                using var disabledPob = await client.GetAsync(path + "pob" + query);
+                Check(!unpublished.GetProperty("enabled").GetBoolean() && !unpublished.GetProperty("found").GetBoolean() &&
+                    !unpublished.TryGetProperty("spectres", out _) && !unpublished.TryGetProperty("build", out _) &&
+                    (int)disabledPob.StatusCode == 403, "05 unpublished online build and PoB");
+            }
+            finally { state.SetLadderConfig(ladder); }
+            Check((await Read("live")).GetArrayLength() == 1, "05 restored publication shows the active spectre");
+            monster.Dead = true;
+            Check((await Read("live")).GetArrayLength() == 0, "05 no dead spectres in the live build");
+            Console.WriteLine("[OK] 05 public HTTP: six fields on visible live builds only, no dead or historical spectres.");
+        }
+        finally { Program.InGame.TryRemove(player, out _); }
+    }
+
+    static async Task CheckV14GuestSurface(HttpClient client, string guest, string mod, BalanceStudioState state,
+        EconomyEngine flows, string owner, SpectreSvc spectres, Guid heroId)
+    {
+        // Paths are relative to /api/. Some packages share one configuration endpoint.
+        var routes = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "death-recap/config", "death-recap/entries", "death-recap/reset", "death-recap/clear",
+            "admin/ops", "admin/ops/start", "admin/ops/stop", "loot/analysis/explain", "loot/analysis/shares",
+            "loot/anticlutter/dry-run", "loot/anticlutter/save", "loot/anticlutter/reset",
+            "filter/export-local", "v14/trade", "v14/inspect", "v14/inspect/targets", "v14/rates",
+            "v14/rates/preview", "v14/rates/publish", "admin/automation", "crafting/state", "crafting/save",
+            "v14/currency", "admin/item-rules", "admin/item-rules/foulborn", "builder/preview", "builder/give",
+            "exciting/config", "exciting/save", "exciting/reset", "admin/targeted-drops", "v14/mercenaries",
+            "admin/compatibility", "admin/sentinel", "v14/recombinator", "v14/recombinator/catalog",
+            "v14/deposit", "v14/deposit/request", "v14/deposit/confirm", "v14/deposit/unbind",
+            "v14/deposit/rules", "v14/deposit/rules/delete", "v14/deposit/explain", "v14/deposit/commands",
+            "admin/outfits", "admin/namesmith", "cosmetics/outfits", "cosmetics/outfits/list",
+            "cosmetics/outfits/link", "cosmetics/outfits/unlink", "cosmetics/outfits/save", "cosmetics/outfits/wear",
+            "cosmetics/outfits/preview", "cosmetics/outfits/import", "cosmetics/outfits/export", "cosmetics/outfits/delete",
+            "spectres", "tree-multipliers", "save-states", "save-states/config", "save-states/list",
+            "save-states/capture", "save-states/diff", "save-states/restore", "sandbox/withdraw", "sandbox/withdraw/config",
+            "sandbox/tools", "sandbox/tools/config", "sandbox/tools/preview", "sandbox/tools/action", "sandbox/tools/create",
+            "polish", "qol/config", "cosmetics/config", "gamba/price-level", "revisions", "revisions/restore"
+        };
+        // Include literal endpoints not in the package list as well as registered v14 sections.
+        // Keep public exceptions independent of the guest router so accidental exposure fails here.
+        routes.UnionWith(V14Registry.Shared.SnapshotAll().Select(section => "v14/" + section.Slug));
+        var apiPath = new System.Text.RegularExpressions.Regex(@"""/api/([a-z0-9-]+(?:/[a-z0-9-]+)*)""");
+        foreach (string source in Directory.EnumerateFiles(Path.Combine(mod, "Server"), "*.cs"))
+        foreach (System.Text.RegularExpressions.Match match in apiPath.Matches(File.ReadAllText(source)))
+        {
+            string path = match.Groups[1].Value;
+            if (path.StartsWith("portal/", StringComparison.Ordinal) ||
+                path is "core-status/overview" or "core-status/mods" or "core-status/check-build" or "labyrinth"
+                    or "loot/bosses/catalog" or "faustus/catalog" or "crafting/lab-orb/config" or "crafting/lab-orb/pool"
+                    or "restored/cadiro-fated/config" or "restored/mirage/config" or "trees/config" or "trees/graph"
+                    or "trees/characters" or "trees/character-overlay") continue;
+            routes.Add(path);
+        }
+        long version = state.Version;
+        foreach (var route in routes)
+        {
+            using var read = await client.GetAsync(guest + route);
+            using var write = await client.PostAsync(guest + route, new StringContent("{}", System.Text.Encoding.UTF8, "application/json"));
+            Check((int)read.StatusCode == 403 && (int)write.StatusCode == 403, $"7076 private GET/POST {route}");
+        }
+        string portal = File.ReadAllText(Path.Combine(mod, "Web", "portal.html"));
+        // Adding an editor script to portal.html must not turn it into a public exception.
+        var shared = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "character-stats", "cosmetics-ru", "death-recap-portal", "death-recap-view", "drop-feed-portal",
+            "drop-feed-view", "filter", "labyrinth", "market-status", "patchnotes", "portal-shell", "portal-views",
+            "portal", "studio-dom", "studio-sprites", "studio-ui", "tab-core", "theme-manager", "trees-canvas", "ui-polish"
+        };
+        int scripts = 0;
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(mod, "Web", "js"), "*.js"))
+        {
+            var path = "js/" + Path.GetFileName(file);
+            bool allowed = shared.Remove(Path.GetFileNameWithoutExtension(file));
+            Check(portal.Contains(path, StringComparison.Ordinal) == allowed, $"7076 script reference /{path}");
+            var url = new Uri(new Uri(guest), "/" + path);
+            using var script = await client.GetAsync(url);
+            using var write = await client.PostAsync(url, new StringContent(""));
+            Check((int)script.StatusCode == (allowed ? 200 : 403) && (int)write.StatusCode == 403,
+                $"7076 script GET/POST /{path}");
+            if (!allowed) scripts++;
+        }
+        Check(shared.Count == 0 && scripts > 0 && state.Version == version, "7076 script coverage and no mutations");
+
+        var before = state.Current;
+        const string hero = "PlayedHero", account = "DualAcc";
+        int node = Enumerable.Range(1, ushort.MaxValue).First(id => Program.Passives.Find((ushort)id) is
+            { IsJewelSocket: false, IsAscendancy: false, IsMastery: false, IsProxy: false, IsExpansion: false,
+              IsStart: false, IsKeystone: false, Stats.Count: > 0 });
+        string[] builds = [ $"ladder/character?name={hero}&snapshot=live", $"ladder/pob?name={hero}&snapshot=live" ];
+        string[] projections = [
+            "summary", "summary?view=header", "summary?view=uniques", "summary?view=mirage", "summary?view=compatibility",
+            "patchnotes?lang=en", "patchnotes?lang=ru", "v14/rules?lang=en", "v14/rules?lang=ru",
+            "v14/variants", $"v14/seeds?v=11&seed=2500&node={node}&lang=en", "v14/economy", "crafting",
+            "cosmetics/accounts", "cosmetics/tracker?view=collection&account=SmokeHero",
+            "leagues", "difficulty", "challenges", "drop-feed", "deaths", "ladder", .. builds
+        ];
+        string[] forbidden = [
+            "passwordHash", "passwordSalt", "hideAccounts", "bs_stash_session", "stashAffinities", "stashCommands",
+            "outfitCode", "outfitPin", "bsOutfits", "spectreLibrary", "bsSpectres", "bsTreeMultipliers",
+            "treeMultipliers", "lockout", "saveStates", "save-states", "sandbox", "tabIds", "toolsEnabled",
+            "bsPolish", "uniqueModifierBiasPct", "baseDefenceBiasPct", "fullMapReveal", "rareMonsterRadar",
+            "groundItemViewMultiplier", "suppressTrickster", "goldPickupMultiplier", "rawOpcodes", "burstSeconds",
+            "bsAutoFlasks", "bsStanding", "bsSentinel", "bsNamesmith", "bsTargetedDrops"
+        ];
+        using var published = flows.CreateDescriptor().CommitActivation!(
+            EconomyConfig.Default with { Enabled = true, Publish = true }, owner);
+        try
+        {
+            Check(state.TrySetSaveStates(new() { Enabled = true }, state.Version) &&
+                state.TrySetSpectres(new() { Enabled = true, Quota = 37 }, state.Version), "7076 active private fixtures");
+            foreach (string route in projections)
+            {
+                string text = await client.GetStringAsync(guest + "portal/" + route);
+                using var doc = JsonDocument.Parse(text);
+                var leak = forbidden.FirstOrDefault(key => text.Contains(key, StringComparison.OrdinalIgnoreCase));
+                Check(leak == null, $"7076 {route} exposes {leak}");
+                if (route == builds[0])
+                    Check(doc.RootElement.GetProperty("found").GetBoolean() &&
+                        doc.RootElement.GetProperty("spectres").GetArrayLength() == 0, "05 no spectres for an offline player");
+            }
+            await CheckGuestSpectres(client, guest, state, spectres, account, hero, heroId);
+            Check(state.TrySetSandbox(new() { Enabled = true, ToolsEnabled = true, Account = account,
+                League = "PrivateTestLeague", TabIds = [9] }, state.Version), "7076 hide fixture account");
+            foreach (string route in projections)
+            {
+                using var response = await client.GetAsync(guest + "portal/" + route);
+                string text = await response.Content.ReadAsStringAsync();
+                Check((int)response.StatusCode == (builds.Contains(route) ? 404 : 200) &&
+                    !new[] { account, hero, "FreshAlt", "PrivateTestLeague" }.Concat(forbidden)
+                        .Any(key => text.Contains(key, StringComparison.OrdinalIgnoreCase)), $"7076 hidden account in {route} ({response.StatusCode})");
+            }
+        }
+        finally
+        {
+            Check(state.TrySetSandbox(before.EffectiveSandbox, state.Version) &&
+                state.TrySetSpectres(before.EffectiveSpectres, state.Version) &&
+                state.TrySetSaveStates(before.EffectiveSaveStates, state.Version), "7076 fixture settings restored");
+        }
+        Console.WriteLine($"[OK] v1.4 guest {new Uri(guest).Port}: {routes.Count} private GET/POST pairs and {scripts} scripts denied, {projections.Length} public GETs with visible and private accounts.");
     }
 
     static async Task PrivateQolHttp(HttpClient client, string admin, string guest, BalanceStudioState state)
@@ -13171,6 +13595,108 @@ internal static class StudioChecks
     sealed record UniquePresetRow(string Key, int ModIndex, string ModId, int StatIndex, string StatId,
         int BaseMin, int BaseMax, int Min, int Max);
 
+    // Prefer the real loopback ports for the lifecycle test. Never connect to an occupied panel.
+    static int FreeLoopbackPort(int preferred = 0)
+    {
+        using var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, preferred) { ExclusiveAddressUse = true };
+        try { probe.Start(); }
+        catch (System.Net.Sockets.SocketException) when (preferred != 0) { return FreeLoopbackPort(); }
+        return ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
+    }
+
+    static async Task CheckListenerReloadAsync(int adminPort, int portalPort, Func<Action<string>, WebEditorServer> create)
+    {
+        // Pause real HTTP responses after routing, before any headers have been sent.
+        // The accept loops inherit this AsyncLocal. Restore it before starting any new listener.
+        var beforeSend = (AsyncLocal<Action<int>?>)typeof(WebEditorServer)
+            .GetField("BeforeSendResponse", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!
+            .GetValue(null)!;
+        // A pooled HttpClient may transparently retry a disconnected GET on the
+        // replacement listener. Observe one specific connection all the way to EOF.
+        static async Task<bool> Read(int port)
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            using var socket = new System.Net.Sockets.TcpClient();
+            await socket.ConnectAsync(System.Net.IPAddress.Loopback, port, timeout.Token);
+            await using var stream = socket.GetStream();
+            await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes(
+                $"GET / HTTP/1.1\r\nHost: localhost:{port}\r\nConnection: close\r\n\r\n"), timeout.Token);
+            try
+            {
+                using var reader = new StreamReader(stream);
+                var response = await reader.ReadToEndAsync(timeout.Token);
+                return response.StartsWith("HTTP/1.1 200 ", StringComparison.Ordinal);
+            }
+            catch (IOException) { return false; } // connection reset during rebind
+        }
+
+        foreach (bool tcp in new[] { false, true })
+        {
+            string mode = tcp ? "TCP" : "HttpListener";
+            var errors = new System.Collections.Concurrent.ConcurrentQueue<string>();
+            void Log(string line)
+            {
+                if (line.Contains("Exception") || line.Contains("failed") || line.Contains("timed out") || line.Contains("error:"))
+                    errors.Enqueue(line);
+            }
+            foreach (bool portalOnly in new[] { true, false })
+            {
+                using var stopping = new CancellationTokenSource();
+                using var server = create(Log);
+                server.ForceTcpFallback = tcp;
+                using var release = new ManualResetEventSlim();
+                var arrived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                int writes = 0;
+                var previous = beforeSend.Value;
+                beforeSend.Value = _ =>
+                {
+                    if (Interlocked.Increment(ref writes) == 2) arrived.TrySetResult();
+                    if (!release.Wait(TimeSpan.FromSeconds(10))) errors.Enqueue("Blocked response was not released");
+                };
+                try { server.Start(stopping.Token); }
+                finally { beforeSend.Value = previous; }
+                Check(server.IsListening && server.PortalRunning && server.UsingTcpFallback == tcp &&
+                    server.PortalUsingTcpFallback == tcp, $"{mode} rebinds both loopback ports");
+                Task<bool> adminRead = Read(adminPort), guestRead = Read(portalPort);
+                Task stop = Task.CompletedTask;
+                try
+                {
+                    await arrived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                    if (portalOnly)
+                    {
+                        int otherPort = FreeLoopbackPort();
+                        server.ApplyListenerMode(false, true, otherPort, keepAdmin: true);
+                        Check(server.IsListening && server.PortalRunning && !adminRead.IsCompleted && await Read(otherPort),
+                            $"{mode} guest reload preserves in-flight admin and serves new requests");
+                        server.ApplyListenerMode(false, true, portalPort, keepAdmin: true);
+                        Check(server.PortalRunning && await Read(portalPort), $"{mode} restores the original guest port");
+                    }
+                    else stop = Task.Run(stopping.Cancel);
+                    Check(!await guestRead.WaitAsync(TimeSpan.FromSeconds(2)), $"{mode} aborts retired guest response");
+                    if (!portalOnly)
+                        Check(!await adminRead.WaitAsync(TimeSpan.FromSeconds(2)), $"{mode} aborts retired admin response");
+                }
+                finally { release.Set(); }
+                await stop.WaitAsync(TimeSpan.FromSeconds(5));
+                Check(await adminRead == portalOnly, $"{mode} closes only retired connections");
+                await Task.WhenAll(Task.Run(server.Dispose), Task.Run(() => server.ApplyListenerMode(false, true, portalPort)))
+                    .WaitAsync(TimeSpan.FromSeconds(5));
+                server.Dispose();
+                Check(!server.IsListening && !server.PortalRunning && server.BoundPrefix == "" &&
+                    server.PortalBoundPrefix == "" && writes == 2,
+                    $"{mode} no leaked listeners or retries on closed responses ({writes} writes)");
+            }
+            using var rebound = create(Log);
+            rebound.ForceTcpFallback = tcp;
+            rebound.ApplyListenerMode(false, true, portalPort);
+            Check(rebound.IsListening && rebound.PortalRunning && await Read(adminPort) && await Read(portalPort),
+                $"{mode} both ports reusable after unload");
+            rebound.Dispose();
+            Check(errors.IsEmpty, $"{mode} listener errors: {string.Join(" | ", errors)}");
+            Console.WriteLine($"[OK] {mode} {adminPort}/{portalPort} lifecycle, in-flight requests, guest reload, cancel, Dispose and rebind.");
+        }
+    }
+
     static async Task CheckTcpFallbackAsync(string root, UniqueCatalogBridge unique)
     {
         Check(WebEditorServer.FormatWebStatus(enabled: false, 7075, isListening: false, usingTcpFallback: false) == "off",
@@ -13182,16 +13708,9 @@ internal static class StudioChecks
         Check(WebEditorServer.FormatWebStatus(enabled: true, 7075, isListening: true, usingTcpFallback: false) == "http://localhost:7075/",
             "FormatWebStatus reports plain URL when running on HttpListener");
 
-        static int FreeLoopbackPort()
-        {
-            using var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-            probe.Start();
-            return ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
-        }
-
-        int adminPort = FreeLoopbackPort();
-        int portalPort = FreeLoopbackPort();
-        if (portalPort == adminPort) portalPort = FreeLoopbackPort();
+        int adminPort = FreeLoopbackPort(7075);
+        int portalPort = FreeLoopbackPort(7076);
+        while (portalPort == adminPort) portalPort = FreeLoopbackPort();
 
         string modDir = Path.Combine(root, "Mods", "Binaries", "balance-studio");
         var logs = new List<string>();
@@ -13237,6 +13756,10 @@ internal static class StudioChecks
             "presets" => presets,
             _ => null,
         };
+
+        if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1")
+            await CheckListenerReloadAsync(adminPort, portalPort, log => (WebEditorServer)ctor.Invoke(
+                ctor.GetParameters().Select(p => p.Name == "log" ? log : Arg(p)).ToArray()));
 
         using var server = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(Arg).ToArray());
         server.ForceTcpFallback = true;
@@ -16104,6 +16627,7 @@ internal static class StudioChecks
         string ladderDbPath = Path.GetFullPath(Path.Combine("data", "qol-ladder-checks.db"));
         Directory.CreateDirectory("data");
         SaveStateChecks();
+        Guid playedHeroId = Guid.NewGuid();
         Saves.Open(ladderDbPath);
         try
         {
@@ -16120,7 +16644,7 @@ internal static class StudioChecks
             string created = DateTimeOffset.UtcNow.AddHours(-5).ToString("O");
             string lastPlayed = DateTimeOffset.UtcNow.ToString("O");
             ExecSql($"INSERT INTO accounts (id, name, account) VALUES ('{accId}', 'DualAcc', '{{}}')");
-            ExecSql($"INSERT INTO account_characters (id, account_id, name, class, level, league, area_id, created_utc, last_played_utc) VALUES ('{Guid.NewGuid()}', '{accId}', 'PlayedHero', 1, 88, 'Standard', '1_1_1', '{created}', '{lastPlayed}')");
+            ExecSql($"INSERT INTO account_characters (id, account_id, name, class, level, league, area_id, created_utc, last_played_utc) VALUES ('{playedHeroId}', '{accId}', 'PlayedHero', 1, 88, 'Standard', '1_1_1', '{created}', '{lastPlayed}')");
             ExecSql($"INSERT INTO account_characters (id, account_id, name, class, level, league, area_id, created_utc, last_played_utc) VALUES ('{Guid.NewGuid()}', '{accId}', 'FreshAlt', 3, 1, 'Standard', '1_1_1', '{lastPlayed}', '{lastPlayed}')");
 
             string botAccId = Guid.NewGuid().ToString();
@@ -16328,8 +16852,9 @@ internal static class StudioChecks
         qolMapOrbs.Register(qolV14);
         using var qolRecipes = new RecipesEngine(Console.WriteLine);
         qolRecipes.Register(qolV14);
-        bool polishBrowser = Environment.GetEnvironmentVariable("BS_P613_BROWSER") == "1";
-        if (polishBrowser || Environment.GetEnvironmentVariable("BS_P6_BROWSER") == "1")
+        bool polishBrowser = BrowserSuite("BS_P613_BROWSER");
+        bool p6Browser = BrowserSuite("BS_P6_BROWSER");
+        if (polishBrowser || p6Browser)
             System.Reflection.Assembly.LoadFrom(Path.Combine(root, "Modules/Core/Content/Settlers/bin/settlers.dll"));
         using var qolRecombinator = new RecombinatorPreview(unique.Formatter, Console.WriteLine);
         qolRecombinator.Register(qolV14);
@@ -16359,7 +16884,6 @@ internal static class StudioChecks
         qolV14.Rates = qolRates;
         using var qolDeposit = new DepositEngine("studio-check-qol-v14");
         qolV14.Deposit = qolDeposit;
-        bool p6Browser = Environment.GetEnvironmentVariable("BS_P6_BROWSER") == "1";
         var p6Idols = new IdolCatalogBridge(unique.Formatter, unique);
         using var p6IdolHooks = new IdolBalanceHooks(qolState, p6Idols, Console.WriteLine);
         using var p6IdolSystem = new IdolSystemService(qolState, p6Idols, unique, p6IdolHooks, Console.WriteLine);
@@ -16420,22 +16944,23 @@ internal static class StudioChecks
 
         if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1")
         {
-            static int LoopbackPort()
-            {
-                using var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-                probe.Start();
-                return ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
-            }
-            int adminPort = LoopbackPort(), guestPort = LoopbackPort();
-            while (guestPort == adminPort) guestPort = LoopbackPort();
+            int adminPort = FreeLoopbackPort(), guestPort = FreeLoopbackPort(7076);
+            while (guestPort == adminPort) guestPort = FreeLoopbackPort();
             using var listeners = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(p =>
                 p.Name == "port" ? adminPort : QolArg(p)).ToArray());
             listeners.Builder = qolServer.Builder;
             listeners.Outfits = outfits;
-            listeners.ApplyListenerMode(false, true, guestPort);
+            listeners.Spectres = spectres;
             using var live = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(15) };
             string adminUrl = $"http://localhost:{adminPort}/api/";
             string guestUrl = $"http://localhost:{guestPort}/api/";
+            foreach (bool tcp in new[] { true, false })
+            {
+                listeners.ForceTcpFallback = tcp;
+                listeners.ApplyListenerMode(false, true, guestPort);
+                Check(listeners.PortalRunning && listeners.PortalUsingTcpFallback == tcp, $"7076 guest listener (TCP={tcp})");
+                await CheckV14GuestSurface(live, guestUrl, mod, qolState, qolFlows, qolV14.OwnerId, spectres, playedHeroId);
+            }
             await PrivateQolHttp(live, adminUrl, guestUrl, qolState);
             await PolishHttp(live, adminUrl, guestUrl, qolState, listeners.Revisions, qolLootHooks);
             using (var otherPort = new HttpRequestMessage(HttpMethod.Get, adminUrl + "save-states"))
@@ -16520,6 +17045,16 @@ internal static class StudioChecks
             using var oversized = await live.PostAsync(adminUrl + "auth/login", new ByteArrayContent(new byte[8388609]));
             Check((int)oversized.StatusCode == 413, "Admin JSON byte ceiling");
             Console.WriteLine("[OK] Both production listeners, byte ceiling, public calculation and guest write rejection.");
+
+            // P6 Chrome drives writes and deliberately rejects the normal panel ports.
+            // Keep those checks on a temporary pair after the read-only 7076 matrix.
+            if (guestPort is 7075 or 7076)
+            {
+                do { guestPort = FreeLoopbackPort(); } while (guestPort == adminPort || guestPort is 7075 or 7076);
+                listeners.ApplyListenerMode(false, true, guestPort, keepAdmin: true);
+                Check(listeners.IsListening && listeners.PortalRunning, "Isolated P6 listener pair");
+                guestUrl = $"http://localhost:{guestPort}/api/";
+            }
             async Task ChromeP6(string? pin = null, bool stash = false, bool polish = false)
             {
                 var info = new System.Diagnostics.ProcessStartInfo("node")
@@ -16554,7 +17089,7 @@ internal static class StudioChecks
                 && savedCommands is { SchemaVersion: RevisionHistoryService.CurrentSchema } && savedCommands.Files["stashCommands"] != null
                 && !JsonSerializer.Serialize(savedCommands).Contains("P68 private"), "P6.8b records server config without owner rules");
             await P68CommandChecks(qolState, qolAccess);
-            if (p6Browser || Environment.GetEnvironmentVariable("BS_P69_BROWSER") == "1")
+            if (p6Browser || BrowserSuite("BS_P69_BROWSER"))
             {
                 var original = qolState.Current.EffectiveOutfits;
                 try
@@ -16648,9 +17183,9 @@ internal static class StudioChecks
                 AtlasAllocatedCount: 60));
         var (pobCode, _) = PobExportService.GenerateCode(sampleBuild);
 
-        bool recapBrowser = Environment.GetEnvironmentVariable("BS_RECAP_BROWSER") == "1";
-        bool dropFeedBrowser = Environment.GetEnvironmentVariable("BS_DROPFEED_BROWSER") == "1";
-        bool cosmeticsBrowser = Environment.GetEnvironmentVariable("BS_COSMETICS_BROWSER") == "1";
+        bool recapBrowser = BrowserSuite("BS_RECAP_BROWSER");
+        bool dropFeedBrowser = BrowserSuite("BS_DROPFEED_BROWSER");
+        bool cosmeticsBrowser = BrowserSuite("BS_COSMETICS_BROWSER");
         using var listener = new System.Net.HttpListener();
         foreach (int p in new[] { qPort, qPort + 1 })
             listener.Prefixes.Add($"http://127.0.0.2:{p}/");
@@ -18093,6 +18628,18 @@ internal static class StudioChecks
                 // Wipe revisions so browser sees clean starting state and drives full workflow cleanly
                 foreach (string f in Directory.GetFiles(liveHistDir, "*.json")) File.Delete(f);
                 qolAccess.ResetToDefaults(keepPassword: false);
+
+                // Chrome reads the real header, not the full summary fixture. Match the
+                // published economy rows used by the portal scenario for this process only.
+                async Task<bool> ShowsEconomy()
+                {
+                    using var header = JsonDocument.Parse(await http.GetStringAsync(guestUrl + "/api/portal/summary?view=header"));
+                    return header.RootElement.GetProperty("counts").GetProperty("economyFlowsEnabled").GetBoolean();
+                }
+                Check(!await ShowsEconomy(), "QoL portal starts with economy hidden");
+                using var published = qolFlows.CreateDescriptor().CommitActivation!(
+                    EconomyConfig.Default with { Enabled = true, Publish = true }, qolV14.OwnerId);
+                Check(await ShowsEconomy(), "QoL portal shows the published economy for Chrome");
 
                 using var proc = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("node")
                 {
@@ -20079,15 +20626,26 @@ internal static class StudioChecks
         const string owner = "studio-checks.act4softlocks";
         var state = new BalanceStudioState(_ => { });
         var engine = new Act4SoftlockFixEngine(state, _ => { });
+        var previous = state.Current.EffectiveConvenience;
+        var ticks = GameEvents.AreaTick.All.ToArray();
         try
         {
+            state.SetConvenienceConfig(previous with { FixAct4AscentPortal = false });
+            engine.Register(owner);
+            Check(GameEventOwners.Count(owner) == 1 && GameEvents.AreaTick.All.SequenceEqual(ticks),
+                "Act 4 disabled: PlayerEntered only, no AreaTick");
+            state.SetConvenienceConfig(previous with { FixAct4AscentPortal = true });
             engine.Register(owner);
             Check(GameEventOwners.Count(owner) >= 2, "Act4SoftlockFixEngine registers GameEvents hooks");
+            Check(GameEventOwners.Count(owner) == 2 && GameEvents.AreaTick.All.Count() == ticks.Length + 1,
+                "Act 4 enabled: repeated registration does not duplicate the portal tick");
         }
         finally
         {
             engine.Dispose();
             engine.Dispose();
+            state.SetConvenienceConfig(previous);
+            Check(GameEvents.AreaTick.All.SequenceEqual(ticks), "Act 4 removes the portal tick on Dispose");
             Check(GameEventOwners.Count(owner) == 0, "Act4SoftlockFixEngine idempotent Dispose removes all GameEvents subscriptions");
             GameEventOwners.Release(owner, GameEventOwners.ModRank);
         }
@@ -37343,7 +37901,7 @@ internal static class StudioChecks
             await Call("deposit/unbind", 200, new { binding });
             await Call("deposit/rules", 403);
             await Call("deposit/commands", 403);
-            if (Environment.GetEnvironmentVariable("BS_P68_BROWSER") == "1")
+            if (BrowserSuite("BS_P68_BROWSER"))
             {
                 // Use a fresh test service to avoid reusing the HTTP challenge throttle.
                 using var ui = new DepositEngine("studio-check-p68-ui", _ => player, (_, pin) =>

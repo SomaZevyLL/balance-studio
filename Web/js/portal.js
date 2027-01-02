@@ -969,7 +969,12 @@
       node('div', 'u-muted u-sm u-mt-8', hint), node('div', 'u-mt-12', retry));
     panel.dataset.portalState = 'error';
     panel.setAttribute('role', 'alert');
-    host.replaceChildren(panel);
+    // The directory needs no server data. Keep secondary destinations reachable
+    // during a summary outage so Retry can restore the selected page.
+    if (activeTab === 'more') {
+      shell.directory(host, lang, go);
+      host.prepend(panel);
+    } else host.replaceChildren(panel);
   }
 
   function computePortalCanonicalHash() {
@@ -1385,6 +1390,10 @@
     };
     if (activeTab === 'trees') {
       const tree = treeRoute ?? $('pContent').querySelector('[data-tree].active')?.dataset.tree;
+      // Going through More unmounts the canvas. Keep a valid deep link as the
+      // last open tree, just as a direct click on its switch would.
+      if (['character', 'atlas', 'breach'].includes(treeRoute) && bsStorage.getSubtab(PORTAL_SUBTABS_KEY, 'trees') !== treeRoute)
+        bsStorage.setSubtab(PORTAL_SUBTABS_KEY, 'trees', treeRoute);
       treeRoute = undefined;
       const ret = mountTrees($('pContent'), { lang, request, signal, tree, storage: PORTAL_SUBTABS_KEY });
       attachPortalSubBar();

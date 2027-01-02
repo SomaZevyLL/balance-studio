@@ -67,11 +67,17 @@ public sealed partial class WebEditorServer : IDisposable
     {
         public HttpListener? Http;
         public readonly List<TcpListener> Tcp = [];
+        public readonly SemaphoreSlim Slots = new(16, 16);
+        public readonly CancellationTokenSource Shutdown = new();
+        public readonly HashSet<Task> Active = [];
         public bool IsListening => Http?.IsListening == true || Tcp.Count > 0;
         public bool IsTcpFallback => Tcp.Count > 0;
 
-        public void StopAndClose()
+        // Called under _listenerLock after detaching this generation. Close the ports
+        // synchronously for rebind, but never wait on a request that initiated it.
+        public async Task StopAndCloseAsync()
         {
+            Shutdown.Cancel();
             if (Http is { } http)
             {
                 try { http.Stop(); } catch { }
@@ -81,12 +87,18 @@ public sealed partial class WebEditorServer : IDisposable
             {
                 try { tcp.Stop(); } catch { }
             }
+            try { await Task.WhenAll(Active).ConfigureAwait(false); }
+            finally
+            {
+                Shutdown.Dispose();
+                Slots.Dispose();
+            }
         }
     }
 
     ListenerGroup? _mainGroup;
     ListenerGroup? _portalGroup;
-    CancellationToken _stopping;
+    Task _draining = Task.CompletedTask;
     CancellationTokenRegistration _stoppingRegistration;
     bool _listeningExternal;
     bool _usingTcpFallback;
@@ -101,9 +113,8 @@ public sealed partial class WebEditorServer : IDisposable
     internal bool ForceTcpFallback { get; set; }
     int _disposed;
     readonly SemaphoreSlim _mutationGate = new(1, 1);
-    readonly HashSet<Task> _active = [];
-    readonly CancellationTokenSource _shutdown = new();
     static readonly AsyncLocal<CancellationToken> RequestToken = new();
+    bool IsStopping() => Volatile.Read(ref _disposed) != 0 || RequestToken.Value.IsCancellationRequested;
     sealed class BodyTooLargeException : IOException;
     const int MaxBodyBytes = 8 * 1024 * 1024;
 
@@ -224,11 +235,27 @@ public sealed partial class WebEditorServer : IDisposable
 
     public void Start(CancellationToken stopping)
     {
-        _stopping = stopping;
-        _stoppingRegistration.Dispose();
-        _stoppingRegistration = stopping.Register(Dispose);
+        var registration = stopping.Register(Dispose);
+        lock (_listenerLock)
+        {
+            if (_disposed != 0)
+            {
+                registration.Unregister();
+                return;
+            }
+            _stoppingRegistration.Unregister();
+            _stoppingRegistration = registration;
+        }
         var cfg = _access.Current;
         ApplyListenerMode(cfg.ListenExternal, cfg.PortalPortEnabled, cfg.PortalPort);
+    }
+
+    void Retire(ref ListenerGroup? current)
+    {
+        var old = Interlocked.Exchange(ref current, null);
+        if (old is null) return;
+        var drained = old.StopAndCloseAsync();
+        _draining = _draining.IsCompletedSuccessfully ? drained : Task.WhenAll(_draining, drained);
     }
 
     public (bool ListeningExternal, string BoundPrefix, string? FallbackError) ApplyListenerMode(bool wantExternal, bool? portalEnabled = null, int? portalPort = null, bool keepAdmin = false)
@@ -244,10 +271,8 @@ public sealed partial class WebEditorServer : IDisposable
 
             // Port changes on the guest portal must not interrupt admin requests.
             bool restartAdmin = !keepAdmin || _mainGroup?.IsListening != true;
-            var old = restartAdmin ? Interlocked.Exchange(ref _mainGroup, null) : null;
-            old?.StopAndClose();
-            var oldPortal = Interlocked.Exchange(ref _portalGroup, null);
-            oldPortal?.StopAndClose();
+            if (restartAdmin) Retire(ref _mainGroup);
+            Retire(ref _portalGroup);
 
             if (restartAdmin)
             {
@@ -275,7 +300,7 @@ public sealed partial class WebEditorServer : IDisposable
                     out _boundPrefix,
                     out _listenerFallbackError);
                 _mainGroup = mainGroup;
-                StartAcceptLoops(mainGroup, isPortalOnly: false, _stopping);
+                StartAcceptLoops(mainGroup, isPortalOnly: false);
             }
 
             // 2. Secondary Isolated Read-Only Portal Listener (targetPortalPort)
@@ -300,7 +325,7 @@ public sealed partial class WebEditorServer : IDisposable
                         out _portalFallbackError);
                     _portalGroup = pGroup;
                     _portalRunning = pGroup?.IsListening == true;
-                    StartAcceptLoops(pGroup, isPortalOnly: true, _stopping);
+                    StartAcceptLoops(pGroup, isPortalOnly: true);
                 }
             }
 
@@ -308,20 +333,33 @@ public sealed partial class WebEditorServer : IDisposable
         }
     }
 
-    void StartAcceptLoops(ListenerGroup? group, bool isPortalOnly, CancellationToken stopping)
+    // Register both accepts and requests under the same lock as Retire. A queued
+    // worker owns its group's token and slots until the worker has actually exited.
+    void RunTracked(ListenerGroup group, Func<CancellationToken, Task> work)
+    {
+        var stopping = group.Shutdown.Token;
+        var task = Task.Run(async () =>
+        {
+            try { await work(stopping).ConfigureAwait(false); }
+            catch (Exception ex) { _log($"HTTP handler failed: {ex.GetType().Name}"); }
+        });
+        group.Active.Add(task);
+        _ = task.ContinueWith(t =>
+        {
+            lock (_listenerLock) group.Active.Remove(t);
+        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+    }
+
+    void StartAcceptLoops(ListenerGroup? group, bool isPortalOnly)
     {
         if (group is null) return;
         if (group.Http is { } http)
         {
-            _ = Task.Run(() => AcceptLoopAsync(group, http, isPortalOnly, stopping), CancellationToken.None);
+            RunTracked(group, ct => AcceptLoopAsync(group, http, isPortalOnly, ct));
             return;
         }
-        var slots = new SemaphoreSlim(16, 16);
         foreach (var tcp in group.Tcp)
-        {
-            var captured = tcp;
-            _ = Task.Run(() => AcceptTcpLoopAsync(group, captured, slots, isPortalOnly, stopping), CancellationToken.None);
-        }
+            RunTracked(group, ct => AcceptTcpLoopAsync(group, tcp, isPortalOnly, ct));
     }
 
     static bool IsHttpSysUnavailable(Exception ex) =>
@@ -467,13 +505,11 @@ public sealed partial class WebEditorServer : IDisposable
         out string boundPrefix,
         out string? fallbackError)
     {
-        var group = new ListenerGroup();
         TcpListener? ipv4 = null;
         try
         {
             ipv4 = new TcpListener(IPAddress.Loopback, port) { ExclusiveAddressUse = true };
             ipv4.Start(64);
-            group.Tcp.Add(ipv4);
         }
         catch (Exception ex)
         {
@@ -487,6 +523,8 @@ public sealed partial class WebEditorServer : IDisposable
             return;
         }
 
+        var group = new ListenerGroup();
+        group.Tcp.Add(ipv4);
         bool hasIpv6 = false;
         TcpListener? ipv6 = null;
         try
@@ -516,139 +554,102 @@ public sealed partial class WebEditorServer : IDisposable
 
     async Task AcceptLoopAsync(ListenerGroup group, HttpListener listener, bool isPortalOnly, CancellationToken stopping)
     {
-        var slots = new SemaphoreSlim(16, 16);
-        while (!stopping.IsCancellationRequested
-            && Volatile.Read(ref _disposed) == 0
-            && ReferenceEquals(isPortalOnly ? _portalGroup : _mainGroup, group))
+        while (!stopping.IsCancellationRequested)
         {
-            HttpListenerContext ctx;
             try
             {
-                ctx = await listener.GetContextAsync().ConfigureAwait(false);
+                var ctx = await listener.GetContextAsync().ConfigureAwait(false);
+                if (!DispatchContext(group, isPortalOnly, StudioHttpContext.FromHttpListener(ctx), null))
+                {
+                    try { ctx.Response.StatusCode = 503; ctx.Response.Close(); }
+                    catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException) { }
+                }
             }
-            catch (HttpListenerException) { break; }
-            catch (ObjectDisposedException) { break; }
-            catch (OperationCanceledException) { break; }
+            catch (Exception ex) when (stopping.IsCancellationRequested &&
+                ex is HttpListenerException or InvalidOperationException or OperationCanceledException) { break; }
             catch (Exception ex)
             {
                 _log($"{(isPortalOnly ? "portal" : "web")} listener error: {ex.Message}");
                 break;
             }
-
-            DispatchContext(StudioHttpContext.FromHttpListener(ctx), slots, isPortalOnly, stopping);
         }
     }
 
-    async Task AcceptTcpLoopAsync(ListenerGroup group, TcpListener listener, SemaphoreSlim slots, bool isPortalOnly, CancellationToken stopping)
+    async Task AcceptTcpLoopAsync(ListenerGroup group, TcpListener listener, bool isPortalOnly, CancellationToken stopping)
     {
-        while (!stopping.IsCancellationRequested
-            && Volatile.Read(ref _disposed) == 0
-            && ReferenceEquals(isPortalOnly ? _portalGroup : _mainGroup, group))
+        while (!stopping.IsCancellationRequested)
         {
-            TcpClient client;
             try
             {
-                client = await listener.AcceptTcpClientAsync(stopping).ConfigureAwait(false);
+                var client = await listener.AcceptTcpClientAsync(stopping).ConfigureAwait(false);
+                if (!DispatchContext(group, isPortalOnly, null, client))
+                {
+                    if (stopping.IsCancellationRequested) client.Dispose();
+                    else await StudioHttpContext.WriteProtocolErrorAsync(client, 503, "Server busy").ConfigureAwait(false);
+                }
             }
-            catch (SocketException) { break; }
-            catch (ObjectDisposedException) { break; }
-            catch (OperationCanceledException) { break; }
+            catch (Exception ex) when (stopping.IsCancellationRequested &&
+                ex is SocketException or InvalidOperationException or OperationCanceledException) { break; }
             catch (Exception ex)
             {
                 _log($"{(isPortalOnly ? "portal" : "web")} tcp-fallback listener error: {ex.Message}");
                 break;
             }
+        }
+    }
 
-            if (_disposed != 0 || !slots.Wait(0))
-            {
-                _ = StudioHttpContext.WriteProtocolErrorAsync(client, 503, "Server busy");
-                continue;
-            }
+    bool DispatchContext(ListenerGroup group, bool isPortalOnly, StudioHttpContext? ctx, TcpClient? client)
+    {
+        lock (_listenerLock)
+        {
+            if (_disposed != 0 || !ReferenceEquals(isPortalOnly ? _portalGroup : _mainGroup, group) ||
+                !group.Slots.Wait(0)) return false;
 
-            lock (_active)
+            RunTracked(group, async stopping =>
             {
-                if (_disposed != 0)
+                try
                 {
-                    slots.Release();
-                    try { client.Close(); } catch { }
-                    break;
-                }
-                var task = Task.Run(async () =>
-                {
-                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stopping, _shutdown.Token);
+                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stopping);
                     timeout.CancelAfter(TimeSpan.FromSeconds(45));
                     RequestToken.Value = timeout.Token;
-                    using var abort = timeout.Token.Register(() => { try { client.Close(); } catch { } });
-                    StudioHttpContext? ctx = null;
-                    try
+                    using var abort = timeout.Token.Register(Abort);
+                    timeout.Token.ThrowIfCancellationRequested();
+                    if (client != null)
                     {
                         client.NoDelay = true;
                         ctx = await StudioHttpContext.ParseFromTcpAsync(client, MaxBodyBytes, timeout.Token).ConfigureAwait(false);
-                        if (isPortalOnly) await HandlePortalOnlyRequestAsync(ctx).ConfigureAwait(false);
-                        else await HandleRequestAsync(ctx).ConfigureAwait(false);
                     }
-                    catch (StudioHttpProtocolException ex)
-                    {
-                        await StudioHttpContext.WriteProtocolErrorAsync(client, ex.StatusCode, ex.Message).ConfigureAwait(false);
-                    }
-                    catch (IOException)
-                    {
-                        if (ctx is not null) try { ctx.Response.Abort(); } catch { }
-                        else try { client.Close(); } catch { }
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        if (ctx is not null) try { ctx.Response.Abort(); } catch { }
-                        else try { client.Close(); } catch { }
-                    }
-                    catch (Exception ex)
-                    {
-                        _log($"{(isPortalOnly ? "portal" : "web")} tcp-fallback request failed: {ex.GetType().Name}");
-                        if (ctx is not null) try { ctx.Response.Abort(); } catch { }
-                        else try { client.Close(); } catch { }
-                    }
-                    finally { slots.Release(); }
-                });
-                _active.Add(task);
-                _ = task.ContinueWith(t =>
+                    if (isPortalOnly) await HandlePortalOnlyRequestAsync(ctx!).ConfigureAwait(false);
+                    else await HandleRequestAsync(ctx!).ConfigureAwait(false);
+                }
+                catch (StudioHttpProtocolException ex) when (client != null && !RequestToken.Value.IsCancellationRequested)
                 {
-                    lock (_active) _active.Remove(t);
-                    if (t.Exception != null) _log($"HTTP tcp-fallback handler failed: {t.Exception.GetBaseException().GetType().Name}");
-                }, TaskScheduler.Default);
+                    await StudioHttpContext.WriteProtocolErrorAsync(client, ex.StatusCode, ex.Message).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is IOException || RequestAborted(ex)) { Abort(); }
+                catch
+                {
+                    Abort();
+                    throw;
+                }
+                finally { group.Slots.Release(); }
+            });
+            return true;
+        }
+
+        void Abort()
+        {
+            try
+            {
+                if (client != null) client.Dispose();
+                else ctx!.Response.Abort();
             }
+            catch (Exception ex) when (ex is SocketException or HttpListenerException or ObjectDisposedException) { }
         }
     }
 
-    void DispatchContext(StudioHttpContext ctx, SemaphoreSlim slots, bool isPortalOnly, CancellationToken stopping)
-    {
-        lock (_active)
-        {
-            if (_disposed != 0 || !slots.Wait(0))
-            {
-                try { ctx.Response.StatusCode = 503; ctx.Response.Close(); } catch { }
-                return;
-            }
-            var task = Task.Run(async () =>
-            {
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stopping, _shutdown.Token);
-                timeout.CancelAfter(TimeSpan.FromSeconds(45));
-                RequestToken.Value = timeout.Token;
-                using var abort = timeout.Token.Register(() => { try { ctx.Response.Abort(); } catch { } });
-                try
-                {
-                    if (isPortalOnly) await HandlePortalOnlyRequestAsync(ctx).ConfigureAwait(false);
-                    else await HandleRequestAsync(ctx).ConfigureAwait(false);
-                }
-                finally { slots.Release(); }
-            });
-            _active.Add(task);
-            _ = task.ContinueWith(t =>
-            {
-                lock (_active) _active.Remove(t);
-                if (t.Exception != null) _log($"HTTP handler failed: {t.Exception.GetBaseException().GetType().Name}");
-            }, TaskScheduler.Default);
-        }
-    }
+    static bool RequestAborted(Exception ex) => RequestToken.Value.IsCancellationRequested &&
+        ex is OperationCanceledException or ObjectDisposedException or IOException or HttpListenerException or SocketException;
 
     /// <summary>
     /// Strict read-only handler for the isolated Guest Portal port (default 7076).
@@ -817,6 +818,7 @@ public sealed partial class WebEditorServer : IDisposable
 
             await WriteJsonAsync(ctx, 403, new { Error = "Forbidden on read-only guest portal port" }).ConfigureAwait(false);
         }
+        catch (Exception ex) when (RequestAborted(ex)) { }
         catch (BodyTooLargeException)
         {
             try { await WriteJsonAsync(ctx, 413, new { Ok = false, Code = "too_large" }); } catch { }
@@ -964,6 +966,7 @@ public sealed partial class WebEditorServer : IDisposable
                 if (serialize) _mutationGate.Release();
             }
         }
+        catch (Exception ex) when (RequestAborted(ex)) { }
         catch (BodyTooLargeException)
         {
             try { await WriteJsonAsync(ctx, 413, new { Ok = false, Code = "too_large" }); } catch { }
@@ -1229,7 +1232,7 @@ public sealed partial class WebEditorServer : IDisposable
         ctx.Response.ContentLength64 = png.Length;
         ctx.Response.Headers["Cache-Control"] = "public, max-age=3600, must-revalidate";
         ctx.Response.Headers["X-Content-Type-Options"] = "nosniff";
-        await ctx.Response.OutputStream.WriteAsync(png).ConfigureAwait(false);
+        await ctx.Response.OutputStream.WriteAsync(png, RequestToken.Value).ConfigureAwait(false);
         ctx.Response.Close();
     }
 
@@ -1277,6 +1280,8 @@ public sealed partial class WebEditorServer : IDisposable
     internal static async Task WriteResponseAsync(StudioHttpContext ctx, int status, string contentType, byte[] bytes, CachedJson? cached = null)
     {
         BeforeSendResponse.Value?.Invoke(status);
+        var token = RequestToken.Value;
+        token.ThrowIfCancellationRequested();
         var response = ctx.Response;
         response.StatusCode = status;
         response.ContentType = contentType;
@@ -1295,7 +1300,7 @@ public sealed partial class WebEditorServer : IDisposable
                     var compressed = cached.Gzip;
                     response.Headers["Content-Encoding"] = "gzip";
                     response.ContentLength64 = compressed.Length;
-                    await response.OutputStream.WriteAsync(compressed).ConfigureAwait(false);
+                    await response.OutputStream.WriteAsync(compressed, token).ConfigureAwait(false);
                     response.Close();
                     return;
                 }
@@ -1304,13 +1309,13 @@ public sealed partial class WebEditorServer : IDisposable
                     compressor.Write(bytes);
                 response.Headers["Content-Encoding"] = "gzip";
                 response.ContentLength64 = buffer.Length;
-                await response.OutputStream.WriteAsync(buffer.GetBuffer().AsMemory(0, (int)buffer.Length)).ConfigureAwait(false);
+                await response.OutputStream.WriteAsync(buffer.GetBuffer().AsMemory(0, (int)buffer.Length), token).ConfigureAwait(false);
                 response.Close();
                 return;
             }
         }
         response.ContentLength64 = bytes.Length;
-        await response.OutputStream.WriteAsync(bytes).ConfigureAwait(false);
+        await response.OutputStream.WriteAsync(bytes, token).ConfigureAwait(false);
         ctx.Response.Close();
     }
 
@@ -1351,34 +1356,37 @@ public sealed partial class WebEditorServer : IDisposable
 
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-        _saveStates.Dispose();
-        _ops.Dispose();
-        try { _stoppingRegistration.Dispose(); } catch { }
-        _stoppingRegistration = default;
-        _shutdown.Cancel();
-        var listener = Interlocked.Exchange(ref _mainGroup, null);
-        listener?.StopAndClose();
-        var portal = Interlocked.Exchange(ref _portalGroup, null);
-        portal?.StopAndClose();
-        _portalRunning = false;
-        _usingTcpFallback = false;
-        _portalUsingTcpFallback = false;
-        Task[] pending;
-        lock (_active) pending = [.. _active];
-        bool drained = true;
-        if (pending.Length > 0)
+        Task drained;
+        lock (_listenerLock)
         {
-            try
-            {
-                drained = Task.WhenAll(pending).Wait(TimeSpan.FromSeconds(3));
-                if (!drained) _log($"HTTP shutdown timed out waiting for {pending.Length} active request(s).");
-            }
-            catch (Exception ex) { _log($"HTTP shutdown: {ex.GetType().Name}"); }
+            if (_disposed != 0) return;
+            Volatile.Write(ref _disposed, 1);
+            _stoppingRegistration.Unregister();
+            _stoppingRegistration = default;
+            Retire(ref _mainGroup);
+            Retire(ref _portalGroup);
+            _listeningExternal = _portalListeningExternal = false;
+            _boundPrefix = _portalBoundPrefix = "";
+            _portalBoundPort = 0;
+            _portalRunning = false;
+            _usingTcpFallback = false;
+            _portalUsingTcpFallback = false;
+            drained = _draining;
         }
-        if (drained)
+        // Handlers can reconfigure the listeners themselves. Never block them on
+        // _listenerLock. If one outlives the grace period, it still owns its resources.
+        if (!FinishShutdownAsync(drained).Wait(TimeSpan.FromSeconds(3)))
+            _log("HTTP shutdown timed out waiting for active requests.");
+    }
+
+    async Task FinishShutdownAsync(Task drained)
+    {
+        try { await drained.ConfigureAwait(false); }
+        catch (Exception ex) { _log($"HTTP shutdown: {ex.GetType().Name}"); }
+        finally
         {
-            _shutdown.Dispose();
+            _saveStates.Dispose();
+            _ops.Dispose();
             _mutationGate.Dispose();
         }
     }

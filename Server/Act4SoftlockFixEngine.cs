@@ -27,6 +27,7 @@ public sealed class Act4SoftlockFixEngine : IDisposable
     readonly BalanceStudioState _state;
     readonly Action<string> _log;
     readonly List<IDisposable> _handles = [];
+    OptionalAreaTick? _tick;
     int _disposed;
 
     sealed class AscentPlayerState
@@ -47,10 +48,12 @@ public sealed class Act4SoftlockFixEngine : IDisposable
 
     public void Register(string owner)
     {
-        if (Volatile.Read(ref _disposed) != 0) return;
+        if (Volatile.Read(ref _disposed) != 0 || _tick != null) return;
         _handles.Add(AreaTransitionCatalog.RegisterLayoutTransitionHook(owner, OnLayoutTransitions));
         _handles.Add(GameEvents.PlayerEntered.Add(owner, OnPlayerEnteredAsync));
-        _handles.Add(GameEvents.AreaTick.Add(owner, BindAreaTick));
+        _tick = new(owner, () => AscentPortalEnabled, BindAreaTick);
+        _state.ConvenienceChanged += _tick.Sync;
+        _tick.Sync();
     }
 
     bool GrandArenaEnabled => Volatile.Read(ref _disposed) == 0 && _state.Current.EffectiveConvenience.FixAct4GrandArena;
@@ -349,6 +352,11 @@ public sealed class Act4SoftlockFixEngine : IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        if (_tick != null)
+        {
+            _state.ConvenienceChanged -= _tick.Sync;
+            _tick.Dispose();
+        }
         for (int i = _handles.Count - 1; i >= 0; i--)
         {
             try { _handles[i].Dispose(); } catch { }

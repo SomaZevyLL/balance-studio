@@ -829,9 +829,29 @@ async function main() {
         await wait(80);
       }
       const snap = await js(`document.body ? document.body.innerText.slice(0, 260) : ''`).catch(() => '');
-      throw Error('Timeout waiting for: ' + label + ' | errors: ' + JSON.stringify(errors) + ' | body: ' + snap);
+      const routes = await send('Page.getNavigationHistory').then(({entries, currentIndex}) =>
+        entries.slice(Math.max(0, currentIndex - 4), currentIndex + 4).map(e =>
+          (e === entries[currentIndex] ? '*' : '') + new URL(e.url).hash)).catch(() => []);
+      throw Error('Timeout waiting for: ' + label + ' | routes: ' + routes.join(' ') + ' | errors: ' + JSON.stringify(errors) + ' | body: ' + snap);
     };
-    const click = selector => js(`(() => { const n = document.querySelector(${JSON.stringify(selector)}); if (!n) throw Error('Missing: ' + ${JSON.stringify(selector)}); n.click(); })()`);
+    const click = async selector => {
+      if (/^\[data-ptab="(core|challenges|cosmetics|filter|labyrinth|trees|deaths)"\]$/.test(selector))
+        await guestDirectory();
+      await js(`(() => { const n = document.querySelector(${JSON.stringify(selector)}); if (!n) throw Error('Missing: ' + ${JSON.stringify(selector)}); n.click(); })()`);
+    };
+    async function discardChanges() {
+      await click('#btnUnsavedDiscard');
+      await until("document.querySelector('#bsConfirmDialog')?.open === true", 'confirm discard');
+      await click('#bsConfirmOk');
+      await until("!document.querySelector('#bsConfirmDialog')?.open", 'discard confirmed');
+    }
+    async function guestDirectory() {
+      await until("document.readyState === 'complete' && !!document.querySelector('#pTabs [data-ptab=more]')");
+      if (!await js("!!document.querySelector('.pl-directory')")) await click('#pTabs [data-ptab=more]');
+      await until("document.querySelectorAll('.pl-directory [data-ptab]').length === 9", 'guest 9 sections');
+      assert.deepEqual(await js("[...document.querySelectorAll('.pl-directory [data-ptab]')].map(b=>b.dataset.ptab).sort()"),
+        ['challenges', 'core', 'cosmetics', 'deaths', 'filter', 'labyrinth', 'mirage', 'trees', 'uniques']);
+    }
     const realMouseClick = async (selector) => {
       const box = await js(`(() => {
         const n = document.querySelector(${JSON.stringify(selector)});
@@ -875,9 +895,9 @@ async function main() {
       for (const type of ['mousePressed','mouseReleased'])
         await send('Input.dispatchMouseEvent', { type, ...point, button:'left', clickCount:1 });
     }
-    async function rapidClicks(first, second, target) {
+    async function rapidClicks(first, second, target, firstActive = first + '.active') {
       await mouseClick(first);
-      assert(await js(`document.querySelector(${JSON.stringify(first)}).classList.contains('active')`), 'First tab activated immediately');
+      assert(await js(`!!document.querySelector(${JSON.stringify(firstActive)})`), 'First tab activated immediately');
       await wait(70);
       await mouseClick(second);
       await wait(350);
@@ -919,14 +939,18 @@ async function main() {
           const buttons = [...wrap.querySelectorAll('[data-tab]')];
           const rects = buttons.map(b => b.getBoundingClientRect());
           const main = document.querySelector('main').getBoundingClientRect();
-          const tabsCenterX = (rects[0].left + rects.at(-1).right) / 2;
+          const railCenterX = wrap.getBoundingClientRect().left + wrap.clientLeft + wrap.clientWidth / 2;
+          const toolbar = hdr.querySelector('#studioToolbar').getBoundingClientRect();
           const contentCenterX = (main.left + main.right) / 2;
           return {lang:document.documentElement.lang, hasDensity:!!document.querySelector('#densitySwitch') || !!document.body.dataset.density,
             keys:buttons.map(b => b.dataset.tab), labels:buttons.map(b => b.querySelector('.tab-label').textContent),
-            icons:buttons.filter(b => b.querySelector('img.tab-ico')?.naturalWidth > 0).length, tabsCenterX, contentCenterX,
-            centerDelta:Math.abs(tabsCenterX - contentCenterX),
+            icons:buttons.filter(b => b.querySelector('img.tab-ico')?.naturalWidth > 0).length, railCenterX, contentCenterX,
+            centerDelta:Math.max(Math.abs((toolbar.left + toolbar.right) / 2 - contentCenterX),
+              ...rects.map(r => Math.abs((r.left + r.right) / 2 - railCenterX))),
             width:rects.at(-1).right - rects[0].left, available:wrap.clientWidth, height:hdr.offsetHeight,
-            wraps:new Set(rects.map(r => r.top)).size - 1, overflow:wrap.scrollWidth - wrap.clientWidth,
+            wraps:new Set(rects.map(r => r.left)).size - 1, overflow:wrap.scrollWidth - wrap.clientWidth,
+            column:wrap.getAttribute('aria-orientation') === 'vertical' && rects.every((r, i) =>
+              r.width > 0 && r.height > 0 && (!i || r.top >= rects[i - 1].bottom)),
             clipped:buttons.filter(b => b.scrollWidth > b.clientWidth).length,
             legacy:document.querySelectorAll('[data-v14-bar],[data-v14-menu],[data-v14-back],[data-v14-covered]').length };
         })()`);
@@ -934,7 +958,7 @@ async function main() {
         assert.deepEqual(row.keys, paths);
         assert(row.lang === lang && !row.hasDensity && row.icons === 12 && row.centerDelta <= 1
           && row.labels.every(t => t && (lang === 'ru' || !/[а-яё]/i.test(t))));
-        assert(!row.wraps && !row.overflow && !row.clipped && !row.legacy && row.height <= 102);
+        assert(row.column && !row.wraps && !row.overflow && !row.clipped && !row.legacy && row.height <= 102);
         await click('#btnQuickGuide');
         await until("document.querySelector('#guideModal')?.open === true && document.querySelectorAll('#guideModalBody [data-guide-tab]').length >= 12", 'Quick Start guide modal opens');
         const guideMeta = await js(`(() => {
@@ -1048,7 +1072,10 @@ async function main() {
         await until(`location.hash === '#${canonical}' && history.state?.bsHash === location.hash`, oldPath);
       }
       const sheets = await js("BS14.list().map(e => [e.tab + '/' + e.key, e.id])");
-      assert.equal(sheets.length,23);
+      assert.deepEqual(sheets.map(([, id]) => id).sort(), [
+        '05','06','07','08','09','10','11','20','22','26','27','28',
+        '30','31','32','33','35','37','41','42','43','44','45','50'
+      ].map(n => 'v14' + n), '24 distinct sheets, including Save States');
       for (const [path,id] of sheets) {
         await js('location.hash = ' + JSON.stringify(path));
         await until(`location.hash === '#' + studioRoutes.canonical('${path}') && document.querySelector('#${id}Btn.active')?.offsetWidth && document.querySelector('#${id}Title')?.offsetWidth`,path);
@@ -1073,7 +1100,7 @@ async function main() {
       }
       assert.deepEqual(await js("Array.from(document.querySelectorAll('[id]'),n=>n.id).filter((v,i,a)=>a.indexOf(v)!==i)"),[]);
       await click('#tabBtnCombat');
-      await click('#btnUnsavedDiscard');
+      await discardChanges();
       await until("document.querySelector('#bsUnsavedBar').inert && document.querySelector('#bsUnsavedCount').textContent === '0'");
       // Both sheets are mounted against the same studio version. Each subsequent
       // save must advance only the unchanged sheet and send exactly one POST.
@@ -1092,9 +1119,9 @@ async function main() {
       }
       console.log('[Navigation] guard + skills interleaved saves, single POST each');
       await send('Page.navigate', {url:'http://localhost:7076/'});
-      await until("document.querySelectorAll('[data-ptab]').length === 9 && document.readyState === 'complete'");
+      await guestDirectory();
       assert(await js("typeof BS14 === 'undefined' && typeof studioRoutes === 'undefined' && !document.querySelector('[data-route], #bsUnsavedBar')"));
-      console.log('[Navigation] 23 sheets, history, F5, drafts, guide, Ctrl+K');
+      console.log('[Navigation] 24 sheets, history, F5, drafts, guide, Ctrl+K');
       } finally {
         inNavigationSuite = false;
       }
@@ -1133,6 +1160,61 @@ async function main() {
     const embedBreachNode = breachGraphData.nodes.find(n => n.vanillaStats.length === 1 && n.vanillaStats[0].value > 1);
     assert(embedBreachNode, 'Must find a single-stat numeric Breach node for embedded graph E2E test');
 
+    // P6.2d moved the twelve tabs to a single column. Check both axes, including
+    // every tab's hit box, as well as the single row of controls in the top bar.
+    const shellMetrics = `(() => {
+      const hdr = document.querySelector('#studioHeader');
+      const rail = hdr.querySelector('.tabs');
+      const tabs = [...rail.querySelectorAll('.tab')];
+      const boxes = tabs.map(el => el.getBoundingClientRect());
+      const buttons = [...hdr.querySelectorAll('#studioToolbar button')].filter(el => el.offsetWidth && !el.closest('[role=dialog]'));
+      const centers = buttons.map(el => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; });
+      const lefts = boxes.map(r => r.left);
+      const spread = xs => Math.max(...xs) - Math.min(...xs);
+      return {
+        hdrH: Math.round(hdr.getBoundingClientRect().height),
+        topSpread: spread(centers), leftSpread: spread(lefts),
+        fits: buttons.length >= 3 && tabs.length === 12 && boxes.every((r, i) =>
+          r.width > 0 && r.height > 0 && (!i || boxes[i - 1].bottom <= r.top) &&
+          tabs[i].scrollWidth <= tabs[i].clientWidth + 1) && rail.scrollWidth <= rail.clientWidth + 1,
+        docOv: document.documentElement.scrollWidth - document.documentElement.clientWidth
+      };
+    })()`;
+    function checkShell(meta, label) {
+      assert(meta.hdrH <= 102 && meta.topSpread <= 2 && meta.leftSpread <= 2 && meta.fits && meta.docOv <= 1,
+        label + ': ' + JSON.stringify(meta));
+    }
+    async function checkThemedNavigation(guest, lang, width) {
+      const selector = guest ? '.pl-directory [data-ptab]' : '#studioHeader .tabs [data-tab]';
+      const samples = await js(`(async () => {
+        const original = bsTheme.getTheme(), samples = [];
+        await document.fonts.ready;
+        try {
+          for (const { id } of bsTheme.list()) {
+            bsTheme.setTheme(id, false);
+            await new Promise(requestAnimationFrame);
+            // On desktop Mirage and Uniques live in the primary navigation.
+            // The two duplicate directory buttons are for the mobile layout.
+            const tabs = [...document.querySelectorAll(${JSON.stringify(selector)})].map(t =>
+              ['mirage', 'uniques'].includes(t.dataset.ptab) && !t.offsetWidth
+                ? document.querySelector('#pTabs [data-ptab="' + t.dataset.ptab + '"]') : t);
+            const boxes = tabs.map(t => t.getBoundingClientRect());
+            samples.push({ theme: document.documentElement.dataset.theme, lang: document.documentElement.lang,
+              labels: tabs.map(t => (t.querySelector('.tab-label') || t).textContent.trim()),
+              fits: new Set(tabs).size === tabs.length && document.documentElement.scrollWidth <= innerWidth + 1 && boxes.every((b, i) =>
+                b.width > 0 && b.height > 0 && b.left >= 0 && b.right <= innerWidth + 1 &&
+                tabs[i].scrollWidth <= tabs[i].clientWidth + 1 &&
+                boxes.slice(0, i).every(a => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top)) });
+          }
+        } finally { bsTheme.setTheme(original, false); }
+        return samples;
+      })()`);
+      assert.equal(new Set(samples.map(s => s.theme)).size, 8);
+      for (const s of samples)
+        assert(s.lang === lang && s.fits && s.labels.length === (guest ? 9 : 12)
+          && s.labels.every(label => label && (lang === 'ru' || !/[\u0400-\u04ff]/.test(label))), JSON.stringify(s));
+      console.log('[Chrome navigation]', guest ? '9 guest' : '12 admin', lang, width, '8 themes OK');
+    }
     for (const lang of ['ru', 'en']) {
       for (const width of [1366, 1920]) {
         mockAllPresets = [];
@@ -1153,26 +1235,13 @@ async function main() {
         assert.equal(await js(`document.querySelector('#tabBtnPatchnotes')`), null, 'Patchnotes tab must be removed from 7075');
 
         // 1.0) Single-row #studioHeader & compact Presets popover
-        const hdrMeta = await js(`(() => {
-          const hdr = document.querySelector('#studioHeader');
-          const tabsWrap = hdr.querySelector('.tabs');
-          const tabs = [...hdr.querySelectorAll('.tab')];
-          const tops = tabs.map(t => Math.round(t.getBoundingClientRect().top));
-          return {
-            hdrHeight: Math.round(hdr.getBoundingClientRect().height),
-            topSpread: Math.max(...tops) - Math.min(...tops),
-            tabsScrollW: tabsWrap.scrollWidth,
-            tabsClientW: tabsWrap.clientWidth
-          };
-        })()`);
-        assert(hdrMeta.hdrHeight <= 102, 'Header must stay compact (<= 102px): ' + JSON.stringify(hdrMeta));
-        assert(hdrMeta.topSpread <= 2, 'All 12 header tabs must stay on 1 row: ' + JSON.stringify(hdrMeta));
-        assert(hdrMeta.tabsScrollW <= hdrMeta.tabsClientW + 1, 'Header tabs must not overflow horizontally: ' + JSON.stringify(hdrMeta));
+        await until("adminRouteActivated && document.readyState === 'complete'", 'admin shell ready');
+        checkShell(await js(shellMetrics), 'Single-row header and twelve aligned navigation tabs');
+        await checkThemedNavigation(false, lang, width);
 
-        // 1.0b) Stress test: all 12 tabs with 3-digit badges must still fit on 1 row with zero overlap
+        // 1.0b) Stress test: all 12 tabs with 3-digit badges must still fit without overlap
         const badgeStress = await js(`(() => {
           const hdr = document.querySelector('#studioHeader');
-          const tabsWrap = hdr.querySelector('.tabs');
           const tabs = [...hdr.querySelectorAll('.tab')];
           const injected = [];
           tabs.forEach((btn, i) => {
@@ -1186,22 +1255,16 @@ async function main() {
             }
             b.textContent = String(100 + i * 17);
           });
-          const tops = tabs.map(t => Math.round(t.getBoundingClientRect().top));
           const hdrRect = hdr.getBoundingClientRect();
           const pageHdr = document.querySelector('.bs-page-header').getBoundingClientRect();
           const res = {
-            hdrHeight: Math.round(hdrRect.height),
-            topSpread: Math.max(...tops) - Math.min(...tops),
-            tabsScrollW: tabsWrap.scrollWidth,
-            tabsClientW: tabsWrap.clientWidth,
+            ...${shellMetrics},
             overlap: Math.round(hdrRect.bottom - pageHdr.top)
           };
           injected.forEach(b => b.remove());
           return res;
         })()`);
-        assert(badgeStress.hdrHeight <= 102, 'Header with 12 3-digit badges must stay <= 102px: ' + JSON.stringify(badgeStress));
-        assert(badgeStress.topSpread <= 2, 'All 12 tabs with 3-digit badges must stay on 1 row: ' + JSON.stringify(badgeStress));
-        assert(badgeStress.tabsScrollW <= badgeStress.tabsClientW + 1, '12 tabs with 3-digit badges must not overflow: ' + JSON.stringify(badgeStress));
+        checkShell(badgeStress, 'Single-row header and twelve aligned tabs with 3-digit badges');
         assert(badgeStress.overlap <= 1, 'Header with 12 3-digit badges must not overlap .bs-page-header: ' + JSON.stringify(badgeStress));
 
         await until(`!!document.querySelector('#presetBarGems .preset-trigger') && !!document.querySelector('#presetBarFastCampaign [data-psel="fastcampaign"]')`, 'preset bars rendered');
@@ -1238,7 +1301,7 @@ async function main() {
         const revisionCap = revisionHistoryBefore.maxRevisions;
         await setVal('#aRespecAccess', 'all', 'change');
         await until(`!document.querySelector('#bsUnsavedBar').classList.contains('hidden') && Number(document.querySelector('#bsUnsavedCount').innerText.trim()) >= 1`, 'floating unsaved changes bar appears');
-        await click('#btnUnsavedDiscard');
+        await discardChanges();
         await until(`document.querySelector('#aRespecAccess').value === 'off' && document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'unsaved bar discard reverts value and hides bar');
 
         await setVal('#aRespecAccess', 'all', 'change');
@@ -1287,7 +1350,7 @@ async function main() {
         assert(t0CountBefore > 0, 'Tier 0 pet count must be > 0');
         await setVal('#cTiersBody input[data-pet-min-price="0"]', '450', 'input');
         await until(`!document.querySelector('#bsUnsavedBar').classList.contains('hidden') && Number(document.querySelector('#cPetTierDist .cosm-tier-chip.is-t0 strong').innerText.trim()) >= ${t0CountBefore}`, 'editing Tier 0 minPrice updates live pet tier distribution and shows unsaved bar');
-        await click('#btnUnsavedDiscard');
+        await discardChanges();
         await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden') && Number(document.querySelector('#cTiersBody input[data-pet-min-price="0"]').value) === 550`, 'unsaved bar discard reverts Tier 0 minPrice');
         await setVal('#cTiersBody input[data-pet-min-price="0"]', '520', 'input');
         await until(`!document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'unsaved bar appears for cosmetics');
@@ -1610,7 +1673,7 @@ async function main() {
         await click('#tabBtnLeagues');
         await until(`document.querySelector('#lgDetailHost .lg-breach-tree-mirror [data-sync-field="cap0"]')?.value === '29' && (() => { const c = document.querySelector('#lgDetailHost .lg-breach-graph-host .tree-map canvas'); return !!c && c.width > 0 && c.height > 0; })() && document.querySelector('#lgDetailHost .lg-breach-graph-host .tree-message')?.hidden === true`, 'Native .tree-breach edit cap0=29 synced back and embedded graph remounted');
         await js(`window.__breachEmbedCanvasDiscard = document.querySelector('#lgDetailHost .lg-breach-graph-host .tree-map canvas')`);
-        await click('#btnUnsavedDiscard');
+        await discardChanges();
         await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden') && document.querySelector('#lgDetailHost .lg-breach-tree-mirror [data-sync-field="cap0"]')?.value === '16'`, 'Composite discard restored Breach Tree cap0 to 16');
         assert.equal(await js(`document.querySelector('#lgDetailHost .lg-breach-graph-host .tree-map canvas') === window.__breachEmbedCanvasDiscard`), true,
           'Composite discard must sync Breach Tree mirror in-place without recreating embedded <canvas>');
@@ -1665,7 +1728,7 @@ async function main() {
         // Multi-domain #bsUnsavedBar (leagues + affliction simultaneously dirty -> discard rolls back both)
         const multiCount = await js(`Number(document.querySelector('#bsUnsavedCount').textContent)`);
         assert(multiCount >= 3, 'Composite unsaved bar must sum leagues + affliction edits (>= 3), got ' + multiCount);
-        await click('#btnUnsavedDiscard');
+        await discardChanges();
         await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden') && document.querySelector('#panelAffliction input[name="forestChancePct"]').value === '25' && !document.querySelector('#panelAffliction input[name="enableWarden"]').checked`, 'Composite discard rolled back both leagues and affliction cleanly');
 
         // Live two-way sync 3: Harvest -> Classic Harvest mirror <-> #craftingClassicHarvestCard + multi-domain save (verifying X-BS-Skip-Revision: 1)
@@ -1710,7 +1773,7 @@ async function main() {
         await setVal('#cSynthMinAreaLvl', '78', 'input');
         await click('#tabBtnLeagues');
         await until(`document.querySelector('#lgDetailHost .lg-synth-mirror [data-sync-field="synthesis.minAreaLevel"]')?.value === '78'`, 'Native Crafting -> Synthesis edit synced back to Synthesis card');
-        await click('#btnUnsavedDiscard');
+        await discardChanges();
         await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden') && !document.querySelector('#cSynthEnabled').checked`, 'Discard restored Synthesis cleanly');
 
         for (const [orphanId, sel] of [
@@ -2115,7 +2178,7 @@ async function main() {
         const qtyTopAfter = await js(`Math.round(document.querySelector('#lGQty').getBoundingClientRect().top)`);
         assert(Math.abs(qtyTopAfter - qtyTopBefore) <= 1, `Editing #lGQty must not shift layout vertically (${qtyTopBefore} -> ${qtyTopAfter})`);
         await until(`!document.querySelector('#bsUnsavedBar').classList.contains('hidden') && document.querySelector('#bsUnsavedBar').inert === false && document.querySelector('#bsUnsavedCount').textContent === '1'`, 'loot unsaved bar active with count 1');
-        await click('#btnUnsavedDiscard');
+        await discardChanges();
         await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden') && document.querySelector('#bsUnsavedBar').inert === true`, 'loot discard hides and inerts unsaved bar');
         assert.equal(await js(`Number(document.querySelector('#lGQty').value)`), 1, 'loot discard reverts unsaved #lGQty to 1');
 
@@ -2218,7 +2281,7 @@ async function main() {
         assert.equal(await js(`document.querySelector('#qolAutoOpenDoors').checked`), !doorsOrig, '#qolAutoOpenDoors draft preserved after partial Smart Identify save');
         await click('#btnSaveFullStack');
         await until(`document.querySelector('#bsUnsavedCount').textContent === '1' && !document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'saving unchanged Full Stack Drops keeps #qolAutoOpenDoors draft dirty (count 1)');
-        await click('#btnUnsavedDiscard');
+        await discardChanges();
         await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden') && document.querySelector('#bsUnsavedBar').inert === true`, 'QoL discard hides and inerts unsaved bar');
         assert.equal(await js(`document.querySelector('#qolAutoOpenDoors').checked`), doorsOrig, 'QoL discard reverts unsaved #qolAutoOpenDoors');
         assert.equal(await js(`document.querySelector('#lSiEnabled').checked`), true, 'QoL discard preserves already-saved #lSiEnabled');
@@ -2403,7 +2466,7 @@ async function main() {
         await until(`!document.querySelector('#panelCrafting').classList.contains('hidden') && craftingLoaded`, 'crafting loaded');
         await click('#cVaalEnabled');
         await until(`!document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'crafting shows unsaved bar (IIFE fix)');
-        await click('#btnUnsavedDiscard');
+        await discardChanges();
         await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden') && !document.querySelector('#cVaalEnabled').checked`, 'crafting discard reverts local change');
         await click('#cVaalEnabled');
         await until(`!document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'crafting shows unsaved bar again');
@@ -2773,7 +2836,7 @@ async function main() {
         await until('document.querySelector("#uExplicitsList .mod-row.added .u-mod-badge.is-added") !== null && document.querySelector("#uPreviewBox [data-uprev-kind=\\"added\\"]") !== null',
           'Adding mod updates card badge and preview live');
         assert(await js('document.documentElement.scrollWidth <= window.innerWidth + 1'), 'Unique live preview has no horizontal overflow at ' + lang + ' ' + width);
-        await click('#btnUnsavedDiscard');
+        await discardChanges();
         await until('!studioNav.dirty("uniques")', 'Discarded live unique edits cleanly');
 
         // Select a multi-stat buffed unique, verify inputs show real buffed values, edit 1 stat, and verify other buffs remain.
@@ -2820,7 +2883,7 @@ async function main() {
         const { identifier: presetGuestLang } = await send('Page.addScriptToEvaluateOnNewDocument', {
           source: 'if (window === top && location.hostname === "localhost") { localStorage.removeItem("bs_lang"); localStorage.setItem("bs_portal_lang", ' + q(lang) + '); localStorage.removeItem("bs_portal_tab"); localStorage.removeItem("bs_portal_subtabs"); }'
         });
-        await send('Page.navigate', { url: 'http://localhost:7076/' });
+        await send('Page.navigate', { url: 'http://localhost:7076/#patchnotes' });
         await until('document.querySelectorAll(".pn-entry.pn-rar-unique").length === 50', 'First batch of actual unique changes');
         await js(`(() => {
           for (let i=0; i<20 && document.querySelector('[data-pn-next]'); i++)
@@ -3068,17 +3131,13 @@ async function main() {
 
           // Check layout on #combat/formulas (1-row header <= 102px, 0 overflow, 0 Cyrillic in EN)
           const fDens = await js(`(() => {
-            const hdr = document.querySelector('#studioHeader');
-            const tabs = [...hdr.querySelectorAll('.tab')];
-            const tops = tabs.map(t => Math.round(t.getBoundingClientRect().top));
             return {
-              hdrH: Math.round(hdr.getBoundingClientRect().height),
-              topSpread: Math.max(...tops) - Math.min(...tops),
-              docOv: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+              ...${shellMetrics},
               cyr: (document.querySelector('#v1405')?.innerText.match(/[\\u0400-\\u04FF]+/g) || []).length,
             };
           })()`);
-          assert(fDens.hdrH <= 102 && fDens.topSpread <= 2 && fDens.docOv <= 1 && (lang !== 'en' || fDens.cyr === 0),
+          checkShell(fDens, 'V14-05 header and rail');
+          assert(lang !== 'en' || fDens.cyr === 0,
             `V14-05 layout (${lang} ${width}x${height}): ` + JSON.stringify(fDens));
 
           // Navigate directly to allowed sheet (#economy/faustus) from Editable tab
@@ -3107,20 +3166,15 @@ async function main() {
             await until(`!document.querySelector('${cardId}').hidden && (document.querySelector('${titleId}')?.textContent || '').trim().length > 0`, `1C panel ${cardId} visible`);
             const c1Meta = await js(`(() => {
               const card = document.querySelector('${cardId}');
-              const hdr = document.querySelector('#studioHeader');
-              const tabs = [...hdr.querySelectorAll('.tab')];
-              const tops = tabs.map(t => Math.round(t.getBoundingClientRect().top));
               return {
                 hash: location.hash,
                 title: (document.querySelector('${titleId}')?.textContent || '').trim(),
-                hdrH: Math.round(hdr.getBoundingClientRect().height),
-                topSpread: Math.max(...tops) - Math.min(...tops),
-                docOv: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+                ...${shellMetrics},
                 cyr: (card?.innerText.match(/[\\u0400-\\u04FF]+/g) || []).length,
               };
             })()`);
+            checkShell(c1Meta, cardId + ' header and rail');
             assert(c1Meta.hash === hashExp && c1Meta.title.length > 0
-              && c1Meta.hdrH <= 102 && c1Meta.topSpread <= 2 && c1Meta.docOv <= 1
               && (lang !== 'en' || c1Meta.cyr === 0),
               `1C panel ${cardId} check failed (${lang} ${width}x${height}): ` + JSON.stringify(c1Meta));
 
@@ -3185,20 +3239,15 @@ async function main() {
             await until(`!document.querySelector('${cardId}').hidden && (document.querySelector('${titleId}')?.textContent || '').trim().length > 0`, `W2 panel ${cardId} visible`);
             const w2Meta = await js(`(() => {
               const card = document.querySelector('${cardId}');
-              const hdr = document.querySelector('#studioHeader');
-              const tabs = [...hdr.querySelectorAll('.tab')];
-              const tops = tabs.map(t => Math.round(t.getBoundingClientRect().top));
               return {
                 hash: location.hash,
                 title: (document.querySelector('${titleId}')?.textContent || '').trim(),
-                hdrH: Math.round(hdr.getBoundingClientRect().height),
-                topSpread: Math.max(...tops) - Math.min(...tops),
-                docOv: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+                ...${shellMetrics},
                 cyr: (card?.innerText.match(/[\\u0400-\\u04FF]+/g) || []).length,
               };
             })()`);
+            checkShell(w2Meta, cardId + ' header and rail');
             assert(w2Meta.hash === hashExp && w2Meta.title.length > 0
-              && w2Meta.hdrH <= 102 && w2Meta.topSpread <= 2 && w2Meta.docOv <= 1
               && (lang !== 'en' || w2Meta.cyr === 0),
               `W2 panel ${cardId} check failed (${lang} ${width}x${height}): ` + JSON.stringify(w2Meta));
 
@@ -3248,12 +3297,10 @@ async function main() {
             }
             const meta = await js(`(() => {
               const el=document.querySelector('#${id}');
-              const hdr=document.querySelector('#studioHeader');
-              const tops=[...hdr.querySelectorAll('.tab')].map(t=>t.getBoundingClientRect().top);
-              return {height:hdr.offsetHeight, spread:Math.max(...tops)-Math.min(...tops),
-                overflow:document.documentElement.scrollWidth-innerWidth,cyr:/[А-Яа-яЁё]/.test(el.innerText)};
+              return {...${shellMetrics}, cyr:/[А-Яа-яЁё]/.test(el.innerText)};
             })()`);
-            assert(meta.height<=102 && meta.spread<=2 && meta.overflow<=1 && (lang==='ru'||!meta.cyr),
+            checkShell(meta, key + ' header and rail');
+            assert(lang==='ru'||!meta.cyr,
               'Wave 3 '+key+' '+JSON.stringify(meta));
             await click('#tabBtnDifficulty');
           }
@@ -3315,10 +3362,12 @@ async function main() {
           source: `if (window === top && location.hostname === 'localhost') { localStorage.removeItem('bs_lang'); localStorage.setItem('bs_portal_lang', '${lang}'); localStorage.removeItem('bs_portal_tab'); localStorage.removeItem('bs_portal_subtabs'); }`
         });
         await send('Page.navigate', { url: 'http://localhost:7076/' });
-        await until(`document.querySelectorAll('[data-ptab]').length === 9`, 'guest 9 tabs');
+        await guestDirectory();
         await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: gId });
 
-        assert.equal(await js(`document.querySelectorAll('[data-ptab]').length`), 9);
+        assert.equal(await js(`document.querySelectorAll('.pl-directory [data-ptab]').length`), 9);
+        await checkThemedNavigation(true, lang, width);
+        await click('[data-ptab="patchnotes"]');
         const guestV1405 = await js(`(async () => {
           const rulesRes = await fetch('/api/portal/v14/rules?lang=' + encodeURIComponent(bsStorage.getLang()));
           const rulesTxt = await rulesRes.text();
@@ -3341,9 +3390,10 @@ async function main() {
         assert(!await js(`/Модифицированный баланс|Custom Balance/i.test(document.querySelector('.pn-hero').innerText)`), 'Filler chips must be removed');
         assert(!await js(`document.querySelector('.pn').innerText.includes('99 999 900%')`), 'Patchnotes must not show noisy +99 999 900% multiplier');
         const pnMeta = await js(`(() => ({
-          summary: document.querySelector('.pn-summary')?.innerText || '',
+          summary: [...document.querySelectorAll('.pn-summary .pn-sum-item')].map(e => e.innerText.trim()),
           tocCount: document.querySelectorAll('.pn-toc-link').length,
-          detailsCount: document.querySelectorAll('.pn details').length,
+          tocDisclosures: document.querySelectorAll('.pn .pn-toc details.pn-sections[open]').length,
+          detailsCount: document.querySelectorAll('.pn details:not(.pn-toc > .pn-sections)').length,
           searchWidth: document.querySelector('[data-pn-search]')?.getBoundingClientRect().width || 0,
           searchPaddingLeft: parseFloat(getComputedStyle(document.querySelector('[data-pn-search]')).paddingLeft) || 0,
           scrollbarGutter: getComputedStyle(document.documentElement).scrollbarGutter || '',
@@ -3376,6 +3426,7 @@ async function main() {
           dupBadges: [...document.querySelectorAll('.pn-entry')].filter(el => (el.innerText.match(/\\b(Бафф|Buff)\\b/g) || []).length > 1).length
         }))()`);
         assert.equal(pnMeta.tocCount, 2, 'TOC must list 2 sections');
+        assert.equal(pnMeta.tocDisclosures, 1, 'Desktop journal has one expanded contents menu');
         assert.equal(pnMeta.detailsCount, 0, 'Short entries (1-5 rows) must not render <details> accordions');
         assert(pnMeta.searchWidth >= 220, 'Search input must be wide enough for placeholder: ' + pnMeta.searchWidth);
         assert(pnMeta.searchPaddingLeft >= 36, 'Search input must have >= 36px left padding for icon: ' + pnMeta.searchPaddingLeft);
@@ -3389,7 +3440,9 @@ async function main() {
         assert(pnMeta.hasGemRar && pnMeta.hasMechRar, 'PoE rarity classes must be applied');
         assert.deepEqual(pnMeta.iconSize, [36, 36], 'Patchnotes icon must reserve 36x36');
         assert.equal(pnMeta.dupBadges, 0, 'Entries must not duplicate Buff/Бафф badge');
-        assert(pnMeta.summary.includes(lang === 'ru' ? '2 правок' : '2 changes') && pnMeta.summary.includes('+2'), 'Summary line must show counts');
+        assert.deepEqual(pnMeta.summary, lang === 'ru'
+          ? ['2 правки', '2 усиления', '0 ослаблений', '0 новинок', '2 раздела']
+          : ['2 changes', '2 buffs', '0 nerfs', '0 new', '2 sections'], 'All five localized journal counts');
 
         await click('[data-export-toggle]');
         await until(`document.querySelector('.pn-export-menu:not(.hidden)') !== null && document.querySelectorAll('.pn-export-menu .pn-exp-item').length === 4`, 'export dropdown opens with 4 export actions');
@@ -3431,7 +3484,7 @@ async function main() {
         assert.equal(await js("document.querySelectorAll('#pn-loot .pn-entry').length"), 50);
         const overview = hits('/api/core-status/overview');
         const summaries = hits('/api/portal/summary');
-        await js("window.coreButton = document.querySelector('[data-ptab=core]'); void 0");
+        await js("window.moreButton = document.querySelector('#pTabs [data-ptab=more]'); void 0");
         await click('[data-ptab="core"]');
         await until("!!document.querySelector('[data-core=check].active')");
         const core = await js("[document.querySelectorAll('.core-panel *').length,document.querySelectorAll('.core-reg-row').length,document.querySelectorAll('.core-quote-row').length]");
@@ -3446,11 +3499,13 @@ async function main() {
         assert.equal(hits('/api/portal/summary'), summaries);
         assert.equal(hits(versionKey), notesProbes + 1, 'returning to PatchNotes probes the active snapshot once');
         assert.equal(hits('/api/portal/patchnotes'), notesHits, 'an unchanged revision keeps the cached body');
-        assert(await js('coreButton.isConnected'), 'Portal keeps tab buttons');
+        assert(await js('moreButton.isConnected && moreButton === document.querySelector("#pTabs [data-ptab=more]")'), 'Portal keeps tab buttons');
         await click('.pn [data-refresh]');
         await until("document.querySelectorAll('.pn-entry').length === 2");
         assert.equal(hits('/api/portal/patchnotes'), notesHits+1);
-        await rapidClicks('[data-ptab="core"]','[data-ptab="challenges"]','[data-player-view="ladder"].active');
+        await guestDirectory();
+        await rapidClicks('[data-ptab="core"]','[data-ptab="ladder"]','[data-player-view="ladder"].active',
+          '#pTabs[data-active=core] [data-ptab=more].active');
         // 2a) F5 zero-flash check on 7076 (saved filter tab must never flash patchnotes)
         const { identifier: pFlashId } = await send('Page.addScriptToEvaluateOnNewDocument', {
           source: `if (window === top && location.hostname === 'localhost') {
@@ -3466,7 +3521,7 @@ async function main() {
           }`
         });
         await send('Page.navigate', { url: 'http://localhost:7076/' });
-        await until(`document.querySelector('[data-ptab="filter"].active') !== null`, 'guest F5 restores filter tab');
+        await until(`document.querySelector('#pTabs[data-active=filter] [data-ptab=more].active') !== null`, 'guest F5 restores filter tab');
         await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: pFlashId });
         const pFlash = await js(`window.__bsFlash`);
         assert(pFlash.obsRuns > 0 && !pFlash.patchActive && !pFlash.pnSeen, 'Guest F5 flashed patchnotes: ' + JSON.stringify(pFlash));
@@ -3519,6 +3574,8 @@ async function main() {
         assert.equal(hits('/api/portal/cosmetics/tracker'), trackerHits, 'MTX data reused');
         // 2b) Guest Ladder opens FIRST -> 2-tab Character Modal -> Check Build + PoB + pobb.in
         await click('[data-ptab="challenges"]');
+        await until(`document.querySelector('[data-player-view="challenges"].active') && location.hash === '#challenges'`, 'guest directory opens challenges');
+        await click('[data-ptab="ladder"]');
         await until(`document.querySelector('[data-player-view="ladder"].active') !== null`, 'guest ladder subtab opens first by default');
         assert(await js(`document.querySelectorAll('[data-player-view]')[0].dataset.playerView === 'ladder'`), 'Guest ladder subtab must be first in order');
         await until(`document.querySelector('[data-ld-inspect="SmokeExile"]') !== null && document.querySelector('[data-ld-pob="SmokeExile"]') !== null`, 'guest ladder action buttons');
@@ -3530,9 +3587,11 @@ async function main() {
           'Guest ladder must display localized V14-25 PoB export note with 0 Cyrillic in EN: ' + JSON.stringify(guestPobNote));
         const ladderLayout = await js(`(() => {
           const wrap = document.querySelector('.ld-table-wrap');
-          const inspect = document.querySelector('[data-ld-inspect="SmokeExile"]');
-          const checkBtn = document.querySelector('[data-ld-check="SmokeExile"]');
-          const pob = document.querySelector('[data-ld-pob="SmokeExile"]');
+          // The podium has a separate inspect action above the table.
+          const row = wrap.querySelector('.ld-row[data-ld-open="SmokeExile"] .ld-actions');
+          const inspect = row.querySelector('[data-ld-inspect="SmokeExile"]');
+          const checkBtn = row.querySelector('[data-ld-check="SmokeExile"]');
+          const pob = row.querySelector('[data-ld-pob="SmokeExile"]');
           const wr = wrap.getBoundingClientRect();
           const ir = inspect.getBoundingClientRect();
           const cr = checkBtn.getBoundingClientRect();
@@ -3540,6 +3599,8 @@ async function main() {
           const result = {
             scrollWidth: wrap.scrollWidth,
             clientWidth: wrap.clientWidth,
+            buttonTops: [ir.top, cr.top, pr.top],
+            buttonWidths: [ir.width, cr.width, pr.width],
             sameRow: Math.abs(ir.top - pr.top) <= 2 && Math.abs(cr.top - pr.top) <= 2,
             pobWidth: pr.width,
             pobRight: pr.right,
@@ -3558,7 +3619,8 @@ async function main() {
           }
           return result;
         })()`);
-        assert(ladderLayout.sameRow && ladderLayout.pobWidth >= 30, 'Ladder action buttons must sit on a single row without wrapping: ' + JSON.stringify(ladderLayout));
+        assert(ladderLayout.sameRow && ladderLayout.pobWidth >= 30 && ladderLayout.buttonWidths.every(w => w > 0),
+          'Ladder action buttons must sit on a single row without wrapping: ' + JSON.stringify(ladderLayout));
         if (width === 1920) {
           assert(ladderLayout.scrollWidth <= ladderLayout.clientWidth + 1
             && ladderLayout.pobLeft >= ladderLayout.wrapLeft
@@ -3584,11 +3646,12 @@ async function main() {
             kpiCount: document.querySelectorAll('#pLdModalBackdrop .ld-build-summary').length,
             hasHdrSum: !!document.querySelector('#pLdModalBackdrop .modal-hdr .ld-hdr-summary'),
             minH: parseFloat(getComputedStyle(body).minHeight) || 0,
+            fits: br.height >= 450 && br.top >= 0 && br.bottom <= innerHeight + 1,
             dollFits: dr.bottom <= br.bottom + 2 && (!fr || fr.bottom <= br.bottom + 2),
           };
         })()`);
         assert.equal(modalMeta.kpiCount, 0, 'Guest modal must not render 4 top KPI boxes');
-        assert(modalMeta.hasHdrSum && modalMeta.minH >= 450, 'Guest modal must have header summary and stable min-height: ' + JSON.stringify(modalMeta));
+        assert(modalMeta.hasHdrSum && modalMeta.minH >= 450 && modalMeta.fits, 'Guest modal must have header summary and stable min-height: ' + JSON.stringify(modalMeta));
         if (width === 1366) {
           assert(modalMeta.dollFits, 'Paper doll + flasks must fit inside 1366x768 modal body without scrolling: ' + JSON.stringify(modalMeta));
         }
@@ -3602,7 +3665,7 @@ async function main() {
         await until(`document.querySelector('#pLdModalBackdrop') === null`, 'guest character modal closed');
         await until(`document.querySelector('[data-ld-check="SmokeExile"]') !== null`, 'guest ladder Check Build button');
         await click('[data-ld-check="SmokeExile"]');
-        await until(`document.querySelector('[data-ptab="core"].active') !== null && document.querySelectorAll('.core-panel [data-reports] article').length >= 3`, 'guest switched to core with compatibility cards');
+        await until(`document.querySelector('#pTabs[data-active=core] [data-ptab=more].active') !== null && document.querySelectorAll('.core-panel [data-reports] article').length >= 3`, 'guest switched to core with compatibility cards');
         const coreBuildMeta = await js(`(() => {
           const ico = document.querySelector('.core-panel .core-icon')?.getBoundingClientRect();
           const txt = document.querySelector('.core-panel')?.innerText || '';
@@ -3712,9 +3775,23 @@ async function main() {
 
         // 2i) Guest URL hash sync (#trees/breach -> Deaths -> F5 -> Back), split Ctrl+K achievements vs ladder, and 503 -> 200 recovery without F5
         await send('Page.navigate', { url: 'http://localhost:7076/#trees/breach' });
-        await until(`document.querySelector('[data-tree="breach"].active') !== null && document.querySelector('.tree-message')?.hidden === true`, 'guest direct #trees/breach opens Breach tree');
-        await click('[data-ptab="deaths"]');
+        await until(`location.hash === '#trees/breach' && document.querySelector('[data-tree="breach"].active') !== null && document.querySelector('.tree-message')?.hidden === true`, 'guest direct #trees/breach opens Breach tree');
+        // The directory has its own history entry. Check that path as well as
+        // the direct jump, where a single Back must restore the Breach canvas.
+        await realMouseClick('#pTabs [data-ptab=more]');
+        await until("location.hash === '#more' && !!document.querySelector('.pl-directory [data-ptab=deaths]')", 'guest opens the directory from Breach');
+        await realMouseClick('.pl-directory [data-ptab=deaths]');
         await until(`document.querySelector('.portal-deathrecap') !== null && location.hash === '#deaths' && document.querySelector('[data-drp-body] .dr-empty, [data-drp-body] .dr-list') !== null`, 'guest clicking Deaths updates URL hash to #deaths');
+        await js('history.back()');
+        await until("location.hash === '#more' && !!document.querySelector('.pl-directory [data-ptab=deaths]')", 'guest Back restores the directory');
+        await js('history.back()');
+        await until("location.hash === '#trees/breach' && !!document.querySelector('[data-tree=breach].active') && document.querySelector('.tree-message')?.hidden === true", 'guest Back through directory restores Breach');
+        await click('#pFind');
+        await until("document.querySelector('#studioJump')?.open === true", 'guest direct jump dialog opens');
+        await setVal('#jumpQuery', lang === 'ru' ? 'разбор смертей' : 'death recap', 'input');
+        await until("document.querySelectorAll('#jumpList button').length === 1", 'guest jump matches only Deaths');
+        await click('#jumpList button');
+        await until("location.hash === '#deaths' && !!document.querySelector('[data-drp-body] .dr-empty, [data-drp-body] .dr-list')", 'guest direct jump to Deaths');
         await reload();
         await until(`document.querySelector('.portal-deathrecap') !== null && location.hash === '#deaths' && document.querySelector('[data-drp-body] .dr-empty, [data-drp-body] .dr-list') !== null`, 'guest F5 after #trees/breach -> Deaths stays on Deaths');
         await js(`history.back()`);
@@ -3738,7 +3815,7 @@ async function main() {
         const mid503Hits = hits('/api/portal/summary');
         assert(mid503Hits > pre503Hits, 'guest offline load called /api/portal/summary');
         await click('[data-ptab="filter"]');
-        await until(`location.hash === '#filter' && document.querySelector('[data-ptab="filter"].active') !== null && document.querySelector('#btnPortalRetry') !== null`, 'guest selects Filter tab while offline and keeps retry button');
+        await until(`location.hash === '#filter' && document.querySelector('#pTabs[data-active=filter] [data-ptab=more].active') !== null && document.querySelector('#btnPortalRetry') !== null`, 'guest selects Filter tab while offline and keeps retry button');
         for (let i = 0; i < 40 && hits('/api/portal/summary') <= mid503Hits; i++) await wait(50);
         await until(`document.querySelector('#btnPortalRetry') !== null`, 'guest retry button remains visible after offline tab click');
         failNextPortalSummary503 = false;

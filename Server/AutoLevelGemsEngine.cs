@@ -92,7 +92,7 @@ public sealed class AutoLevelGemsEngine : IDisposable
     readonly string _capsFilePath;
     readonly GemCatalogBridge? _gemCatalog;
     readonly List<IDisposable> _subs = [];
-    readonly Func<Player, double, Task> _onAreaTick;
+    OptionalAreaTick? _tick;
     readonly object _capsLock = new();
     readonly Dictionary<string, CharacterGemCapProfile> _profiles = new(StringComparer.OrdinalIgnoreCase);
     ConditionalWeakTable<Player, AutoGemState> _states = new();
@@ -114,13 +114,12 @@ public sealed class AutoLevelGemsEngine : IDisposable
         _log = log;
         _capsFilePath = string.IsNullOrWhiteSpace(capsFilePath) ? DefaultCapsFilePath : capsFilePath;
         _gemCatalog = gemCatalog;
-        _onAreaTick = OnAreaTick;
         LoadCapsFromDisk();
     }
 
     public void Register(string ownerId)
     {
-        if (Volatile.Read(ref _disposed) != 0) return;
+        if (Volatile.Read(ref _disposed) != 0 || _tick != null) return;
 
         _subs.Add(GameEvents.Kill.Add(ownerId, OnKill));
         _subs.Add(GameEvents.Experience.Add(ownerId, OnExperience));
@@ -128,7 +127,9 @@ public sealed class AutoLevelGemsEngine : IDisposable
         _subs.Add(GameEvents.PlayerLevelUp.Add(ownerId, OnPlayerLevelUp));
         _subs.Add(GameEvents.LevelUp.Add(ownerId, OnLevelUp));
         _subs.Add(GameEvents.InventoryChanged.Add(ownerId, OnInventoryChanged));
-        _subs.Add(GameEvents.AreaTick.Add(ownerId, _ => _onAreaTick));
+        _tick = new(ownerId, () => _state.Current.EffectiveConvenience.AutoLevelGems, GameEvents.Always(OnAreaTick));
+        _state.ConvenienceChanged += _tick.Sync;
+        _tick.Sync();
         _subs.Add(GameEvents.PlayerLeaving.Add(ownerId, OnPlayerLeaving));
         _subs.Add(GameEvents.CharacterAtRest.Add(ownerId, OnCharacterAtRest));
 
@@ -1164,6 +1165,11 @@ public sealed class AutoLevelGemsEngine : IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        if (_tick != null)
+        {
+            _state.ConvenienceChanged -= _tick.Sync;
+            _tick.Dispose();
+        }
         foreach (var sub in _subs)
         {
             try { sub.Dispose(); } catch { }

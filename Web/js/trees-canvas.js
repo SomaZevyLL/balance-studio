@@ -508,7 +508,7 @@ const mountTrees = (() => {
     }
     const dockHeight = () => Math.max(...[...canvas.parentElement.querySelectorAll('.tree-key,.tree-zoom')].map(el => el.offsetHeight)) + 16;
     const fit = box => {
-      // Leave the entire bottom row clear even when the legend wraps.
+      // Reserve the bottom row for the zoom controls and legend.
       const dock = dockHeight();
       const top = graph?.breach ? (embedded ? 34 : 24) : 56;
       const z = Math.min(.65, Math.max(1, width - 36) / box.w, Math.max(1, height - top - dock) / box.h);
@@ -976,13 +976,17 @@ const mountTrees = (() => {
       ctx.globalAlpha = 1;
     }
     function resize() {
-      width = canvas.clientWidth;
-      height = canvas.clientHeight;
-      ratio = window.devicePixelRatio || 1;
+      const w = canvas.clientWidth, h = canvas.clientHeight, scale = window.devicePixelRatio || 1;
+      if (signal.aborted || width === w && height === h && ratio === scale) return;
+      width = w;
+      height = h;
+      ratio = scale;
       canvas.width = Math.round(width * ratio);
       canvas.height = Math.round(height * ratio);
       if (graph && (!camera || graph.breach && fitted && !selected && !flight)) camera = fit(graph.box);
-      invalidate();
+      // A size change clears the backing store. Repaint the fitted graph before this frame is presented.
+      if (frame) cancelAnimationFrame(frame);
+      draw(performance.now());
     }
     const themeChanges = new MutationObserver(() => { readColors(); invalidate(); });
     themeChanges.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });

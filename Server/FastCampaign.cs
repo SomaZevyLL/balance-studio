@@ -142,7 +142,7 @@ public sealed partial class CampaignProgressionEngine
                 "bs_fast_speed" => "/bs_fast_speed <0-300>",
                 _ => "/bs_fast [status|on|off]",
             };
-            GameEvents.Command(ownerId, name, usage, async (player, args) =>
+            _subs.Add(GameEvents.Command(ownerId, name, usage, async (player, args) =>
             {
                 var who = Program.PlayerOf(player);
                 if (!access.CanRunBalanceStudioCommand(player, name, strictAdminOnly: true))
@@ -180,7 +180,7 @@ public sealed partial class CampaignProgressionEngine
                 await who.Tell(InGameText.L(ru,
                     $"[Balance Studio] {status} · XP ×{cfg.Experience} · скорость +{cfg.Speed}%\n/bs_fast on|off · /bs_fast_xp 1–100 · /bs_fast_speed 0–300 · /skipcampaign status",
                     $"[Balance Studio] {status} · XP ×{cfg.Experience} · speed +{cfg.Speed}%\n/bs_fast on|off · /bs_fast_xp 1–100 · /bs_fast_speed 0–300 · /skipcampaign status"));
-            });
+            }));
         }
     }
 }

@@ -126,23 +126,44 @@
   min-height: 0;
   flex: 1;
 }
+/* The Atlas rail also shares the available width with the read-only inspector. */
+@media (min-width: 1200px) {
+  [data-layout="atlas"] .tree-body {
+    grid-template-columns: minmax(0, 1fr) clamp(310px, min(29vw, 100% - 730px), 480px);
+  }
+}
 .tree-map {
   position: relative;
   overflow: hidden;
+  container-type: inline-size;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
   background: radial-gradient(ellipse at center, var(--surface-1), var(--surface-0) 76%);
 }
 .tree-map canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
 .tree-map canvas:active { cursor: grabbing; }
 .tree-zoom, .tree-key, .tree-tip, .tree-message {
-  position: absolute;
   padding: 6px;
   background: var(--surface-1);
   border: 1px solid var(--border-hi);
   border-radius: var(--r-md);
   box-shadow: var(--shadow-pop);
 }
-.tree-zoom { left: 12px; bottom: 12px; }
-.tree-key { right: 12px; bottom: 12px; padding: 8px; gap: 10px; white-space: nowrap; color: var(--muted); font-size: 12px; pointer-events: none; }
+.tree-tip, .tree-message { position: absolute; }
+.tree-zoom, .tree-key { position: relative; margin-bottom: 12px; }
+.tree-zoom { flex: none; margin-left: 12px; }
+.tree-key {
+  margin-right: 12px;
+  padding: 8px;
+  flex-wrap: wrap;
+  gap: 10px;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 12px;
+  pointer-events: none;
+}
 .tree-key span { display: inline-flex; align-items: center; line-height: 16px; }
 .tree-key span::before {
   content: "";
@@ -317,10 +338,15 @@
   .tree-tools { gap: 6px; padding: 8px; }
   .tree-tools .btn { padding-inline: 8px; }
   .tree-tools select { width: 160px; }
+}
+@container (max-width: 900px) {
   .tree-key { font-size: 11px; gap: 7px; }
 }
-@media (max-width: 1250px) {
-  .tree-key { max-width: calc(100% - 200px); flex-wrap: wrap; gap: 6px; }
+@container (max-width: 810px) {
+  .tree-zoom { gap: 4px; padding: 4px; }
+  .tree-zoom .btn { min-width: 30px; padding-inline: 7px; }
+  .tree-key { gap: 5px; padding-inline: 6px; }
+  .tree-key span::before { box-sizing: border-box; width: 12px; height: 12px; margin-right: 3px; }
 }
 @media (max-width: 900px) {
   .tree-body { grid-template-columns: 1fr; grid-template-rows: minmax(310px, 1fr) 300px; }

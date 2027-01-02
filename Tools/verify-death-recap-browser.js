@@ -152,11 +152,13 @@ function inspectGuard(lang) {
     head.scrollIntoView({ block: 'center', behavior: 'instant' });
     head.querySelector('button').click();
   }
-  const rows = () => [...card.querySelectorAll('.dr-tl-table tbody tr')];
+  // The private Pro breakdown also contains a table. Only the timeline is paged.
+  const timeline = card.querySelector('.dr-timeline');
+  const rows = () => [...timeline.querySelectorAll('.dr-tl-table tbody tr')];
   const count = rows().length;
-  const fatal = card.querySelector('.dr-fatal');
+  const fatal = timeline.querySelector('.dr-fatal');
   const bounds = fatal.getBoundingClientRect();
-  const wrap = card.querySelector('.dr-tl-wrap');
+  const wrap = timeline.querySelector('.dr-tl-wrap');
   const visible = bounds.top >= 0 && bounds.bottom <= innerHeight + 1 && fatal === rows().at(-1);
   const noScroll = wrap.scrollTop === 0 && wrap.scrollHeight <= wrap.clientHeight + 1;
   const killer = head.querySelector('.dr-killer');
@@ -165,7 +167,7 @@ function inspectGuard(lang) {
   const button = card.querySelector('.dr-earlier');
   const early = Number(button?.textContent.match(/\d+/)?.[0]);
   const number = el => Number(el?.textContent.replace(/\D/g, ''));
-  const total = number(card.querySelector('.dr-block-title'));
+  const total = number(card.querySelector('.dr-detail-block:has(.dr-bar) .dr-block-title'));
   const windowAmount = number(head.querySelector('.dr-mono'));
   button?.click();
   const all = rows();
@@ -190,7 +192,8 @@ function inspectCage(lang) {
   const card = [...document.querySelectorAll('.dr-card')].find(c => c.querySelector('.dr-card-meta')?.textContent.includes('Cage ('));
   if (!card) return {};
   if (!card.classList.contains('is-open')) card.querySelector('button').click();
-  const rows = () => [...card.querySelectorAll('.dr-tl-table tbody tr')];
+  card.querySelectorAll('details.dr-fold:not([open]) > summary').forEach(summary => summary.click());
+  const rows = () => [...card.querySelectorAll('.dr-timeline .dr-tl-table tbody tr')];
   const toggle = () => card.querySelector('.dr-run-toggle')?.click();
   const first = rows()[0];
   const summary = rows().length === 2 && first.cells[0].textContent.includes('…') && first.cells[1].textContent.includes('×247')
@@ -217,6 +220,7 @@ function inspect() {
   const card = cards.slice(0, 50).find(c => show(c).textContent.includes('Searing Rune'));
   if (!card) return { path: location.hash, cards: cards.length };
   if (!card.classList.contains('is-open')) card.querySelector('button').click();
+  card.querySelectorAll('details.dr-fold:not([open]) > summary').forEach(summary => summary.click());
   card.scrollIntoView();
   const all = selector => [...card.querySelectorAll(selector)];
   const labels = selector => all(selector).map(el => el.textContent).join('|');

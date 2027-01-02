@@ -10,7 +10,7 @@ public sealed partial class WebEditorServer
         if (method == "GET" && path == "/api/admin/compatibility")
         {
             ctx.Response.Headers["Cache-Control"] = "no-store";
-            var read = ModCompatibilityRegistry.ReadLoaded(() => Volatile.Read(ref _disposed) != 0 || _shutdown.IsCancellationRequested);
+            var read = ModCompatibilityRegistry.ReadLoaded(IsStopping);
             var subsystems = StudioSubsystemState.FromSnapshot(StashSummary(ctx)) with { Automation = null };
             await WriteJsonAsync(ctx, 200, ModCompatibilityRegistry.Evaluate(read.Ids, subsystems) with
             {

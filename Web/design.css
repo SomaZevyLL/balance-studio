@@ -97,7 +97,7 @@ html[data-theme="obsidian"] {
   --info-hi: #94cfc9;
   --dr-curse: #c9b0fa;
   --dr-flask: #85dad2;
-  --dr-golem: #94cfc9;
+  --dr-golem: #9ac8ff;
   --poe-normal: #f5efe4;
   --poe-magic: #94cfc9;
   --poe-rare: #eadcba;
@@ -192,7 +192,7 @@ html[data-theme="atlas"] {
   --info-hi: #7ce2e8;
   --dr-curse: #cfb1ff;
   --dr-flask: #7edfeb;
-  --dr-golem: #7ce2e8;
+  --dr-golem: #9abfff;
   --poe-normal: #eff3ff;
   --poe-magic: #7ce2e8;
   --poe-rare: #fae5b2;
@@ -287,7 +287,7 @@ html[data-theme="faridun"] {
   --info-hi: #f5cd8e;
   --dr-curse: #d6b5fb;
   --dr-flask: #83e6df;
-  --dr-golem: #f5cd8e;
+  --dr-golem: #a7ceff;
   --poe-normal: #f3f7ec;
   --poe-magic: #f5cd8e;
   --poe-rare: #f8ddab;
@@ -382,7 +382,7 @@ html[data-theme="vaal"] {
   --info-hi: #f7cf8c;
   --dr-curse: #d2b4fa;
   --dr-flask: #8bdad4;
-  --dr-golem: #f7cf8c;
+  --dr-golem: #a1c8ff;
   --poe-normal: #fff0ef;
   --poe-magic: #f7cf8c;
   --poe-rare: #fbe0aa;
@@ -477,7 +477,7 @@ html[data-theme="slate"] {
   --info-hi: #85dece;
   --dr-curse: #c9bbff;
   --dr-flask: #87ded1;
-  --dr-golem: #85dece;
+  --dr-golem: #acbaff;
   --poe-normal: #eaf3fb;
   --poe-magic: #85dece;
   --poe-rare: #f7d7ae;
@@ -572,7 +572,7 @@ html[data-theme="parchment"] {
   --info-hi: #17625f;
   --dr-curse: #62438f;
   --dr-flask: #186860;
-  --dr-golem: #17625f;
+  --dr-golem: #27578f;
   --poe-normal: #241f1a;
   --poe-magic: #17625f;
   --poe-rare: #744a0b;
@@ -1252,6 +1252,9 @@ html[data-surface] details:is(.bs-field-details,.bsu-options,.ch-commands,.ld-fo
   flex: 1 1 auto;
   overscroll-behavior: contain;
   scroll-padding-block: 12px;
+}
+@media (min-width: 1200px) and (min-height: 750px) {
+  #pLdModalBackdrop .ld-char-modal-body { min-height: 450px; }
 }
 .ld-char-modal .portal-card + .portal-card { margin-top: 12px; }
 .ld-char-modal .ld-hdr-sum-item { overflow-wrap: anywhere; flex-wrap: wrap; }

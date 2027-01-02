@@ -539,6 +539,12 @@ internal static class ModCompatibilityRegistry
             InactiveEn: "Outfits are managed by a separate mod.",
             Subsystems: ["cosmetics", "characterModel"],
             PeerMods: []),
+        new("dropfilter", "loot", Info, Info,
+            "Предпросмотр .filter в Balance Studio объясняет правила без изменения дропа.",
+            "The Balance Studio .filter preview explains rules without changing drops.",
+            "Проверка .filter не меняет фильтр и не влияет на выпадение предметов.",
+            "The .filter check leaves the filter and item drops unchanged.",
+            [], []),
         new(
             ModId: "smartatlas",
             Category: "other",
@@ -918,7 +924,7 @@ internal static class ModCompatibilityRegistry
         _ => 2,
     };
 
-    internal static bool AdminOnly(string id) => id.ToLowerInvariant() is "mercenaries326" or "sentinel" or "namesmith"
+    internal static bool AdminOnly(string id) => id.ToLowerInvariant() is "mercenaries326" or "sentinel" or "namesmith" or "dropfilter"
         or "stashaffinities" or "stashqol" or "deposit" or SaveStatesConfig.Donor
         or "zenexile" or "zenmap" or "pyrostweaks" or "pyrostweaks-core-patch";
 

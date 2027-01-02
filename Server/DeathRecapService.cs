@@ -479,7 +479,6 @@ public sealed partial class DeathRecapService : IDisposable
             _selfHitSub = GameEvents.SelfHitTaken.Add(id, OnSelfHitTaken);
             _dotSub = GameEvents.PlayerDamageOverTime.Add(id, OnPlayerDamageOverTime);
             _deathSub = GameEvents.PlayerDeath.Add(id, OnPlayerDeath);
-            _areaTickSub = GameEvents.AreaTick.Add(id, GameEvents.Always(OnAreaTick));
             _enteredSub = GameEvents.PlayerEntered.Add(id, OnPlayerEntered);
             _leavingSub = GameEvents.PlayerLeaving.Add(id, OnPlayerLeaving);
             _commandOwner = id;
@@ -496,6 +495,13 @@ public sealed partial class DeathRecapService : IDisposable
         lock (_gate)
         {
             if (Volatile.Read(ref _disposed) != 0) return;
+            if (cfg.Enabled && _commandOwner is { } tickOwner)
+                _areaTickSub ??= GameEvents.AreaTick.Add(tickOwner, GameEvents.Always(OnAreaTick));
+            else
+            {
+                _areaTickSub?.Dispose();
+                _areaTickSub = null;
+            }
             if (offerCommand && _commandOwner is { } owner)
                 _recapCommand ??= GameEvents.Command(owner, "recap", "/recap", TellRecap);
             else

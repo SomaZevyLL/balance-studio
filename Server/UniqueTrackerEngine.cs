@@ -9,7 +9,8 @@ internal sealed class UniqueTrackerEngine : IDisposable
 {
     readonly BalanceStudioState state;
     readonly Action<string> log;
-    readonly IDisposable tick, command;
+    readonly IDisposable command;
+    readonly OptionalAreaTick tick;
     readonly ConditionalWeakTable<InstanceGround, ConditionalWeakTable<Player, Cursor>> watches = new();
     readonly ConditionalWeakTable<ClientTable, Catalog> catalogs = new();
     int disposed;
@@ -18,16 +19,18 @@ internal sealed class UniqueTrackerEngine : IDisposable
     {
         this.state = state;
         this.log = log;
-        // AreaTickWork is captured on entry. Keep the zero-work guard for live toggles.
-        tick = GameEvents.AreaTick.Add(owner, GameEvents.Always(Tick));
         command = GameEvents.Command(owner, "bs_uniques", "/bs_uniques", Progress);
+        tick = new(owner, () => Enabled, GameEvents.Always(Tick));
+        state.AutomationChanged += tick.Sync;
+        tick.Sync();
     }
 
     public void Dispose()
     {
         if (Interlocked.Exchange(ref disposed, 1) != 0) return;
-        command.Dispose();
+        state.AutomationChanged -= tick.Sync;
         tick.Dispose();
+        command.Dispose();
         watches.Clear();
         catalogs.Clear();
     }

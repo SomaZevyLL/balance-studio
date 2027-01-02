@@ -269,11 +269,12 @@ public sealed class PetAutoLootEngine : IDisposable
     public PetAutoLootConfig Cfg => _state.Current.Cosmetics.Pets;
 
     readonly List<IDisposable> _subs = [];
+    OptionalAreaTick? _tick;
     int _disposed;
 
     public void Register(string ownerId)
     {
-        if (Volatile.Read(ref _disposed) != 0) return;
+        if (Volatile.Read(ref _disposed) != 0 || _tick != null) return;
         _subs.Add(GameEvents.PlayerEntered.Add(ownerId, player =>
         {
             TrackOnlinePlayer(player);
@@ -289,7 +290,9 @@ public sealed class PetAutoLootEngine : IDisposable
             return Task.CompletedTask;
         }));
         foreach (var player in Program.InGame.Keys) TrackOnlinePlayer(player);
-        _subs.Add(GameEvents.AreaTick.Add(ownerId, GameEvents.Always(TickAsync)));
+        _tick = new(ownerId, () => Cfg.Enabled, GameEvents.Always(TickAsync));
+        _state.CosmeticsChanged += _tick.Sync;
+        _tick.Sync();
         _subs.Add(GameEvents.CosmeticChanged.Add(ownerId, OnCosmeticChangedAsync));
         _subs.Add(GameEvents.MovementSpeed.Add(ownerId, OnMovementSpeed));
     }
@@ -297,6 +300,11 @@ public sealed class PetAutoLootEngine : IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        if (_tick != null)
+        {
+            _state.CosmeticsChanged -= _tick.Sync;
+            _tick.Dispose();
+        }
         foreach (var sub in _subs) { try { sub.Dispose(); } catch { } }
         _subs.Clear();
         _drops.AccountCollectionChanged -= OnAccountCollectionChanged;

@@ -1,8 +1,8 @@
 'use strict';
+const assert = require('node:assert/strict');
 
 // Run inside StudioChecks' isolated HTTP fixture, with the normal QoL CDP error guards.
 module.exports = async function verifyTrees({ send, js, click, mouseClick, setVal, wait, until, hits, treeCalls, basePort }) {
-  const assert = require('node:assert/strict');
   async function capture(name) {
     if (!process.env.BS_TREE_SCREENSHOTS) return;
     await wait(380);
@@ -56,7 +56,7 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
       proto[method] = function(...args) {
         if (this.canvas.closest('.tree-map')) {
           const [x,y,w,h] = args;
-          if (method === 'clearRect') Object.assign(treePaint, { boxes: [], names: [], paths: [], tones: [], labels: [], nodePoints: [] });
+          if (method === 'clearRect') Object.assign(treePaint, { width:w, height:h, boxes: [], names: [], paths: [], tones: [], labels: [], nodePoints: [] });
           if (method === 'roundRect') treePaint.boxes.push({ x:x-.5, y:y-.5, right:x+w+.5, bottom:y+h+.5 });
           if (method === 'fillRect' && treePaint.boxes.length > treePaint.names.length) {
             const box = treePaint.boxes.at(-1);
@@ -118,7 +118,7 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
     observer.observe(document, { subtree:true, childList:true, attributes:true });` });
   const expected = [...graph.ascendancies, ...graph.descendancies].map(b => b.name).sort();
   async function checkIslands(labels = expected) {
-    await until('treePaint.boxes?.length === ' + labels.length, 'island frames');
+    await until(`(c => treePaint.boxes?.length === ${labels.length} && treePaint.width === c?.clientWidth && treePaint.height === c?.clientHeight)(document.querySelector('.tree-map canvas'))`, 'island frames at current size');
     const { boxes, names } = await js('treePaint');
     assert.deepEqual(names.slice().sort(), labels);
     for (const [i, a] of boxes.entries()) for (const [j, b] of boxes.entries()) {
@@ -146,8 +146,7 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
         localStorage.setItem('bs_lang', '${lang}');
         localStorage.setItem('bs_${scope}_tab', '${guest ? 'patchnotes' : 'gems'}');
         localStorage.setItem('bs_${scope}_subtabs', '{"trees":"character"}');` });
-      const graphCount = () => hits('/api/trees/graph');
-      const count = graphCount();
+      const graphCount = () => hits('/api/trees/graph'), count = graphCount();
       await send('Page.navigate', { url: url + (altUrl ? '#trees/atlas' : '?tab=trees&sub=atlas') });
       await wait(150);
       await ready('atlas');
@@ -189,6 +188,7 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
       await ready('character');
       await click(guest ? '[data-tree="atlas"]' : '#routeBalance3Atlas');
       await ready('atlas');
+      await checkLegendLayouts(js, scope, lang, width, 'atlas');
       await click(guest ? '[data-tree="character"]' : '#routeBalance3Trees');
       await ready('character');
       assert(await js("document.querySelectorAll('.tree-tools optgroup').length >= 2"));
@@ -214,6 +214,7 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
       })()`);
       assert.equal(legend.enabled, 'true');
       assert(new Set(legend.rows).size === 1 && legend.gap > 0, JSON.stringify(legend));
+      await checkLegendLayouts(js, scope, lang, width, 'character');
       if (inspectLayout) {
         await setVal('.tree-tools select', '0', 'change');
         await capture('island');
@@ -412,6 +413,7 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
       assert.equal(await js("bsStorage.getSubtab('bs_" + scope + "_subtabs','trees')"), 'character');
       await click(guest ? '[data-sub="breach"][data-tree]' : '#routeBalance3Breach');
       await ready('breach');
+      await checkLegendLayouts(js, scope, lang, width, 'breach');
       assert.equal(await js("bsStorage.getSubtab('bs_" + scope + "_subtabs','trees')"), 'breach');
       const labels = await js('TREE_I18N.' + lang + '.branchNames.slice().sort()');
       await checkIslands(labels);
@@ -523,3 +525,57 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
   await until("location.port === '7075' && document.querySelector('.tree-reset')");
   await ready('character');
 };
+
+async function checkLegendLayouts(js, scope, lang, width, tree) {
+  const guest = scope === 'portal';
+  const expectedLabels = { character: 8, atlas: 7, breach: 6 }[tree];
+  const modes = guest ? ['eclipse', 'atlas', 'chronicle'] : ['full', 'compact'];
+  const results = await js(`(async () => {
+    const root = document.documentElement;
+    const mode = () => root.dataset.${guest ? 'layout' : 'rail'};
+    const original = mode(), theme = bsTheme.getTheme();
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    function select(next) {
+      if (mode() === next) return;
+      if (${guest}) {
+        const picker = document.querySelector('#pLayout');
+        picker.value = next;
+        picker.dispatchEvent(new Event('change', { bubbles: true }));
+      } else document.querySelector('#adNavToggle').click();
+    }
+    const samples = [];
+    try {
+      await document.fonts.ready;
+      for (const layout of ${JSON.stringify(modes)}) {
+        select(layout);
+        for (const { id } of bsTheme.list()) {
+          bsTheme.setTheme(id, false);
+          await frame();
+          const key = document.querySelector('.tree-key');
+          const rect = key.getBoundingClientRect();
+          const zoom = document.querySelector('.tree-zoom').getBoundingClientRect();
+          const map = key.parentElement.getBoundingClientRect();
+          const labels = [...key.querySelectorAll('span:not([hidden])')];
+          samples.push({ mode: mode(), theme: root.dataset.theme, tree: document.querySelector('[data-tree].active')?.dataset.tree,
+            width: map.width, gap: rect.left - zoom.right,
+            rows: labels.map(label => label.offsetTop),
+            fits: zoom.left >= map.left && rect.right <= map.right && zoom.width > 0 &&
+              labels.every(label => label.offsetWidth > 0 && label.getBoundingClientRect().right <= rect.right),
+            text: key.innerText });
+        }
+      }
+      return samples;
+    } finally {
+      select(original);
+      bsTheme.setTheme(theme, false);
+      await frame();
+    }
+  })()`);
+  for (const mode of modes)
+    assert.equal(new Set(results.filter(r => r.mode === mode).map(r => r.theme)).size, 8, mode);
+  for (const r of results) {
+    assert(r.tree === tree && r.fits && r.gap > 0 && r.rows.length === expectedLabels && new Set(r.rows).size === 1, JSON.stringify(r));
+    if (lang === 'en') assert(!/[а-яё]/i.test(r.text), r.text);
+  }
+  console.log('[Chrome legend]', scope, lang, width, tree, results.length, 'layouts, min gap', Math.min(...results.map(r => r.gap)));
+}
