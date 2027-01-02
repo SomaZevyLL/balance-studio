@@ -105,7 +105,7 @@ public sealed partial class StashAdminService
         return sink.Finish();
     }
 
-    static HashSet<int> PublicTabs(AccountStash.Save header) =>
+    internal static HashSet<int> PublicTabs(AccountStash.Save header) =>
         header.ModuleData?.GetValueOrDefault(PublicTabsKey) is { } json
             ? JsonSerializer.Deserialize<HashSet<int>>(json) ?? [] : [];
 

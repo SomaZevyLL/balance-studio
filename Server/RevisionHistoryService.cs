@@ -32,7 +32,7 @@ public sealed record ConfigRevisionRecord
 /// </summary>
 public sealed class RevisionHistoryService
 {
-    internal const int CurrentSchema = 9;
+    internal const int CurrentSchema = 10;
     public const int MaxRevisions = 20;
     public static readonly string DefaultHistoryDir = Path.Combine("data", "mods", "balance-studio-history");
 
@@ -65,6 +65,7 @@ public sealed class RevisionHistoryService
         ("outfits", BalanceStudioState.OutfitsFilePath),
         ("treeMultipliers", BalanceStudioState.TreeMultipliersFilePath),
         ("saveStates", BalanceStudioState.SaveStatesFilePath),
+        ("sandbox", BalanceStudioState.SandboxFilePath),
         ("spectres", BalanceStudioState.SpectresFilePath),
         ("namesmith", BalanceStudioState.NamesmithFilePath),
         ("stashCommands", BalanceStudioState.StashCommandsFilePath),
@@ -300,6 +301,7 @@ public sealed class RevisionHistoryService
         if (snap.EffectiveOutfits.Enabled) total++;
         if (snap.EffectiveTreeMultipliers.Active) total++;
         if (snap.EffectiveSaveStates.Enabled) total++;
+        if (snap.EffectiveSandbox.Enabled) total++;
         if (snap.EffectiveSpectres.Enabled) total++;
         if (snap.EffectiveNamesmith.Enabled) total++;
         if (snap.EffectiveStashCommands.Requested != StashAction.None) total++;
@@ -454,6 +456,12 @@ public sealed class RevisionHistoryService
     internal bool ChangesTreeMultipliers(ConfigRevisionRecord target) =>
         target.Files.TryGetValue("treeMultipliers", out var raw) && ReadTreeMultipliers(raw) != _state.Current.EffectiveTreeMultipliers;
 
+    internal bool ChangesSandbox(ConfigRevisionRecord target) =>
+        target.Files.TryGetValue("sandbox", out var raw) && !ReadSandbox(raw).Matches(_state.Current.EffectiveSandbox);
+
+    static SandboxConfig ReadSandbox(string? raw) => SandboxConfig.Normalize(
+        string.IsNullOrWhiteSpace(raw) ? null : JsonSerializer.Deserialize<SandboxConfig>(raw, JsonOptions));
+
     internal bool ChangesSaveStates(ConfigRevisionRecord target) =>
         target.Files.TryGetValue("saveStates", out var raw) && ReadSaveStates(raw) != _state.Current.EffectiveSaveStates;
 
@@ -517,6 +525,7 @@ public sealed class RevisionHistoryService
             || (record.SchemaVersion >= 2 && ManagedFiles.Any(f =>
                 (f.Key != "automation" || record.SchemaVersion >= 3) && (f.Key != "itemRules" || record.SchemaVersion >= 4)
                 && (f.Key != "targetedDrops" || record.SchemaVersion >= 5)
+                && (f.Key != "sandbox" || record.SchemaVersion >= 10)
                 && (f.Key != "saveStates" || record.SchemaVersion >= 9)
                 && (f.Key != "treeMultipliers" || record.SchemaVersion >= 8)
                 && (f.Key != "spectres" || record.SchemaVersion >= 7)
@@ -555,6 +564,8 @@ public sealed class RevisionHistoryService
             // Schema 0 predates some sections. Only an explicit null requests removal.
             if (!record.Files.TryGetValue(key, out var value) || (balanceOnly && key == "access")) continue;
             // Revisions only manage the switch. Save documents never enter configuration history.
+            if (key == "sandbox" && value != null)
+                value = JsonSerializer.Serialize(ReadSandbox(value), JsonOptions);
             if (key == "saveStates" && value != null)
                 value = JsonSerializer.Serialize(ReadSaveStates(value), JsonOptions);
             if (value != null)

@@ -3264,6 +3264,7 @@ function switchTab(tab, requestedView, opts = {}) {
     if (typeof chSubTab === 'string' && ['dropfeed', 'deathrecap', 'spectres'].includes(chSubTab) && typeof renderChallenges === 'function') renderChallenges();
   }
   if (tab === 'access' && typeof loadAccess === 'function') {
+    if (typeof accessSub === 'string' && accessSub === 'stash') window.bsSandbox?.open(studioSignal);
     if (!accessLoaded) loadAccess();
     else if (typeof loadRevisions === 'function') loadRevisions();
     if (typeof chatHubLoaded !== 'undefined' && !chatHubLoaded) loadChatHub();

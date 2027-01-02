@@ -94,7 +94,7 @@ internal sealed partial class StashCommandsEngine : IDisposable
 
     // The mod host does not reference Storage. A nested Atomically would join its caller,
     // making post-commit sends and a guaranteed abort on mismatch impossible here.
-    static bool OutsideTransaction()
+    internal static bool OutsideTransaction()
     {
         object? db = typeof(Saves).GetProperty("Db")?.GetValue(null);
         return db?.GetType().GetProperty("InAtomic")?.GetValue(db) is false;

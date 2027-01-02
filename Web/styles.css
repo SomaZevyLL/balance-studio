@@ -1477,6 +1477,39 @@ details.loot-accordion[open] .loot-acc-chev { transform: rotate(90deg); border-l
 }
 
 /* Stash Tabs Admin Subtab */
+.bs-sandbox { min-width: 0; overflow-wrap: anywhere; }
+.bs-sandbox .sb-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.bs-sandbox h3.sb-row { margin: 0 auto 0 0; font-size: 15px; color: var(--accent); }
+.bs-sandbox fieldset {
+  min-width: 0;
+  margin: 12px 0 0;
+  padding: 0;
+  border: none;
+}
+.bs-sandbox .sb-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.bs-sandbox .sb-fields label {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  align-content: end;
+}
+.bs-sandbox .sb-fields :is(input, select) { width: 100%; min-width: 0; }
+.bs-sandbox .sb-actions > label { margin-inline-end: auto; }
+.bs-sandbox .sb-note { margin-top: 8px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.bs-sandbox .sb-note.sb-error { color: var(--bad); }
+.bs-sandbox .sb-note.sb-ok { color: var(--good); }
 #aSubStash .stash-actions {
   display: flex;
   flex-wrap: wrap;

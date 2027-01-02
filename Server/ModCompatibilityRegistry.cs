@@ -58,7 +58,8 @@ public sealed record StudioSubsystemState(
     [property: System.Text.Json.Serialization.JsonIgnore] bool Spectres = false,
     [property: System.Text.Json.Serialization.JsonIgnore] bool Namesmith = false,
     [property: System.Text.Json.Serialization.JsonIgnore] bool StashAffinities = false,
-    [property: System.Text.Json.Serialization.JsonIgnore] bool SaveStates = false)
+    [property: System.Text.Json.Serialization.JsonIgnore] bool SaveStates = false,
+    [property: System.Text.Json.Serialization.JsonIgnore] bool SandboxWithdraw = false)
 {
     [System.Text.Json.Serialization.JsonIgnore] internal StashAction Commands { get; init; }
     public static StudioSubsystemState FromSnapshot(BalanceSnapshot snap)
@@ -76,6 +77,7 @@ public sealed record StudioSubsystemState(
         TreeMultipliers: snap.EffectiveTreeMultipliers.Active,
         Spectres: snap.EffectiveSpectres.Enabled,
         SaveStates: snap.EffectiveSaveStates.Enabled,
+        SandboxWithdraw: snap.EffectiveSandbox.Enabled,
         Namesmith: snap.EffectiveNamesmith.Enabled,
         StashAffinities: snap.StashAffinitiesActive,
         NobleBlood: MercenaryConfig.ReadFromV14(snap.EffectiveV14) is { Enabled: true, RemoveNobleBloodPenalty: true },
@@ -874,7 +876,7 @@ internal static class ModCompatibilityRegistry
 
     public static ModCompatibilityReport Evaluate(IEnumerable<string> loadedModIds, StudioSubsystemState subsystems, bool publicOnly = false)
     {
-        if (publicOnly) subsystems = subsystems with { SaveStates = false };
+        if (publicOnly) subsystems = subsystems with { SaveStates = false, SandboxWithdraw = false };
         var loadedArray = loadedModIds
             .Where(id => !string.IsNullOrWhiteSpace(id) && !string.Equals(id.Trim(), SelfModId, StringComparison.OrdinalIgnoreCase))
             .Select(id => id.Trim())
@@ -893,13 +895,15 @@ internal static class ModCompatibilityRegistry
             bool stash = !publicOnly && entry.ModId == "qol" && subsystems.Commands != StashAction.None;
             bool spectres = !publicOnly && entry.ModId == "spectremanager" && subsystems.Spectres;
             bool treePoints = !publicOnly && entry.ModId == "passivemultiplier" && subsystems.TreeMultipliers;
-            bool subsystemActive = treePoints || spectres || stash || wardrobe || entry.Subsystems.Any(subsystems.IsActive);
+            bool withdraw = !publicOnly && entry.ModId == "qolcheats" && subsystems.SandboxWithdraw;
+            bool subsystemActive = withdraw || treePoints || spectres || stash || wardrobe || entry.Subsystems.Any(subsystems.IsActive);
             bool peerConflict = loaded && entry.PeerMods.Any(loadedSet.Contains);
             bool active = subsystemActive || peerConflict;
             bool coins = entry.ModId == "qolcheats" && subsystems.SkillCoinReroll;
             bool extras = entry.ModId == "excitingitems" && subsystems.ExcitingExtras;
-            string severity = coins || extras || wardrobe || stash || spectres ? Conflict : active ? entry.ActiveSeverity : entry.InactiveSeverity;
+            string severity = withdraw || coins || extras || wardrobe || stash || spectres ? Conflict : active ? entry.ActiveSeverity : entry.InactiveSeverity;
             string[] activeSubs = entry.Subsystems.Where(subsystems.IsActive).ToArray();
+            if (withdraw) activeSubs = [.. activeSubs, "sandboxWithdraw"];
             if (wardrobe) activeSubs = [.. activeSubs, "outfits"];
             if (treePoints) activeSubs = [.. activeSubs, "treeMultipliers"];
             if (spectres) activeSubs = [.. activeSubs, "spectres"];
@@ -913,13 +917,15 @@ internal static class ModCompatibilityRegistry
                 Loaded: loaded,
                 SubsystemActive: subsystemActive,
                 PeerConflict: peerConflict,
-                MessageRu: treePoints ? "Пока загружен passivemultiplier, множители очков BS приостановлены."
+                MessageRu: withdraw ? "Пока загружен qolcheats, копирование из тайника BS приостановлено."
+                    : treePoints ? "Пока загружен passivemultiplier, множители очков BS приостановлены."
                     : spectres ? "Пока загружен spectremanager, библиотека спектров BS приостановлена."
                     : stash ? "qol приостанавливает команды инвентаря и Shift в BS. " + entry.ActiveRu
                     : wardrobe ? "Образы BS приостановлены, пока загружен transmog-outfits."
                     : extras ? "Пока загружен excitingitems, Balance Studio приостанавливает самоцветы Восхождения, усиленные камни, джекпот и парные предметы."
                     : coins ? "При загруженном qolcheats встроенный повторный ролл Skill Coins приостановлен. Выберите один обработчик монет." : active ? entry.ActiveRu : entry.InactiveRu,
-                MessageEn: treePoints ? "BS point multipliers are paused while passivemultiplier is loaded."
+                MessageEn: withdraw ? "BS suspends stash copying while qolcheats is loaded."
+                    : treePoints ? "BS point multipliers are paused while passivemultiplier is loaded."
                     : spectres ? "BS spectre management is paused while spectremanager is loaded."
                     : stash ? "qol pauses BS inventory commands and the Shift shortcut. " + entry.ActiveEn
                     : wardrobe ? "BS outfits are paused while transmog-outfits is loaded."

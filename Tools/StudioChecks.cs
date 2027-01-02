@@ -2834,6 +2834,17 @@ internal static class StudioChecks
             Directory.CreateDirectory(Path.Combine(standardDir, "Source"));
             File.WriteAllText(Path.Combine(standardDir, "league.json"), """{"name":"Standard"}""");
             File.WriteAllText(Path.Combine(standardDir, "modules.json"), """{"modules":[]}""");
+            if (args is [_, "--qol-browser"])
+            {
+                foreach (string name in new[] { "Void", "StudioLabs" })
+                {
+                    string dir = Path.Combine(leaguesDir, name);
+                    Directory.CreateDirectory(Path.Combine(dir, "Source"));
+                    File.WriteAllText(Path.Combine(dir, "league.json"), name == "Void" ? """{"name":"Void","creatable":false}"""
+                        : """{"name":"StudioLabs","parent":"Void","ssf":true,"private":true,"password":"fixture-only"}""");
+                    File.WriteAllText(Path.Combine(dir, "modules.json"), """{"modules":[]}""");
+                }
+            }
             Environment.SetEnvironmentVariable("Game_LEAGUES_FOLDER", leaguesDir);
             CheckLiveOps();
             if (args is [_, "--forest" or "--qol-browser"])
@@ -14521,6 +14532,246 @@ internal static class StudioChecks
     }
 
     // Exercises the actual public storage API only in the verifier's fresh TEMP directory.
+    static async Task SandboxHttpChecks(HttpClient http, int port, BalanceStudioState state,
+        WebEditorServer server, AccessControl access)
+    {
+        int before = _count;
+        const string account = "PrivateSandboxAdmin", league = "StudioLabs", hero = "SandboxTester";
+        const string route = "sandbox/withdraw", config = route + "/config", owner = "sandbox-fixture";
+        string Url(bool guest) => $"http://127.0.0.2:{port + (guest ? 1 : 0)}/api/";
+        async Task<JsonElement> Send(string path, object? body, int status, bool guest = false, bool guard = true)
+        {
+            using var msg = new HttpRequestMessage(body == null ? HttpMethod.Get : HttpMethod.Post, Url(guest) + path);
+            if (guard) msg.Headers.Add("X-BS-Sandbox", "1");
+            if (body != null) msg.Content = new StringContent(JsonSerializer.Serialize(body), System.Text.Encoding.UTF8, "application/json");
+            using var reply = await http.SendAsync(msg);
+            string json = await reply.Content.ReadAsStringAsync();
+            Check((int)reply.StatusCode == status && (guest ? !json.Contains(account) : reply.Headers.CacheControl?.NoStore == true),
+                $"sandbox {path} expected {status}, got {reply.StatusCode}: {json[..Math.Min(json.Length, 120)]}");
+            return JsonSerializer.Deserialize<JsonElement>(json);
+        }
+
+        var previous = access.Current;
+        var cfg = new SandboxConfig { Enabled = true, Account = account, League = league, TabIds = [0] };
+        var on = new { enabled = true, account, league, tabIds = new[] { 0 } };
+        var off = on with { enabled = false };
+        var initial = await Send(route, null, 200);
+        Check(initial.GetProperty("ok").GetBoolean() && initial.GetProperty("code").GetString() == "disabled"
+            && state.Current.EffectiveSandbox is { Enabled: false, AdminOnly: true }
+            && SandboxConfig.Normalize(JsonSerializer.Deserialize<SandboxConfig>("null")) == SandboxConfig.Default
+            && SandboxConfig.Normalize(JsonSerializer.Deserialize<SandboxConfig>("{}")) == SandboxConfig.Default
+            && JsonSerializer.Deserialize<SandboxConfig>("""{"AdminOnly":false}""")!.AdminOnly, "36 neutral, admin only");
+        await Send(route, null, 403, guard: false);
+        await Send(config, on, 403, guard: false);
+        await Send(config, new { on.enabled, account, league, on.tabIds, adminOnly = false }, 400);
+        await Send(config, on with { tabIds = [] }, 400);
+        await Send(config, on with { tabIds = [0, 0] }, 400);
+        await Send(config, on with { league = "Standard" }, 400);
+        await Send(config, on with { league = "NoSuchLeague" }, 409);
+        access.SetPassword(Guid.NewGuid().ToString("N"));
+        await Send(route, null, 401);
+        await Send(config, on, 401);
+        access.Update(_ => previous with { AdminAccounts = [account] });
+        Check((await Send(config, on, 409)).GetProperty("code").GetString() == "account", "36 requires an existing test admin");
+        var accounts = SaveStateService.Accounts();
+        Guid aid = Guid.NewGuid(), cid = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        accounts.AddAccount(new(aid, account, "", "", now));
+        accounts.AddCharacter(new(cid, aid, hero, GameServer.Core.Accounts.CharacterClass.Witch, 1, league, "1_1_1", now, now));
+        CharacterSaves.Write(hero, new([], Experience: 0));
+        string key = AccountStash.Key(account, league);
+        var tab = new AccountStash.SavedTab("Test", 0, 1, 2, 3, []);
+        var chaos = ItemCatalog.Create(Program.Items.ById("Metadata/Items/Currency/CurrencyRerollRare")!) with { StackSize = 4 };
+        var orb = CharacterSaves.ToSaved(chaos);
+        uint first = AccountStash.FirstItemId;
+        Saves.PutStash(key, new([tab, tab with { Name = "*" }], NextItemId: first + 4));
+        Saves.PutStashTab(key, 0, [new(first, 0, 0, orb), new(first + 1, 1, 0, orb), new(first + 2, 2, 0, orb)]);
+        Saves.PutStashTab(key, 1, [new(first + 3, 0, 0, orb)]);
+        var cat = GameServer.Core.Accounts.LeagueCatalog.Startup;
+        var test = cat.FindLoaded(league)!;
+        Check(SandboxGuard.Isolated(cat, league)
+            && !SandboxGuard.Isolated(new([test with { Ssf = false }, cat.FindLoaded("Void")!]), league)
+            && !SandboxGuard.Isolated(new([test with { Parent = "Standard" }, cat.FindLoaded("Standard")!]), league),
+            "36 SSF with no normal migration, exact league");
+        await Send(config, on with { tabIds = [1234] }, 409);
+        int edits = RevisionHistoryService.CountActiveEdits(state.Current);
+        var active = await Send(config, on, 200);
+        var snapshot = state.Current;
+        Check(active.GetProperty("code").GetString() == "ready" && snapshot.EffectiveSandbox.Matches(cfg)
+            && new BalanceStudioState(Console.WriteLine).Current.EffectiveSandbox.Matches(cfg)
+            && RevisionHistoryService.CountActiveEdits(snapshot) == edits + 1, "36 on, persisted and counted once");
+        var subs = StudioSubsystemState.FromSnapshot(snapshot);
+        Check(ModCompatibilityRegistry.Evaluate(["QOLCHEATS"], subs).ConflictCount == 1
+            && !JsonSerializer.Serialize(ModCompatibilityRegistry.Evaluate(["qolcheats"], subs, true)).Contains("sandboxWithdraw"),
+            "36 private conflict with qolcheats");
+        foreach (bool ru in new[] { true, false })
+        {
+            var notes = new PatchNotes(ru, "Test", 1, "");
+            var entry = JsonSerializer.SerializeToElement(notes.BuildAdminChanges(snapshot, new AccessConfig()))
+                .GetProperty("Groups").EnumerateArray().SelectMany(g => g.GetProperty("Items").EnumerateArray())
+                .Single(i => i.GetProperty("TargetKey").GetString() == "v1436");
+            notes.Build(snapshot, new AccessConfig());
+            Check(entry.GetProperty("Title").GetString()!.Any(c => c is >= '\u0400' and <= '\u04ff') == ru
+                && !notes.Text.Contains(entry.GetProperty("Title").GetString()!), "36 private notes RU/EN");
+        }
+        foreach (string path in new[] { route, config })
+        {
+            await Send(path, null, 403, guest: true);
+            await Send(path, on, 403, guest: true);
+        }
+        using (var js = await http.GetAsync(Url(true) + "../js/sandbox.js"))
+            Check((int)js.StatusCode == 403, "36 admin script not served by portal");
+        foreach (string path in new[] { "portal/summary", "portal/patchnotes?lang=en", "portal/v14/rules", "core-status/mods" })
+        {
+            string json = await http.GetStringAsync(Url(true) + path);
+            Check(!json.Contains(account) && !json.Contains("sandboxWithdraw") && !json.Contains("v1436")
+                && !json.Contains("Copy on withdrawal"), "36 private " + path);
+        }
+        SandboxItems(tab, chaos);
+        var p = new Player(new AreaLayout(1, "1_1_1", 50, 50, 1, 1, (_, _) => true, []), 1, 2)
+        {
+            Instance = new(), PlayerLife = 100, LeagueModule = new LeagueRuntime(test, new HashSet<string> { owner, "sandbox-observer" }), StashOpen = true
+        };
+        p.Character.Name = hero;
+        p.Character.Account = account;
+        p.Character.League = league;
+        p.Character.Id = cid;
+        p.Character.Ssf = true;
+        Program.DriveByServer(p, "sandbox", new ServerDriven(EarnsProgress: true));
+        p.Connection.WorldOutput.Begin(1);
+        p.Connection.PlayerSent = true;
+        Program.InGame[p] = 0;
+        try
+        {
+            Check(SandboxGuard.Allows(cfg, access, p), "36 live owner");
+            access.Update(c => c with { AdminAccounts = [] });
+            Check(!SandboxGuard.Allows(cfg, access, p), "36 refuses non-admin");
+            access.Update(c => c with { AdminAccounts = [account] });
+            p.Character.Ssf = false;
+            Check(!SandboxGuard.Allows(cfg, access, p), "36 refuses non-SSF");
+            p.Character.Ssf = true;
+            Check(!SandboxGuard.Allows(cfg with { League = "Standard" }, access, p)
+                && !SandboxGuard.Allows(cfg with { Account = "Other" }, access, p), "36 refuses league/account mismatch");
+            await SandboxPackets(state, access, p, owner);
+        }
+        finally
+        {
+            Program.InGame.TryRemove(p, out _);
+            PlayerInventories.Forget(hero);
+            AccountStash.Forget(key);
+        }
+        var revision = server.Revisions.ListSummaries().First(r => r.Section == "sandbox");
+        await Send(config, off, 200);
+        await Send("revisions/restore", new { id = revision.Id }, 403, guard: false);
+        await Send("revisions/restore", new { id = revision.Id }, 200);
+        Check(state.Current.EffectiveSandbox.Matches(cfg), "36 protected restore");
+        await Send(config, off, 200);
+        Check(!state.Current.EffectiveSandbox.Enabled && RevisionHistoryService.CountActiveEdits(state.Current) == edits
+            && access.GetAuditLog().Any(e => e.Command == "sandbox.withdraw.config"), "36 off and audited");
+        access.Update(_ => previous);
+        Console.WriteLine($"[OK] {_count - before} P6.12a sandbox checks passed.");
+    }
+
+    static void SandboxItems(AccountStash.SavedTab tab, Item orb)
+    {
+        foreach (var blocked in new[] { tab with { Public = true }, tab with { Hidden = true }, tab with { Parent = 0 },
+            tab with { Name = "~price 1 chaos" }, tab with { Name = "x ~B/O 10" }, tab with { Name = "~exact" } })
+            Check(!SandboxWithdraw.AllowedTab(blocked), "36 excludes public, priced and nested tabs");
+        for (int i = 0; i <= byte.MaxValue; i++)
+            if (i is not (0 or 1 or 7)) Check(!SandboxWithdraw.AllowedTab(tab with { Type = (byte)i }), $"36 rejects special tab {i}");
+        var gem = orb with { SkillBarGemId = Guid.NewGuid(),
+            ContentData = new Dictionary<string, string> { [SymbioticRegistry.ItemKey] = "pair", ["other"] = "keep" } };
+        var nested = gem with { Sockets = [new(SocketColour.Blue, gem)] };
+        var clean = SandboxWithdraw.CleanClone(nested);
+        Check(!SymbioticPairs.Tagged(clean) && !SymbioticPairs.Tagged(clean.Sockets[0].Gem!)
+            && clean.SkillBarGemId == null && clean.Sockets[0].Gem!.SkillBarGemId == null && clean.ContentData!["other"] == "keep"
+            && SymbioticPairs.Tagged(gem) && gem.SkillBarGemId != null, "36 recursively strips 25 and skill bar IDs");
+        var locked = orb with { HeaderFlags = Item.TradeLockedHeaderFlag };
+        bool refused = false;
+        try { SandboxWithdraw.CleanClone(locked); } catch (InvalidOperationException) { refused = true; }
+        Check(refused, "36 never clears trade lock");
+        foreach (var bad in new[] { locked, nested, orb.WithStolen(true), orb with { MercenaryLocked = true },
+            orb with { Foreseeing = true }, orb with { Sockets = [new(SocketColour.Blue, locked)] },
+            orb with { ContentData = new Dictionary<string, string> { ["ItemReservation"] = "reserved" } },
+            orb with { Components = ["Quest"] }, orb with { Components = ["ItemisedCorpse"] }, orb with { Components = ["HoldsItems"] } })
+            Check(!SandboxWithdraw.AllowedItem(bad, _ => true), "36 rejects restricted items");
+        var corpses = ClientTables.Table("ItemisedCorpse");
+        Check(SandboxWithdraw.Ordinary(Program.Items, orb)
+            && !SandboxWithdraw.Ordinary(Program.Items, ItemCatalog.Create(Program.Items.Row(corpses.First().Int("BaseItem"))!)),
+            "36 real base catalog excludes 05, permits ordinary currency");
+    }
+
+    static async Task SandboxPackets(BalanceStudioState state, AccessControl access, Player p, string owner)
+    {
+        const byte cursor = PlayerInventories.Cursor, bag = PlayerInventories.MainInventory;
+        var stash = Game.PersonalStashOf(p);
+        var inventory = Game.ItemsOf(p);
+        var items = stash.Inventory(0).Items.ToArray();
+        string original = JsonSerializer.Serialize(items);
+        byte[] pick = [0, 0x28, 0, 0, 8, 0, 0x40, 0, 0, 0, 3, 0, 0];
+        byte[] split = [0, 0x7c, 0, 0, 8, 0, 0x40, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0];
+        byte[] take = [0, 0xe3, 0, 0, 0x40, 0, 0, 2, InstanceStash.Personal, 0, 0, 0];
+        using var hooks = new SandboxWithdraw(state, access, owner);
+        Check(GameEventOwners.Count(owner) == 6, "36 six hooks");
+        foreach (ushort op in new ushort[] { InstanceStash.SubTabClickId, InstanceStash.TakeBlightOilId, InstanceHarvest.MoveItemId })
+            Check(!SandboxWithdraw.CanCopy(op) && !await hooks.Dispatch(op, p, []), $"36 native only {op:x4}");
+        foreach (byte kind in new[] { InstanceStash.Guild, InstanceStash.Trade })
+        {
+            var other = take.ToArray();
+            other[8] = kind;
+            Check(SandboxWithdraw.Decode(0xe3, other) == null, "36 no guild or merchant");
+        }
+        var marker = take.ToArray();
+        marker[3] = 1;
+        marker[7] = 3;
+        Check(!await hooks.Dispatch(0xe3, p, marker), "36 '*' does not enable a tab");
+        var bulk = take.ToArray();
+        bulk[11] = 1;
+        Check(!await hooks.Dispatch(0xe3, p, bulk), "36 bulk stays native");
+        var cfg = state.Current.EffectiveSandbox;
+        Check(state.TrySetSandbox(cfg with { Enabled = false }, state.Version) && !await hooks.Dispatch(0x28, p, pick)
+            && state.TrySetSandbox(cfg, state.Version), "36 OFF leaves withdrawal to core");
+        bool Reject(InventoryItem item, bool allow)
+        {
+            try { SandboxWithdraw.Commit(stash, inventory, 0, item, cursor, 1, () => allow, _ => true, Game.ShapeOf); }
+            catch (InvalidOperationException) { return true; }
+            return false;
+        }
+        Check(Reject(items[0], false) && Reject(items[0] with { X = 5 }, true) && inventory.Items(cursor).Count == 0,
+            "36 transaction rechecks owner and exact source");
+        Check(Saves.Atomically(() => hooks.Dispatch(0x28, p, pick).GetAwaiter().GetResult())
+            && inventory.Items(cursor).Count == 0, "36 nested transaction cannot grant");
+        int changes = 0;
+        using var listener = GameEvents.InventoryChanged.Add("sandbox-observer", (player, row) =>
+        {
+            if (player == p && row is cursor or bag) changes++;
+            return Task.CompletedTask;
+        });
+        Check(SandboxWithdraw.Decode(0x7c, split[..^2]) == null, "36 truncated split packet rejected");
+        foreach (var (bytes, row, amount) in new[] { (pick, cursor, 4), (split, cursor, 2), (take, bag, 4) })
+        {
+            Check(await GameEvents.AnyPacket(p, bytes[1], bytes), $"36 packet {bytes[1]:x2} consumed");
+            var issued = inventory.Items(row);
+            Check(issued.Count == 1 && issued[0].Id is > 0 and < AccountStash.FirstItemId && issued[0].Item.StackSize == amount,
+                $"36 packet {bytes[1]:x2} fresh copy, audit: {JsonSerializer.Serialize(access.GetAuditLog().Take(2))}");
+            inventory.Remove(row, issued[0].Id);
+            Check(await hooks.Dispatch(bytes[1], p, bytes) && inventory.Items(row).Count == 0, "36 repeated packet cannot mint");
+        }
+        Check(changes == 3 && !access.GetAuditLog().Any(e => e.Command == "sandbox.withdraw" && e.Status == "error"),
+            $"36 one inventory notification per copy (got {changes}): {JsonSerializer.Serialize(access.GetAuditLog().Take(5))}");
+        Check(JsonSerializer.Serialize(stash.Inventory(0).Items) == original
+            && access.GetAuditLog().Count(e => e.Command == "sandbox.withdraw" && e.Status == "admin") == 3,
+            "36 unchanged originals and exactly three audited grants");
+        hooks.Dispose();
+        hooks.Dispose();
+        Check(GameEventOwners.Count(owner) == 0 && !await hooks.Dispatch(0x28, p, pick), "36 idempotent dispose");
+        using var reload = new SandboxWithdraw(state, access, owner);
+        AccountStash.Forget(AccountStash.Key(cfg.Account, cfg.League));
+        take[7] = 0;
+        Check(GameEventOwners.Count(owner) == 6 && await reload.Dispatch(0xe3, p, take) && inventory.Items(bag).Count == 0,
+            "36 durable replay guard across opcodes and reload");
+    }
+
     static void SaveStateChecks()
     {
         int before = _count;
@@ -16892,6 +17143,7 @@ internal static class StudioChecks
             if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1" || Environment.GetEnvironmentVariable("BS_TOOLS_BROWSER") == "1")
             {
                 await SaveStateHttpChecks(http, qPort, qolState, qolServer, qolAccess);
+                await SandboxHttpChecks(http, qPort, qolState, qolServer, qolAccess);
                 await BossLootHttp(http, qolServer, qolState);
                 await PassiveTreesHttp(http, qolServer, qolState);
 

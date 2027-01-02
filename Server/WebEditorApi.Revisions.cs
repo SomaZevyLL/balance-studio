@@ -71,6 +71,7 @@ public sealed partial class WebEditorServer
         ["/api/death-recap/config"] = ("deathrecap", "save"),
         ["/api/tree-multipliers"] = ("treeMultipliers", "save"),
         ["/api/spectres"] = ("spectres", "save"),
+        ["/api/sandbox/withdraw/config"] = ("sandbox", "save"),
         ["/api/save-states/config"] = ("saveStates", "save"),
         ["/api/admin/automation"] = ("automation", "save"),
         ["/api/admin/item-rules"] = ("itemRules", "save"),
@@ -193,7 +194,7 @@ public sealed partial class WebEditorServer
                 await WriteJsonAsync(ctx, 403, new { Ok = false, Code = "local_only" });
                 return true;
             }
-            if (_revisions.ChangesSaveStates(target!) &&
+            if (_revisions.ChangesSandbox(target!) && !SandboxLocal(ctx) || _revisions.ChangesSaveStates(target!) &&
                 (_port != 7075 || !IsLocalRequest(ctx) || ctx.Request.Headers["X-BS-SaveStates"] != "1"))
             {
                 await WriteJsonAsync(ctx, 403, new { Ok = false, Code = "forbidden" });

@@ -396,6 +396,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         var presets = new PresetManager(state, _uniqueHooks, _idolHooks, _lootHooks, _craftingEngine, _leaguesEngine, _monsterDifficultyEngine, _campaignEngine, mod.Log);
 
         var access = new AccessControl(mod.Log);
+        mod.Lifetime.Own(new SandboxWithdraw(state, access, id));
         mod.Lifetime.Own(InGameText.BindProvider(() => access.Current.InGameLanguage));
         var stashAdmin = new StashAdminService(access, mod.Log) { Deposit = _v14Engine.Deposit };
         var consoleService = new ConsoleCommandService(access, mod.Log);

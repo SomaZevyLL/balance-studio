@@ -1609,6 +1609,10 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             AddAdmin("campaign", "qol", "progression", "bsTreeMultipliers", L("Множители очков", "Tree point multipliers"),
                 L($"Уровень ×{points.Level}, книги ×{points.Books}, восхождение ×{points.Ascendancy}, Диколесье ×{points.Wildwood}, Атлас ×{points.Atlas}",
                     $"Level ×{points.Level}, books ×{points.Books}, Ascendancy ×{points.Ascendancy}, Wildwood ×{points.Wildwood}, Atlas ×{points.Atlas}"), "new");
+        if (adminItems != null && s.EffectiveSandbox.Enabled)
+            AddAdmin("access", "access", "stash", "v1436", L("Копирование из тайника", "Copy on withdrawal"),
+                L("Только администратор в изолированной тестовой лиге. Одна копия на ID исходника.",
+                    "Admin only in an isolated test league. One copy per source ID."), "new");
         if (adminItems != null && s.EffectiveSaveStates.Enabled)
             AddAdmin("access", "access", "save-states", "v1450Title",
                 L("Снимки персонажей и тайников", "Character and stash save states"),
@@ -2733,7 +2737,7 @@ public sealed partial class WebEditorServer
     readonly Dictionary<bool, (BalanceSnapshot State, AccessConfig Access, bool External, PatchNotes Notes)> patchCache = new();
 
     static bool SamePublicSnapshot(BalanceSnapshot a, BalanceSnapshot b) =>
-        ReferenceEquals(a, b) || a == (b with { StashAffinitiesActive = a.StashAffinitiesActive, SaveStates = a.SaveStates,
+        ReferenceEquals(a, b) || a == (b with { StashAffinitiesActive = a.StashAffinitiesActive, SaveStates = a.SaveStates, Sandbox = a.Sandbox,
             TreeMultipliers = a.TreeMultipliers, Spectres = a.Spectres, StashCommands = a.StashCommands, StashCommandsVersion = a.StashCommandsVersion });
 
     internal PatchNotes OnlineNotes(bool ru)

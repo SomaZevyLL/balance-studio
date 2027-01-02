@@ -220,7 +220,7 @@ const ACCESS_I18N = {
     revConfirmRestore: (ts, sec) => `Восстановить конфиг от ${ts} (${sec})? Текущее состояние будет сохранено как страховочная ревизия.`,
     revRestoredToast: 'Конфиг восстановлен из ревизии! Создана страховочная ревизия текущего состояния.',
     revRestoreErr: err => `Ошибка восстановления ревизии: ${err}`,
-    revSections: { savestates: 'Снимки персонажей и тайников', stashcommands: 'Команды инвентаря', itemrules: 'Правила предметов', automation: 'Автоматизация', gems: 'Камни', uniques: 'Уники', idols: 'Идолы', loot: 'Лут', exciting: 'Особые моды', gamba: 'Гэмбл', cosmetics: 'Косметика', crafting: 'Крафт', leagues: 'Лиги', difficulty: 'Сложность и кампания', affliction: 'Affliction', cadiro: 'Cadiro и Fated', mirage: 'Мираж (Faridun)', fastcampaign: 'Ускорение актов', skipcampaign: 'Пропуск актов', challenges: 'Испытания', ladder: 'Ладдер', chathub: 'Игровой чат', access: 'Доступ и сервер', presets: 'Пресеты', system: 'Система' },
+    revSections: { sandbox: 'Песочница', savestates: 'Снимки персонажей и тайников', stashcommands: 'Команды инвентаря', itemrules: 'Правила предметов', automation: 'Автоматизация', gems: 'Камни', uniques: 'Уники', idols: 'Идолы', loot: 'Лут', exciting: 'Особые моды', gamba: 'Гэмбл', cosmetics: 'Косметика', crafting: 'Крафт', leagues: 'Лиги', difficulty: 'Сложность и кампания', affliction: 'Affliction', cadiro: 'Cadiro и Fated', mirage: 'Мираж (Faridun)', fastcampaign: 'Ускорение актов', skipcampaign: 'Пропуск актов', challenges: 'Испытания', ladder: 'Ладдер', chathub: 'Игровой чат', access: 'Доступ и сервер', presets: 'Пресеты', system: 'Система' },
     revReasons: { before_profile: 'до применения профиля', save: 'сохранение', reset: 'сброс', awakened_save: 'awakened', mod_save: 'свойство идола', mod_reset: 'сброс идола', item_save: 'предмет', unique_save: 'уник', copy_from_loot: 'копия из лута', preset_apply: 'применение пресета', preset_clear: 'снятие пресета', preset_import: 'импорт пресета', safety_before_restore: 'страховка перед откатом', initial: 'до правки' },
   },
   en: {
@@ -443,7 +443,7 @@ const ACCESS_I18N = {
     revConfirmRestore: (ts, sec) => `Restore config snapshot from ${ts} (${sec})? Current settings will be saved as a safety revision first.`,
     revRestoredToast: 'Config restored from revision! Safety snapshot of previous state created.',
     revRestoreErr: err => `Failed to restore revision: ${err}`,
-    revSections: { savestates: 'Character and stash save states', stashcommands: 'Inventory commands', itemrules: 'Item rules', automation: 'Automation', gems: 'Gems', uniques: 'Uniques', idols: 'Idols', loot: 'Loot', exciting: 'Special Drops', gamba: 'Gamba', cosmetics: 'Cosmetics', crafting: 'Crafting', leagues: 'Leagues', difficulty: 'Difficulty & Campaign', affliction: 'Affliction', cadiro: 'Cadiro & Fated', mirage: 'Mirage (Faridun)', fastcampaign: 'Fast Campaign', skipcampaign: 'Skip Campaign', challenges: 'Challenges', ladder: 'Ladder', chathub: 'In-Game Chat', access: 'Access & Server', presets: 'Presets', system: 'System' },
+    revSections: { sandbox: 'Sandbox', savestates: 'Character and stash save states', stashcommands: 'Inventory commands', itemrules: 'Item rules', automation: 'Automation', gems: 'Gems', uniques: 'Uniques', idols: 'Idols', loot: 'Loot', exciting: 'Special Drops', gamba: 'Gamba', cosmetics: 'Cosmetics', crafting: 'Crafting', leagues: 'Leagues', difficulty: 'Difficulty & Campaign', affliction: 'Affliction', cadiro: 'Cadiro & Fated', mirage: 'Mirage (Faridun)', fastcampaign: 'Fast Campaign', skipcampaign: 'Skip Campaign', challenges: 'Challenges', ladder: 'Ladder', chathub: 'In-Game Chat', access: 'Access & Server', presets: 'Presets', system: 'System' },
     revReasons: { before_profile: 'before profile application', save: 'save', reset: 'reset', awakened_save: 'awakened', mod_save: 'idol mod', mod_reset: 'idol reset', item_save: 'item', unique_save: 'unique', copy_from_loot: 'copy from loot', preset_apply: 'preset apply', preset_clear: 'preset removal', preset_import: 'preset import', safety_before_restore: 'safety before restore', initial: 'baseline' },
   },
 };
@@ -519,6 +519,7 @@ async function checkAuthStatus() {
 }
 
 function updateAuthUI(st) {
+  const restored = lastAuthStatus?.authorized === false && st?.authorized;
   lastAuthStatus = st;
   globalThis.bsAdmin?.connection(st);
   const t = AT();
@@ -530,6 +531,7 @@ function updateAuthUI(st) {
   }
   if (!overlay) return;
   if (st && !st.authorized) {
+    window.bsSandbox?.clear();
     $('authTitle').textContent = t.authTitle;
     $('authSub').textContent = st.unavailable ? T().connectionError : st.externalLockedNoPassword ? t.authExtNoPass : t.authSub;
     $('authPassInput').classList.toggle('hidden', !!st.unavailable);
@@ -540,6 +542,8 @@ function updateAuthUI(st) {
     overlay.classList.remove('hidden');
   } else {
     overlay.classList.add('hidden');
+    if (restored && typeof adminRouteActivated !== 'undefined' && adminRouteActivated &&
+        studioNav.currentView() === 'access' && accessSub === 'stash') window.bsSandbox?.open(studioSignal);
   }
 }
 
@@ -944,7 +948,7 @@ async function restoreRevisionById(id) {
   try {
     const r = await apiRequest('/api/revisions/restore', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-BS-SaveStates': '1' },
+      headers: { 'Content-Type': 'application/json', 'X-BS-SaveStates': '1', 'X-BS-Sandbox': '1' },
       body: JSON.stringify({ id }),
     });
     if (!r.ok) {
@@ -1227,6 +1231,7 @@ function applyLangAccess() {
   $('btnACopyFullGuide').textContent = t.btnCopyGuide;
 
   // Stash Tabs subtab labels
+  window.bsSandbox?.localize();
   $('lblAStashTargetTitle').textContent = t.stashTargetTitle;
   $('hlpAStashTarget').textContent = t.stashTargetHlp;
   if ($('btnAStashOpenInspector')) $('btnAStashOpenInspector').textContent = t.stashOpenInspector;
@@ -1542,6 +1547,12 @@ function renderStashTable() {
     const tdNum = document.createElement('td');
     tdNum.style.color = 'var(--muted)';
     tdNum.textContent = String(tab.order);
+    if (Number.isInteger(tab.index)) {
+      const id = document.createElement('div');
+      id.className = 'stash-affinities';
+      id.textContent = 'ID ' + tab.index;
+      tdNum.append(id);
+    }
 
     const tdCol = document.createElement('td');
     const dot = document.createElement('span');
@@ -2016,6 +2027,7 @@ function wireAccessEvents() {
   $('authPassInput').onkeydown = e => { if (e.key === 'Enter') doLogin(); };
 
   $('btnLogoutHdr').onclick = async () => {
+    window.bsSandbox?.clear();
     if (typeof v14Deposit !== 'undefined' && typeof v14Deposit.resetOnLogout === 'function') v14Deposit.resetOnLogout();
     if (typeof v14Private !== 'undefined' && typeof v14Private.resetAll === 'function') v14Private.resetAll();
     await apiRequest('/api/auth/logout', { method: 'POST' });
