@@ -927,7 +927,7 @@ public sealed partial class WebEditorServer : IDisposable
                     BeforeSendResponse.Value = status =>
                     {
                         if (handledRevision || status is < 200 or >= 300 ||
-                            (path is "/api/presets/import" or "/api/spectres" or "/api/tree-multipliers" or "/api/save-states/config" or "/api/sandbox/withdraw/config" or "/api/sandbox/tools/config" && _state.Version == before)) return;
+                            (path is "/api/presets/import" or "/api/polish" or "/api/spectres" or "/api/tree-multipliers" or "/api/save-states/config" or "/api/sandbox/withdraw/config" or "/api/sandbox/tools/config" && _state.Version == before)) return;
                         handledRevision = true;
                         try
                         {
@@ -1006,6 +1006,7 @@ public sealed partial class WebEditorServer : IDisposable
         if (await TryHandleAutomationAsync(ctx, method, path)) return;
         if (await TryHandleItemRulesAsync(ctx, method, path)) return;
         if (await TryHandleAdminFeaturesAsync(ctx, method, path)) return;
+        if (path == "/api/polish") { await HandlePolishAsync(ctx, method); return; }
         if (await TryHandleTargetedDropsAsync(ctx, method, path)) return;
         if (await TryHandleLootAnalysisAsync(ctx, method, path)) return;
         if (await TryHandleAccessAdminApiAsync(ctx, method, path).ConfigureAwait(false)) return;

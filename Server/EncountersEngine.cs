@@ -340,6 +340,7 @@ public sealed class EncountersEngine : IDisposable
             {
                 return false;
             }
+            PolishLoot.ReserveQuota(roll.Rewards, stack);
             roll.Rewards.Add(stack);
             return true;
         }

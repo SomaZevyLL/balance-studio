@@ -24,7 +24,7 @@ internal sealed class PassiveTreesEngine : IDisposable
     {
         _state = state;
         _log = log;
-        _prevCharacterHook = PassiveTree.StatsHook;
+        _prevCharacterHook = PolishCombat.Passives.InnerHook;
         _prevMasteryHook = PassiveTree.MasteryStatsHook;
         _prevAtlasHook = AtlasPassives.StatsHook;
         if (!string.IsNullOrEmpty(ownerId))
@@ -88,14 +88,17 @@ internal sealed class PassiveTreesEngine : IDisposable
 
             // Each closure creates a new delegate identity so the core invalidates its per-node caches,
             // while reading the volatile maps keeps wrapped hooks up to date if another mod chains on top.
-            if (ReferenceEquals(PassiveTree.StatsHook, _character ?? _prevCharacterHook))
-                PassiveTree.StatsHook = _character = (node, stats) =>
-                {
-                    if (_disposed) return _prevCharacterHook?.Invoke(node, stats);
-                    var map = _characterMap;
-                    return map.Count != 0 && map.TryGetValue(node.GraphId, out var replacement)
-                        ? replacement : _prevCharacterHook?.Invoke(node, stats);
-                };
+            lock (PolishHook<Func<PassiveTree.Node, Stats, Stats?>, PolishConfig>.Gate)
+            {
+                if (ReferenceEquals(PolishCombat.Passives.InnerHook, _character ?? _prevCharacterHook))
+                    PolishCombat.Passives.InnerHook = _character = (node, stats) =>
+                    {
+                        if (_disposed) return _prevCharacterHook?.Invoke(node, stats);
+                        var map = _characterMap;
+                        return map.Count != 0 && map.TryGetValue(node.GraphId, out var replacement)
+                            ? replacement : _prevCharacterHook?.Invoke(node, stats);
+                    };
+            }
             if (ReferenceEquals(PassiveTree.MasteryStatsHook, _mastery ?? _prevMasteryHook))
                 PassiveTree.MasteryStatsHook = _mastery = (effect, stats) =>
                 {
@@ -161,7 +164,8 @@ internal sealed class PassiveTreesEngine : IDisposable
             _characterMap = [];
             _masteryMap = [];
             _atlasMap = [];
-            if (ReferenceEquals(PassiveTree.StatsHook, _character)) PassiveTree.StatsHook = _prevCharacterHook;
+            lock (PolishHook<Func<PassiveTree.Node, Stats, Stats?>, PolishConfig>.Gate)
+                if (ReferenceEquals(PolishCombat.Passives.InnerHook, _character)) PolishCombat.Passives.InnerHook = _prevCharacterHook;
             if (ReferenceEquals(PassiveTree.MasteryStatsHook, _mastery)) PassiveTree.MasteryStatsHook = _prevMasteryHook;
             if (ReferenceEquals(AtlasPassives.StatsHook, _atlas)) AtlasPassives.StatsHook = _prevAtlasHook;
         }

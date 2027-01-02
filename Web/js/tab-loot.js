@@ -2851,7 +2851,10 @@ function switchLootSub(sub, resetScroll = false, opts = {}) {
   for (const id of ['btnSaveLoot', 'btnResetLoot']) $(id).classList.toggle('hidden', valid === 'bosses');
   $('lootSubBosses').classList.toggle('hidden', valid !== 'bosses');
   $('bsDropBosses').classList.toggle('hidden', valid !== 'bosses');
-  if (!opts.skipLoad && studioNav.currentView() === 'loot') window.bsTargeted?.activate();
+  if (!opts.skipLoad && studioNav.currentView() === 'loot') {
+    window.bsTargeted?.activate();
+    window.bsPolish?.activate('loot');
+  }
   if (!opts.skipLoad && valid === 'bosses' && studioNav.currentView() === 'loot') bossEditor.load();
   if (resetScroll) {
     studioNav.positions.set('loot', 0);
@@ -3144,7 +3147,7 @@ function wireLootEvents() {
   }
 
   async function submitLoot() {
-    const fields = document.querySelectorAll('#lootSubMonsters input[type="number"]:not(#lDangerMult):not([hidden]):not([data-targeted] input), #lootSubCategories input[type="number"]:not([hidden])');
+    const fields = document.querySelectorAll('#lootSubMonsters input[type="number"]:not(#lDangerMult):not([hidden]):not([data-targeted] input), #lootSubCategories input[type="number"]:not([hidden]):not([data-polish] input)');
     if (!validNumbers(fields)) return;
 
     const pendingItems = [];

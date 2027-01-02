@@ -1801,7 +1801,7 @@ async function runV14FrameworkVmTests() {
           return sel.split(',').map(s => s.trim()).some(part => {
             if (part === 'details') return node.tagName === 'DETAILS';
             if (part === 'h2[tabindex]') return node.tagName === 'H2' && node.hasAttribute('tabindex');
-            if (/^(input|select|button|textarea|h2|div|section|summary|th)$/i.test(part)) return node.tagName === part.toUpperCase();
+            if (/^(input|select|button|textarea|h2|div|section|summary|th|fieldset)$/i.test(part)) return node.tagName === part.toUpperCase();
             if (part.startsWith('#')) return node.id === part.slice(1);
             if (part.startsWith('.')) return node.classList.contains(part.slice(1));
             const am = part.match(/^\[([a-z0-9_-]+)(?:="([^"]*)")?\]$/i);
@@ -1964,6 +1964,81 @@ async function runV14FrameworkVmTests() {
       dispatch(ev, payload) { for (const fn of docListeners.get(ev) || []) fn(payload); }
     };
     return { document, byId, sectionByTab, header, main, unsavedBar, unsavedCount, jumpDialog, jumpQuery, jumpList };
+  }
+
+  // P6.13b. Each card owns its own draft, even when several use the same view and endpoint.
+  {
+    const { document } = createMiniDom();
+    const node = (tag, cls, ...children) => {
+      const el = document.createElement(tag);
+      el.className = cls || '';
+      el.append(...children.map(c => typeof c === 'string' ? document.createTextNode(c) : c));
+      if (tag === 'input') Object.defineProperty(el, 'valueAsNumber', {get: () => Number(el.value)});
+      return el;
+    };
+    const cards = [
+      ['loot', 'bsRarity', 'rarityEnabled currencyEffect divinationCardsEffect uniquesEffect'],
+      ['exciting', 'bsRollBias', 'uniqueModifierBiasPct baseDefenceBiasPct'],
+      ['leagues', 'bsShipping', 'shippingEnabled shippingCurrency shippingTattoos shippingEquipment shippingUniques'],
+      ['uniques', 'bsVoices', 'voices1 voices3 voices5 voices7'],
+      ['cosmetics', 'bsOrbEffects', 'unlockCurrencyOrbEffects'],
+      ['v1411', 'bsCooldowns', 'cooldownsEnabled castOnCriticalStrike castOnMeleeKill castWhenDamageTaken castWhenStunned castOnWardBreak spellslinger markOnHit manaforgedArrows intuitiveLink autoexertion snipe itemTriggers cwcMultiplier retaliationMultiplier'],
+      ['v1411', 'bsCombatSandbox', 'chainIgnites chainElementalAilments shotgunning fireballReturnExplosion'],
+      ['v1411', 'bsRestored', 'sentinelOfRadiance golemBuffEffect trickster doubleFoulbornBereksRespite']
+    ];
+    const posts = [], config = {}, context = {
+      document, lang: 'ru', studioSignal: {aborted: false}, studioNav: {refresh() {}},
+      bsSprites: {frame: () => node('span'), leagueArt: s => s, classArt: () => ''},
+      bsUI: {node, button: (label, cls, onclick) => Object.assign(node('button', cls, label), {onclick})},
+      validNumbers: () => true, bsToast() {},
+      apiRequest: async (url, opts) => {
+        check(url === '/api/polish', 'P6.13b private endpoint');
+        if (opts.method === 'POST') {
+          const partial = JSON.parse(opts.body);
+          posts.push(partial);
+          Object.assign(config, partial);
+        } else check(opts.cache === 'no-store' && opts.signal, 'P6.13b uncached read with view signal');
+        return {ok: true, data: {ok: true, version: posts.length, config: {...config}}};
+      }
+    };
+    context.window = context;
+    vm.createContext(context);
+    for (const name of ['admin-options', 'admin-polish']) {
+      const js = scripts.get('js/' + name + '.js');
+      check(!/\b(innerHTML|outerHTML|insertAdjacentHTML)\b/.test(js), name + ' pure DOM');
+      vm.runInContext(js, context, {filename: name + '.js'});
+    }
+    const editor = context.bsPolish;
+    for (const [, id] of cards) {
+      check((ids.has(id) || dynamic.has(id)) && !guestHtml.includes(id), 'P6.13b private card ' + id);
+      const el = node('div');
+      el.id = id;
+      el.dataset.polish = '';
+      document.body.append(el);
+    }
+    editor.mount();
+    for (const view of new Set(cards.map(c => c[0]))) await editor.activate(view);
+    const byId = id => document.getElementById(id);
+    for (const [view, id, fields] of cards) {
+      const host = byId(id);
+      check(host.querySelectorAll('input').length === fields.split(' ').length, 'P6.13b field count ' + id);
+      const input = host.querySelector('input');
+      if (input.type === 'checkbox') input.checked = true;
+      else input.value = '42';
+      host.oninput({stopPropagation() {}});
+      check(editor.drafts(view).length > 0, 'P6.13b tracked draft ' + id);
+    }
+    context.lang = 'en';
+    editor.mount();
+    for (const [view, id, fields] of cards) {
+      const host = byId(id);
+      check(!host.querySelectorAll('input').some(i => /[а-яё]/i.test(i.dataset.stat || '')), 'P6.13b EN ' + id);
+      await host.querySelector('[data-polish-save]').onclick();
+      exact(Object.keys(posts.at(-1)), fields.split(' '), 'P6.13b isolated save ' + id);
+      check(Object.values(posts.at(-1))[0] === (host.querySelector('input').type === 'checkbox' ? true : 42),
+        'P6.13b language switch preserves draft ' + id);
+    }
+    check(posts.length === cards.length && cards.every(([view]) => !editor.drafts(view).length), 'P6.13b clean baselines');
   }
 
   const dom = createMiniDom();

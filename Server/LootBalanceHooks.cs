@@ -22,7 +22,7 @@ public sealed partial class LootBalanceHooks : IDisposable
     readonly object _overlayLock = new();
     readonly List<IDisposable> _subs = [];
     IDisposable? _dropPoolOverlayHandle;
-    Func<ItemDrops.TieredPick, double, double>? _tierPicksDelegate;
+    internal StudioTierPicks TierPicks { get; } = new();
     bool _registered;
     int _disposed;
     string _ownerId = "";
@@ -90,22 +90,7 @@ public sealed partial class LootBalanceHooks : IDisposable
     public void SyncTierPicksHook()
     {
         if (Volatile.Read(ref _disposed) != 0) return;
-        var tp = _state.Current.Loot.TierPicks;
-        if (tp is null || tp.IsDefault)
-        {
-            if (_tierPicksDelegate is not null && ReferenceEquals(ItemDrops.TierPicksHook, _tierPicksDelegate))
-                ItemDrops.TierPicksHook = null;
-            _tierPicksDelegate = null;
-            return;
-        }
-        _tierPicksDelegate ??= ComputeTierPicks;
-        ItemDrops.TierPicksHook = _tierPicksDelegate;
-    }
-
-    internal double ComputeTierPicks(ItemDrops.TieredPick pick, double rarityFactor)
-    {
-        var tp = _state.Current.Loot.TierPicks;
-        return ComputeTierPicksFor(tp, pick, rarityFactor);
+        TierPicks.SetLegacy(_state.Current.Loot.TierPicks);
     }
 
     internal static double ComputeTierPicksFor(IirTierPicksConfig? tp, ItemDrops.TieredPick pick, double rarityFactor)
@@ -1246,9 +1231,7 @@ public sealed partial class LootBalanceHooks : IDisposable
             try { sub.Dispose(); } catch { }
         }
         _subs.Clear();
-        if (_tierPicksDelegate is not null && ReferenceEquals(ItemDrops.TierPicksHook, _tierPicksDelegate))
-            ItemDrops.TierPicksHook = null;
-        _tierPicksDelegate = null;
+        TierPicks.SetLegacy(null, close: true);
         _settingsCoordinator?.ClearLayer("loot");
         BossLoot.Dispose();
         lock (_overlayLock)

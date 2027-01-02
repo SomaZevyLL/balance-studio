@@ -424,6 +424,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         mod.Lifetime.Own(new UniqueTrackerEngine(state, id, mod.Log));
         mod.Lifetime.Own(new GroundToolsEngine(state, id, mod.Log));
         mod.Lifetime.Own(new BonusDropsEngine(state, id, mod.Log, _v14Engine.Rates, _lootHooks));
+        mod.Lifetime.Own(new PolishService(state, id, mod.Log, _lootHooks));
         _convenience = new ConvenienceService(state, mod.Log, _autoLevelGems);
         mod.Lifetime.Own(_convenience);
         _convenience.Register(id, access);

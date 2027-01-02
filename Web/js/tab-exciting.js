@@ -934,6 +934,7 @@ function switchExcSub(sub, resetScroll = false, opts = {}) {
   $('excSubSpecial').classList.toggle('hidden', valid !== 'special');
   $('excSubExciting').classList.toggle('hidden', valid !== 'exciting');
   $('excSubScaling').classList.toggle('hidden', valid !== 'scaling');
+  if (!opts.skipLoad && studioNav.currentView() === 'exciting') window.bsPolish?.activate('exciting');
   if (resetScroll) {
     studioNav.positions.set('exciting', 0);
     (window.bsViewport || window).scrollTo({ top: 0, behavior: 'auto' });
@@ -1074,7 +1075,7 @@ function saveExciting() {
 
 async function submitExciting() {
   if ($('excDropRules').querySelector('input:invalid')) switchExcSub('exciting');
-  if (!validNumbers($('panelExciting').querySelectorAll('input[type="number"]'))) return;
+  if (!validNumbers($('panelExciting').querySelectorAll('input[type="number"]:not([data-polish] input)'))) return;
   const payload = collectExcitingConfig();
   const res = await apiRequest('/api/exciting/save', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },

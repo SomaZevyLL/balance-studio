@@ -66,6 +66,8 @@ public sealed record StudioSubsystemState(
     internal bool Reveal { get; init; }
     internal bool ZenConvenience { get; init; }
     internal bool PyroConvenience { get; init; }
+    internal bool PyroLoot { get; init; }
+    internal bool PyroCombat { get; init; }
     public static StudioSubsystemState FromSnapshot(BalanceSnapshot snap)
     {
         var qol = snap.EffectiveConvenience;
@@ -139,6 +141,8 @@ public sealed record StudioSubsystemState(
                 || snap.Cosmetics.Pets?.Enabled == true,
             PyroConvenience = qol.GoldPickupMultiplier > 1 || snap.Gamba.PriceByCharacterLevel
                 || mercenary is { Enabled: true, CampaignLevelGate: not (null or MercenaryConfig.VanillaLevelGate) },
+            PyroLoot = snap.EffectivePolish.LootActive,
+            PyroCombat = snap.EffectivePolish.CombatActive,
         };
     }
 
@@ -147,6 +151,8 @@ public sealed record StudioSubsystemState(
         "fullMapReveal" => Reveal,
         "zenConvenience" => ZenConvenience,
         "pyroConvenience" => PyroConvenience,
+        "pyroLoot" => PyroLoot,
+        "pyroCombat" => PyroCombat,
         "backpack" => Backpack,
         "ring3" => Ring3,
         "questGems" => QuestGems,
@@ -280,17 +286,17 @@ internal static class ModCompatibilityRegistry
             "ZenMap reveals the minimap. Reveal is off in Balance Studio.",
             ["fullMapReveal"], []),
         new("pyrostweaks", "qol", Conflict, Info,
-            "Проверьте дублирование настроек карты, радиуса золота, цен и уровней встреч.",
-            "Check for overlapping map, gold pickup, price and encounter level settings.",
+            "Проверьте дублирование правил карты, подбора, цен, встреч, бросков, доставки, боя и косметики.",
+            "Check for overlapping map, pickup, pricing, encounter, item roll, shipping, combat and cosmetic rules.",
             "У Pyro's Tweaks есть аналогичные настройки. Включайте каждое правило только в одном моде.",
             "Pyro's Tweaks has overlapping settings. Enable each rule in one mod only.",
-            ["fullMapReveal", "pyroConvenience"], []),
+            ["fullMapReveal", "pyroConvenience", "pyroLoot", "pyroCombat"], []),
         new("pyrostweaks-core-patch", "other", Conflict, Info,
             "Изменённое ядро может иначе обрабатывать правила Pyro's Tweaks. Поддерживается штатное ядро.",
             "A patched core may apply Pyro's Tweaks rules differently. Only the stock core is supported.",
             "Для Balance Studio патч ядра не требуется. Совместимость изменённого ядра не проверена.",
             "Balance Studio requires no core patch. Patched core compatibility is unverified.",
-            ["fullMapReveal", "pyroConvenience"], []),
+            ["fullMapReveal", "pyroConvenience", "pyroLoot", "pyroCombat"], []),
         new(
             ModId: "vaalforged-drop",
             Category: "loot",

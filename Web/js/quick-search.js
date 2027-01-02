@@ -6,6 +6,10 @@ const quickSearch = (() => {
     ["gems/awakened", "#aDropsEnabled", "Пробуждённые камни", "Awakened Gems", "Настроить выпадение с Мейвен и других боссов", "Set drops from Maven and other bosses", "авейк пробуды awake"],
     ["gems//v1411Btn", "#v1411Title", "Навыки и призыв", "Skills and summons", "Настроить души Ваал, затраты маны, резервирование, пределы призыва, область и ауры", "Tune Vaal souls, mana cost, reservation, summon limits, area, chains and auras", "ваал ловушки мины клейма тотемы зомби големы mana brand mines trap minion totem перезарядка область цепочки снаряды cooldown area chains projectile rf death"],
     ["uniques", "#uniqueSearch", "Редактор уников", "Unique editor", "Выбрать предмет и изменить его свойства", "Pick an item and edit its modifiers", "уникальные предметы uniques implicit explicit"],
+    ["uniques", "#bsVoices1", "Голоса · веса пассивных умений", "Voices passive weights", "Веса вариантов с 1, 3, 5 и 7 умениями", "Weights for 1, 3, 5 and 7 passives", "самоцвет голоса cluster jewel voices"],
+    ["gems//v1411Btn", "#bsCooldownsEnabled", "Перезарядка триггеров", "Trigger cooldowns", "Перезарядка поддержки, предметов и возмездия", "Support, item trigger and retaliation cooldowns", "кд чары coc cwc cwdt retaliation spellslinger snipe mark on hit"],
+    ["gems//v1411Btn", "#bsChainIgnites", "Распространение и снаряды", "Proliferation and projectiles", "Цепной поджог, попадания и Огненный шар", "Chain ignites, shotgunning and returning Fireballs", "шок заморозка поджог снаряды proliferation nimis"],
+    ["gems//v1411Btn", "#bsSentinelOfRadiance", "Возврат прежних свойств", "Restore previous effects", "Страж сияния, големы, Плут и Передышка Берека", "Sentinel of Radiance, golems, Trickster and Berek’s Respite", "ослабления восстановить свойства restored nerfs foulborn"],
     ["uniques", "#uDrop", "Тиры уников", "Unique tiers", "T0–T6, запрет дропа и синхронизация гадальных карт", "Set T0–T6, Never drop and sync target divination cards", "тиры т0 t1 t2 t3 t4 t5 вес синхронизация целевые карты"],
     ["uniques", "#uReqLvl", "Уровень для экипировки", "Required level", "Изменить требования уникального предмета", "Change the level needed to equip a unique", "требования"],
     ["uniques//v1430Btn", "#v1430Title", "Варианты уникальных предметов", "Unique variants", "Сравнить изменённые и наследные свойства уникальных предметов", "Compare changed and legacy modifiers of unique items", "уники варианты замена наследие foulborn vestigial unique"],
@@ -53,6 +57,9 @@ const quickSearch = (() => {
     ["loot/loot/lSubBosses", "#bsDropBosses", "Раритетные награды боссов", "Legacy Boss Drops", "Дополнительные шансы на уникальные предметы", "Extra chances for boss uniques", "legacydrops faridun atziri"],
     ["leagues//lgSubBtnLeagues", "#bsSentinel", "Усиление Sentinel", "Sentinel Empower", "Одна группа монстров, опыт и добыча", "One monster group, XP and drops", "bs_sentinel стражи группа"],
     ["leagues//lgSubBtnLeagues", "#bsDropShipping", "Награды за поставки", "Settlers Shipping", "Уникальные предметы за поставки в порты", "Unique rewards for port shipments", "поселенцы honoured alliance warrior's tale serle"],
+    ["leagues//lgSubBtnLeagues", "#bsShippingEnabled", "Множители поставок", "Shipping multipliers", "Валюта, татуировки, снаряжение и уники", "Currency, tattoos, equipment and uniques", "поселенцы порт поставки shipping rewards"],
+    ["loot/loot/lSubCategories", "#bsRarityEnabled", "Редкость 3.30", "3.30 rarity", "Влияние редкости на тиры валюты, карт и уников", "Rarity scaling for currency, card and unique tiers", "редкость тиры iir rarity"],
+    ["loot/exciting/eSubWellRolled", "#bsUniqueModifierBiasPct", "Смещение значений свойств", "Roll bias", "Свойства уников и базовая защита", "Unique modifiers and base defences", "ролл смещение защита bias range"],
     ["loot/exciting/eSubWellRolled", "#eTwEnabled", "Окно тиров аффиксов", "Affix tier window", "Ограничить тиры модов для дропа, крафта и гамбы", "Limit mod tiers for drops, crafting and gambling", "t1 t2 t3 т1 т2 т3"],
     ["loot/exciting/eSubWellRolled", "#eWrEnabled", "Удачные броски", "Well-rolled items", "Перебрасывать слабые свойства", "Reroll weak modifiers", "реролл"],
     ["loot/exciting/eSubSpecial", "#excSpecialGrid", "Особые предметы", "Special items", "Настроить особые варианты дропа", "Configure special drops", "special"],
@@ -81,6 +88,7 @@ const quickSearch = (() => {
     ["cosmetics//cSubBtnPets", "#cMapFilterEnabled", "Фильтр карт питомца", "Pet map filter", "Тиры, редкость, особые карты и контракты", "Map tier, rarity, special maps and contracts", "журналы чертежи карты автосбор map filter logbooks blueprints"],
     ["cosmetics//cSubBtnCollection", "#cColSearch", "Трекер коллекции", "Collection tracker", "Поиск открытой и недостающей косметики", "Find owned and missing cosmetics", "mtx"],
     ["cosmetics//cSubBtnCollection", "#bsOutfits", "Личные образы", "Private outfits", "Сохранение, примерка и обмен кодами", "Save, preview and share outfit codes", "mtx /outfit трансмог образ"],
+    ["cosmetics//cSubBtnCollection", "#bsUnlockCurrencyOrbEffects", "Эффекты зарядов", "Currency Orb Charge Effects", "Открыть валютные сферы для эффекта зарядов", "Unlock orb variants for charge effects", "валюта сферы эффекты mtx"],
     ["trees///character", "[data-tree=character]", "Дерево пассивок и Восхождения", "Passive and Ascendancy tree", "Изменить узлы персонажа", "Edit character passives", "деревья дерьвя асценданси ноды"],
     ["trees///character", ".tree-bulk", "Массовые правки дерева", "Bulk tree edits", "Менять сразу несколько узлов", "Edit multiple nodes together", "массовое"],
     ["trees///character", ".tree-build", "Оверлей персонажа", "Character overlay", "Показать распределённые очки", "Show allocated passives", "билд"],
@@ -585,8 +593,8 @@ const quickSearch = (() => {
         switchLeaguesSub('all');
         window.bsFeatures.focus($('bsSentinel'));
         handledLeagueCard = true;
-      } else if (item.selector === '#bsDropShipping') {
-        openLeagueCard('settlers', 'calculations', '#bsDropShipping');
+      } else if (item.selector === '#bsDropShipping' || item.selector === '#bsShippingEnabled') {
+        openLeagueCard('settlers', 'calculations', item.selector);
       } else if (item.selector === '#v1418Title') {
         const rawQ = normalize($('jumpQuery')?.value || '');
         const lgMatch = [

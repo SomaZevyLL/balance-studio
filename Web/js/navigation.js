@@ -174,6 +174,7 @@ const studioNav = (() => {
 
   function extraDrafts(view) {
     return [...(globalThis.bsTargeted?.drafts(view) || []),
+      ...(globalThis.bsPolish?.drafts(view) || []),
       ...(globalThis.bsFeatures?.drafts(view) || []),
       globalThis.bsItemRules?.draft(view), globalThis.bsAutomation?.draft(view),
       globalThis.bsSandbox?.draft(view), globalThis.bsCharacters?.draft(view)].filter(Boolean);

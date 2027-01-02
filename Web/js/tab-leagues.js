@@ -1445,6 +1445,7 @@ function renderLeagueDetailView() {
     v14Sanctum.renderTab(body, tokenCheck);
   } else if (activeTab.kind === 'v14_encounters' && typeof v14Encounters !== 'undefined') {
     const host = grp.id === 'settlers' ? window.bsTargeted.shipping(body) : body;
+    if (grp.id === 'settlers') window.bsPolish?.shipping(body, host);
     v14Encounters.renderTab(host, activeTab.encounterLeague || grp.id, tokenCheck);
   } else if (activeTab.kind === 'v14_tempest' && typeof v14Tempest !== 'undefined') {
     v14Tempest.renderTab(body, tokenCheck);

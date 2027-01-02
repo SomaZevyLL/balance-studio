@@ -233,7 +233,8 @@ public sealed record BalanceSnapshot(
     [property: JsonIgnore] SpectreLibraryConfig? Spectres = null,
     [property: JsonIgnore] TreeMultipliersConfig? TreeMultipliers = null,
     [property: JsonIgnore] SaveStatesConfig? SaveStates = null,
-    [property: JsonIgnore] SandboxConfig? Sandbox = null)
+    [property: JsonIgnore] SandboxConfig? Sandbox = null,
+    [property: JsonIgnore] PolishConfig? Polish = null)
 {
     [JsonIgnore] internal bool StashAffinitiesActive { get; init; }
     [JsonIgnore] internal long StashCommandsVersion { get; init; } = 1;
@@ -241,6 +242,7 @@ public sealed record BalanceSnapshot(
     [JsonIgnore] public CosmeticOutfitsConfig EffectiveOutfits => Outfits ?? CosmeticOutfitsConfig.Default;
     [JsonIgnore] public TreeMultipliersConfig EffectiveTreeMultipliers => TreeMultipliers ?? TreeMultipliersConfig.Default;
     [JsonIgnore] public SandboxConfig EffectiveSandbox => Sandbox ?? SandboxConfig.Default;
+    [JsonIgnore] public PolishConfig EffectivePolish => Polish ?? PolishConfig.Default;
     [JsonIgnore] public SaveStatesConfig EffectiveSaveStates => SaveStates ?? SaveStatesConfig.Default;
     [JsonIgnore] public SpectreLibraryConfig EffectiveSpectres => Spectres ?? SpectreLibraryConfig.Default;
     [JsonIgnore] public StashCommandsConfig EffectiveStashCommands => StashCommands ?? StashCommandsConfig.Default;
@@ -371,7 +373,7 @@ public sealed partial class BalanceStudioState
         var challenges = LoadChallenges();
         var ladder = LoadLadder();
         var skipCampaign = LoadSkipCampaign();
-        _snapshot = new BalanceSnapshot(gems, awakened, uniques, idols, loot, exciting, gamba, cosmetics, crafting, leagues, difficulty, challenges, ladder, skipCampaign, LoadFastCampaign(), LoadAffliction(), LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed(), LoadDeathRecap(), LoadCurrencyExchange(), LoadLabEnchantOrb(), LoadCadiroFated(), SnapshotV14(LoadV14()), LoadMirageRestored(), LoadAutomation(), LoadItemRules(), LoadTargeted(), LoadSentinel(), LoadOutfits(), LoadNamesmith(), LoadStashCommands(), LoadSpectres(), LoadTreeMultipliers(), LoadSaveStates(), LoadSandbox());
+        _snapshot = new BalanceSnapshot(gems, awakened, uniques, idols, loot, exciting, gamba, cosmetics, crafting, leagues, difficulty, challenges, ladder, skipCampaign, LoadFastCampaign(), LoadAffliction(), LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed(), LoadDeathRecap(), LoadCurrencyExchange(), LoadLabEnchantOrb(), LoadCadiroFated(), SnapshotV14(LoadV14()), LoadMirageRestored(), LoadAutomation(), LoadItemRules(), LoadTargeted(), LoadSentinel(), LoadOutfits(), LoadNamesmith(), LoadStashCommands(), LoadSpectres(), LoadTreeMultipliers(), LoadSaveStates(), LoadSandbox(), LoadPolish());
     }
 
     public BalanceSnapshot Current => Volatile.Read(ref _snapshot);
@@ -3780,6 +3782,7 @@ public sealed partial class BalanceStudioState
                 TreeMultipliers = next.TreeMultipliers ?? Current.TreeMultipliers,
                 SaveStates = Current.SaveStates,
                 Sandbox = Current.Sandbox,
+                Polish = Current.Polish,
                 Spectres = Current.Spectres, StashCommands = Current.StashCommands, StashCommandsVersion = Current.StashCommandsVersion };
             RequireTreeBudget(next.EffectiveTreeMultipliers, next.Difficulty);
             safety = history.RecordSnapshot("presets", "before_profile", isSafety: true);
@@ -3856,7 +3859,7 @@ public sealed partial class BalanceStudioState
             LoadSkipCampaign(),
             LoadFastCampaign(),
             LoadAffliction(),
-            LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed(), LoadDeathRecap(), LoadCurrencyExchange(), LoadLabEnchantOrb(), LoadCadiroFated(), SnapshotV14(LoadV14()), LoadMirageRestored(), LoadAutomation(), LoadItemRules(), LoadTargeted(), LoadSentinel(), LoadOutfits(), LoadNamesmith(), LoadStashCommands(), LoadSpectres(), LoadTreeMultipliers(), LoadSaveStates(), LoadSandbox());
+            LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed(), LoadDeathRecap(), LoadCurrencyExchange(), LoadLabEnchantOrb(), LoadCadiroFated(), SnapshotV14(LoadV14()), LoadMirageRestored(), LoadAutomation(), LoadItemRules(), LoadTargeted(), LoadSentinel(), LoadOutfits(), LoadNamesmith(), LoadStashCommands(), LoadSpectres(), LoadTreeMultipliers(), LoadSaveStates(), LoadSandbox(), LoadPolish());
         if (!validatedTrees) RequireTreeBudget(next.EffectiveTreeMultipliers, next.Difficulty);
         Volatile.Write(ref _snapshot, next with { StashAffinitiesActive = _snapshot.StashAffinitiesActive,
             StashCommandsVersion = checked(_snapshot.StashCommandsVersion + 1) });
@@ -3914,6 +3917,7 @@ public sealed partial class BalanceStudioState
         if (Has(TreeMultipliersFilePath)) TreeMultipliersChanged?.Invoke();
         if (Has(SpectresFilePath)) SpectresChanged?.Invoke();
         if (Has(SaveStatesFilePath)) SaveStatesChanged?.Invoke();
+        if (Has(PolishFilePath)) PolishChanged?.Invoke();
         if (Has(StashCommandsFilePath)) StashCommandsChanged?.Invoke();
         if (Has(LeaguesFilePath)) LeaguesChanged?.Invoke();
         if (Has(DifficultyFilePath)) DifficultyChanged?.Invoke();

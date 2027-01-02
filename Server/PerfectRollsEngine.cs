@@ -67,7 +67,7 @@ internal sealed class PerfectRollsEngine(BalanceStudioState state, SocketsEngine
     }
 
     internal static Item Apply(PerfectRollsConfig cfg, RollSource source, Player player, Item item,
-        Item? before = null, string? currency = null)
+        Item? before = null, string? currency = null, bool uniqueBias = false)
     {
         if (!Accepts(cfg, source) || !CanEdit(item, cfg.MinItemLevel)
             || source == RollSource.Currency && currency == CurrencyEffects.HinekorasLock) return item;
@@ -109,7 +109,7 @@ internal sealed class PerfectRollsEngine(BalanceStudioState state, SocketsEngine
             // Only the changed affix, never a prior multimod craft, socket-only operation or identification.
             if (before is not null && currency is not (CurrencyEffects.DivineOrb or CurrencyEffects.BlessedOrb)
                 && Existing(before, line)) continue;
-            var improved = Improve(line, mod, own);
+            var improved = Improve(line, mod, own, unique && uniqueBias);
             if (ReferenceEquals(line, improved)) continue;
             changed ??= item.Mods.ToArray();
             changed[pos] = improved;
@@ -117,13 +117,13 @@ internal sealed class PerfectRollsEngine(BalanceStudioState state, SocketsEngine
         return changed is null ? result : result with { Mods = changed };
     }
 
-    internal static ItemMod Improve(ItemMod line, ModCatalog.Mod mod, UniqueCatalog.StatRoll? own)
+    internal static ItemMod Improve(ItemMod line, ModCatalog.Mod mod, UniqueCatalog.StatRoll? own, bool uniqueBias = false)
     {
         if (AffixTierWindowEngine.OutsideRollRange(line, mod, own)) return line;
         int[]? values = null;
         for (int i = 0; i < line.Values.Count; i++)
         {
-            if (StatBounds.IsProtectedStat(mod, i)) continue;
+            if (uniqueBias ? PolishLoot.IsChoice(mod, i) : StatBounds.IsProtectedStat(mod, i)) continue;
             var stat = mod.Stats[i];
             if (stat.Name.StartsWith("local_display_", StringComparison.Ordinal)
                 || stat.Name.StartsWith("local_has_", StringComparison.Ordinal) && stat.Name.Contains("socket", StringComparison.Ordinal))
@@ -131,7 +131,7 @@ internal sealed class PerfectRollsEngine(BalanceStudioState state, SocketsEngine
             var (a, b) = own?.Invoke(mod, line.Section, i) ?? mod.RangeAt(i);
             if (a == b) continue;
             var (min, max) = StatBounds.Range(mod, i, a, b);
-            bool low = ExcitingEngine.LessIsBetter(stat.Name);
+            bool low = uniqueBias ? !PolishLoot.HigherIsBetter(stat) : ExcitingEngine.LessIsBetter(stat.Name);
             int best = low ? min : max;
             if (best < Math.Min(a, b) || best > Math.Max(a, b)
                 || (low ? best >= line.Values[i] : best <= line.Values[i])) continue;
@@ -151,7 +151,8 @@ internal sealed class PerfectRollsEngine(BalanceStudioState state, SocketsEngine
             ?? (ctx.Currency is { } currency ? items.ByHash(currency.TypeHash)?.Id : null);
         if (id is null or CurrencyEffects.HinekorasLock) return;
         // No RNG, persistence or notifications: foresight and the actual craft must agree.
-        ctx.Result = Apply(cfg, RollSource.Currency, ctx.Player, ctx.Result, ctx.Before, id);
+        ctx.Result = Apply(cfg, RollSource.Currency, ctx.Player, ctx.Result, ctx.Before, id,
+            state.Current.EffectivePolish.UniqueModifierBiasPct != 0);
     }
 
     internal void OnGambles(GambleWindow window)
@@ -172,7 +173,8 @@ internal sealed class PerfectRollsEngine(BalanceStudioState state, SocketsEngine
                 {
                     var rolled = original(rng);
                     return _disposed || rolled is null ? rolled
-                        : Apply(state.Current.Exciting.PerfectRolls, RollSource.Gamble, player, rolled);
+                        : Apply(state.Current.Exciting.PerfectRolls, RollSource.Gamble, player, rolled,
+                            uniqueBias: state.Current.EffectivePolish.UniqueModifierBiasPct != 0);
                 }
             };
         }
@@ -225,7 +227,8 @@ internal sealed class PerfectRollsEngine(BalanceStudioState state, SocketsEngine
     {
         var receipt = state.DropPipeline.Get(item, origin);
         var result = item;
-        if (receipt.Enter(DropStage.Perfect)) result = Apply(perfect, RollSource.Drops, p, item);
+        if (receipt.Enter(DropStage.Perfect)) result = Apply(perfect, RollSource.Drops, p, item,
+            uniqueBias: state.Current.EffectivePolish.UniqueModifierBiasPct != 0);
         // A chest opt-out is final even if league ground rules are active.
         if (receipt.Enter(DropStage.Sockets) && rules is not null
             && (receipt.Source is not (OriginalDrop.Strongbox or OriginalDrop.Chest) || rules.ApplyToChests))

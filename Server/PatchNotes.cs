@@ -42,6 +42,66 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
     public string Markdown => Format(true);
     public string Empty => L("Нет отличий от базовых настроек.", "No changes from default settings.");
     string L(string russian, string english) => ru ? russian : english;
+    void AddPolishChanges(PolishConfig c, List<AdminChangeItem> items)
+    {
+        if (c.RarityActive)
+            items.Add(new("loot", "loot", "categories", "bsRarity", L("Редкость и тиры добычи", "Rarity and loot tiers"),
+                L($"Валюта ×{c.CurrencyEffect:G} · Карты гаданий ×{c.DivinationCardsEffect:G} · Уники ×{c.UniquesEffect:G}",
+                  $"Currency ×{c.CurrencyEffect:G} · Divination cards ×{c.DivinationCardsEffect:G} · Uniques ×{c.UniquesEffect:G}"), "new"));
+        void Bias(int value, string name)
+        {
+            if (value != 0) items.Add(new("loot", "exciting", "wellrolled", "bsRollBias", name, $"{value:+0;-0;0}%", "new"));
+        }
+        Bias(c.UniqueModifierBiasPct, L("Смещение свойств уникальных предметов", "Unique modifier bias"));
+        Bias(c.BaseDefenceBiasPct, L("Смещение базовой защиты", "Base defence bias"));
+        if (c.VoicesActive)
+            items.Add(new("uniques", "uniques", "", "bsVoices", L("Голоса · веса 1 / 3 / 5 / 7", "Voices · weights for 1 / 3 / 5 / 7"),
+                $"{c.Voices1} / {c.Voices3} / {c.Voices5} / {c.Voices7}", "new"));
+        if (c.ShippingActive)
+            items.Add(new("leagues", "leagues", "settlers/calculations", "bsShipping", L("Награды за перевозки", "Shipping rewards"),
+                L($"Валюта ×{c.ShippingCurrency:G} · Татуировки ×{c.ShippingTattoos:G} · Снаряжение ×{c.ShippingEquipment:G} · Уники ×{c.ShippingUniques:G}",
+                  $"Currency ×{c.ShippingCurrency:G} · Tattoos ×{c.ShippingTattoos:G} · Equipment ×{c.ShippingEquipment:G} · Uniques ×{c.ShippingUniques:G}"), "new"));
+        if (c.CooldownsActive)
+        {
+            var edits = new List<string>();
+            void Delay(string label, double value)
+            {
+                if (value != 1) edits.Add($"{label} ×{value:G}");
+            }
+            Delay("CoC", c.CastOnCriticalStrike);
+            Delay("CoMK", c.CastOnMeleeKill);
+            Delay("CWDT", c.CastWhenDamageTaken);
+            Delay(L("При оглушении", "Cast when Stunned"), c.CastWhenStunned);
+            Delay(L("При потере оберега", "Cast on Ward Break"), c.CastOnWardBreak);
+            Delay("Spellslinger", c.Spellslinger);
+            Delay("Mark on Hit", c.MarkOnHit);
+            Delay("Manaforged Arrows", c.ManaforgedArrows);
+            Delay("Intuitive Link", c.IntuitiveLink);
+            Delay("Autoexertion", c.Autoexertion);
+            Delay("Snipe", c.Snipe);
+            Delay(L("Предметы", "Item triggers"), c.ItemTriggers);
+            Delay("CWC", c.CwcMultiplier);
+            Delay(L("Возмездие", "Retaliation"), c.RetaliationMultiplier);
+            items.Add(new("gems", "gems", "skills", "bsCooldowns", L("Перезарядка умений", "Skill cooldowns"),
+                string.Join(" · ", edits), "new"));
+        }
+        string enabled = L("Вкл.", "On");
+        void Skill(bool active, string title, string target = "bsSandbox")
+        {
+            if (active) items.Add(new("gems", "gems", "skills", target, title, enabled, "new"));
+        }
+        Skill(c.ChainIgnites, L("Цепное распространение поджога", "Chained ignite proliferation"));
+        Skill(c.ChainElementalAilments, L("Цепное распространение стихийных состояний", "Chained elemental ailment proliferation"));
+        Skill(c.Shotgunning, L("Попадания нескольких снарядов в одну цель", "Projectile shotgunning"));
+        Skill(c.FireballReturnExplosion, L("Взрыв при возврате огненного шара", "Fireball return explosion"));
+        Skill(c.SentinelOfRadiance, L("Страж сияния", "Sentinel of Radiance"), "bsRestored");
+        Skill(c.GolemBuffEffect, L("Эффект усилений големов", "Golem buff effect"), "bsRestored");
+        Skill(c.Trickster, L("Прежние свойства Плута", "Restored Trickster passives"), "bsRestored");
+        Skill(c.DoubleFoulbornBereksRespite, L("Двойная мутация «Передышки Берека»", "Double Foulborn Berek's Respite"), "bsRestored");
+        if (c.UnlockCurrencyOrbEffects)
+            items.Add(new("cosmetics", "cosmetics", "collection", "bsOrbEffects",
+                L("Эффекты зарядов валютных сфер", "Currency orb charge effects"), enabled, "new"));
+    }
     static readonly JsonSerializerOptions Options = new() { IgnoreReadOnlyProperties = true };
 
     internal object BuildAdminChanges(BalanceSnapshot s, AccessConfig access, GemCatalogBridge? gems = null,
@@ -1602,6 +1662,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         }
         if (adminItems != null)
         {
+            if (s.EffectivePolish.AnyActive) AddPolishChanges(s.EffectivePolish, adminItems);
             var qol = s.EffectiveConvenience;
             void Qol(string key, string title, string detail) => AddAdmin("campaign", "qol", "", key, title, detail, "new");
             var hh = new List<string>();

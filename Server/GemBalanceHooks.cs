@@ -7,6 +7,7 @@ public sealed class GemBalanceHooks : IDisposable
 {
     [ThreadStatic]
     static bool _suppressHooks;
+    internal static bool ReadingBaseStats => _suppressHooks;
 
     // Soft binding to SkillCatalog.CooldownHook (added in LocalExile #2549 / e7fd7541c)
     // so Balance Studio compiles cleanly against older builds while activating natively on e7fd7541c+.
@@ -21,8 +22,18 @@ public sealed class GemBalanceHooks : IDisposable
     IDisposable? _gemHook;
     IDisposable? _skillHook;
     IDisposable? _supportsHook;
-    Func<string, int, int, int>? _installedCooldownHook;
-    Func<string, int, int, int>? _previousCooldownHook;
+    sealed record CooldownEdit(GemBalanceHooks Owner, IReadOnlyDictionary<string, GemOverride> Entries);
+    // Keep the explicit gem cooldown inside the trigger multiplier, independent of edit order.
+    readonly PolishHook<Func<string, int, int, int>, CooldownEdit> _cooldowns = new(
+        () => PolishCombat.Triggers.InnerHook, hook => PolishCombat.Triggers.InnerHook = hook,
+        node => (id, level, ms) =>
+        {
+            int previous = node.Previous?.Invoke(id, level, ms) ?? ms;
+            if (_suppressHooks || node.Active is not { } edit
+                || !ReferenceEquals(edit.Entries, edit.Owner._state.Current.GemsByEffectId)) return previous;
+            return edit.Owner.TryResolveOverride(edit.Entries, id, out var ov, out _) && ov.CooldownMs is int value
+                ? Math.Clamp(value, 1, 60_000) : previous;
+        });
     string? _owner;
 
     static readonly HashSet<uint> NonScalableSupportStats =
@@ -236,31 +247,14 @@ public sealed class GemBalanceHooks : IDisposable
     void SyncCooldownHookLocked(IReadOnlyDictionary<string, GemOverride> entries)
     {
         if (!IsCooldownHookAvailable) return;
-        var current = (Func<string, int, int, int>?)CooldownHookProperty!.GetValue(null);
-        if (_installedCooldownHook is null || !ReferenceEquals(current, _installedCooldownHook))
-            _previousCooldownHook = current;
-
-        var prev = _previousCooldownHook;
-        Func<string, int, int, int> next = (effectId, level, ms) =>
-        {
-            int baseMs = prev is not null ? prev(effectId, level, ms) : ms;
-            if (_suppressHooks || !ReferenceEquals(entries, _state.Current.GemsByEffectId)) return baseMs;
-            if (TryResolveOverride(entries, effectId, out var ov, out _) && ov.CooldownMs is int customMs)
-                return Math.Clamp(customMs, 1, 60_000);
-            return baseMs;
-        };
-        _installedCooldownHook = next;
-        CooldownHookProperty.SetValue(null, next);
+        lock (PolishHook<Func<string, int, int, int>, PolishConfig>.Gate)
+            _cooldowns.Set(new(this, entries));
     }
 
     void DetachCooldownHookLocked()
     {
-        if (!IsCooldownHookAvailable || _installedCooldownHook is null) return;
-        var current = (Func<string, int, int, int>?)CooldownHookProperty!.GetValue(null);
-        if (ReferenceEquals(current, _installedCooldownHook))
-            CooldownHookProperty.SetValue(null, _previousCooldownHook);
-        _installedCooldownHook = null;
-        _previousCooldownHook = null;
+        lock (PolishHook<Func<string, int, int, int>, PolishConfig>.Gate)
+            _cooldowns.Set(null);
     }
 
     public void Dispose()

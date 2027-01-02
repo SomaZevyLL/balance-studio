@@ -1599,6 +1599,7 @@ async function navigateToChange(item) {
         highlightTargetElement($('v1444Vendor'));
         return;
       }
+      if (v14Entry.id === 'v1411' && window.bsPolish?.focus(item.targetKey)) return;
       highlightTargetElement($(v14Entry.id + 'Title') || $(v14Entry.id));
       return;
     }
@@ -1638,6 +1639,7 @@ async function navigateToChange(item) {
     return;
   }
   if (item.tab === 'uniques' && item.targetKey) {
+    if (window.bsPolish?.focus(item.targetKey)) return;
     if (typeof selectUnique === 'function') await selectUnique(item.targetKey);
     highlightTargetElement($('uniqueEditorCard'));
     return;
@@ -1679,6 +1681,7 @@ async function navigateToChange(item) {
     }
     if (item.subtab && typeof switchLootSub === 'function') switchLootSub(item.subtab);
     await new Promise(r => requestAnimationFrame(r));
+    if (window.bsPolish?.focus(item.targetKey)) return;
     let el = document.querySelector(`[data-li-id="${CSS.escape(item.targetKey)}"]`)
       || document.querySelector(`[data-lu-key="${CSS.escape(item.targetKey)}"]`)
       || document.getElementById('fld_' + item.targetKey)
@@ -1696,6 +1699,7 @@ async function navigateToChange(item) {
   if (item.tab === 'loot' && targetView === 'exciting') {
     if (item.subtab && typeof switchExcSub === 'function') switchExcSub(item.subtab);
     await new Promise(r => requestAnimationFrame(r));
+    if (window.bsPolish?.focus(item.targetKey)) return;
     if (!signal.aborted) focusExcitingChange(item.targetKey);
     return;
   }
@@ -1710,6 +1714,7 @@ async function navigateToChange(item) {
   if (item.tab === 'cosmetics') {
     if (item.subtab && typeof switchCosmSubtab === 'function') switchCosmSubtab(item.subtab);
     await new Promise(r => requestAnimationFrame(r));
+    if (window.bsPolish?.focus(item.targetKey)) return;
     if (!signal.aborted) focusCosmeticChange(item.subtab, item.targetKey);
     return;
   }
@@ -1790,6 +1795,7 @@ async function navigateToChange(item) {
     if (cardId && typeof openLeagueCard === 'function') {
       openLeagueCard(cardId, innerTab, focusSel);
       await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      if (!signal.aborted && window.bsPolish?.focus(item.targetKey)) return;
       if (item.targetKey === 'bsDropShipping') {
         if (!signal.aborted) window.bsTargeted.focus(item.targetKey);
         return;
@@ -2146,6 +2152,7 @@ async function reloadTabsAfterPreset(scope, combined = false) {
   if (scope === 'all') await window.bsItemRules?.reload();
   if (scope === 'all' || scope === 'loot' || scope === 'leagues') window.bsTargeted?.activate();
   window.bsFeatures?.activate(scope);
+  window.bsPolish?.activate(scope === 'all' ? studioNav.currentView() : scope, true);
   if ((scope === 'ladder' || scope === 'all') && typeof loadLadderState === 'function') {
     await loadLadderState();
   }
@@ -3188,6 +3195,7 @@ function switchTab(tab, requestedView, opts = {}) {
   tab = view;
   if (tab === 'loot' || tab === 'leagues') window.bsTargeted?.activate();
   window.bsFeatures?.activate(tab);
+  window.bsPolish?.activate(tab);
   if (tab === 'gems' || tab === 'awakened') {
     if (typeof syncGemsStickyTop === 'function') syncGemsStickyTop();
   }
@@ -3358,6 +3366,7 @@ function applyLang() {
   window.bsItemRules?.mount(lang);
   window.bsTargeted?.mount();
   window.bsFeatures?.mount();
+  window.bsPolish?.mount();
   const t = T();
   if (adminRouteActivated && studioNav.currentView() === 'filter') {
     studioSignal = bsView('filter', true);

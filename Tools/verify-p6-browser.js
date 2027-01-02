@@ -1363,6 +1363,13 @@ async function main() {
         ['cosmetics/pets', ['cMapFilterEnabled']],
         ['economy/rates', ['v1444PriceByCharacterLevel']],
         ['leagues/mercenary/trarthus', ['v1439LevelGate']],
+        ['loot/categories', ['bsRarityEnabled', 'bsCurrencyEffect']],
+        ['loot/exciting/wellrolled', ['bsUniqueModifierBiasPct', 'bsBaseDefenceBiasPct']],
+        ['leagues/settlers/calculations', ['bsShippingEnabled', 'bsShippingCurrency']],
+        ['balance/uniques', ['bsVoices1']],
+        ['combat/skills', ['bsCooldownsEnabled', 'bsCastOnCriticalStrike', 'bsCwcMultiplier', 'bsRetaliationMultiplier',
+          'bsChainIgnites', 'bsShotgunning', 'bsFireballReturnExplosion', 'bsSentinelOfRadiance', 'bsTrickster']],
+        ['cosmetics/collection', ['bsUnlockCurrencyOrbEffects']],
       ];
       const ready = ids => '(' + q(ids) + ').every(id => document.getElementById(id)?.getClientRects().length)';
       const inspect = async (ids, lang, width) => {
@@ -1382,15 +1389,17 @@ async function main() {
               errors.push(id + ' outside viewport ' + JSON.stringify(rect));
             const group = el.closest('.ad-option-group');
             if (group && group.scrollWidth > group.clientWidth + 2) errors.push(id + ' group overflow');
+            if (group && lang === 'en' && /[\u0400-\u04ff]/.test(group.innerText)) errors.push(id + ' untranslated group');
           }
           if (document.documentElement.scrollWidth > width + 1) errors.push('document overflow');
           return errors;
         }).toString() + ')(' + [q(ids), q(lang), width].join(',') + ')');
         assert(!errors.length, current + ' ' + errors.join(', '));
       };
-      let checked = 0;
+      let checked = 0, guests = 0;
+      const themes = ['obsidian', 'slate', 'parchment', 'default', 'atlas', 'faridun', 'vaal', 'newyear-2027'];
       for (const [width, height] of [[1366, 768], [1920, 1080]]) for (const lang of ['ru', 'en'])
-        for (const theme of ['obsidian', 'slate', 'parchment', 'default']) {
+        for (const theme of themes) {
           const label = [width, height, lang, theme].join('-');
           current = label + ' P6.13';
           await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
@@ -1413,6 +1422,20 @@ async function main() {
             if (route !== panels[0][0]) await js('location.hash=' + q('#' + route));
             await inspect(ids, lang, width);
             checked++;
+            if (route === 'loot/exciting/wellrolled' && width === 1366 && theme === 'default') {
+              const input = "document.getElementById('bsUniqueModifierBiasPct')";
+              const save = "document.querySelector('[data-polish-save=bsRollBias]')";
+              assert(await until(input + " && !" + input + ".matches(':disabled')"), current + ' loaded');
+              for (const value of [47, 0]) {
+                await js('(()=>{const el=' + input + ';el.value=' + value +
+                  ";for(const e of ['input','change'])el.dispatchEvent(new Event(e,{bubbles:true}))})()");
+                assert(await until(save + " && !" + save + ".disabled"), current + ' edited');
+                await js(save + '.click()');
+                assert(await until("fetch('/api/polish',{cache:'no-store'}).then(r=>r.json()).then(data=>" +
+                  "data.ok && data.config.uniqueModifierBiasPct===" + value + " && !" + input +
+                  ".matches(':disabled') && " + save + ".disabled)"), current + ' saved ' + value);
+              }
+            }
             if (route === panels[0][0]) {
               assert(!await js("window.wrongFirstFrame"), current + ' incorrect first panel');
               if (theme === 'default') {
@@ -1433,10 +1456,12 @@ async function main() {
             current + ' read-only header');
           assert(await js("!document.querySelector(" + q('#' + panels.flatMap(p => p[1]).join(',#')) +
             ") && document.documentElement.scrollWidth <= innerWidth + 1"), current + ' private controls or overflow');
+          guests++;
           await send('Page.removeScriptToEvaluateOnNewDocument', init);
           assert.equal(issues.length, 0, [...new Set(issues)].slice(0, 10).join('\n'));
         }
-      console.log('[OK] P6.13 Chrome ' + checked + ' admin views + 16 portal views, RU/EN, 4 themes, 2 viewports, no errors.');
+      console.log('[OK] P6.13 Chrome ' + checked + ' admin views + ' + guests +
+        ' portal views, RU/EN, ' + themes.length + ' themes, 2 viewports, no errors.');
       return;
     }
     if (process.argv[4] === '--stash') {

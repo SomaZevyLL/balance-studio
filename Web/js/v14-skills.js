@@ -824,6 +824,7 @@ const v14Skills = (() => {
     tableCard.append(allDet);
 
     root.replaceChildren(hdr.el, loadErrNotice.el, liveSummary.el, grid, tableCard);
+    window.bsPolish?.combat(root);
 
     catSel.onchange = () => { categoryFilter = catSel.value || 'all'; tablePage = 1; renderAllTable(); };
     searchInput.oninput = () => { searchQuery = searchInput.value || ''; tablePage = 1; renderAllTable(); };
@@ -1092,6 +1093,7 @@ const v14Skills = (() => {
     activeSignal = signal || (typeof studioSignal !== 'undefined' && studioSignal && !studioSignal.aborted ? studioSignal : undefined);
     buildDom(root);
     applyLocalization();
+    window.bsPolish?.activate(VIEW_KEY);
     load({ signal: activeSignal, keepDraft: isDirty() });
     if (typeof BSUI !== 'undefined') BSUI.consumeFocusField(root);
   }

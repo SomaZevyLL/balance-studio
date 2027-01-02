@@ -848,6 +848,7 @@ function switchCosmSubtab(sub, opts = {}) {
   $('cosmSubPets').classList.toggle('hidden', valid !== 'pets');
   $('cosmSubCollection').classList.toggle('hidden', valid !== 'collection');
   window.bsFeatures.activate('cosmetics');
+  if (!opts.skipLoad && studioNav.currentView() === 'cosmetics') window.bsPolish?.activate('cosmetics');
   if (valid === 'collection' && cosmSelectedAccount && !opts.skipLoad) loadAccountCollection();
 }
 

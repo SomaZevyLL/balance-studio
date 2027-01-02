@@ -32,7 +32,7 @@ public sealed record ConfigRevisionRecord
 /// </summary>
 public sealed class RevisionHistoryService
 {
-    internal const int CurrentSchema = 10;
+    internal const int CurrentSchema = 11;
     public const int MaxRevisions = 20;
     public static readonly string DefaultHistoryDir = Path.Combine("data", "mods", "balance-studio-history");
 
@@ -66,6 +66,7 @@ public sealed class RevisionHistoryService
         ("treeMultipliers", BalanceStudioState.TreeMultipliersFilePath),
         ("saveStates", BalanceStudioState.SaveStatesFilePath),
         ("sandbox", BalanceStudioState.SandboxFilePath),
+        ("polish", BalanceStudioState.PolishFilePath),
         ("spectres", BalanceStudioState.SpectresFilePath),
         ("namesmith", BalanceStudioState.NamesmithFilePath),
         ("stashCommands", BalanceStudioState.StashCommandsFilePath),
@@ -304,6 +305,7 @@ public sealed class RevisionHistoryService
         if (snap.EffectiveSaveStates.Enabled) total++;
         if (snap.EffectiveSandbox.Enabled) total++;
         if (snap.EffectiveSandbox.ToolsEnabled) total++;
+        total += snap.EffectivePolish.ActiveCount;
         if (snap.EffectiveSpectres.Enabled) total++;
         if (snap.EffectiveNamesmith.Enabled) total++;
         if (snap.EffectiveStashCommands.Requested != StashAction.None) total++;
@@ -527,6 +529,7 @@ public sealed class RevisionHistoryService
             || (record.SchemaVersion >= 2 && ManagedFiles.Any(f =>
                 (f.Key != "automation" || record.SchemaVersion >= 3) && (f.Key != "itemRules" || record.SchemaVersion >= 4)
                 && (f.Key != "targetedDrops" || record.SchemaVersion >= 5)
+                && (f.Key != "polish" || record.SchemaVersion >= 11)
                 && (f.Key != "sandbox" || record.SchemaVersion >= 10)
                 && (f.Key != "saveStates" || record.SchemaVersion >= 9)
                 && (f.Key != "treeMultipliers" || record.SchemaVersion >= 8)
@@ -577,6 +580,9 @@ public sealed class RevisionHistoryService
                 {
                     using var doc = JsonDocument.Parse(value, new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
                     if (doc.RootElement.ValueKind != JsonValueKind.Object) throw new JsonException();
+                    if (key == "polish")
+                        value = JsonSerializer.Serialize(PolishConfig.Normalize(
+                            JsonSerializer.Deserialize<PolishConfig>(value, JsonOptions)), JsonOptions);
                     if (key == "treeMultipliers")
                         value = JsonSerializer.Serialize(ReadTreeMultipliers(value), JsonOptions);
                     if (key == "spectres")

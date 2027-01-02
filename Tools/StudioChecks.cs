@@ -4,6 +4,8 @@ using GameServer.Core.Chat;
 using ClientTable = GameServer.Core.ClientTable;
 using ClientTables = GameServer.Core.ClientTables;
 using SpectreSvc = BalanceStudio.SpectreLibraryService;
+using CombatProfile = GameServer.Core.Projectiles.ProjectileProfile;
+using CombatScope = GameServer.Core.Projectiles.ProjectileHitScope;
 using Outfit = BalanceStudio.CosmeticOutfitsService;
 using GameServer.Core.Protocol.Instance;
 
@@ -2863,6 +2865,10 @@ internal static class StudioChecks
                     Convenience613Checks();
                     P613Filters();
                     Console.WriteLine($"[OK] {_count - before} P6.13a isolated gameplay checks passed.");
+                    before = _count;
+                    PolishCombatChecks();
+                    PolishLootChecks();
+                    Console.WriteLine($"[OK] {_count - before} P6.13b isolated gameplay checks passed.");
                     QolChecks(args[0], new UniqueCatalogBridge(StatDescriptionFormatter.Load())).GetAwaiter().GetResult();
                     GameData.Close();
                     Console.WriteLine($"[OK] {_count} isolated QoL and browser checks passed.");
@@ -9608,6 +9614,105 @@ internal static class StudioChecks
         Check(true, "ClassicHarvestEngine.Dispose is idempotent");
     }
 
+    static void PolishStateChecks(BalanceSnapshot neutral, string webRoot)
+    {
+        var stock = PolishConfig.Default;
+        Check(!stock.AnyActive && stock.ActiveCount == 0 && PolishConfig.Normalize(null) == stock
+            && JsonSerializer.Deserialize<PolishConfig>("{}") == stock, "P6.13b missing and legacy settings are neutral");
+        var disabled = new PolishConfig { CurrencyEffect = 5, ShippingCurrency = 0, Spellslinger = 0, RetaliationMultiplier = 5 };
+        Check(!disabled.AnyActive && RevisionHistoryService.CountActiveEdits(neutral with { Polish = disabled }) == 0,
+            "P6.13b disabled multipliers never count as edits");
+        var finite = PolishConfig.Normalize(new() { CurrencyEffect = double.NaN, DivinationCardsEffect = -2, UniquesEffect = 99,
+            CwcMultiplier = double.PositiveInfinity, ShippingCurrency = double.NegativeInfinity, ShippingEquipment = 20,
+            CastOnCriticalStrike = -1, Snipe = 9, UniqueModifierBiasPct = -101, BaseDefenceBiasPct = 999, Voices1 = -2 });
+        Check(finite is { CurrencyEffect: 0, DivinationCardsEffect: 0, UniquesEffect: 5, CwcMultiplier: 1, ShippingCurrency: 1,
+            ShippingEquipment: 10, CastOnCriticalStrike: 0, Snipe: 5, UniqueModifierBiasPct: -100, BaseDefenceBiasPct: 100, Voices1: 0 }
+            && PolishConfig.Normalize(finite) == finite, "P6.13b finite ranges and idempotent normalization");
+        var all = finite with
+        {
+            RarityEnabled = true, ShippingEnabled = true, CooldownsEnabled = true, Voices3 = 100,
+            ChainIgnites = true, ChainElementalAilments = true, Shotgunning = true, FireballReturnExplosion = true,
+            SentinelOfRadiance = true, GolemBuffEffect = true, Trickster = true, DoubleFoulbornBereksRespite = true,
+            UnlockCurrencyOrbEffects = true
+        };
+        var active = neutral with { Polish = all };
+        Check(all.AnyActive && all.ActiveCount == 15 && RevisionHistoryService.CountActiveEdits(active) == 15,
+            "P6.13b active rules are counted once per independent control or group");
+        Check(StudioSubsystemState.FromSnapshot(active) is { PyroLoot: true, PyroCombat: true }
+            && StudioSubsystemState.FromSnapshot(neutral) is { PyroLoot: false, PyroCombat: false }
+            && !JsonSerializer.Serialize(active).Contains("CurrencyOrbEffects"), "P6.13b compatibility and private snapshot");
+        foreach (bool ru in new[] { true, false })
+        {
+            var notes = new PatchNotes(ru, "Test", 1, webRoot);
+            var changes = JsonSerializer.SerializeToElement(notes.BuildAdminChanges(active, new()));
+            var entries = changes.GetProperty("Groups").EnumerateArray().SelectMany(g => g.GetProperty("Items").EnumerateArray()).ToList();
+            Check(entries.Count == 15 && entries.All(e => !string.IsNullOrWhiteSpace(e.GetProperty("Detail").GetString()))
+                && (ru || entries.All(e => !(e.GetProperty("Title").GetString() + e.GetProperty("Detail").GetString())
+                    .Any(ch => ch is >= '\u0400' and <= '\u04ff'))), "P6.13b complete localized private notes");
+            notes.Build(active, new());
+            Check(notes.Sections.Count == 0, "P6.13b public notes remain unchanged");
+        }
+    }
+
+    static async Task PolishHttp(HttpClient client, string admin, string guest, BalanceStudioState state,
+        RevisionHistoryService history, LootBalanceHooks loot)
+    {
+        const string route = "polish";
+        using var get = await client.GetAsync(admin + route);
+        var body = JsonSerializer.Deserialize<JsonElement>(await get.Content.ReadAsStringAsync());
+        Check(get.IsSuccessStatusCode && get.Headers.CacheControl?.NoStore == true && body.GetProperty("ok").GetBoolean()
+            && body.GetProperty("config").GetProperty("shippingUniques").GetDouble() == 1
+            && !body.GetProperty("config").GetProperty("rarityEnabled").GetBoolean(), "P6.13b no-store neutral GET");
+        var before = state.Version;
+        foreach (var verb in new[] { HttpMethod.Get, HttpMethod.Post, HttpMethod.Put, HttpMethod.Delete })
+        {
+            using var blocked = await client.SendAsync(new HttpRequestMessage(verb, guest + route));
+            Check((int)blocked.StatusCode == 403, "P6.13b guest 403 " + verb);
+        }
+        async Task Post(string data, int expected)
+        {
+            using var response = await client.PostAsync(admin + route, new StringContent(data));
+            Check((int)response.StatusCode == expected && response.Headers.CacheControl?.NoStore == true,
+                $"P6.13b POST {data} expected {expected}, got {response.StatusCode}");
+        }
+        foreach (string invalid in new[] { "null", "{}", "[]", """{"unknown":1}""", """{"shotgunning":"yes"}""",
+            """{"voices1":null}""", """{"voices1":1,"voices1":2}""" }) await Post(invalid, 400);
+        await Post("""{"baseDefenceBiasPct":88,"itemTriggers":6}""", 422);
+        Check(state.Version == before, "P6.13b rejected requests cannot partially apply");
+        var original = state.Current.EffectivePolish;
+        var prior = ItemCatalog.DefenceRollHook;
+        try
+        {
+            using var service = new PolishService(state, "studio-check-polish", _ => { }, loot);
+            await Post("""{"baseDefenceBiasPct":88}""", 200);
+            await Post("""{"shippingCurrency":1.25}""", 200);
+            var expected = original with { BaseDefenceBiasPct = 88, ShippingCurrency = 1.25 };
+            Check(state.Current.EffectivePolish == expected && !ReferenceEquals(ItemCatalog.DefenceRollHook, prior)
+                && new BalanceStudioState(_ => { }).Current.EffectivePolish == expected, "P6.13b independent card merge, bind and reload");
+            var revision = history.ListSummaries().First(r => r.Section == "polish");
+            Check(history.TryLoadRevision(revision.Id, out var saved, out _) && saved is { SchemaVersion: RevisionHistoryService.CurrentSchema }
+                && saved.Files["polish"] != null, "P6.13b config is revision-managed");
+            await Post("""{"baseDefenceBiasPct":0,"shippingCurrency":1}""", 200);
+            Check(ReferenceEquals(ItemCatalog.DefenceRollHook, prior), "P6.13b disabling removes active hooks");
+            history.RestoreFilesToDisk(saved!);
+            Check(state.Current.EffectivePolish == expected && !ReferenceEquals(ItemCatalog.DefenceRollHook, prior),
+                "P6.13b restore rebinds the saved settings");
+            var oldFiles = new Dictionary<string, string?>(saved!.Files);
+            oldFiles.Remove("polish");
+            history.RestoreFilesToDisk(saved with { SchemaVersion = 10, Files = oldFiles });
+            Check(state.Current.EffectivePolish == expected, "P6.13b schema 10 preserves absent private rules");
+            foreach (var endpoint in new[] { "portal/summary", "portal/patchnotes?lang=en", "portal/v14/rules?lang=ru" })
+            {
+                string text = await client.GetStringAsync(guest + endpoint);
+                Check(!new[] { "baseDefenceBiasPct", "Base defence bias", "voices1", "shippingCurrency", "rarityEnabled", "cooldownsEnabled" }
+                    .Any(k => text.Contains(k, StringComparison.OrdinalIgnoreCase)), $"P6.13b public projection {endpoint}");
+            }
+        }
+        finally { state.SetPolish(original, state.Version); }
+        Check(ReferenceEquals(ItemCatalog.DefenceRollHook, prior), "P6.13b dispose restores prior hook");
+        Console.WriteLine("[OK] P6.13b private HTTP, partial saves, revision restore, schema 10 and portal isolation.");
+    }
+
     static async Task PrivateQolHttp(HttpClient client, string admin, string guest, BalanceStudioState state)
     {
         foreach (var route in new[] { "qol/config", "cosmetics/config", "gamba/price-level", "v14/mercenaries" })
@@ -9687,6 +9792,202 @@ internal static class StudioChecks
             string expected = notes.Text;
             notes.Build(edited, new());
             Check(notes.Text == expected, "P6.13a public patch notes exclude private controls");
+        }
+    }
+
+    static void PolishCombatChecks()
+    {
+        const string owner = "studio-checks.polish-combat";
+        const string cwdt = "SupportCastWhenDamageTaken", coc = "SupportCastOnCritTriggered";
+        const string berek = "MutatedUniqueRing20IgnitedEnemiesExplode";
+        var oldCooldown = SkillCatalog.CooldownHook;
+        var oldPassive = PassiveTree.StatsHook;
+        var oldShot = GatewayProjectileSkillProfiles.ResolvedHook;
+        var oldRetired = MutatedUniqueCatalog.AllowRetiredHook;
+        var oldBits = Game.UsedCurrencyBitsHook;
+        bool oldIgnite = MonsterIgnites.ProliferatedCopiesSpread, oldElemental = MonsterElementalAilments.ProliferatedCopiesSpread;
+        var priorSkill = GameHooks.SkillStats.All.ToArray();
+        var priorStats = GameEvents.Stats.All.ToArray();
+        var priorGem = GameEvents.GemLevelStats.All.ToArray();
+        var state = new BalanceStudioState(_ => { });
+        var saved = state.Current;
+        var empty = PolishConfig.Default;
+        var settings = empty with
+        {
+            CooldownsEnabled = true, CastOnCriticalStrike = .5, CastOnMeleeKill = .4, CastWhenDamageTaken = .2,
+            CastWhenStunned = 0, CastOnWardBreak = 2, Spellslinger = .3, MarkOnHit = .7, ManaforgedArrows = .8,
+            IntuitiveLink = 3, Autoexertion = 4, Snipe = 5, ItemTriggers = .1, CwcMultiplier = 0,
+            RetaliationMultiplier = .5, ChainIgnites = true, ChainElementalAilments = true,
+            Shotgunning = true, FireballReturnExplosion = true, SentinelOfRadiance = true, GolemBuffEffect = true,
+            Trickster = true, DoubleFoulbornBereksRespite = true, UnlockCurrencyOrbEffects = true,
+        };
+        var passives = new PassiveTree();
+        var golem = passives.FindById("AscendancyElementalist9")!;
+        var trick = passives.FindById("AscendancyTrickster4")!;
+        var escape = passives.FindById("AscendancyTrickster8")!;
+        var soul = passives.FindById("AscendancySpecialEldritch6")!;
+        var step = passives.FindById("AscendancyTrickster12")!;
+        var projectile = new CombatProfile("Fireball")
+        {
+            EndArea = new("fireball-explosion", 4, Scope: CombatScope.Emission),
+            LaunchArea = new("launch", 4, Scope: CombatScope.Emission),
+            ContactArea = new("contact", 4, Scope: CombatScope.Emission),
+            ReturnHitRule = new(), EndEmission = new(new CombatProfile("child"))
+        };
+        try
+        {
+            MonsterIgnites.ProliferatedCopiesSpread = false;
+            MonsterElementalAilments.ProliferatedCopiesSpread = false;
+            var cd = SkillCatalog.CooldownHook = (_, _, n) => n + 10;
+            var tree = PassiveTree.StatsHook = (n, _) => n.Id == "foreign" ? [(1u, 77)] : null;
+            var shot = GatewayProjectileSkillProfiles.ResolvedHook = (_, profile, _) => profile with { Count = 3 };
+            var retired = MutatedUniqueCatalog.AllowRetiredHook = id => id == "foreign";
+            var currency = Game.UsedCurrencyBitsHook = (_, bits) =>
+            {
+                var copy = (byte[])bits.Clone();
+                copy[0] |= 4;
+                return copy;
+            };
+            bool Restored() => ReferenceEquals(SkillCatalog.CooldownHook, cd) && ReferenceEquals(PassiveTree.StatsHook, tree)
+                && ReferenceEquals(GatewayProjectileSkillProfiles.ResolvedHook, shot)
+                && ReferenceEquals(MutatedUniqueCatalog.AllowRetiredHook, retired) && ReferenceEquals(Game.UsedCurrencyBitsHook, currency);
+            using var engine = new PolishCombat(owner, _ => { });
+            engine.Apply(empty with { CooldownsEnabled = true });
+            engine.Apply(empty with { CwcMultiplier = 0, CastOnCriticalStrike = 4, RetaliationMultiplier = 0 });
+            Check(Restored() && GameEventOwners.Count(owner) == 0 && !MonsterIgnites.ProliferatedCopiesSpread
+                && !MonsterElementalAilments.ProliferatedCopiesSpread, "P6.13b combat OFF and neutral multipliers install nothing");
+            engine.Apply(settings);
+            engine.Apply(settings);
+            var trigger = SkillCatalog.CooldownHook!;
+            foreach (var (id, expected) in new (string, int)[]
+            {
+                (coc, 50), (coc + "Plus", 50), ("SupportCastOnMeleeKillTriggered", 40), (cwdt, 20),
+                ("SupportCastWhenStunned", 0), ("SupportCastOnWardBreak", 200), ("SupportSpellslinger", 30),
+                ("SupportMarkOnHit", 70), ("SupportManaforgedArrows", 80), ("SupportIntuitiveLink", 300),
+                ("SupportAutoexertion", 400), ("ChannelledSnipeSupport", 500), ("SupportUniqueMjolnerLightningSpellsCastOnHit", 10),
+                ("SupportUniqueCosprisMaliceColdSpellsCastOnMeleeCriticalStrike", 10), ("SupportTriggerSpellOnAttack", 10),
+                ("SupportTriggerElementalSpellOnBlock", 10), ("Fireball", 100)
+            })
+                Check(trigger(id, 20, 90) == expected, $"P6.13b trigger {id} scales the previous hook once");
+            var channel = GameHooks.SkillStats.All.Except(priorSkill).Single();
+            var values = new Dictionary<uint, int> { [Stat.CastWhileChannellingTimeMs] = 350 };
+            channel(null!, 0, 0, 0, 0, null!, null!, values);
+            Check(values.Single().Value == 10, "P6.13b CWC floor is 10 ms");
+            var sheet = new StatSheet(null!);
+            GameEvents.Stats.All.Except(priorStats).Single()(sheet);
+            Check(sheet.Added[Stat.SupportExpertRetaliationCooldownSpeedPlusPctFinal] == 100
+                && PolishCombat.RecoveryPct(0) == 1_000_000 && PolishCombat.RecoveryPct(5) == -80
+                && PolishCombat.RecoveryPct(1) == 0, "P6.13b retaliation reciprocal cooldown speed");
+            var sentinel = GameEvents.GemLevelStats.All.Except(priorGem).Single();
+            values.Clear();
+            sentinel("Fireball", 1, values);
+            Check(values.Count == 0, "P6.13b Sentinel is effect-specific");
+            sentinel("SummonSentinelOfRadiance", 1, values);
+            Check(values[Stat.RadiantSentinelMinionBurningEffectRadius] == 45
+                && values[Stat.RadiantSentinelMinionFirePctOfLifeToDealNearbyPerMinute] == 1800,
+                "P6.13b Sentinel radius and burning damage restored");
+            Check(golem.Stats.Contains((Stat.GolemBuffEffectPlusPct, 100)) && golem.Stats.Count == golem.BaseStats.Count + 1
+                && trick.Stats.Contains((Stat.TricksterDamagePlusPctFinalPerDifferentMastery, 3))
+                && escape.Stats.Contains((Stat.EvasionRatingPlusPer1HelmetEnergyShield, 5))
+                && escape.Stats.Contains((Stat.MaximumEnergyShieldPlusPerXBodyArmourEvasionRating, 6))
+                && soul.Stats.Contains((Stat.AttackAndCastSpeedPlusPctWhileLeechingEnergyShield, 20))
+                && step.Stats.Contains((Stat.ActionSpeedPlusPctMinimumValueFromRakiatasLeadership, 8)),
+                "P6.13b restored passives use all five stock nodes");
+            Check(PassiveTree.StatsHook!(golem with { Id = "foreign" }, [])?.Single() == (1u, 77)
+                && PassiveTree.StatsHook!(golem, [(Stat.BaseNumberOfGolemsAllowed, 1)]) is null,
+                "P6.13b keep foreign passives and alternate node vectors");
+            Check(MutatedUniqueCatalog.AllowRetiredHook!(berek) && MutatedUniqueCatalog.AllowRetiredHook!("foreign")
+                && !MutatedUniqueCatalog.AllowRetiredHook!("other"), "P6.13b Berek's Respite includes only the retired ignite mod");
+            var input = new byte[9];
+            input[1] = 32;
+            var bits = Game.UsedCurrencyBitsHook!(null!, input);
+            Check(bits[0] == 4 && bits[1] == 32 && input[0] == 0 && input[5] == 0 && bits[5] == 252
+                && bits[6] == 251 && bits[7] == 1 && bits[8] == 0, "P6.13b 14 real orb tiers, preserve previous/account bits and exclude sentinel 66");
+            Check(MonsterIgnites.ProliferatedCopiesSpread && MonsterElementalAilments.ProliferatedCopiesSpread,
+                "P6.13b both proliferation switches on");
+            CombatProfile Shot(CombatProfile p) => GatewayProjectileSkillProfiles.ResolvedHook!("Fireball", p, _ => 0);
+            var resolved = Shot(projectile);
+            Check(resolved.Count == 3 && resolved.EndAreaOnReturnTurnaround && resolved.HitRule.Scope == CombatScope.Projectile
+                && resolved.ReturnHitRule?.Scope == CombatScope.Projectile && resolved.LaunchArea?.Scope == CombatScope.Projectile
+                && resolved.ContactArea?.Scope == CombatScope.Projectile && resolved.EndArea?.Scope == CombatScope.Projectile
+                && resolved.EndEmission?.Child.HitRule.Scope == CombatScope.Projectile && projectile.HitRule.Scope == CombatScope.Emission,
+                "P6.13b projectile scopes, nested emissions, fireball return and prior hook");
+            engine.Apply(settings with { Shotgunning = false, ChainIgnites = false });
+            Check(!MonsterIgnites.ProliferatedCopiesSpread && MonsterElementalAilments.ProliferatedCopiesSpread
+                && Shot(projectile).HitRule.Scope == CombatScope.Emission && Shot(projectile).EndAreaOnReturnTurnaround
+                && !Shot(projectile with { EndArea = null }).EndAreaOnReturnTurnaround,
+                "P6.13b Fireball turnaround independent of shotgunning");
+            engine.Apply(settings with { FireballReturnExplosion = false, ChainElementalAilments = false });
+            Check(MonsterIgnites.ProliferatedCopiesSpread && !MonsterElementalAilments.ProliferatedCopiesSpread
+                && Shot(projectile).HitRule.Scope == CombatScope.Projectile && !Shot(projectile).EndAreaOnReturnTurnaround,
+                "P6.13b shotgunning independent of Fireball turnaround");
+
+            using (var editor = new PassiveTreesEngine(state, _ => { }))
+            using (var gems = new GemBalanceHooks(state, new GemCatalogBridge()))
+            {
+                gems.Register(owner + ".gems");
+                state.SetGemOverride(cwdt, new() { CooldownMs = 250 });
+                Check(SkillCatalog.CooldownHook!(cwdt, 1, 100) == 50, "P6.13b gem edit feeds the trigger multiplier");
+                Check(GemBalanceHooks.RunWithoutOverrides(() => SkillCatalog.CooldownHook!(cwdt, 1, 100)) == 110,
+                    "P6.13b base gem preview bypasses the editor and trigger multiplier, keeping external hooks");
+                state.SetGemOverride(cwdt, new() { CooldownMs = 300 });
+                Check(SkillCatalog.CooldownHook!(cwdt, 1, 100) == 60, "P6.13b editing a gem does not stack trigger hooks");
+                state.SetGemOverride(cwdt, null);
+                Check(SkillCatalog.CooldownHook!(cwdt, 1, 100) == 22, "P6.13b clearing gem cooldown keeps trigger and predecessor");
+                state.SetPassiveTreesConfig(new() { CharacterNodes = new() { [golem.GraphId] = new() { Zeroed = true } } });
+                Check(golem.Stats.Count == 0 && trick.Stats.Contains((Stat.TricksterDamagePlusPctFinalPerDifferentMastery, 3)),
+                    "P6.13b explicit 06 zero overrides the restoration and invalidates cached nodes");
+                state.SetPassiveTreesConfig(new());
+                Check(golem.Stats.Contains((Stat.GolemBuffEffectPlusPct, 100)), "P6.13b clearing 06 restores the active golem buff");
+            }
+            engine.Apply(empty);
+            Check(Restored() && !MonsterIgnites.ProliferatedCopiesSpread && !MonsterElementalAilments.ProliferatedCopiesSpread
+                && GameEventOwners.Count(owner) == 0 && !golem.Stats.Contains((Stat.GolemBuffEffectPlusPct, 100)),
+                "P6.13b OFF restores every predecessor and invalidates tree cache");
+
+            MonsterIgnites.ProliferatedCopiesSpread = true;
+            engine.Apply(settings);
+            var nestedCd = SkillCatalog.CooldownHook!;
+            var nestedTree = PassiveTree.StatsHook!;
+            var nestedShot = GatewayProjectileSkillProfiles.ResolvedHook!;
+            var nestedBerek = MutatedUniqueCatalog.AllowRetiredHook!;
+            var nestedOrbs = Game.UsedCurrencyBitsHook!;
+            var topCd = SkillCatalog.CooldownHook = (id, level, ms) => nestedCd(id, level, ms);
+            var topTree = PassiveTree.StatsHook = (n, v) => nestedTree(n, v);
+            var topShot = GatewayProjectileSkillProfiles.ResolvedHook = (id, p, f) => nestedShot(id, p, f);
+            var topBerek = MutatedUniqueCatalog.AllowRetiredHook = id => nestedBerek(id);
+            var topOrbs = Game.UsedCurrencyBitsHook = (p, b) => nestedOrbs(p, b);
+            engine.Dispose();
+            engine.Dispose();
+            Check(ReferenceEquals(SkillCatalog.CooldownHook, topCd) && ReferenceEquals(PassiveTree.StatsHook, topTree)
+                && ReferenceEquals(GatewayProjectileSkillProfiles.ResolvedHook, topShot)
+                && ReferenceEquals(MutatedUniqueCatalog.AllowRetiredHook, topBerek) && ReferenceEquals(Game.UsedCurrencyBitsHook, topOrbs)
+                && topCd(cwdt, 1, 90) == 100 && topTree(golem, golem.BaseStats) is null
+                && !Shot(projectile).EndAreaOnReturnTurnaround && Shot(projectile).Count == 3
+                && !topBerek(berek) && topBerek("foreign") && topOrbs(null!, input)[5] == 0 && topOrbs(null!, input)[0] == 4
+                && MonsterIgnites.ProliferatedCopiesSpread && !MonsterElementalAilments.ProliferatedCopiesSpread,
+                "P6.13b foreign hooks survive Dispose, detached nodes pass through, preexisting proliferation stays set");
+            using var reloaded = new PolishCombat(owner, _ => { });
+            reloaded.Apply(settings);
+            Check(SkillCatalog.CooldownHook!(coc, 1, 90) == 50 && GameEventOwners.Count(owner) == 3
+                && Shot(projectile).EndAreaOnReturnTurnaround, "P6.13b reload installs one handler per event");
+            reloaded.Dispose();
+            Check(GameEventOwners.Count(owner) == 0 && ReferenceEquals(SkillCatalog.CooldownHook, topCd)
+                && ReferenceEquals(PassiveTree.StatsHook, topTree) && ReferenceEquals(GatewayProjectileSkillProfiles.ResolvedHook, topShot)
+                && ReferenceEquals(MutatedUniqueCatalog.AllowRetiredHook, topBerek) && ReferenceEquals(Game.UsedCurrencyBitsHook, topOrbs),
+                "P6.13b clean reload restores all five hook identities");
+        }
+        finally
+        {
+            SkillCatalog.CooldownHook = oldCooldown;
+            PassiveTree.StatsHook = oldPassive;
+            GatewayProjectileSkillProfiles.ResolvedHook = oldShot;
+            MutatedUniqueCatalog.AllowRetiredHook = oldRetired;
+            Game.UsedCurrencyBitsHook = oldBits;
+            MonsterIgnites.ProliferatedCopiesSpread = oldIgnite;
+            MonsterElementalAilments.ProliferatedCopiesSpread = oldElemental;
+            state.SetGemOverride(cwdt, saved.GemsByEffectId.GetValueOrDefault(cwdt));
+            state.SetPassiveTreesConfig(saved.EffectiveTrees);
         }
     }
 
@@ -9882,6 +10183,7 @@ internal static class StudioChecks
             new SkipCampaignConfig(), new FastCampaignConfig(), new AfflictionConfig());
         var neutralExplicit = neutralOmitted with { Convenience = defaultCfg };
         PrivateQolChecks(neutralExplicit, webRoot);
+        PolishStateChecks(neutralExplicit, webRoot);
         Check(!neutralOmitted.EffectiveConvenience.AnyActive
             && !neutralExplicit.EffectiveConvenience.AnyActive
             && RevisionHistoryService.CountActiveEdits(neutralOmitted) == 0
@@ -16135,6 +16437,7 @@ internal static class StudioChecks
             string adminUrl = $"http://localhost:{adminPort}/api/";
             string guestUrl = $"http://localhost:{guestPort}/api/";
             await PrivateQolHttp(live, adminUrl, guestUrl, qolState);
+            await PolishHttp(live, adminUrl, guestUrl, qolState, listeners.Revisions, qolLootHooks);
             using (var otherPort = new HttpRequestMessage(HttpMethod.Get, adminUrl + "save-states"))
             {
                 otherPort.Headers.Add("X-BS-SaveStates", "1");
@@ -35696,6 +35999,176 @@ internal static class StudioChecks
             v14.Rates=null; v14.Trade=null; v14.Inspect=null; v14.Deposit=null;
             if (Directory.Exists(root)) Directory.Delete(root,true);
         }
+    }
+
+    static void PolishLootChecks()
+    {
+        const string owner = "studio-check-polish-loot";
+        var state = new BalanceStudioState(_ => { });
+        var bridge = new UniqueCatalogBridge(StatDescriptionFormatter.Load());
+        using var loot = new LootBalanceHooks(state, new LootCatalogBridge(bridge), bridge, Console.WriteLine);
+        using var service = new PolishLoot(owner, Console.WriteLine, loot);
+        var player = new Player(new AreaLayout(1, "2_10_1", 50, 50, 1, 1, (_, _) => true, []), 1, 2)
+        {
+            Instance = new(),
+            LeagueModule = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+                new HashSet<string> { owner })
+        };
+        player.Character.League = "Standard";
+        player.Pools = player.Pools with { Level = 80 };
+        var before = (Game.Uniques, ItemDrops.TierPicksHook, UniqueCatalog.ValueRollHook,
+            ItemCatalog.DefenceRollHook, UniqueCatalog.RollWeightHook);
+        var cfg = new PolishConfig
+        {
+            RarityEnabled = true, CurrencyEffect = 2, DivinationCardsEffect = 0.5, UniquesEffect = 3,
+            UniqueModifierBiasPct = 100, BaseDefenceBiasPct = 100, Voices1 = 3,
+            ShippingEnabled = true, ShippingCurrency = 2, ShippingTattoos = 0, ShippingEquipment = 2, ShippingUniques = 2
+        };
+        var rng = new Random(613);
+        static ModCatalog.Mod Mod(uint stat) => new(1, "StudioRoll", 1, "Test", 1, 3, 1, [new(stat, 1, 10)]);
+        var life = Mod(Stat.BaseMaximumLife);
+        var cost = Mod(Stat.LocalAttributeRequirementsPlusPct);
+        int Roll(ModCatalog.Mod mod, ModSection section = ModSection.Explicit) =>
+            UniqueCatalog.ValueRollHook!(mod, section, 0, (1, 10), rng);
+        double Picks(ItemDrops.TieredPick kind, double factor) => ItemDrops.TierPicksHook!(kind, factor);
+        var items = Program.Items;
+        var originalTargeted = state.Current.EffectiveTargeted;
+        try
+        {
+            Game.Uniques = bridge.Catalog;
+            service.Apply(new());
+            Check(ReferenceEquals(before.TierPicksHook, ItemDrops.TierPicksHook)
+                && ReferenceEquals(before.DefenceRollHook, ItemCatalog.DefenceRollHook)
+                && ReferenceEquals(before.ValueRollHook, UniqueCatalog.ValueRollHook)
+                && ReferenceEquals(before.RollWeightHook, UniqueCatalog.RollWeightHook),
+                "P6.13b disabled loot owns no static hook");
+            service.Apply(cfg);
+            Check(Picks(ItemDrops.TieredPick.Currency, 0) == 0.1 && Picks(ItemDrops.TieredPick.Unique, 3) == 7
+                && Picks(ItemDrops.TieredPick.Card, 0.5) == 0.75 && Picks(ItemDrops.TieredPick.Currency, 1) == 1,
+                "P6.13b rarity: reduced, minimum, boosted and neutral");
+            loot.TierPicks.SetLegacy(new() { CurrencyStrength = 4, UniqueStrength = 2 });
+            Check(Picks(ItemDrops.TieredPick.Currency, 2) == 3, "P6.13b no second IIR boost from the legacy panel");
+            service.Apply(cfg with { UniquesEffect = 0 });
+            Check(Picks(ItemDrops.TieredPick.Unique, 2) == 3, "P6.13b zero effect retains legacy picks");
+            loot.TierPicks.SetLegacy(null);
+            Check(Roll(life) == 10 && Roll(cost) == 1 && ItemCatalog.RollDefence(rng) == Item.MaximumDefenceBaseRoll,
+                "P6.13b positive bias follows both stat directions and maximum base defence");
+            service.Apply(cfg with { UniqueModifierBiasPct = -100, BaseDefenceBiasPct = -100 });
+            Check(Roll(life) == 1 && Roll(cost) == 10 && ItemCatalog.RollDefence(rng) == 0,
+                "P6.13b negative bias selects the opposite endpoints");
+            var line = new ItemMod(ModSection.Explicit, life.Hash, [1]);
+            Check(PerfectRollsEngine.Improve(line, life, null, uniqueBias: true).Values[0] == 10,
+                "P6.13b permitted Perfect Rolls has the final say after bias");
+            Check(PolishLoot.Bias((0, 99), 50, true, new BonusRandom(0.5)) == 75
+                && PolishLoot.Bias((0, 99), -50, true, new BonusRandom(0.5)) == 25
+                && PolishLoot.Bias((0, 99), 0, false, rng, 42) == 42, "P6.13b symmetric bias curve and zero");
+            var voices = Game.Uniques.Create(Game.Uniques.Find("Voices")!, rng)!;
+            Check(voices.Mods.Any(m => items.Mods.ByHash(m.Hash)?.Id == "ExpansionJewelEmptyPassiveUnique__1")
+                && UniqueCatalog.RollWeightHook!("Voices", "ExpansionJewelEmptyPassiveUnique__2", 25) == 0
+                && UniqueCatalog.RollWeightHook!("Voices", "ExpansionJewelEmptyPassiveUnique_3_", 300) == 0
+                && UniqueCatalog.RollWeightHook!("Voices", "ExpansionJewelEmptyPassiveUnique__4", 670) == 0,
+                "P6.13b Voices 1-passive only, real unique rolled");
+            service.Apply(cfg with { Voices1 = 0 });
+            Check(ReferenceEquals(before.RollWeightHook, UniqueCatalog.RollWeightHook), "P6.13b zero Voices sum restores stock");
+            PolishShipmentChecks(owner, state, loot, player, cfg, rng);
+            service.Apply(new());
+
+            int calls = 0;
+            ItemDrops.TierPicksHook = (_, _) => { calls++; return 2; };
+            UniqueCatalog.ValueRollHook = (_, _, _, _, _) => { calls++; return 6; };
+            ItemCatalog.DefenceRollHook = _ => { calls++; return 12; };
+            UniqueCatalog.RollWeightHook = (_, _, weight) => { calls++; return weight + 1; };
+            var previous = (ItemDrops.TierPicksHook, UniqueCatalog.ValueRollHook, ItemCatalog.DefenceRollHook, UniqueCatalog.RollWeightHook);
+            service.Apply(cfg);
+            Check(Picks(ItemDrops.TieredPick.Currency, 2) == 6 && Roll(life) == 10
+                && ItemCatalog.RollDefence(rng) == 31 && UniqueCatalog.RollWeightHook!("Other", "other", 7) == 8
+                && calls == 4, "P6.13b all previous loot delegates execute once");
+            foreach (uint stat in new[] { Stat.LocalUniqueJewelAlternateTreeSeed, Stat.LocalUniqueJewelAlternateTreeKeystone,
+                Stat.LocalJewelVariableRingRadiusValue, Stat.ItemIsHaunted, Stat.MaximumNumberOfXMinionTypeDoubled,
+                Stat.FishingHookType, Stat.FishingLureType })
+                Check(Roll(Mod(stat)) == 6 && ReferenceEquals(line, PerfectRollsEngine.Improve(line, Mod(stat), null, true)),
+                    $"P6.13b selector {stat} preserved through both roll passes");
+            Check(Roll(life, ModSection.Implicit) == 6, "P6.13b implicit keeps earlier hook");
+            service.Dispose();
+            service.Dispose();
+            Check(ReferenceEquals(ItemDrops.TierPicksHook, previous.TierPicksHook)
+                && ReferenceEquals(UniqueCatalog.ValueRollHook, previous.ValueRollHook)
+                && ReferenceEquals(ItemCatalog.DefenceRollHook, previous.DefenceRollHook)
+                && ReferenceEquals(UniqueCatalog.RollWeightHook, previous.RollWeightHook), "P6.13b loot restores every original reference");
+            using var reload = new PolishLoot(owner, Console.WriteLine, loot);
+            reload.Apply(cfg);
+            var retained = (ItemDrops.TierPicksHook, UniqueCatalog.ValueRollHook, ItemCatalog.DefenceRollHook, UniqueCatalog.RollWeightHook);
+            ItemDrops.TierPicksHook = (kind, factor) => retained.TierPicksHook!(kind, factor);
+            UniqueCatalog.ValueRollHook = (mod, section, index, range, random) => retained.ValueRollHook!(mod, section, index, range, random);
+            ItemCatalog.DefenceRollHook = random => retained.DefenceRollHook!(random);
+            UniqueCatalog.RollWeightHook = (name, option, weight) => retained.RollWeightHook!(name, option, weight);
+            var later = (ItemDrops.TierPicksHook, UniqueCatalog.ValueRollHook, ItemCatalog.DefenceRollHook, UniqueCatalog.RollWeightHook);
+            reload.Apply(cfg with { UniqueModifierBiasPct = -100 });
+            reload.Dispose();
+            Check(ReferenceEquals(ItemDrops.TierPicksHook, later.TierPicksHook) && Picks(ItemDrops.TieredPick.Currency, 2) == 2
+                && ReferenceEquals(UniqueCatalog.ValueRollHook, later.ValueRollHook) && Roll(life) == 6
+                && ReferenceEquals(ItemCatalog.DefenceRollHook, later.DefenceRollHook) && ItemCatalog.RollDefence(rng) == 12
+                && ReferenceEquals(UniqueCatalog.RollWeightHook, later.RollWeightHook)
+                && UniqueCatalog.RollWeightHook!("Voices", "ExpansionJewelEmptyPassiveUnique__1", 5) == 6,
+                "P6.13b reload preserves later owners; all retained delegates detached");
+        }
+        finally
+        {
+            service.Dispose();
+            loot.Dispose();
+            (Game.Uniques, ItemDrops.TierPicksHook, UniqueCatalog.ValueRollHook, ItemCatalog.DefenceRollHook,
+                UniqueCatalog.RollWeightHook) = before;
+            state.SetTargeted(originalTargeted);
+        }
+    }
+
+    static void PolishShipmentChecks(string owner, BalanceStudioState state, LootBalanceHooks loot,
+        Player player, PolishConfig cfg, Random rng)
+    {
+        var items = Game.ItemsFor(player);
+        var chaos = items.ById("Metadata/Items/Currency/CurrencyRerollRare")!;
+        Item Coins(ushort count) => ItemCatalog.Create(chaos) with { StackSize = count };
+        var sample = new BonusRandom(0.49);
+        Check(PolishLoot.ScaleShipment(player, [Coins(1), Coins(2)], cfg with { ShippingCurrency = 1.5 }, sample)
+            .Single().StackSize == 5 && sample.Calls == 1 && PolishLoot.RoundShipment(4.5, new BonusRandom(0.5)) == 4,
+            "P6.13b fractional remainder sampled once for split stacks");
+        List<Item> rewards = [Coins(chaos.MaxStack)];
+        GameEvents.RunRewardPool(new(player, "settlers_mapping", rewards));
+        Check(rewards.Count == 1, "P6.13b unrelated reward pool unaffected");
+        for (int i = 0; i < 2; i++) GameEvents.RunRewardPool(new(player, EncountersConfig.SettlersShippingPoolId, rewards));
+        Check(rewards.Count == 2 && rewards.All(item => item.StackSize == chaos.MaxStack),
+            "P6.13b repeated shipping pool dispatch scales the list only once");
+        var tattoo = items.All.First(t => t.Supported && t.Id.StartsWith("Metadata/Items/Currency/AncestralTattoo", StringComparison.Ordinal));
+        var gear = items.All.First(t => t.Supported && t.Class == "Ring" && t.DropLevel <= 50 && ItemDrops.Droppable(t));
+        var rare = ItemCatalog.Create(gear) with { ItemLevel = 80, Rarity = ItemRarity.Rare };
+        var unique = Game.Uniques.Create(Game.Uniques.Find("Tabula Rasa")!, rng)!;
+        var extra = PolishLoot.ScaleShipment(player, [rare, unique, ItemCatalog.Create(tattoo)], cfg, rng);
+        Check(extra.Count == 4 && extra[1].Rarity == ItemRarity.Rare && !ReferenceEquals(extra[1], rare)
+            && extra[3].Rarity == ItemRarity.Unique && !ReferenceEquals(extra[3], unique),
+            "P6.13b independent equipment and unique rolls; tattoo multiplier zero");
+        using var shipping = new ShippingDrops(state, loot, owner);
+        state.SetTargeted(new() { ShippingEnabled = true, TaleChancePct = 100, AllianceChancePct = 100 });
+        var karui = new RewardPoolRoll(player, EncountersConfig.SettlersShippingPoolId, [Coins(1)],
+            new Dictionary<string, string> { ["port"] = "MotiAro", ["quota"] = "1" });
+        shipping.OnPool(karui);
+        GameEvents.RunRewardPool(karui);
+        Check(karui.Rewards.Count == 3 && karui.Rewards.Count(ItemDropPipeline.Reserved) == 2,
+            "P6.13b both P6.6b specials retained exactly once");
+        using var engine = new V14Engine(state, owner, _ => { }, new V14Registry());
+        engine.Start();
+        using var lab = new FormulaLabEngine(owner, _ => { });
+        lab.Register(engine);
+        using var encounters = new EncountersEngine(lab, _ => { });
+        encounters.Register(engine);
+        var section = engine.Registry.Find(EncountersConfig.SectionSlug)!;
+        var quota = EncountersConfig.Default with { Enabled = true, Quota = new(true, "RibenFell", chaos.Id, 3) };
+        Check(engine.ApplySectionUpdate(section, state.Version, quota.ToCanonicalJsonElement()).Ok, "P6.13b quota enabled");
+        var roll = new RewardPoolRoll(player, EncountersConfig.SettlersShippingPoolId, [Coins(2)],
+            new Dictionary<string, string> { ["port"] = "RibenFell", ["quota"] = "1" });
+        Check(encounters.TryApplyRewardPool(roll) && PolishLoot.ScaleShipment(player, roll.Rewards, cfg, rng)
+            .Sum(i => i.StackSize) == 7, "P6.13b multiply stock 2 x 2, keep the exact quota bonus of 3");
+        Check(engine.ApplySectionUpdate(section, state.Version, EncountersConfig.DefaultJsonElement).Ok,
+            "P6.13b quota disabled again");
     }
 
     static void P613Filters()
