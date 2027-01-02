@@ -89,6 +89,7 @@ const studioRoutes = (() => {
     'access/inspect': ['Инспектор', 'Inspector'],
     'access/backups': ['Состояние', 'Status'],
     'access/schedule': ['Расписание', 'Schedule'],
+    'access/save-states': ['Снимки', 'Save states'],
   };
   const prefixes = {
     'idols/seeds': 'balance/trees/seeds',
@@ -97,6 +98,7 @@ const studioRoutes = (() => {
     'access/stash': 'server/stash',
     'access/backups': 'server/backups',
     'access/schedule': 'server/backups/schedule',
+    'access/save-states': 'server/backups/save-states',
     'access/history': 'server/history',
     'idols/paragon': 'content/paragon',
     'campaign/campaign/skip': 'qol/skip',
@@ -149,7 +151,7 @@ const studioRoutes = (() => {
     }
     if (tab === 'access') {
       if (sub === 'stash' || sub === 'inspect') return 'access/stash';
-      if (sub === 'backups' || sub === 'schedule') return 'access/backups';
+      if (sub === 'backups' || sub === 'schedule' || sub === 'save-states') return 'access/backups';
       if (sub === 'history') return path;
     }
     return tab;

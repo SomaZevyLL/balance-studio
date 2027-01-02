@@ -10792,17 +10792,25 @@ internal static class StudioChecks
                     $"P2B/P4 rare & MTX categories matched and Forbidden Tome rejected (cats={string.Join(",", newCats)})");
 
                 // 2j. P2B Legacy schema v1 history backward compatibility + P4 Forbidden Tome persisted filtering.
-                string liveHistoryPath = Path.Combine(repoRoot, "data", "mods", "balance-studio-drop-feed.json");
-                if (File.Exists(liveHistoryPath))
                 {
-                    string copyHist = Path.Combine(Path.GetTempPath(), $"bs-dropfeed-legacy-{Guid.NewGuid():N}.json");
+                    string copyHist = Path.Combine("data", $"bs-dropfeed-legacy-{Guid.NewGuid():N}.json");
                     try
                     {
-                        File.Copy(liveHistoryPath, copyHist, overwrite: true);
+                        var entries = Enumerable.Range(0, 51).Select(i => new
+                        {
+                            id = $"legacy-{i}", timestampUtc = DateTimeOffset.UtcNow.ToString("O"),
+                            account = "LegacyAccount", character = "LegacyHero", league = "Standard",
+                            areaName = "Strand", areaLevel = 75, category = "currency",
+                            itemName = i == 0 ? "Forbidden Tome" : "Divine Orb",
+                            baseType = i == 0 ? "Forbidden Tome" : "Divine Orb",
+                            itemId = i == 0 ? "Metadata/Items/Sanctum/SanctumKey" : "Metadata/Items/Currency/CurrencyModValues",
+                            stackSize = 1, identified = true, shadowBanned = i == 1
+                        });
+                        File.WriteAllText(copyHist, JsonSerializer.Serialize(new { schemaVersion = 1, version = 51, entries }));
                         using var legacySvc = new DropFeedService(state, lootCatalog, uniqueCatalog, gemCatalog, null, _ => { }, copyHist);
                         var legacyAdmin = legacySvc.QueryAdmin();
                         var legacyPortal = legacySvc.QueryPortal();
-                        Check(legacyAdmin.Entries.Count >= 50
+                        Check(legacyAdmin.Entries.Count == 50 && legacyPortal.Entries.Count == 49
                             && legacyAdmin.Entries.All(e => e.Tags is { Count: > 0 } && !string.IsNullOrEmpty(e.Source) && !string.IsNullOrEmpty(e.Rarity))
                             && legacyAdmin.Entries.All(e => !string.Equals(e.ItemName, "Forbidden Tome", StringComparison.OrdinalIgnoreCase))
                             && legacyPortal.Entries.All(e => !string.Equals(e.ItemName, "Forbidden Tome", StringComparison.OrdinalIgnoreCase))
@@ -14512,6 +14520,398 @@ internal static class StudioChecks
         Console.WriteLine("[OK] Loot batch atomicity, four sections, QoL isolation, receipt and stale stamp.");
     }
 
+    // Exercises the actual public storage API only in the verifier's fresh TEMP directory.
+    static void SaveStateChecks()
+    {
+        int before = _count;
+        const string account = "StateOwner", hero = "StateHero", alt = "StatePeer", league = "Standard";
+        string path = Path.GetFullPath("data/state-checks.db");
+        Saves.Open(path);
+        var store = SaveStateService.Accounts();
+        var owner = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        store.AddAccount(new(owner, account, "", "", now));
+        var record = new GameServer.Core.Accounts.Character(Guid.NewGuid(), owner, hero,
+            GameServer.Core.Accounts.CharacterClass.Witch, 10, league, "1_1_1", now, now);
+        var other = record with { Id = Guid.NewGuid(), Name = alt };
+        store.AddCharacter(record);
+        store.AddCharacter(other);
+        var currency = Program.Items.ById("Metadata/Items/Currency/CurrencyRerollRare")!;
+        var orb = CharacterSaves.ToSaved(ItemCatalog.Create(currency) with { StackSize = 3 });
+        var item = new CharacterSaves.SavedPlacement(1, 1, 0, orb);
+        var save = new CharacterSaves.Save(new() { [0] = [item] }, Experience: 12345,
+            Waypoints: ["Town"], Gold: 12, AttackInPlaceSlots: 2);
+        var peer = new CharacterSaves.Save([]);
+        CharacterSaves.Write(hero, save);
+        CharacterSaves.Write(alt, peer);
+        uint first = AccountStash.FirstItemId;
+        var existing = item with { Id = first, Item = orb with { StackSize = 2 } };
+        var tab = new AccountStash.SavedTab("Saved", 0, 20, 30, 50, []);
+        var stash = new AccountStash.Save([tab, new("Second", 0, 0, 0, 0, [])], 1, first + 5, 777,
+            ModuleData: new() { ["qa.example"] = "unchanged" }, LeagueQuestFlags: [11, 12]);
+        Saves.PutStash(account, stash);
+        Saves.PutStashTab(account, 0, [existing]);
+        // The first normal load creates missing starter tabs and hidden map/unique
+        // children. Capture the real post-login roster of tabs, including those pages.
+        int tabCount = AccountStash.For(account, Program.Items).Count;
+        AccountStash.Forget(account);
+        stash = Saves.LoadStash(account)!;
+        var state = new BalanceStudioState(_ => { });
+        bool conflict = false;
+        using var service = new SaveStateService(state, () => conflict);
+        var c = new SaveStateService.Request(account, league, hero, "character", "Before");
+        var s = c with { Kind = "stash", Name = "Bank" };
+        SaveStateService.Result Run(string action, SaveStateService.Request req, string? code = null)
+        {
+            var result = service.Run(action, req);
+            Check(result.Code == code, $"43 {action} {req.Kind} expected {code ?? "OK"}, got {result.Code}");
+            return result;
+        }
+        string Token(SaveStateService.Request req)
+        {
+            var preview = Run("diff", req);
+            Check(preview is { Token.Length: 64, Risks.Length: 0 }, $"43 safe preview {string.Join(",", preview.Risks ?? [])}");
+            return preview.Token!;
+        }
+        void Denied(SaveStateService.Request req, string risk)
+        {
+            var blocked = Run("diff", req);
+            Check(blocked.Token == null && blocked.Risks!.Contains(risk)
+                && blocked.Current != null && blocked.Saved != null, $"43 diff only: {risk} ({string.Join(",", blocked.Risks ?? [])})");
+            Run("restore", req with { Token = "forged" }, "invalid_token");
+        }
+        void Enable(bool value) => Check(state.TrySetSaveStates(new() { Enabled = value }, state.Version), "43 save setting");
+        Run("capture", c, "disabled");
+        Enable(true);
+        conflict = true;
+        Run("capture", c, "conflict");
+        conflict = false;
+        foreach (var name in new[] { "", "..", "../a", @"..\a", "a/b", "x:ads", "x.json", "unsafe" + '\n', "снимок", new string('a', 49), "auto-before-restore-1" })
+            Run("capture", c with { Name = name }, "invalid_name");
+        Run("capture", c with { Account = "Other" }, "target_mismatch");
+        Run("capture", c with { League = "Other" }, "target_mismatch");
+        Run("capture", c);
+        Run("capture", s);
+        Run("capture", c, "already_exists");
+        Run("diff", c with { Character = alt }, "not_found");
+        Run("diff", s with { Account = "Other" }, "target_mismatch");
+        Run("diff", c with { League = "Other" }, "target_mismatch");
+        string root = Path.Combine("data", "mods", "balance-studio-snapshots");
+        string Folder(string category) => Path.Combine(root, category, owner.ToString("N"));
+        string FileOf(string category, string name) => Directory.GetFiles(Folder(category), "*-" + name + ".json").Single();
+        string file = FileOf("characters", c.Name);
+        string raw = File.ReadAllText(file);
+        Check(File.Exists(FileOf("stashes", s.Name)) && !File.Exists(StashAdminService.UndoPath(account, league))
+            && raw.Contains(alt) && raw.Contains("qa.example") && raw.Contains("LeagueQuestFlags")
+            && !raw.Contains("Password") && !raw.Contains("Salt"), "43 scoped complete roster, no credentials or undo");
+        var preview = Run("diff", c);
+        Check(preview is { Saved: { Level: 10, Experience: 12345, ClassId: "Witch", Items: 3, Slots: 1, Currency: 3, Gold: 12 },
+            Current: not null, Risks.Length: 0 } && preview.Current == preview.Saved && preview.Current.Tabs == tabCount, "43 structured character diff");
+        Check(Run("diff", s).Current is { Items: 2, Slots: 1, Currency: 2, Gold: 777 } bank && bank.Tabs == tabCount, "43 structured stash diff");
+        File.WriteAllText(file + ".tmp", "{");
+        Check(Run("list", c).Names!.SequenceEqual(["Before"]), "43 incomplete temp file ignored");
+        void Corrupt(string text, string code)
+        {
+            File.WriteAllText(file, text);
+            try { Run("diff", c, code); }
+            finally { File.WriteAllText(file, raw); }
+        }
+        Corrupt(raw[..(raw.Length / 2)], "integrity_failed");
+        Corrupt(raw.Replace(@"""SchemaVersion"":1", @"""SchemaVersion"":0"), "schema_mismatch");
+        Corrupt(raw.Replace(@"""SchemaVersion"":1", @"""SchemaVersion"":999"), "schema_mismatch");
+        Corrupt(raw.Replace(@"""ServerBuild"":""", @"""ServerBuild"":""other-"), "build_mismatch");
+        Corrupt(raw.Replace(@"""Sha256"":""", @"""Sha256"":""F"), "integrity_failed");
+        Corrupt(raw.Replace("unchanged", "tampered"), "integrity_failed");
+        Corrupt(raw.Replace("StateOwner", "StateThief"), "target_mismatch");
+        Corrupt(new string('x', SaveStatesConfig.MaxFileBytes + 1), "snapshot_too_large");
+        CharacterSaves.AddExperience(hero, 0, n => n + 1);
+        try { Denied(c, "anti_dupe_unverified"); }
+        finally { CharacterSaves.ForgetExperience(hero); }
+        CharacterSaves.Write(alt, peer with { ModuleData = new() { ["large"] = new string('a', SaveStatesConfig.MaxFileBytes) } });
+        Denied(c, "snapshot_too_large");
+        Run("capture", c with { Name = "TooLarge" }, "snapshot_too_large");
+        CharacterSaves.Write(alt, peer);
+        Check(Run("list", c).Names!.SequenceEqual(["Before"]), "43 oversized publication leaves no document");
+        Saves.PutStashTab(account, 0, [existing, existing with { X = 3 }]);
+        Denied(s, "anti_dupe_unverified");
+        Saves.PutStashTab(account, 0, [existing]);
+        Saves.PutStash(account, stash with { NextItemId = first });
+        Denied(s, "anti_dupe_unverified");
+        Saves.PutStash(account, stash);
+        string secret = Token(c);
+        Enable(false);
+        Run("diff", c, "disabled");
+        Enable(true);
+        Run("restore", c with { Token = secret }, "invalid_token");
+
+        foreach (var row in new[] { record, other })
+        {
+            var login = new Player(new AreaLayout(1, "1_1_1", 50, 50, 1, 1, (_, _) => true, []), 1, 1);
+            login.Character.Id = row.Id;
+            login.Character.Account = account;
+            login.Character.League = league;
+            login.Character.Name = row.Name;
+            secret = Token(c);
+            Program.InGame[login] = 0;
+            try
+            {
+                Run("capture", c, "online_blocked");
+                Run("diff", s, "online_blocked");
+                Run("restore", c with { Token = secret }, "online_blocked");
+                Check(!login.Closed && Program.InGame.ContainsKey(login), "43 no forced disconnect");
+            }
+            finally { Program.InGame.TryRemove(login, out _); }
+            Run("restore", c with { Token = secret }, "invalid_token");
+            Game.ClaimCharacter(login);
+            try { Run("diff", s, "online_blocked"); }
+            finally { Game.ReleaseCharacter(login); }
+        }
+        Saves.PinSession(alt, account, league);
+        try { Run("diff", c, "online_blocked"); }
+        finally { Saves.UnpinAndFlushSession(alt, account, league); }
+
+        secret = Token(c);
+        CharacterSaves.Write(alt, peer with { Gold = 500 });
+        Run("restore", c with { Token = secret }, "stale_version");
+        CharacterSaves.Write(alt, peer);
+        Run("restore", c with { Token = secret }, "invalid_token");
+        Run("restore", s with { Token = Token(c) }, "stale_version");
+        secret = Token(c);
+        var empty = save with { Inventories = [] };
+        CharacterSaves.Write(hero, empty);
+        Saves.PutStashTab(account, 0, [existing, item with { Id = first + 2, X = 2 }]);
+        Run("restore", c with { Token = secret }, "stale_version");
+        Denied(c, "anti_dupe_stash");
+        Denied(s, "anti_dupe_character");
+        Saves.PutStashTab(account, 0, [existing]);
+        CharacterSaves.Write(alt, new(new() { [0] = [item with { Id = 777 }] }));
+        Denied(c, "anti_dupe_character");
+        CharacterSaves.Write(alt, peer);
+        Denied(c, "anti_dupe_external");
+        Denied(s, "anti_dupe_external");
+        Run("restore", c with { Kind = "joint" }, "invalid_request");
+        CharacterSaves.Write(hero, save);
+        Saves.PutStashTab(account, 0, []);
+        CharacterSaves.Write(alt, new(new() { [0] = [existing with { Id = 9 }] }));
+        Denied(s, "anti_dupe_character");
+        CharacterSaves.Write(alt, peer);
+        Denied(s, "anti_dupe_external");
+        Saves.PutStashTab(account, 0, [existing]);
+        CharacterSaves.Write(hero, save with { Inventories = new() { [0] = [item with { Item = orb with { Quality = 1 } }] } });
+        Denied(c, "anti_dupe_external");
+        CharacterSaves.Write(hero, save with { Gold = 0 });
+        Denied(c, "anti_dupe_unverified");
+        CharacterSaves.Write(hero, save with { ModuleData = new() { [GameServer.Core.Accounts.HardcoreDeathRules.PendingDeathKey] = "1" } });
+        Denied(c, "hc_resurrection_blocked");
+        CharacterSaves.Write(hero, save);
+        store.UpdateCharacter(record with { Level = 12 });
+        Denied(c, "auth_index_blocked");
+        store.UpdateCharacter(record);
+
+        var changed = save with { AttackInPlaceSlots = 7, Inventories = new() { [0] = [item with { X = 4 }] } };
+        CharacterSaves.Write(hero, changed);
+        var oldInventory = PlayerInventories.For(hero, Program.Items);
+        Check(oldInventory.Items(0).Single().X == 4, "43 warm character cache");
+        var confirmed = c with { Token = Token(c) };
+        bool backupFirst = false;
+        Saves.FailWrite = key =>
+        {
+            if (key == hero)
+            {
+                var backup = Directory.GetFiles(Folder("characters"), "*-auto-before-restore-*.json").Single();
+                var json = JsonSerializer.Deserialize<JsonElement>(File.ReadAllBytes(backup));
+                var bytes = System.Text.Encoding.UTF8.GetBytes(json.GetProperty("Document").GetRawText());
+                backupFirst = json.GetProperty("Sha256").GetString() == Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes))
+                    && json.GetRawText().Contains(@"""AttackInPlaceSlots"":7");
+            }
+            return false;
+        };
+        SaveStateService.Result success;
+        try { success = Run("restore", confirmed); }
+        finally { Saves.FailWrite = null; }
+        Check(backupFirst && success.Backup!.StartsWith("auto-before-restore-")
+            && Run("diff", c with { Name = success.Backup }).Changed!.Contains("controls")
+            && PlayerInventories.For(hero, Program.Items).Items(0).Single().X == 1
+            && CharacterSaves.Load(hero)!.AttackInPlaceSlots == 2, "43 verified prewrite backup and retired inventory cache");
+        Run("restore", confirmed, "invalid_token");
+        var modified = stash with { NextItemId = first + 109, LastTab = 0, Tabs = [tab with { Name = "Changed" }, .. stash.Tabs.Skip(1)] };
+        Saves.PutStash(account, modified);
+        Saves.PutStashTab(account, 0, [existing with { X = 5 }]);
+        Check(AccountStash.For(account, Program.Items).NameOf(0) == "Changed", "43 warm stash cache");
+        var confirmStash = s with { Token = Token(s) };
+        int writes = 0;
+        Saves.FailWrite = key => key == account && ++writes == 2;
+        try { Run("restore", confirmStash, "restore_failed"); }
+        finally { Saves.FailWrite = null; }
+        Check(writes == 2 && Saves.LoadStash(account)!.Tabs[0].Name == "Changed" && Saves.LoadStashTab(account, 0)!.Single().X == 5,
+            "43 thrown second write rolls back stash header and placement");
+        Run("restore", confirmStash, "invalid_token");
+        Run("restore", s with { Token = Token(s) });
+        var restored = AccountStash.For(account, Program.Items);
+        Check(restored.NameOf(0) == "Saved" && restored.LastTab == 1 && Saves.LoadStash(account)!.NextItemId == first + 109
+            && Saves.LoadStashTab(account, 0)!.Single().X == 1, "43 stash restored without recycling IDs");
+        Saves.Open(path);
+        store = SaveStateService.Accounts();
+        PlayerInventories.Invalidate(hero);
+        AccountStash.Forget(account);
+        Saves.PinSession(hero, account, league);
+        try
+        {
+            Check(store.GetCharacter(record.Id) == record && store.GetAccount(owner)!.Name == account
+                && CharacterSaves.Load(hero)!.AttackInPlaceSlots == 2 && PlayerInventories.For(hero, Program.Items).Items(0).Single().X == 1
+                && AccountStash.For(account, Program.Items).NameOf(0) == "Saved"
+                && Saves.LoadStash(account) is { Gold: 777, LeagueQuestFlags.Count: 2 } reloaded
+                && reloaded.ModuleData!["qa.example"] == "unchanged", "43 synthetic reconnect after reopening both databases");
+        }
+        finally { Saves.UnpinAndFlushSession(hero, account, league); }
+
+        int files = Directory.GetFiles(Folder("characters"), "*.json").Length + Directory.GetFiles(Folder("stashes"), "*.json").Length;
+        for (int i = files; i < SaveStatesConfig.MaxPerAccount; i++) Run("capture", c with { Name = "limit" + i });
+        Run("capture", s with { Name = "extra" }, "quota_exceeded");
+        CharacterSaves.Write(hero, changed);
+        confirmed = c with { Token = Token(c) };
+        writes = 0;
+        Saves.FailWrite = _ => { writes++; return false; };
+        try { Run("restore", confirmed, "autobackup_failed"); }
+        finally { Saves.FailWrite = null; }
+        Check(writes == 0 && CharacterSaves.Load(hero)!.AttackInPlaceSlots == 7, "43 backup failure precedes all writes");
+        Run("restore", confirmed, "invalid_token");
+        store.UpdateCharacter(other with { HardcoreDeath = new("Hardcore", now, true) });
+        Denied(s, "hc_resurrection_blocked");
+        store.UpdateCharacter(record with { HardcoreDeath = new("Hardcore", now, false) });
+        Denied(c, "hc_resurrection_blocked");
+        service.Dispose();
+        service.Dispose();
+        Run("list", c, "disabled");
+        Enable(false);
+        Console.WriteLine($"[OK] {_count - before} P6.11 isolated save state checks passed.");
+    }
+
+    static async Task SaveStateHttpChecks(HttpClient http, int port, BalanceStudioState state,
+        WebEditorServer server, AccessControl access)
+    {
+        int start = _count;
+        const string feature = "save-states", header = "X-BS-SaveStates", marker = "OnlyInPrivateSaveState";
+        string Api(int p) => $"http://127.0.0.2:{p}/api/";
+        static bool Private(string text) => new[] { "saveStates", feature, "save states", "statecontrol",
+            "v1450Title", "Снимки персонажей и тайников", "balance-studio-snapshots", marker, "auto-before-restore-" }
+            .Any(term => text.Contains(term, StringComparison.OrdinalIgnoreCase));
+
+        async Task<JsonElement> Send(string route, object? body, int expected, bool guest = false, bool guard = true)
+        {
+            using var request = new HttpRequestMessage(body == null ? HttpMethod.Get : HttpMethod.Post,
+                Api(guest ? port + 1 : port) + route);
+            if (guard) request.Headers.Add(header, "1");
+            if (body != null)
+                request.Content = new StringContent(JsonSerializer.Serialize(body), System.Text.Encoding.UTF8, "application/json");
+            using var response = await http.SendAsync(request);
+            string text = await response.Content.ReadAsStringAsync();
+            Check((int)response.StatusCode == expected && (guest ? !Private(text) : response.Headers.CacheControl?.NoStore == true),
+                $"43 {request.Method} {route} guest={guest} guard={guard} expected {expected}, got {(int)response.StatusCode}, cache={response.Headers.CacheControl}");
+            return JsonSerializer.Deserialize<JsonElement>(text);
+        }
+
+        var cfg = state.Current.EffectiveSaveStates;
+        Check(cfg == SaveStatesConfig.Default && !cfg.Enabled && SaveStatesConfig.Normalize(null) == cfg
+            && JsonSerializer.Deserialize<SaveStatesConfig>("{}") == cfg
+            && SaveStatesConfig.Normalize(JsonSerializer.Deserialize<SaveStatesConfig>("null")) == cfg, "43 neutral config");
+        var initial = await Send(feature, null, 200);
+        Check(initial.GetProperty("ok").GetBoolean() && !initial.GetProperty("enabled").GetBoolean()
+            && !initial.GetProperty("conflict").GetBoolean(), "43 neutral GET");
+        await Send(feature, null, 403, guard: false);
+        await Send(feature + "/config", new { enabled = true }, 403, guard: false);
+        await Send(feature + "/config", new { enabled = true, path = "../foreign" }, 400);
+        var prevAccess = access.Current;
+        try
+        {
+            access.SetPassword(Guid.NewGuid().ToString("N"));
+            await Send(feature, null, 401);
+            await Send(feature + "/config", new { enabled = true }, 401);
+        }
+        finally { access.Update(_ => prevAccess); }
+
+        const string account = "OfflineHttp", character = "OfflineHttpHero", league = "Standard";
+        var target = new { account, character, league, kind = "character", name = marker };
+        var disabled = await Send(feature + "/capture", target, 409);
+        Check(disabled.GetProperty("code").GetString() == "disabled" && !state.Current.EffectiveSaveStates.Enabled,
+            "43 unauthenticated or unguarded config never enabled captures");
+        int before = RevisionHistoryService.CountActiveEdits(state.Current);
+        var enabled = await Send(feature + "/config", new { enabled = true }, 200);
+        var snapshot = state.Current;
+        Check(enabled.GetProperty("ok").GetBoolean() && enabled.GetProperty("enabled").GetBoolean()
+            && snapshot.EffectiveSaveStates.Enabled && new BalanceStudioState(Console.WriteLine).Current.EffectiveSaveStates.Enabled
+            && RevisionHistoryService.CountActiveEdits(snapshot) == before + 1, "43 activation persists and counts once");
+        var active = StudioSubsystemState.FromSnapshot(snapshot);
+        Check(active.SaveStates && ModCompatibilityRegistry.Evaluate(["STATECONTROL"], active).ConflictCount == 1
+            && ModCompatibilityRegistry.Evaluate(["statecontrol"], active with { SaveStates = false }).PartialCount == 1
+            && !Private(JsonSerializer.Serialize(ModCompatibilityRegistry.Evaluate(["statecontrol"], active, publicOnly: true))),
+            "43 statecontrol conflict is private");
+        foreach (bool ru in new[] { false, true })
+        {
+            var notes = new PatchNotes(ru, "Test", 1, "");
+            var item = JsonSerializer.SerializeToElement(notes.BuildAdminChanges(snapshot, new AccessConfig()))
+                .GetProperty("Groups").EnumerateArray().SelectMany(g => g.GetProperty("Items").EnumerateArray())
+                .Single(i => i.GetProperty("TargetKey").GetString() == "v1450Title");
+            string copy = item.GetProperty("Title").GetString() + " " + item.GetProperty("Detail").GetString();
+            notes.Build(snapshot, new AccessConfig());
+            Check(copy.Length > 10 && copy.Any(c => c is >= '\u0400' and <= '\u04ff') == ru
+                && !Private(notes.Text) && !Private(JsonSerializer.Serialize(notes.Sections)), "43 localized private notes");
+        }
+
+        var accounts = SaveStateService.Accounts();
+        var now = DateTimeOffset.UtcNow;
+        Guid owner = Guid.NewGuid();
+        accounts.AddAccount(new(owner, account, "", "", now));
+        accounts.AddCharacter(new(Guid.NewGuid(), owner, character, GameServer.Core.Accounts.CharacterClass.Witch,
+            1, league, "1_1_1", now, now));
+        CharacterSaves.Write(character, new([], Experience: 0));
+        Saves.PutStash(AccountStash.Key(account, league), new([new("A", 0, 0, 0, 0, [])]));
+        foreach (string action in new[] { "list", "capture", "diff", "restore" })
+            await Send(feature + "/" + action, target, 403, guard: false);
+        await Send(feature + "/capture", new { account, character, league, target.kind, target.name, path = "../foreign" }, 400);
+        Check((await Send(feature + "/capture", target, 200)).GetProperty("ok").GetBoolean()
+            && (await Send(feature + "/list", new { account, character, league, target.kind }, 200)).GetRawText().Contains(marker),
+            "43 local capture and list");
+        CharacterSaves.Write(character, CharacterSaves.Load(character)! with { AttackInPlaceSlots = 1 });
+        var diff = await Send(feature + "/diff", target, 200);
+        string token = diff.GetProperty("token").GetString()!;
+        Check(!string.IsNullOrEmpty(token) && diff.GetProperty("risks").GetArrayLength() == 0
+            && diff.GetProperty("changed").GetArrayLength() > 0 && !diff.GetRawText().Contains("inventories"),
+            "43 preview issues a one-use token without raw inventory data");
+        foreach (string suffix in new[] { "", "/config", "/list", "/capture", "/diff", "/restore" })
+        {
+            await Send(feature + suffix, null, 403, guest: true);
+            await Send(feature + suffix, target, 403, guest: true);
+        }
+        foreach (string route in new[] { "core-status/mods", "portal/summary?fixture=actual", "portal/patchnotes?fixture=actual&lang=en",
+            "portal/patchnotes?fixture=actual&lang=ru", "portal/v14/rules", "portal/v14/variants", "portal/v14/economy",
+            "portal/crafting", "portal/cosmetics/accounts", "portal/drop-feed", "portal/deaths", "portal/ladder?fixture=actual",
+            "portal/ladder/pob?name=PlayedHero&fixture=actual" })
+        {
+            using var response = await http.GetAsync(Api(port + 1) + route);
+            bool optional = route == "portal/v14/economy" || route.StartsWith("portal/ladder/pob", StringComparison.Ordinal);
+            string text = await response.Content.ReadAsStringAsync();
+            Check((response.IsSuccessStatusCode || optional && (int)response.StatusCode is 403 or 404)
+                && !Private(text) && !text.Contains(token), $"43 private data absent from {route} ({response.StatusCode})");
+        }
+        var revision = server.Revisions.ListSummaries().First(r => r.Section == "savestates");
+        Check(server.Revisions.TryLoadRevision(revision.Id, out var record, out _) && record!.SchemaVersion == RevisionHistoryService.CurrentSchema
+            && record.Files["saveStates"] is { } json && JsonSerializer.Deserialize<JsonElement>(json).EnumerateObject().Count() == 1
+            && !JsonSerializer.Serialize(record).Contains(marker), "43 revisions contain only the switch");
+        await Send(feature + "/config", new { enabled = false }, 200);
+        await Send("revisions/restore", new { id = revision.Id }, 403, guard: false);
+        Check(!state.Current.EffectiveSaveStates.Enabled, "43 unguarded revision cannot enable saves");
+        await Send("revisions/restore", new { id = revision.Id }, 200);
+        Check(state.Current.EffectiveSaveStates.Enabled, "43 guarded revision restored config");
+        var expired = await Send(feature + "/restore", new { account, character, league, target.kind, target.name, token }, 409);
+        Check(expired.GetProperty("code").GetString() == "invalid_token" && CharacterSaves.Load(character)!.AttackInPlaceSlots == 1,
+            "43 revision reload cannot revive an old confirmation");
+        await Send(feature + "/config", new { enabled = false }, 200);
+        Check(!new BalanceStudioState(Console.WriteLine).Current.EffectiveSaveStates.Enabled
+            && RevisionHistoryService.CountActiveEdits(state.Current) == before, "43 disabled after reload");
+        Console.WriteLine($"[OK] {_count - start} P6.11 private HTTP, config and revision checks passed.");
+    }
+
     static async Task QolChecks(string root, UniqueCatalogBridge unique)
     {
         string mod = Path.Combine(root, "Mods/Binaries/balance-studio");
@@ -14680,6 +15080,7 @@ internal static class StudioChecks
         CopyDir(Path.Combine(root, "sql"), "sql");
         string ladderDbPath = Path.GetFullPath(Path.Combine("data", "qol-ladder-checks.db"));
         Directory.CreateDirectory("data");
+        SaveStateChecks();
         Saves.Open(ladderDbPath);
         try
         {
@@ -15011,6 +15412,13 @@ internal static class StudioChecks
             using var live = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(15) };
             string adminUrl = $"http://localhost:{adminPort}/api/";
             string guestUrl = $"http://localhost:{guestPort}/api/";
+            using (var otherPort = new HttpRequestMessage(HttpMethod.Get, adminUrl + "save-states"))
+            {
+                otherPort.Headers.Add("X-BS-SaveStates", "1");
+                using var blocked = await live.SendAsync(otherPort);
+                Check((int)blocked.StatusCode == 403 && blocked.Headers.CacheControl?.NoStore == true,
+                    "43 alternate loopback admin listener has no save-state access");
+            }
             using var adminGet = await live.GetAsync(adminUrl + "auth/status");
             Check(adminGet.IsSuccessStatusCode && JsonSerializer.Deserialize<JsonElement>(await adminGet.Content.ReadAsStringAsync())
                 .GetProperty("ok").GetBoolean(), "Admin listener status contract");
@@ -15252,7 +15660,7 @@ internal static class StudioChecks
                 ctx.Response.Close(b, false);
                 return;
             }
-            if (path is "/api/portal/ladder" or "/api/ladder/state")
+            if (path is "/api/portal/ladder" or "/api/ladder/state" && ctx.Request.QueryString["fixture"] != "actual")
             {
                 string json = path == "/api/portal/ladder"
                     ? """
@@ -15333,7 +15741,7 @@ internal static class StudioChecks
                 ctx.Response.Close(b, false);
                 return;
             }
-            if (path is "/api/portal/ladder/pob" or "/api/ladder/pob")
+            if (path is "/api/portal/ladder/pob" or "/api/ladder/pob" && ctx.Request.QueryString["fixture"] != "actual")
             {
                 string json = JsonSerializer.Serialize(new { Ok = true, Code = pobCode }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
                 byte[] b = System.Text.Encoding.UTF8.GetBytes(json);
@@ -16483,6 +16891,7 @@ internal static class StudioChecks
 
             if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1" || Environment.GetEnvironmentVariable("BS_TOOLS_BROWSER") == "1")
             {
+                await SaveStateHttpChecks(http, qPort, qolState, qolServer, qolAccess);
                 await BossLootHttp(http, qolServer, qolState);
                 await PassiveTreesHttp(http, qolServer, qolState);
 

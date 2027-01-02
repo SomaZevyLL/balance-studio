@@ -1102,6 +1102,7 @@ async function apiRequest(url, options, isCurrent = () => true) {
     }
     const isPost = String(fetchOpts?.method || 'GET').toUpperCase() === 'POST';
     const skip = !url || url.startsWith('/api/changes') || url.startsWith('/api/console') || url.startsWith('/api/auth')
+      || (url.startsWith('/api/save-states/') && url !== '/api/save-states/config')
       || url.startsWith('/api/loot/analysis/') || url.startsWith('/api/admin/ops/')
       || url.startsWith('/api/filter/') || url.startsWith('/api/builder') || url === '/api/restored/cadiro-fated/preview' || url.startsWith('/api/loot/simulate') || url === '/api/loot/smartid/simulate' || url.startsWith('/api/access/stash/') || url.startsWith('/api/gamba/simulate') || url.startsWith('/api/gem/preview')
       || url.startsWith('/api/trees/format') || (url.startsWith('/api/trees/') && fetchOpts?.signal);
@@ -2801,7 +2802,7 @@ function resolveLevel3DockTarget(page, branch) {
     }
     return panelHeader('panelAccess');
   }
-  if (branch === 'access/backups') return v14Header('v1426') || v14Header('v1427');
+  if (branch === 'access/backups') return v14Header('v1426') || v14Header('v1427') || v14Header('v1450');
   return null;
 }
 

@@ -156,6 +156,7 @@ public sealed partial class WebEditorServer : IDisposable
         _sprites = new LocalSpritePack(modFolder);
         _webRoot = Path.GetFullPath(Path.Combine(modFolder, "Web"));
         _state = state;
+        _saveStates = new SaveStateService(state);
         _access = access;
         _stashAdmin = stashAdmin;
         _skipCampaign = skipCampaign;
@@ -874,9 +875,15 @@ public sealed partial class WebEditorServer : IDisposable
                 return;
 
             // Everything else under /api/* requires admin authorization
-            if (path is "/api/spectres" or "/api/tree-multipliers" || path.StartsWith("/api/v14/deposit/", StringComparison.Ordinal))
+            bool saveStates = path == "/api/save-states" || path.StartsWith("/api/save-states/", StringComparison.Ordinal);
+            if (saveStates || path is "/api/spectres" or "/api/tree-multipliers" || path.StartsWith("/api/v14/deposit/", StringComparison.Ordinal))
                 ctx.Response.Headers["Cache-Control"] = "no-store";
             var (authorized, isLocal, externalNoPass) = CheckAuthorization(ctx);
+            if (saveStates && (_port != 7075 || !isLocal || ctx.Request.Headers["X-BS-SaveStates"] != "1"))
+            {
+                await WriteJsonAsync(ctx, 403, new { Ok = false, Code = "forbidden" });
+                return;
+            }
             if (!authorized)
             {
                 if (externalNoPass)
@@ -904,7 +911,7 @@ public sealed partial class WebEditorServer : IDisposable
             bool mutation = TryGetRevisionMutationMeta(method, path, out var revMeta);
             bool skipRevision = mutation
                 && string.Equals(ctx.Request.Headers["X-BS-Skip-Revision"]?.Trim(), "1", StringComparison.Ordinal);
-            bool serialize = mutation || path is "/api/revisions/restore" or "/api/revisions/commit"
+            bool serialize = saveStates || mutation || path is "/api/revisions/restore" or "/api/revisions/commit"
                 || method == "POST" && path.StartsWith("/api/access/stash/", StringComparison.Ordinal)
                 || (string.Equals(method, "POST", StringComparison.OrdinalIgnoreCase) && path.StartsWith("/api/v14/", StringComparison.Ordinal));
             if (serialize) await _mutationGate.WaitAsync(RequestToken.Value).ConfigureAwait(false);
@@ -919,7 +926,7 @@ public sealed partial class WebEditorServer : IDisposable
                     BeforeSendResponse.Value = status =>
                     {
                         if (handledRevision || status is < 200 or >= 300 ||
-                            (path is "/api/presets/import" or "/api/spectres" or "/api/tree-multipliers" && _state.Version == before)) return;
+                            (path is "/api/presets/import" or "/api/spectres" or "/api/tree-multipliers" or "/api/save-states/config" && _state.Version == before)) return;
                         handledRevision = true;
                         try
                         {
@@ -934,7 +941,8 @@ public sealed partial class WebEditorServer : IDisposable
                         }
                     };
                 }
-                await DispatchAdminApiAsync(ctx, method, path).ConfigureAwait(false);
+                if (saveStates) await HandleSaveStatesAsync(ctx, method, path);
+                else await DispatchAdminApiAsync(ctx, method, path).ConfigureAwait(false);
             }
             catch (TreeLockoutException ex)
             {
@@ -1341,6 +1349,7 @@ public sealed partial class WebEditorServer : IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        _saveStates.Dispose();
         _ops.Dispose();
         try { _stoppingRegistration.Dispose(); } catch { }
         _stoppingRegistration = default;

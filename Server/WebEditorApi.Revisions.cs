@@ -71,6 +71,7 @@ public sealed partial class WebEditorServer
         ["/api/death-recap/config"] = ("deathrecap", "save"),
         ["/api/tree-multipliers"] = ("treeMultipliers", "save"),
         ["/api/spectres"] = ("spectres", "save"),
+        ["/api/save-states/config"] = ("saveStates", "save"),
         ["/api/admin/automation"] = ("automation", "save"),
         ["/api/admin/item-rules"] = ("itemRules", "save"),
         ["/api/admin/sentinel"] = ("sentinel", "save"),
@@ -171,6 +172,7 @@ public sealed partial class WebEditorServer
 
         if (method == "POST" && path == "/api/revisions/restore")
         {
+            ctx.Response.Headers["Cache-Control"] = "no-store";
             RevisionRestoreRequest? req;
             try { req = await ReadJsonAsync<RevisionRestoreRequest>(ctx).ConfigureAwait(false); }
             catch (System.Text.Json.JsonException) { req = null; }
@@ -189,6 +191,12 @@ public sealed partial class WebEditorServer
             if (!IsLocalRequest(ctx) && (_revisions.ChangesSpectres(target!) || _revisions.ChangesTreeMultipliers(target!)))
             {
                 await WriteJsonAsync(ctx, 403, new { Ok = false, Code = "local_only" });
+                return true;
+            }
+            if (_revisions.ChangesSaveStates(target!) &&
+                (_port != 7075 || !IsLocalRequest(ctx) || ctx.Request.Headers["X-BS-SaveStates"] != "1"))
+            {
+                await WriteJsonAsync(ctx, 403, new { Ok = false, Code = "forbidden" });
                 return true;
             }
             if (_revisions.ChangesStashCommands(target!) && !HasStashOwner(ctx))

@@ -161,6 +161,7 @@ const quickSearch = (() => {
     ["access//aSubBtnStash", "#aSubStash", "Вкладки сундука", "Stash tabs", "Настроить хранилище аккаунта", "Manage account storage", "тайник"],
     ["access//v1426Btn", "#v1426Title", "Резервная копия", "Database backup", "Создать проверенную копию баз персонажей и аккаунтов", "Create a verified copy of character and account databases", "база персонажи аккаунты копия vacuum backup auth characters"],
     ["access//v1427Btn", "#v1427Title", "Расписание копий", "Backup schedule", "Интервал автоматического резервного копирования и предел копий", "Automatic backup interval and backup set limit", "таймер бэкап автоматически schedule backup timer"],
+    ["access//v1450Btn", "#v1450Title", "Снимки персонажей и тайников", "Character and stash save states", "Сравнить или восстановить офлайн-снимок", "Compare or restore an offline snapshot", "снимки сохранения тайник персонаж snapshot restore save states"],
     ["core", "[data-core=mods]", "Конфликты модов", "Mod conflicts", "Проверить совместимость модификаций", "Check mod compatibility", "совместимость"],
     ["core", "[data-core=check]", "Проверка билда", "Build check", "Проверить сборку персонажа", "Check a character build", "pob"],
     ["core", "[data-core=content]", "Готовность контента", "Content readiness", "Посмотреть поддержку механик", "Review supported mechanics", "реестр"],

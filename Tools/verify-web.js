@@ -98,6 +98,7 @@ const sheetPaths = {
   '09':'difficulty/charges', '10':'difficulty/flasks', '11':'gems/skills',
   '22':'difficulty/party', '05':'difficulty/formulas', '30':'uniques/variants',
   '31':'idols/seeds', '28':'idols/tattoos', '26':'access/backups', '27':'access/schedule',
+  '50':'access/save-states',
   '45':'access/inspect', '20':'crafting/sockets', '32':'crafting/currency', '33':'crafting/maporbs',
   '35':'gamba/recipes', '41':'gamba/flows', '43':'gamba/trade', '44':'gamba/rates',
   '37':'loot/favoured', '42':'loot/cards'
@@ -110,7 +111,7 @@ for (const [id, path] of Object.entries(sheetPaths)) {
   check(btn.includes('data-route="' + path + '"') && btn.includes('aria-controls="v14' + id + '"')
     && section.includes('id="v14' + id + '"') && section.includes('id="v14' + id + 'Title"'), 'Reachable BS14 ' + path);
 }
-exact(values(html, /id="(v14\d\d)Btn"/g).filter(id => !['v1404','v1448'].includes(id)), Object.keys(sheetPaths).map(id => 'v14'+id), '23 sheet tabs');
+exact(values(html, /id="(v14\d\d)Btn"/g).filter(id => !['v1404','v1448'].includes(id)), Object.keys(sheetPaths).map(id => 'v14'+id), '24 sheet tabs');
 for (const [path, pair] of Object.entries({ ...routes.titles, ...routes.labels })) {
   compareTranslations(path, ...pair);
   const key = path.split('#')[0];
@@ -123,6 +124,7 @@ for (const [alias, target] of Object.entries({
   'difficulty/guard':'combat/guard', 'gems/skills':'combat/skills', 'difficulty/formulas':'combat/formulas',
   'difficulty/party':'combat/party', 'idols/seeds':'balance/trees/seeds', 'uniques/variants':'balance/uniques/variants',
   'idols/tattoos':'content/tattoos', 'idols/mirage':'content/mirage', idols:'content', 'access/backups':'server/backups',
+  'access/save-states':'server/backups/save-states',
   'gamba/faustus':'economy/faustus', 'challenges/stats':'players/stats', 'console/builder':'server/tools/builder',
   'idols/paragon':'content/paragon', 'campaign/campaign':'qol/acts', 'campaign/campaign/skip':'qol/skip'
 })) check(routes.canonical(alias) === target && routes.internal(target) === alias, 'Alias ' + alias);
@@ -3616,6 +3618,27 @@ async function runV14FrameworkVmTests() {
       && mApi.getModuleState('Settlers').draft.offlineCatchupEnabled === false
       && bsViewResetCalls === 0,
       'V14-12/13 RU->EN switch preserves drafts, produces 0 Cyrillic in DOM, and never calls bsView(..., true)');
+  }
+
+  // P6.11 private offline save states. Exercise the full UI with verify-savestates-browser.js.
+  {
+    const states = scripts.get('js/v14-save-states.js') || '';
+    check(states.includes("'X-BS-SaveStates': '1'") && states.includes("cache: 'no-store'")
+      && states.includes('await bsConfirm(') && states.includes('apiRequest(')
+      && !/innerHTML|\bfetch\(|\blocalStorage|\bsessionStorage/.test(states),
+      'Save states use private guarded requests and memory-only confirmations');
+    check(!/v1450|save-states|saveStates|X-BS-SaveStates/i.test(read('portal.html') + portal + read('js/tab-core.js')),
+      'Save states must remain absent from guest navigation and scripts');
+    check(routes.branch('access/save-states') === 'access/backups', 'Save states L3 belongs to backups');
+    const words = vm.runInNewContext(states.slice(states.indexOf('  const labels ='), states.indexOf('  const tr ='))
+      + '\n({ ...labels, ...errors })');
+    for (const [key, pair] of Object.entries(words)) {
+      check(pair.length === 2 && pair.every(Boolean), 'Missing save state translation ' + key);
+      compareTranslations('saveStates.' + key, ...pair);
+    }
+    for (const code of ['anti_dupe_character', 'anti_dupe_stash', 'anti_dupe_external', 'anti_dupe_unverified',
+      'hc_resurrection_blocked', 'auth_index_blocked', 'online_blocked', 'stale_version', 'invalid_token', 'autobackup_failed'])
+      check(Object.hasOwn(words, code), 'Missing save state risk ' + code);
   }
 
   // 16) V14-26 Database Backup & V14-27 Backup Schedule checks:

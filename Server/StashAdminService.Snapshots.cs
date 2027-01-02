@@ -19,7 +19,7 @@ public sealed partial class StashAdminService
     internal sealed record StashImage(List<AccountStash.SavedTab> Tabs, int LastTab, uint NextItemId);
     sealed record UndoDocument(int Version, string Key, string Action, StashImage Before, string BeforeHash, string AfterHash);
 
-    static bool PersonalKey(string account, string key, string league)
+    internal static bool PersonalKey(string account, string key, string league)
     {
         if (account.Length is 0 or > 128 || league.Length is 0 or > 128
             || IsInternalStashKey(key) || account.Any(char.IsControl) || league.Any(char.IsControl)
@@ -74,14 +74,14 @@ public sealed partial class StashAdminService
 
     // Stream the size check and the digest, so even a rejected large stash does not first
     // allocate a second, unbounded copy of its entire serialized representation.
-    sealed class BoundedDigest : Stream
+    internal sealed class BoundedDigest(int limit = MaxUndoBytes) : Stream
     {
         readonly IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         int size;
         public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
         public override void Write(ReadOnlySpan<byte> input)
         {
-            if (input.Length > MaxUndoBytes - size) throw new Refusal("stash_size");
+            if (input.Length > limit - size) throw new Refusal("stash_size");
             size += input.Length;
             hash.AppendData(input);
         }
@@ -114,6 +114,15 @@ public sealed partial class StashAdminService
 
     internal static StashImage Capture(string key)
     {
+        var image = Capture(key, out bool duplicateIds);
+        if (duplicateIds) throw new Refusal("stash_invalid");
+        return image;
+    }
+
+    // Save states can still show a read-only comparison for ambiguous IDs.
+    internal static StashImage Capture(string key, out bool duplicateIds)
+    {
+        duplicateIds = false;
         var header = Saves.LoadStash(key) ?? throw new Refusal("stash_missing");
         if (header.Tabs.Count is 0 or > ushort.MaxValue) throw new Refusal("stash_invalid");
         var published = PublicTabs(header);
@@ -129,7 +138,7 @@ public sealed partial class StashAdminService
             var items = new List<CharacterSaves.SavedPlacement>(source.Count);
             foreach (var p in source)
             {
-                if (!ids.Add(p.Id)) throw new Refusal("stash_invalid");
+                if (!ids.Add(p.Id)) duplicateIds = true;
                 if (p.Id is >= AccountStash.FirstItemId and < AccountStash.GuildFirstItemId)
                     next = Math.Max(next, p.Id + 1);
                 items.Add(p.Item.Note is null && notes?.GetValueOrDefault(p.Id) is { } note
@@ -140,7 +149,7 @@ public sealed partial class StashAdminService
         return new(tabs, header.LastTab, next);
     }
 
-    static void StoreImage(string key, StashImage saved)
+    internal static void StoreImage(string key, StashImage saved)
     {
         var current = Saves.LoadStash(key) ?? throw new Refusal("stash_missing");
         if (saved.Tabs.Count is 0 or > ushort.MaxValue || saved.LastTab < 0 || saved.LastTab >= saved.Tabs.Count)

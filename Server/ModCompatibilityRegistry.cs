@@ -57,7 +57,8 @@ public sealed record StudioSubsystemState(
     [property: System.Text.Json.Serialization.JsonIgnore] bool TreeMultipliers = false,
     [property: System.Text.Json.Serialization.JsonIgnore] bool Spectres = false,
     [property: System.Text.Json.Serialization.JsonIgnore] bool Namesmith = false,
-    [property: System.Text.Json.Serialization.JsonIgnore] bool StashAffinities = false)
+    [property: System.Text.Json.Serialization.JsonIgnore] bool StashAffinities = false,
+    [property: System.Text.Json.Serialization.JsonIgnore] bool SaveStates = false)
 {
     [System.Text.Json.Serialization.JsonIgnore] internal StashAction Commands { get; init; }
     public static StudioSubsystemState FromSnapshot(BalanceSnapshot snap)
@@ -74,6 +75,7 @@ public sealed record StudioSubsystemState(
         Outfits: snap.EffectiveOutfits.Enabled,
         TreeMultipliers: snap.EffectiveTreeMultipliers.Active,
         Spectres: snap.EffectiveSpectres.Enabled,
+        SaveStates: snap.EffectiveSaveStates.Enabled,
         Namesmith: snap.EffectiveNamesmith.Enabled,
         StashAffinities: snap.StashAffinitiesActive,
         NobleBlood: MercenaryConfig.ReadFromV14(snap.EffectiveV14) is { Enabled: true, RemoveNobleBloodPenalty: true },
@@ -136,6 +138,7 @@ public sealed record StudioSubsystemState(
         "sentinel" => Sentinel,
         "outfits" => Outfits,
         "namesmith" => Namesmith,
+        "saveStates" => SaveStates,
         "stashAffinities" => StashAffinities,
         "stashDeposit" => Commands.HasFlag(StashAction.Deposit),
         "stashSort" => Commands.HasFlag(StashAction.Sort),
@@ -600,15 +603,15 @@ internal static class ModCompatibilityRegistry
             Subsystems: ["ladder"],
             PeerMods: []),
         new(
-            ModId: "statecontrol",
+            ModId: SaveStatesConfig.Donor,
             Category: "other",
-            ActiveSeverity: Partial,
+            ActiveSeverity: Conflict,
             InactiveSeverity: Partial,
-            ActiveRu: "Снимки увеличивают базу сохранений. Ограничьте команду /scon через файрвол.",
-            ActiveEn: "Snapshots increase save database size. Restrict /scon in the firewall.",
+            ActiveRu: "Пока загружен statecontrol, операции со снимками персонажей и тайников в BS заблокированы. Проверьте доступ к /scon.",
+            ActiveEn: "BS character and stash save states are blocked while statecontrol is loaded. Review access to /scon.",
             InactiveRu: "Проверьте доступ к /scon и размер резервных копий.",
             InactiveEn: "Review /scon access and backup size.",
-            Subsystems: [],
+            Subsystems: ["saveStates"],
             PeerMods: []),
         new(
             ModId: "overlay",
@@ -867,10 +870,11 @@ internal static class ModCompatibilityRegistry
     };
 
     internal static bool AdminOnly(string id) => id.ToLowerInvariant() is "mercenaries326" or "sentinel" or "namesmith"
-        or "stashaffinities" or "stashqol" or "deposit";
+        or "stashaffinities" or "stashqol" or "deposit" or SaveStatesConfig.Donor;
 
     public static ModCompatibilityReport Evaluate(IEnumerable<string> loadedModIds, StudioSubsystemState subsystems, bool publicOnly = false)
     {
+        if (publicOnly) subsystems = subsystems with { SaveStates = false };
         var loadedArray = loadedModIds
             .Where(id => !string.IsNullOrWhiteSpace(id) && !string.Equals(id.Trim(), SelfModId, StringComparison.OrdinalIgnoreCase))
             .Select(id => id.Trim())

@@ -1166,3 +1166,51 @@ html[data-surface="admin"] dialog.modal-backdrop { width: 100%; height: 100dvh; 
   }
   #chContent .ad-records .btn-sm { white-space: normal; min-height: 33px; }
 }
+
+/* Offline save states */
+#v1450 .ss-work {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-block: 12px;
+}
+#v1450 :is(.ss-input, .ss-compare) {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--edge);
+  border-radius: var(--r-md);
+  background: var(--level);
+}
+#v1450 :is(.ss-fields, .ss-row) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: 10px;
+}
+#v1450 .ss-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  border-top: 1px solid var(--edge);
+  padding-top: 12px;
+}
+#v1450 label { display: grid; min-width: 0; gap: 5px; }
+#v1450 :is(input, select) { width: 100%; min-width: 0; height: 36px; box-sizing: border-box; }
+#v1450 .ss-row button { min-height: 36px; }
+#v1450 .ss-policy { color: var(--muted); }
+#v1450 :is(.ss-status, .ss-output) { overflow-wrap: anywhere; }
+#v1450 .ss-status:not(:empty) { padding: 9px 12px; border-inline-start: 3px solid currentColor; }
+#v1450 .ss-output { display: grid; gap: 8px; }
+#v1450 :is(th, td) { padding: 5px 8px; text-align: end; border-bottom: 1px solid var(--edge); font-variant-numeric: tabular-nums; }
+#v1450 :is(th, td):first-child { text-align: start; }
+#v1450 tbody th { font-weight: normal; }
+#v1450 .ss-changed { background: var(--lift); font-weight: 600; }
+#v1450 .ss-error { color: var(--bad); }
+#v1450 .ss-safe { color: var(--good); }
+@media (max-width: 900px) {
+  #v1450 .ss-work { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 520px) {
+  #v1450 :is(.ss-fields, .ss-row) { grid-template-columns: minmax(0, 1fr); }
+}
