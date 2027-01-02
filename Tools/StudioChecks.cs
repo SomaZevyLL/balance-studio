@@ -14668,8 +14668,220 @@ internal static class StudioChecks
         await Send(config, off, 200);
         Check(!state.Current.EffectiveSandbox.Enabled && RevisionHistoryService.CountActiveEdits(state.Current) == edits
             && access.GetAuditLog().Any(e => e.Command == "sandbox.withdraw.config"), "36 off and audited");
-        access.Update(_ => previous);
         Console.WriteLine($"[OK] {_count - before} P6.12a sandbox checks passed.");
+        int startTools = _count;
+        const string tools = "sandbox/tools", toolsConfig = tools + "/config", preview = tools + "/preview",
+            create = tools + "/create", action = tools + "/action";
+        var query = new { prefix = "Lab", level = 68, ascendancy = "Juggernaut" };
+        var actionBody = new { character = hero, token = "", action = "gold", value = 12, god = "" };
+        static string Code(JsonElement r) => r.GetProperty("code").GetString()!;
+        var toolsOff = await Send(tools, null, 200);
+        Check(Code(toolsOff) == "disabled" && !state.Current.EffectiveSandbox.ToolsEnabled
+            && toolsOff.GetProperty("targets").GetArrayLength() == 0 && toolsOff.GetProperty("config").GetProperty("adminOnly").GetBoolean(),
+            "44 off, no target listing");
+        await Send(tools, null, 403, guard: false);
+        await Send(toolsConfig, on, 403, guard: false);
+        await Send(toolsConfig, new { account, league, on.enabled, on.tabIds, adminOnly = false }, 400);
+        await Send(toolsConfig, on with { tabIds = [] }, 400);
+        await Send(toolsConfig, on with { league = "Standard" }, 400);
+        await Send(toolsConfig, on with { account = "Ghost" }, 409);
+        await Send(preview, query, 409);
+        await Send(action, actionBody, 409);
+        var allowed = access.Current;
+        access.Update(c => c with { AdminAccounts = [] });
+        await Send(toolsConfig, on, 409);
+        access.Update(_ => allowed);
+        access.SetPassword(Guid.NewGuid().ToString("N"));
+        await Send(tools, null, 401);
+        await Send(toolsConfig, on, 401);
+        access.Update(_ => allowed);
+        // Pantheon flags can rebuild stats, which needs the full synthetic Game catalogs.
+        GameServer.Modules.Game.GameModule.LoadData();
+        PantheonCatalog.LoadGameData();
+        var enabled = await Send(toolsConfig, on, 200);
+        var sc = state.Current.EffectiveSandbox;
+        Check(Code(enabled) == "ready" && sc.ToolsEnabled && !sc.Enabled
+            && new BalanceStudioState(Console.WriteLine).Current.EffectiveSandbox.Matches(sc)
+            && RevisionHistoryService.CountActiveEdits(state.Current) == edits + 1, "44 independently enabled and persisted");
+        Check(Code(await Send(config, off with { tabIds = [1] }, 409)) == "scope_locked"
+            && !server.IsAccountPubliclyVisible(account) && !server.FilterPublicAccounts([account]).Any(), "44 scope locked and private");
+        await Send(config, on, 200);
+        await Send(toolsConfig, on with { account = "Ghost" }, 409);
+        Check(state.Current.EffectiveSandbox is { ToolsEnabled: true, Enabled: true }
+            && RevisionHistoryService.CountActiveEdits(state.Current) == edits + 2, "36 and 44 share one scope");
+        await Send(config, off, 200);
+        var sub = StudioSubsystemState.FromSnapshot(state.Current);
+        Check(ModCompatibilityRegistry.Evaluate(["statecontrol", "OVERLAY"], sub).ConflictCount == 2
+            && !JsonSerializer.Serialize(ModCompatibilityRegistry.Evaluate(["statecontrol", "overlay"], sub, true)).Contains("sandboxTools"),
+            "44 private conflicts");
+        foreach (var path in new[] { tools, toolsConfig, preview, create, action, tools + "/fill-stash" })
+        {
+            await Send(path, null, 403, guest: true);
+            await Send(path, actionBody, 403, guest: true);
+        }
+        using (var js = await http.GetAsync(Url(true) + "../js/sandbox-characters.js"))
+            Check((int)js.StatusCode == 403, "44 no guest JS");
+        foreach (string path in new[] { "portal/summary", "portal/patchnotes?lang=en", "portal/v14/rules", "core-status/mods",
+            "portal/ladder", "portal/drop-feed", "portal/deaths" })
+        {
+            string json = await http.GetStringAsync(Url(true) + path);
+            Check(!json.Contains(account) && !json.Contains(hero) && !json.Contains("sandboxTools") && !json.Contains("bsCharacterTools")
+                && !json.Contains("bsSandboxRoster"), "44 private " + path);
+        }
+        foreach (bool ru in new[] { false, true })
+        {
+            var notes = new PatchNotes(ru, "Test", 1, "");
+            var entries = JsonSerializer.SerializeToElement(notes.BuildAdminChanges(state.Current, new AccessConfig()))
+                .GetProperty("Groups").EnumerateArray().SelectMany(g => g.GetProperty("Items").EnumerateArray())
+                .Where(i => i.GetProperty("TargetKey").GetString() is "bsSandboxRoster" or "bsCharacterTools").ToArray();
+            Check(entries.Length == 2 && entries.All(i => i.GetProperty("Title").GetString()!.Any(c => c is >= '\u0400' and <= '\u04ff') == ru),
+                "44 localized private change notes");
+        }
+
+        int rosterSize = accounts.CharactersOf(aid).Count;
+        var plan = (await Send(preview, query, 200)).GetProperty("plan");
+        var all = (await Send(preview, query with { ascendancy = "" }, 200)).GetProperty("plan");
+        Check(plan.GetProperty("limit").GetInt32() == 24 && plan.GetProperty("free").GetInt32() == 24 - rosterSize
+            && plan.GetProperty("fits").GetBoolean() && plan.GetProperty("rows")[0].GetProperty("name").GetString() == "LabJuggernaut"
+            && plan.GetProperty("rows")[0].GetProperty("class").GetString() == "Marauder"
+            && plan.GetProperty("passivePoints").GetInt32() == GameServer.Core.World.Progression.PassivePoints(68)
+            && plan.GetProperty("ascendancyPoints").GetInt32() == 8 && all.GetProperty("rows").GetArrayLength() > 1,
+            "44 real classes, names, slots, level and Lab awards");
+        CharacterSaves.Write("LabJuggernaut", new([]));
+        var taken = (await Send(preview, query, 200)).GetProperty("plan");
+        Check(!taken.GetProperty("fits").GetBoolean() && taken.GetProperty("rows")[0].GetProperty("taken").GetBoolean(),
+            "44 orphan save blocks proposed name");
+        await Send(preview, query with { level = 101 }, 400);
+        await Send(preview, query with { ascendancy = "Invalid" }, 400);
+        await Send(preview, query with { prefix = "../" }, 400);
+        Check(SandboxRoster.Preview(sc, new() { Enabled = true, Ascendancy = 2 }, "Tmp", 80, "").Code == "lockout",
+            "44 rejects unsafe 06 awards");
+        int perLevel = GameServer.Core.World.Progression.PassivePointsPerLevel;
+        try
+        {
+            GameServer.Core.World.Progression.PassivePointsPerLevel = 2;
+            Check(SandboxRoster.Preview(sc, new() { Enabled = true, Level = 2 }, "Tmp", 60, "Juggernaut").PassivePoints == 118,
+                "44 active 06 level factor counted once");
+        }
+        finally { GameServer.Core.World.Progression.PassivePointsPerLevel = perLevel; }
+        for (int i = 0; i < 2; i++) Check(Code(await Send(create, query, 409)) == "creation_blocked", "44 creation denied");
+        Check(accounts.CharactersOf(aid).Count == rosterSize, "44 no additions on retry");
+        await Send(tools + "/fill-stash", on, 400);
+        await Send(action, actionBody with { action = "fill_stash" }, 400);
+        Check(Code(await Send(action, actionBody with { action = "RenameCharacter" }, 409)) == "rename_blocked",
+            "44 absolute rename denial");
+        Check(await new SandboxQuickTools(state, access).Run(hero, "gold", 5, null) == "offline", "44 offline");
+        var toolsRevision = server.Revisions.ListSummaries().First(r => r.Section == "sandbox");
+        await Send(toolsConfig, off, 200);
+        await Send("revisions/restore", new { id = toolsRevision.Id }, 403, guard: false);
+        await Send("revisions/restore", new { id = toolsRevision.Id }, 200);
+        Check(state.Current.EffectiveSandbox.Matches(sc), "44 protected revision reload");
+
+        var originalLogic = Program.GameLogicOrNull;
+        var originalLifetime = Game.CombatLifetime;
+        var lifetime = new MirageTestLifetime();
+        var player = new Player(p.Layout, 1, 2)
+        {
+            Instance = new(), LeagueModule = p.LeagueModule, PlayerLife = 100,
+            Pools = CharacterStats.For(Program.Skills.ClassFor(SkillCatalog.WitchRow), 1)
+        };
+        player.Character.Id = cid;
+        player.Character.Name = hero;
+        player.Character.Account = account;
+        player.Character.League = league;
+        player.Character.Ssf = true;
+        using var stop = new CancellationTokenSource();
+        // A normal login opens the achievement store. Give this synthetic account
+        // the pre-existing milestone and verify that tools never write to that store.
+        Check(!SandboxQuickTools.AccountSafe(player, "flag", 0) && !SandboxQuickTools.AccountSafe(player, null, 60),
+            "44 blocks cold account storage and shared milestones");
+        var shared = AccountStash.For(account, Program.Items);
+        shared.ChangeModuleData(Game.AchievementsSaveKey, _ => "SlayAGod,KillLunarisSolaris");
+        string accountBefore = JsonSerializer.Serialize(Saves.LoadStash(account));
+        Saves.PinSession(hero, account, league);
+        try
+        {
+            Game.CombatLifetime = lifetime;
+            Program.SetGameLogic(new GameServer.Modules.Game.GameLogic(lifetime));
+            player.Connection.PlayerSent = true;
+            player.Frames.Attach(player, new ClientInbox(), stop);
+            Program.InGame[player] = 0;
+            var world = new Game.ModuleWorld(player);
+            _ = Game.ItemsOf(player);
+            // Login opens the personal stash before accepting requests. Commit any
+            // starter-page repairs in the fixture before testing the narrow save.
+            _ = Game.PersonalStashOf(player);
+            Saves.FlushSession(hero, account, league);
+            Check(Saves.Atomically(() => SandboxQuickTools.CanFlush(hero, account, league)), "44 clean owner map");
+            async Task<string> Token() => (await Send(tools, null, 200)).GetProperty("token").GetString()!;
+            var gold = actionBody with { token = await Token() };
+            Check(gold.token.Length > 0 && SandboxGuard.AllowsTools(sc, access, player), "44 active only on verified session");
+            await Send(action, gold, 200);
+            Check(Code(await Send(action, gold, 409)) == "changed" && world.Gold == 12, "44 one gold grant, consumed ticket");
+            await Send(action, gold with { token = await Token(), character = "Other" }, 409);
+            await Send(action, gold with { token = await Token(), action = "refund", value = 40 }, 200);
+            Check(world.RefundPoints == 40, "44 refund points");
+            Check(Code(await Send(action, gold with { token = await Token(), action = "level", value = 0 }, 409)) == "level_down",
+                "44 cannot lower the level over HTTP");
+            var god = PantheonCatalog.Default.Gods.First(SandboxQuickTools.ValidGod);
+            foreach (string id in new[] { "unknown", PantheonCatalog.Default.Gods.First(g => g.Disabled).Id })
+                Check(Code(await Send(action, gold with { token = await Token(), action = "pantheon", god = id }, 409)) == "invalid_pantheon",
+                    "44 rejects unknown/disabled god");
+            await Send(action, gold with { token = await Token(), action = "pantheon", god = god.Id }, 200);
+            Check(world.HasQuestFlag(god.UnlockFlag!), "44 grants only catalog flag");
+            await Send(action, gold with { token = await Token(), action = "waypoints" }, 200);
+            Check(player.Character.Waypoints.Count > 0, "44 campaign waypoints");
+            await Send(action, gold with { token = await Token(), action = "refresh" }, 200);
+            Check(JsonSerializer.Serialize(Saves.LoadStash(account)) == accountBefore, "44 unchanged shared achievement stash");
+            Check(Saves.Atomically(() => SandboxQuickTools.CanFlush(hero, account, league)), "44 owner map before save");
+            await Send(action, gold with { token = await Token(), action = "save" }, 200);
+            Saves.PutStashTab(key, 1, Saves.LoadStashTab(key, 1)!);
+            Check(Code(await Send(action, gold with { token = await Token(), action = "save" }, 409)) == "save_global",
+                "44 no collateral flush of an unlisted tab");
+            Check(access.GetAuditLog().Any(e => e.Command == "sandbox.save" && e.Status == "admin")
+                && Saves.LoadStash(key)?.Gold == 12, "44 targeted save and audit");
+            Check(await SandboxQuickTools.Apply(world, 10, "level", 9, null, () => true, () => false) == "level_down"
+                && await SandboxQuickTools.Apply(world, 1, "rename", 0, null, () => true, () => false) == "rename_blocked"
+                && await SandboxQuickTools.Apply(world, 1, "save", 0, null, () => true, () => false) == "save_global"
+                && await SandboxQuickTools.Apply(world, 1, "gold", 10, null, () => false, () => false) == "isolation"
+                && world.Gold == 12, "44 no rename, lowering, global save or revoked grant");
+            player.Character.Ssf = false;
+            Check(!SandboxGuard.AllowsTools(sc, access, player), "44 no regular play");
+            player.Character.Ssf = true;
+            Check(!SandboxGuard.AllowsTools(sc with { Account = "Guest" }, access, player)
+                && !SandboxGuard.AllowsTools(sc with { League = "Standard" }, access, player), "44 owner mismatch");
+            // Ticket zero bypasses Auth networking in SetCharacterLevel on this disposable player.
+            var probe = new Player(p.Layout, 0, 3) { Instance = new(), PlayerLife = 100, LeagueModule = p.LeagueModule, Pools = player.Pools };
+            probe.Character.Name = "LevelFixture";
+            probe.Character.Account = account;
+            probe.Character.League = league;
+            probe.Character.Ssf = true;
+            CharacterSaves.Write(probe.Character.Name, new([], Experience: 0));
+            Program.DriveByServer(probe, "level-fixture", new ServerDriven(EarnsProgress: true));
+            Check(await SandboxQuickTools.Apply(new Game.ModuleWorld(probe), 1, "level", 10, null, () => true, () => false) == "ok"
+                && probe.Pools.Level == 10 && Game.CurrentExperience(probe) == CharacterStats.ExperienceFor(10),
+                "44 native upward level change on isolated IPlayerWorld");
+        }
+        finally
+        {
+            Program.InGame.TryRemove(player, out _);
+            player.Frames.Detach(player);
+            stop.Cancel();
+            for (int i = 0; i < 150 && player.Frames.Running; i++) await Task.Delay(10);
+            lifetime.Stop();
+            Game.CombatLifetime = originalLifetime;
+            Program.SetGameLogic(originalLogic!);
+            Saves.UnpinAndFlushSession(hero, account, league);
+            AccountStash.Forget(account);
+            AccountStash.Forget(key);
+            PlayerInventories.Forget(hero);
+        }
+        await Send(toolsConfig, off, 200);
+        Check(!state.Current.EffectiveSandbox.ToolsEnabled && RevisionHistoryService.CountActiveEdits(state.Current) == edits,
+            "44 back to neutral");
+        Check(!server.IsAccountPubliclyVisible(account), "44 disabling tools does not publish the dedicated test account");
+        Console.WriteLine($"[OK] {_count - startTools} P6.12b sandbox checks passed.");
+        access.Update(_ => previous);
     }
 
     static void SandboxItems(AccountStash.SavedTab tab, Item orb)

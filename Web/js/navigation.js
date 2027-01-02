@@ -176,7 +176,7 @@ const studioNav = (() => {
     return [...(globalThis.bsTargeted?.drafts(view) || []),
       ...(globalThis.bsFeatures?.drafts(view) || []),
       globalThis.bsItemRules?.draft(view), globalThis.bsAutomation?.draft(view),
-      globalThis.bsSandbox?.draft(view)].filter(Boolean);
+      globalThis.bsSandbox?.draft(view), globalThis.bsCharacters?.draft(view)].filter(Boolean);
   }
 
   function dirtyCount(tab) {

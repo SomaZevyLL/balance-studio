@@ -1609,6 +1609,15 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             AddAdmin("campaign", "qol", "progression", "bsTreeMultipliers", L("Множители очков", "Tree point multipliers"),
                 L($"Уровень ×{points.Level}, книги ×{points.Books}, восхождение ×{points.Ascendancy}, Диколесье ×{points.Wildwood}, Атлас ×{points.Atlas}",
                     $"Level ×{points.Level}, books ×{points.Books}, Ascendancy ×{points.Ascendancy}, Wildwood ×{points.Wildwood}, Atlas ×{points.Atlas}"), "new");
+        if (adminItems != null && s.EffectiveSandbox.ToolsEnabled)
+        {
+            AddAdmin("campaign", "qol", "skip", "bsSandboxRoster", L("Тестовый ростер", "Test roster"),
+                L("Предпросмотр имён, свободных мест и очков без создания персонажей.",
+                    "Preview names, available slots and points without creating characters."), "new");
+            AddAdmin("access", "access", "tools", "bsCharacterTools", L("Инструменты персонажа", "Character tools"),
+                L("Только для администратора в выделенной тестовой лиге.",
+                    "Only for an administrator in the dedicated test league."), "new");
+        }
         if (adminItems != null && s.EffectiveSandbox.Enabled)
             AddAdmin("access", "access", "stash", "v1436", L("Копирование из тайника", "Copy on withdrawal"),
                 L("Только администратор в изолированной тестовой лиге. Одна копия на ID исходника.",

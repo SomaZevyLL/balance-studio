@@ -8,6 +8,8 @@ window.bsSandbox = (() => {
     disabled: ['Выключено. Предметы изымаются как обычно.', 'Off. Withdrawals work as usual.'],
     ready: ['Копирование разрешено в песочнице.', 'Copying is available in the sandbox.'],
     conflict: ['Копирование заблокировано из-за конфликта с qolcheats.', 'Copying is blocked by a conflict with qolcheats.'],
+    scope_locked: ['Чтобы изменить аккаунт, лигу или вкладки, отключите инструменты персонажа.',
+      'Disable character tools before changing the account, league or tabs.'],
     isolation: ['Изоляция тестовой лиги не подтверждена. Копирование заблокировано.',
       'Test league isolation could not be verified. Copying is blocked.'],
     account: ['Нужен существующий тестовый аккаунт администратора.', 'An existing test administrator account is required.'],
@@ -31,7 +33,7 @@ window.bsSandbox = (() => {
     host = data = saved = values = error = loading = saving = null;
   }
 
-  function payload() {
+  function readScope(values) {
     const account = values.account.trim(), league = values.league.trim();
     const parts = values.tabIds.trim() ? values.tabIds.split(',').map(part => part.trim()) : [];
     const tabIds = parts.map(Number);
@@ -78,7 +80,7 @@ window.bsSandbox = (() => {
 
   async function save() {
     if (saving || !dirty()) return;
-    const body = payload();
+    const body = readScope(values);
     if (!body) {
       error = 'invalid_request';
       render();
@@ -88,7 +90,7 @@ window.bsSandbox = (() => {
     if (body.enabled && !await bsConfirm(tr(
       'Разрешить копирование только в этой песочнице?', 'Allow copying only in this sandbox?')
       + '\n' + [body.account, body.league, 'ID ' + body.tabIds.join(', ')].join(' · '))) return;
-    if (seq === generation && dirty() && JSON.stringify(body) === JSON.stringify(payload())) await request(body);
+    if (seq === generation && dirty() && JSON.stringify(body) === JSON.stringify(readScope(values))) await request(body);
   }
 
   async function refresh() {
@@ -112,6 +114,22 @@ window.bsSandbox = (() => {
     if (error || (data?.config.enabled && code !== 'ready')) status.classList.add('sb-error');
     host.replaceChildren(top, status);
     if (!values) return;
+    const form = scopeForm(values, tr('Включить копирование', 'Enable copying'), dirty, saving, data.toolsEnabled, save);
+    if (data.toolsEnabled) host.append(node('div', tr(...messages.scope_locked), null, 'sb-note'));
+    host.append(node('div', tr(
+      'Нужна отдельная закрытая SSF-лига с паролем и родителем Void без миграции. В таблице ниже найдите ID личных вкладок вне папок (обычные, Premium или Quad). Отсчёт с 0. Названия не учитываются.',
+      'Use a password-protected private SSF league with Void as its parent and no migration. Find personal tabs outside folders (normal, Premium or Quad) in the table below. IDs start at 0. Tab names are ignored.'
+    ), null, 'sb-note'), form);
+    const details = node('details', null, null, 'sb-note');
+    details.append(node('summary', tr('Какие действия создают копию?', 'Which actions create a copy?')),
+      node('div', tr(
+        'Взятие предмета, разделение стопки или перенос одного предмета создают одну копию на ID оригинала. Перезапуск этот лимит не сбрасывает. Массовый перенос, вложенные вкладки, масла Скверны и Жатва работают как обычно.',
+        'Picking up an item, splitting a stack or transferring a single item allows one copy per source item ID, even across restarts. Bulk transfers, sub-tabs, Blight oils and Harvest work as usual.'
+      ), null, 'sb-note'));
+    host.append(details);
+  }
+
+  function scopeForm(values, caption, dirty, saving, locked, save) {
     const form = node('form');
     form.autocomplete = 'off';
     form.onsubmit = e => { e.preventDefault(); save(); };
@@ -131,6 +149,7 @@ window.bsSandbox = (() => {
         el.checked = values[key];
       } else {
         el.value = values[key];
+        el.readOnly = !!locked;
         el.maxLength = key === 'tabIds' ? 512 : 128;
         el.spellcheck = false;
       }
@@ -144,26 +163,16 @@ window.bsSandbox = (() => {
       input('league', tr('ID тестовой лиги', 'Test league ID')),
       input('tabIds', tr('ID личных вкладок через запятую', 'Personal tab IDs, comma-separated')));
     const actions = node('div', null, null, 'sb-row sb-actions');
-    const toggle = input('enabled', tr('Включить копирование', 'Enable copying'));
+    const toggle = input('enabled', caption);
     toggle.className = 'sb-row';
     actions.append(toggle, submit);
     fields.append(grid, actions);
     form.append(fields);
-    host.append(node('div', tr(
-      'Нужна отдельная закрытая SSF-лига с паролем и родителем Void без миграции. В таблице ниже найдите ID личных вкладок вне папок (обычные, Premium или Quad). Отсчёт с 0. Названия не учитываются.',
-      'Use a password-protected private SSF league with Void as its parent and no migration. Find personal tabs outside folders (normal, Premium or Quad) in the table below. IDs start at 0. Tab names are ignored.'
-    ), null, 'sb-note'), form);
-    const details = node('details', null, null, 'sb-note');
-    details.append(node('summary', tr('Какие действия создают копию?', 'Which actions create a copy?')),
-      node('div', tr(
-        'Взятие предмета, разделение стопки или перенос одного предмета создают одну копию на ID оригинала. Перезапуск этот лимит не сбрасывает. Массовый перенос, вложенные вкладки, масла Скверны и Жатва работают как обычно.',
-        'Picking up an item, splitting a stack or transferring a single item allows one copy per source item ID, even across restarts. Bulk transfers, sub-tabs, Blight oils and Harvest work as usual.'
-      ), null, 'sb-note'));
-    host.append(details);
+    return form;
   }
 
   return {
-    clear, localize: render,
+    clear, localize: render, readScope, scopeForm,
     open(signal) {
       host = $('v1436');
       host.hidden = false;

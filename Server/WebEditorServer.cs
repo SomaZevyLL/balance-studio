@@ -927,7 +927,7 @@ public sealed partial class WebEditorServer : IDisposable
                     BeforeSendResponse.Value = status =>
                     {
                         if (handledRevision || status is < 200 or >= 300 ||
-                            (path is "/api/presets/import" or "/api/spectres" or "/api/tree-multipliers" or "/api/save-states/config" or "/api/sandbox/withdraw/config" && _state.Version == before)) return;
+                            (path is "/api/presets/import" or "/api/spectres" or "/api/tree-multipliers" or "/api/save-states/config" or "/api/sandbox/withdraw/config" or "/api/sandbox/tools/config" && _state.Version == before)) return;
                         handledRevision = true;
                         try
                         {
@@ -1320,7 +1320,7 @@ public sealed partial class WebEditorServer : IDisposable
         if (!IsPlayerPublicationEnabled()) return false;
         if (string.IsNullOrWhiteSpace(account)) return false;
         string clean = account.Trim();
-        if (_moderation?.IsAccountHiddenFromPortal(clean) == true) return false;
+        if (_state.Current.EffectiveSandbox.PrivateAccount(clean) || _moderation?.IsAccountHiddenFromPortal(clean) == true) return false;
         var hidden = _state.Current.Ladder.HideAccounts;
         if (hidden is { Count: > 0 } && hidden.Any(h => string.Equals(h, clean, StringComparison.OrdinalIgnoreCase)))
             return false;
@@ -1341,7 +1341,7 @@ public sealed partial class WebEditorServer : IDisposable
             string clean = raw.Trim();
             if (!seen.Add(clean)) continue;
             if (hidden is not null && hidden.Contains(clean)) continue;
-            if (_moderation?.IsAccountHiddenFromPortal(clean) == true) continue;
+            if (_state.Current.EffectiveSandbox.PrivateAccount(clean) || _moderation?.IsAccountHiddenFromPortal(clean) == true) continue;
             result.Add(clean);
         }
         result.Sort(StringComparer.OrdinalIgnoreCase);

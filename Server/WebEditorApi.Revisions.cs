@@ -71,6 +71,7 @@ public sealed partial class WebEditorServer
         ["/api/death-recap/config"] = ("deathrecap", "save"),
         ["/api/tree-multipliers"] = ("treeMultipliers", "save"),
         ["/api/spectres"] = ("spectres", "save"),
+        ["/api/sandbox/tools/config"] = ("sandbox", "save"),
         ["/api/sandbox/withdraw/config"] = ("sandbox", "save"),
         ["/api/save-states/config"] = ("saveStates", "save"),
         ["/api/admin/automation"] = ("automation", "save"),

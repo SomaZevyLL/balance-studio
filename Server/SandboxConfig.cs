@@ -7,12 +7,16 @@ namespace BalanceStudio;
 public sealed record SandboxConfig
 {
     public bool Enabled { get; init; }
+    public bool ToolsEnabled { get; init; }
     public bool AdminOnly => true;
     public string Account { get; init; } = "";
     public string League { get; init; } = "";
     public ImmutableArray<int> TabIds { get; init; } = [];
 
     internal static readonly SandboxConfig Default = new();
+    internal static bool ToolsConflict => FeatureConflict.Detected("statecontrol") || FeatureConflict.Detected("overlay");
+    // Disabling actions must not republish the configured test identity.
+    internal bool PrivateAccount(string? name) => Account.Length != 0 && Account.Equals(name, StringComparison.OrdinalIgnoreCase);
     internal static bool WithdrawConflict => FeatureConflict.Detected("qolcheats");
 
     internal bool Complete => ValidName(Account) && ValidName(League)
@@ -25,6 +29,9 @@ public sealed record SandboxConfig
 
     internal static SandboxConfig Normalize(SandboxConfig? value) =>
         value is { Complete: true } ? value with { TabIds = value.TabIds.Sort() } : Default;
+
+    internal bool SameScope(SandboxConfig other) =>
+        Account == other.Account && League == other.League && TabIds.SequenceEqual(other.TabIds);
 
     internal bool Matches(SandboxConfig other) => this == (other with { TabIds = TabIds })
         && TabIds.SequenceEqual(other.TabIds);

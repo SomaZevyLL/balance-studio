@@ -291,6 +291,7 @@ function applyLangConsoleHeader() {
 }
 
 async function loadConsoleSub() {
+  window.bsCharacters?.openTools(studioSignal);
   $('conInput').focus();
   await conReloadMeta();
   if (!$('conOutput').children.length) {

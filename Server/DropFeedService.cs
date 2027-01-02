@@ -1747,6 +1747,7 @@ public sealed class DropFeedService : IDisposable
     bool CheckShadowBanned(string? account)
     {
         if (string.IsNullOrWhiteSpace(account)) return false;
+        if (_state.Current.EffectiveSandbox.PrivateAccount(account)) return true;
         var predicate = IsAccountShadowBanned;
         if (predicate is null) return false;
         try { return predicate(account.Trim()); }

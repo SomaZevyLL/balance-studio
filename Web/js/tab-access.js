@@ -532,6 +532,7 @@ function updateAuthUI(st) {
   if (!overlay) return;
   if (st && !st.authorized) {
     window.bsSandbox?.clear();
+    window.bsCharacters?.clear();
     $('authTitle').textContent = t.authTitle;
     $('authSub').textContent = st.unavailable ? T().connectionError : st.externalLockedNoPassword ? t.authExtNoPass : t.authSub;
     $('authPassInput').classList.toggle('hidden', !!st.unavailable);
@@ -544,6 +545,10 @@ function updateAuthUI(st) {
     overlay.classList.add('hidden');
     if (restored && typeof adminRouteActivated !== 'undefined' && adminRouteActivated &&
         studioNav.currentView() === 'access' && accessSub === 'stash') window.bsSandbox?.open(studioSignal);
+    if (restored && typeof adminRouteActivated !== 'undefined' && adminRouteActivated) {
+      if (studioNav.currentView() === 'campaign') window.bsCharacters?.openRoster(studioSignal);
+      if (studioNav.currentView() === 'console' && conActiveSub === 'console') window.bsCharacters?.openTools(studioSignal);
+    }
   }
 }
 
@@ -2028,6 +2033,7 @@ function wireAccessEvents() {
 
   $('btnLogoutHdr').onclick = async () => {
     window.bsSandbox?.clear();
+    window.bsCharacters?.clear();
     if (typeof v14Deposit !== 'undefined' && typeof v14Deposit.resetOnLogout === 'function') v14Deposit.resetOnLogout();
     if (typeof v14Private !== 'undefined' && typeof v14Private.resetAll === 'function') v14Private.resetAll();
     await apiRequest('/api/auth/logout', { method: 'POST' });

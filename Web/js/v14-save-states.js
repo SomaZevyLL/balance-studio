@@ -106,6 +106,7 @@
     if (lang === 'ru' && Object.hasOwn(classNamesRu, value)) return classNamesRu[value];
     return typeof value === 'number' ? value.toLocaleString(lang) : String(value ?? '—');
   }
+  window.bsClassLabel = value => format('classId', value);
   const controls = {};
   const captions = new Map();
   let config, signal, busy, preview, message, names;

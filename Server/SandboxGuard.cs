@@ -27,7 +27,8 @@ internal static class SandboxGuard
             || c.Id == Guid.Empty || string.IsNullOrWhiteSpace(c.Name) || c.HardcoreDeath != null)) return "account";
         if (player != null && (!access.IsAdmin(player) || player.Closed || player.LeavingArea
             || player.GuildStashOpen || player.TradeStashOpen || !Program.InGame.ContainsKey(player)
-            || player.LeagueModule?.Id != cfg.League || !player.Character.Ssf
+            || player.LeagueModule?.Id != cfg.League || !player.Character.Ssf || player.Character.Hardcore
+            || player.Character.LeagueForm != null || player.PendingTransfer != null
             || player.Character.Account != owner.Name || player.Character.League != cfg.League
             || !roster.Any(c => c.Id == player.Character.Id && c.Name == player.Character.Name)
             || accounts.FindCharacter(player.Character.Name!)?.Id != player.Character.Id)) return "isolation";
@@ -47,6 +48,11 @@ internal static class SandboxGuard
         try { return Inspect(cfg, access, LeagueCatalog.Startup, SaveStateService.Accounts(), player); }
         catch (Exception) { return "unavailable"; }
     }
+
+    internal static bool AllowsTools(SandboxConfig cfg, AccessControl access, Player player) =>
+        cfg.ToolsEnabled && !SandboxConfig.ToolsConflict && access.IsAdmin(player)
+        && player.Character.Account == cfg.Account && player.Character.League == cfg.League
+        && Status(cfg, access, player) == "ready";
 
     internal static bool Allows(SandboxConfig cfg, AccessControl access, Player player) =>
         cfg.Enabled && !SandboxConfig.WithdrawConflict && access.IsAdmin(player)

@@ -302,6 +302,7 @@ public sealed class RevisionHistoryService
         if (snap.EffectiveTreeMultipliers.Active) total++;
         if (snap.EffectiveSaveStates.Enabled) total++;
         if (snap.EffectiveSandbox.Enabled) total++;
+        if (snap.EffectiveSandbox.ToolsEnabled) total++;
         if (snap.EffectiveSpectres.Enabled) total++;
         if (snap.EffectiveNamesmith.Enabled) total++;
         if (snap.EffectiveStashCommands.Requested != StashAction.None) total++;

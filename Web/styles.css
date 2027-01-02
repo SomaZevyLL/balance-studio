@@ -1510,6 +1510,17 @@ details.loot-accordion[open] .loot-acc-chev { transform: rotate(90deg); border-l
 .bs-sandbox .sb-note { margin-top: 8px; color: var(--muted); font-size: 13px; line-height: 1.5; }
 .bs-sandbox .sb-note.sb-error { color: var(--bad); }
 .bs-sandbox .sb-note.sb-ok { color: var(--good); }
+.bs-sandbox .sb-links, .bs-sandbox .sb-note + button { margin-top: 8px; }
+.bs-sandbox .sb-note + button { margin-inline-end: 8px; }
+.bs-sandbox .sb-quick { margin-top: 12px; border-top: 1px solid var(--edge); }
+.bs-sandbox .sb-results [role="region"] {
+  max-height: min(52dvh, 440px);
+  margin-top: 10px;
+  overflow: auto;
+}
+.bs-sandbox .sb-results :is(th, td) { padding: 7px 10px; text-align: start; border-bottom: 1px solid var(--edge); }
+.bs-sandbox .sb-results th { position: sticky; top: 0; background: var(--level); }
+.bs-sandbox .sb-results td { white-space: nowrap; }
 #aSubStash .stash-actions {
   display: flex;
   flex-wrap: wrap;

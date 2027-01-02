@@ -1560,6 +1560,16 @@ function highlightTargetElement(el) {
 
 async function navigateToChange(item) {
   closeChangeNavigator();
+  const sandboxRoute = item.targetKey === 'bsSandboxRoster' ? 'qol/skip'
+    : item.targetKey === 'bsCharacterTools' ? 'server/tools'
+    : item.targetKey === 'v1436' ? 'server/stash' : '';
+  if (sandboxRoute) {
+    openAdminRoute(sandboxRoute);
+    const generation = adminRouteGeneration;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    if (generation === adminRouteGeneration) highlightTargetElement($(item.targetKey));
+    return;
+  }
   if (isParagonChangeItem(item)) {
     switchTab('idols', 'paragon', { force: true });
     await Promise.all([loadingViews.get('difficulty')].filter(Boolean));
@@ -3240,6 +3250,7 @@ function switchTab(tab, requestedView, opts = {}) {
     if (!presetsByScope[tab]) loadPresetsForScope(tab);
   }
   if (tab === 'campaign') {
+    window.bsCharacters?.openRoster(studioSignal);
     if (opts.progressionRoute && globalThis.bsTreePoints) loadView('treePoints', () => bsTreePoints.load(), null);
     loadView('fastcampaign', () => loadFastCampaign(false), presetsByScope.fastcampaign ? null : 'fastcampaign');
     if (!skipCampaignLoaded) loadView('skipcampaign', loadSkipCampaign, 'skipcampaign');
@@ -3393,6 +3404,7 @@ function applyLang() {
   if (typeof applyLangChallenges === 'function') localizePanel('panelChallenges', applyLangChallenges);
   if (typeof applyLangAccess === 'function') localizePanel('panelAccess', applyLangAccess);
   if (typeof applyLangConsole === 'function') applyLangConsole();
+  window.bsCharacters?.localize();
   if (typeof BS14 !== 'undefined' && typeof BS14.localize === 'function') BS14.localize();
   studioNav.localize();
   if (!$('presetModal').classList.contains('hidden') && $('presetBarAllModal')) renderLeagueProfilesModal();
